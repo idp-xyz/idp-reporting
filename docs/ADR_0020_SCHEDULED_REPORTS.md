@@ -135,3 +135,11 @@ way for a second person to receive a report somebody else defined. The first ame
 
 Slices: **S16-C** is items 1 and 2 (the server, its configuration, the sweep, the administrator's view; no other console change). **S16-D** is
 item 3 (the core, both stores, a migration, the API, the console), after S16-C and after the console slices in flight.
+
+**The owner's answer (2026-11-11).** Items 1 to 3 are contract-level (the separation between tenants' endpoints, what the platform keeps of
+its runs and for how long, who receives what), so they are the product owner's own decisions (CODING_STANDARDS.md), and engineering's text
+above was a recommendation until the owner answered. They were put to the owner as one question: all three as recommended (a listed
+tenant's notifications to its own endpoint and to no other; ended runs deleted after 90 days by default; a shared schedule run once for each
+subscriber under that subscriber's own authorization), or items 1 and 2 without the shared schedules, or nothing until ADR 0026's slices
+have landed. The owner chose all three as recommended. ADR 0026, accepted the same day, gives a scheduled run's snapshot and file a life of
+days (its class of kept results); item 2 is about the run's row and its delivery attempts, not about its file, and does not change.
