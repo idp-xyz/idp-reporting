@@ -43,6 +43,12 @@ type planItem struct {
 	first int
 }
 
+// planAnswer is a plan: how many documents the selection is, and the documents, in the snapshot's order.
+type planAnswer struct {
+	Total int        `json:"total"`
+	Items []planItem `json:"items"`
+}
+
 // planItemError is the refusal of one item of a plan: the error POST /issues would answer for that document alone (its code, its status
 // and, for a binding refusal, its detail), and the item's position in the selection, counted from 0: the place in the request's own
 // list, or, for `all`, in the snapshot's order. An index, never a value.
@@ -190,7 +196,7 @@ func mountIssuePlans(mux *http.ServeMux, plans string, space docSpace, service *
 		}
 		// In the snapshot's order: the rows ascending, the groups by their first row.
 		sort.SliceStable(items, func(i, j int) bool { return items[i].first < items[j].first })
-		return send(w, 200, map[string]any{"total": len(items), "items": items})
+		return send(w, 200, planAnswer{Total: len(items), Items: items})
 	}))
 }
 

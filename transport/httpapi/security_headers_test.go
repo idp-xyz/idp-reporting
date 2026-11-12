@@ -196,6 +196,10 @@ func TestEveryRouteAnswersWithTheSecurityHeaders(t *testing.T) {
 			{"issue refused", "GET", base + "issues/" + missing, nil, 404, nil},
 			// The core API alone cannot issue; the template mount overrides this route.
 			{"issue unsupported", "POST", base + "issues", v.input(2), 422, nil},
+			// S24-B: nor can it plan issues; the listing of a batch, and a label that is none.
+			{"issue plan unsupported", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"all": true}}, 422, nil},
+			{"issues of a batch", "GET", base + "issues?batch=" + missing, nil, 200, nil},
+			{"issues of a batch refused", "GET", base + "issues?batch=x", nil, 400, nil},
 			// S24-A: the cancellation of the issued document, a refusal first; then the download's refusal of the cancelled file.
 			{"cancellation refused", "POST", base + "issues/" + missing + "/cancellation", map[string]any{"reason": "the wrong customer"}, 404, nil},
 			{"cancellation", "POST", base + "issues/" + issueID + "/cancellation", map[string]any{"reason": "the wrong customer"}, 200, nil},
@@ -226,6 +230,12 @@ func TestEveryRouteAnswersWithTheSecurityHeaders(t *testing.T) {
 			{"saved preview refused", "POST", base + "document-templates/" + v.template + "/previews", map[string]any{}, 400, nil},
 			{"issue", "POST", base + "issues", v.input(2), 202, []string{"Location"}},
 			{"issue refused", "POST", base + "issues", map[string]any{}, 400, nil},
+			// S24-B: the plan of issues, answered, refused whole, refused at an item and refused for its size; and its twin of the shared space.
+			{"issue plan", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"all": true}}, 200, nil},
+			{"issue plan refused", "POST", base + "issue-plans", map[string]any{}, 400, nil},
+			{"issue plan refused at an item", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"rows": []int{0, 99}}}, 400, nil},
+			{"issue plan over a batch", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"rows": make([]int, 501)}}, 413, nil},
+			{"issue plan of the shared space refused", "POST", base + "team/issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"all": true}}, 404, nil},
 		}...)},
 	}
 	keys := 0
