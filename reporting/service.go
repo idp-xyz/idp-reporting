@@ -559,7 +559,7 @@ func view(j Job) JobView {
 // issueSummary is what an issue job says about itself: its template and the row it freezes, or, for a schema 2.0
 // template (S03-K), the group it freezes in place of a row.
 func issueSummary(j Job) *IssueSummary {
-	s := &IssueSummary{TemplateID: j.TemplateID, TemplateVersion: j.TemplateVersion, TemplateSHA256: j.TemplateSHA256}
+	s := &IssueSummary{TemplateID: j.TemplateID, TemplateVersion: j.TemplateVersion, TemplateSHA256: j.TemplateSHA256, Batch: j.Batch}
 	if j.Group != nil {
 		s.Group = j.Group.View()
 		return s
@@ -645,6 +645,9 @@ type IssueInput struct {
 	Group           *IssueGroup
 	// Space is "team" for a template of the tenant's shared space (S12-C), "" for the caller's own.
 	Space string
+	// Batch is the label of the batch the issue belongs to (S24-B, ADR 0025 decision 9): an id the client made (ValidBatch), or ""
+	// for an issue without one. The job keeps it and its key binds it; nothing else of the issue changes.
+	Batch string
 }
 
 // SubmitIssue admits an issue job for the caller's current, unexpired snapshot. The caller
@@ -659,7 +662,7 @@ func (s *Service) SubmitIssue(ctx context.Context, p Principal, in IssueInput, k
 	if s.issuer == nil || s.writers["pdf"] == nil {
 		return JobView{}, ErrUnsupported
 	}
-	if !validKey(key) || !validID(in.TemplateID) || in.TemplateVersion < 1 || len(in.Template) < 2 || len(in.Template) > MaxTemplateBytes || !json.Valid(in.Template) || in.RowIndex < 0 || (in.Group != nil && in.RowIndex != 0) {
+	if !validKey(key) || !validID(in.TemplateID) || in.TemplateVersion < 1 || len(in.Template) < 2 || len(in.Template) > MaxTemplateBytes || !json.Valid(in.Template) || in.RowIndex < 0 || (in.Group != nil && in.RowIndex != 0) || (in.Batch != "" && !ValidBatch(in.Batch)) {
 		return JobView{}, ErrInvalid
 	}
 	snap, e := s.snapshot(ctx, p, in.SnapshotID)
@@ -681,8 +684,10 @@ func (s *Service) SubmitIssue(ctx context.Context, p Principal, in IssueInput, k
 	}
 	sum := bytesDigest(in.Template)
 	// An issued document's file is kept the issued documents' time after its read, within the read's scope (ADR 0026 decision 3).
+	// The label of a batch (S24-B) is kept on the job and bound by its key, and changes nothing else: not what the product is asked,
+	// not the quotas, not the audit.
 	job := Job{ID: NewID(), Owner: snap.Owner, Kind: "issue", State: "queued", Key: key, Query: snap.Query, Prepared: snap.Prepared, SnapshotID: in.SnapshotID, Format: "pdf",
-		TemplateID: in.TemplateID, TemplateVersion: in.TemplateVersion, TemplateSHA256: sum, Template: string(in.Template), KeepUntil: kept(snap.Prepared, s.retention.Issued)}
+		TemplateID: in.TemplateID, TemplateVersion: in.TemplateVersion, TemplateSHA256: sum, Template: string(in.Template), Batch: in.Batch, KeepUntil: kept(snap.Prepared, s.retention.Issued)}
 	if in.Space == "team" {
 		job.TemplateSpace = "team"
 	} else if in.Space != "" {
@@ -697,13 +702,15 @@ func (s *Service) SubmitIssue(ctx context.Context, p Principal, in IssueInput, k
 		if e = VerifyGroup(snap, group); e != nil {
 			return JobView{}, ErrInvalid
 		}
-		job.Group, job.RequestHash = &group, IssueGroupRequestHash(in.TemplateID, in.TemplateVersion, sum, in.SnapshotID, group)
+		job.Group = &group
 	} else {
 		if in.RowIndex >= len(snap.Result.Rows) {
 			return JobView{}, ErrInvalid
 		}
-		job.RowIndex, job.RequestHash = in.RowIndex, IssueRequestHash(in.TemplateID, in.TemplateVersion, sum, in.SnapshotID, in.RowIndex)
+		job.RowIndex = in.RowIndex
 	}
+	// The request the key binds: the template, the snapshot, the row or the group and, when there is one, the label.
+	job.RequestHash = issueRequestHash(job)
 	j, e := s.repo.Admit(ctx, job, s.quotas)
 	if e != nil {
 		return JobView{}, e

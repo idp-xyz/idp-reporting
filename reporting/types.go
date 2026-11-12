@@ -396,6 +396,12 @@ type Job struct {
 	// Group is the row group a schema 2.0 template is issued for (S03-K): frozen at admission in place of the
 	// row, so that RowIndex is 0 for a group job. Nil for a 1.x job.
 	Group *IssueGroup `json:",omitempty"`
+	// Batch is the label of the batch an issue job was admitted under (S24-B, ADR 0025 decision 9): an id the client made, of the
+	// platform's form. It is a label and nothing else: no state, no order, no rights; the job is the ordinary issue it would be
+	// without it, and nothing of it reaches the source product. It is part of the request the job's key binds (issueRequestHash),
+	// and a repository admits at most MaxIssueBatch jobs of one identity under one label. Empty for a job without a label, whose
+	// encoding and request hash are what they always were, and for every other kind. Retention keeps it.
+	Batch string `json:",omitempty"`
 	// Presentation is what an export job shows of its snapshot (S23-A, ADR 0024): the layout's presentation, frozen at admission as an
 	// issue job freezes its template, naming the layout version it came from. Nil for an export of the whole snapshot (the exports as they
 	// were before S23-A) and for every other kind. Retention keeps it: the view names the layout after the results are gone.
@@ -472,6 +478,9 @@ type JobView struct {
 //
 // Cancellation is present once the source product has cancelled the document and the platform has recorded it (S24-A, ADR 0025 decision
 // 3): the state word stays the job's (`succeeded`), so that a client that does not know cancellations reads what it read.
+//
+// Batch is the label the issue was admitted under (S24-B, ADR 0025 decision 9), absent for an issue without one: shown to the identity
+// that owns the issue, in these views and nowhere else.
 type IssueSummary struct {
 	Number          string                 `json:"number,omitempty"`
 	TemplateID      string                 `json:"template_id"`
@@ -479,6 +488,7 @@ type IssueSummary struct {
 	TemplateSHA256  string                 `json:"template_sha256"`
 	RowIndex        *int                   `json:"row_index,omitempty"`
 	Group           *IssueGroupView        `json:"group,omitempty"`
+	Batch           string                 `json:"batch,omitempty"`
 	Cancellation    *IssueCancellationView `json:"cancellation,omitempty"`
 }
 
@@ -674,6 +684,10 @@ const MaxArtifactBytes = 8 << 20
 const MaxIssuePages = 100
 const MaxIssueListing = 100
 const MaxJobListing = 100
+
+// MaxIssueBatch is the most documents one batch is (S24-B, ADR 0025 decisions 8 and 9): the most items a plan answers, and the most
+// issue jobs of one identity a repository admits under one label.
+const MaxIssueBatch = 500
 
 // JobListing is one page of an identity's jobs (S07-E): under Integrations, newest first, at most Limit (1..MaxJobListing) of them;
 // of one Kind and one State when they are set; strictly older than the identity's job Before when it is set (the last job of the
