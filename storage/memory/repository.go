@@ -140,6 +140,11 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 	if _, ok := s.jobs[j.ID]; ok {
 		return r.Job{}, r.ErrConflict
 	}
+	// The bound of a batch (S24-B): counted under the same lock as the insert, after the replay is settled and before the quotas, as
+	// PostgreSQL counts it under the identity's advisory lock.
+	if j.Batch != "" && s.labelled(j.Owner.Identity, j.Batch) >= r.MaxIssueBatch {
+		return r.Job{}, r.ErrBatchFull
+	}
 	if q := s.overQuota(j.Owner.Identity, quotas, j.Kind); q != "" {
 		return r.Job{}, &r.QuotaError{Quota: q}
 	}
@@ -155,6 +160,18 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 	s.admitted[j.ID] = s.now()
 	s.order = append(s.order, j.ID)
 	return clone(j)
+}
+
+// labelled counts the jobs the identity has under the label of a batch (S24-B): its own alone, in every state and of every age, under any
+// integration. Only issue jobs carry a label (r.ValidateAdmission). Called under the mutex.
+func (s *Store) labelled(i r.Identity, batch string) int {
+	n := 0
+	for _, j := range s.jobs {
+		if j.Owner.Identity == i && j.Batch == batch {
+			n++
+		}
+	}
+	return n
 }
 
 // overQuota names the first quota (jobs in flight, stored results, admissions per hour) that the identity has reached, or "". Only the
@@ -438,19 +455,19 @@ func (s *Store) RecordCancellation(ctx context.Context, i r.Identity, c r.IssueC
 	return c, nil
 }
 func (s *Store) Issues(ctx context.Context, i r.Identity, integrations []string, limit int) ([]r.Job, error) {
-	return s.listing(ctx, i, integrations, limit, r.MaxIssueListing, "issue", "", "")
+	return s.listing(ctx, i, integrations, limit, r.MaxIssueListing, "issue", "", "", "")
 }
 func (s *Store) Jobs(ctx context.Context, i r.Identity, l r.JobListing) ([]r.Job, error) {
 	if !l.Valid() {
 		return nil, r.ErrInvalid
 	}
-	return s.listing(ctx, i, l.Integrations, l.Limit, r.MaxJobListing, l.Kind, l.State, l.Before)
+	return s.listing(ctx, i, l.Integrations, l.Limit, r.MaxJobListing, l.Kind, l.State, l.Before, l.Batch)
 }
 
 // listing is an identity's jobs under the given integrations, newest first (the order of admission, reversed), at most limit of them;
 // kind and state "" mean any; before "" means from the newest, else from the job admitted before that one (which must be the identity's,
-// under these integrations, or the page is empty).
-func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string, limit, most int, kind, state, before string) ([]r.Job, error) {
+// under these integrations, or the page is empty); batch "" means any job, else the jobs admitted under that label (S24-B).
+func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string, limit, most int, kind, state, before, batch string) ([]r.Job, error) {
 	if e := ctx.Err(); e != nil {
 		return nil, e
 	}
@@ -470,7 +487,7 @@ func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string
 	}
 	for n := from; n >= 0 && len(out) < limit; n-- {
 		j := s.jobs[s.order[n]]
-		if (kind == "" || j.Kind == kind) && (state == "" || j.State == state) && j.Owner.Identity == i && slices.Contains(integrations, j.Owner.Integration) {
+		if (kind == "" || j.Kind == kind) && (state == "" || j.State == state) && (batch == "" || j.Batch == batch) && j.Owner.Identity == i && slices.Contains(integrations, j.Owner.Integration) {
 			c, e := clone(j)
 			if e != nil {
 				return nil, e

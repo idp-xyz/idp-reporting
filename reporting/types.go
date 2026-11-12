@@ -602,6 +602,12 @@ type IssueResult struct {
 // A job over a quota is ErrQuota (a *QuotaError naming it), and nothing is stored. A zero field takes its default, a field out of bounds
 // is ErrInvalid.
 //
+// An issue job that carries the label of a batch (Job.Batch, S24-B, ADR 0025 decision 9) is counted too, in that same atomic step and
+// before the quotas: the issue jobs the identity already has under the label, in every state and of every age, under any integration.
+// With MaxIssueBatch of them the job is refused with ErrBatchFull (ErrBudget) and nothing is stored, so that admissions made side by side
+// never pass the bound; a replay of a key is the job it names, however full its batch is. The refusal of a full batch comes before a
+// quota's because waiting does not help it. Jobs with a JobListing that names a batch lists the identity's jobs under that label.
+//
 // Sweep is the retention of S04-B (docs/S04B_SCOPE.md, SweepOptions): it deletes the artifacts, then the snapshots, whose expiry
 // plus the grace is past by the store's clock, never an issue record, never anything a queued or running job names, then reduces the
 // payload of the terminal jobs whose snapshot and artifact are gone; in bounded batches, each one transaction, and it returns counts only.
@@ -689,22 +695,41 @@ const MaxJobListing = 100
 // issue jobs of one identity a repository admits under one label.
 const MaxIssueBatch = 500
 
+// ErrBatchFull is the refusal of an issue job whose label already groups MaxIssueBatch issue jobs of its identity (S24-B): ErrBudget,
+// said with the bound and nothing else. Waiting does not change it: the documents that are left belong to another batch.
+var ErrBatchFull = fmt.Errorf("a batch is at most %d issues of one identity: %w", MaxIssueBatch, ErrBudget)
+
 // JobListing is one page of an identity's jobs (S07-E): under Integrations, newest first, at most Limit (1..MaxJobListing) of them;
 // of one Kind and one State when they are set; strictly older than the identity's job Before when it is set (the last job of the
 // previous page). A Before that is not the identity's job, under these integrations, gives an empty page, not an error.
+//
+// Batch, when it is set (S24-B, ADR 0025 decision 9), narrows the page to the jobs admitted under that label. Only issue jobs carry
+// one, so the page of a batch holds issue jobs alone, in every state.
 type JobListing struct {
 	Integrations []string
 	Limit        int
 	Kind, State  string
 	Before       string
+	Batch        string
 }
 
-// Valid says whether the listing can be run: a limit in range, integrations, a known kind and state or none, an id or none.
+// Valid says whether the listing can be run: a limit in range, integrations, a known kind and state or none, an id or none, a label of
+// the form of one or none.
 func (l JobListing) Valid() bool {
 	return l.Limit >= 1 && l.Limit <= MaxJobListing && len(l.Integrations) > 0 &&
 		(l.Kind == "" || l.Kind == "snapshot" || l.Kind == "export" || l.Kind == "issue") &&
 		(l.State == "" || l.State == "queued" || l.State == "running" || l.State == "succeeded" || l.State == "failed" || l.State == "cancelled") &&
-		(l.Before == "" || validID(l.Before))
+		(l.Before == "" || validID(l.Before)) && (l.Batch == "" || ValidBatch(l.Batch))
+}
+
+// IssueListing is one page of the caller's issues (S24-B): newest first, at most Limit (1..MaxIssueListing) of them; of one batch when
+// Batch is set (the label the issues were admitted under); strictly older than the caller's job Before when it is set (the last issue of
+// the previous page: a batch is up to MaxIssueBatch issues and a page at most MaxIssueListing, so the whole of a batch is read in pages).
+// A Before that is not the caller's job gives an empty page, as in a JobListing.
+type IssueListing struct {
+	Limit  int
+	Batch  string
+	Before string
 }
 
 const MaxTemplateBytes = 65536
