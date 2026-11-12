@@ -674,3 +674,124 @@ func TestRunsWithoutDeliveryAndLeases(t *testing.T) {
 }
 
 func quietResolve(r.Identity) (r.Principal, bool) { return r.Principal{}, false }
+
+// tenantDeliverer is a deliverer that takes the runs of some tenants only (S16-C): what a deployment composes when its tenants have webhook
+// endpoints of their own and the others none.
+type tenantDeliverer struct {
+	fakeDeliverer
+	takes map[string]bool
+}
+
+func (d *tenantDeliverer) DeliversTo(tenant string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.takes[tenant]
+}
+
+func (d *tenantDeliverer) take(tenant string) {
+	d.mu.Lock()
+	d.takes[tenant] = true
+	d.mu.Unlock()
+}
+
+// storedRun is the one run of a schedule as the store keeps it: the delivery's attempts are not in the person's view.
+func (w *scheduleWorld) storedRun(t *testing.T, id string) r.ScheduleRun {
+	t.Helper()
+	runs, e := w.store.ScheduleRuns(context.Background(), w.p.Identity, id, r.ScheduleListing{Limit: 10})
+	if e != nil || len(runs) != 1 {
+		t.Fatalf("%+v %v", runs, e)
+	}
+	return runs[0]
+}
+
+// S16-C: a run of a tenant the deliverer does not take ends as every run does without a deliverer: its delivery is none, it is never
+// given to the deliverer and never claimed again. Once the deliverer takes the tenant, the runs that end from then on are delivered, and
+// the one that was settled is not delivered after the fact.
+func TestARunOfATenantTheDelivererDoesNotTakeHasNoDelivery(t *testing.T) {
+	ctx := context.Background()
+	w := newScheduleWorld(t, 0)
+	d := &tenantDeliverer{takes: map[string]bool{"another-tenant": true}}
+	s, e := r.NewSchedules(w.svc, r.ScheduleOptions{Store: w.store, Deliver: d, Resolve: quietResolve})
+	if e != nil || !s.Delivers() {
+		t.Fatal(e)
+	}
+	v, e := s.Create(ctx, w.p, dailyAt("08:00"), "k")
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.clock.Advance(24 * time.Hour)
+	// Nobody is bound: the run ends refused at once, and it is its delivery that is looked at.
+	res, e := s.Tick(ctx)
+	if e != nil || res.Started != 1 || res.Advanced != 1 || len(res.Deliveries) != 0 {
+		t.Fatalf("%+v %v", res, e)
+	}
+	if run := w.storedRun(t, v.ID); run.State != r.RunRefused || run.Delivery != r.DeliveryNone || run.Attempts != 0 {
+		t.Fatalf("%+v", run)
+	}
+	if got := d.all(); len(got) != 0 {
+		t.Fatalf("the deliverer was given the run of a tenant it does not take: %+v", got)
+	}
+	w.clock.Advance(time.Hour)
+	if res, e := s.Tick(ctx); e != nil || res.Advanced != 0 {
+		t.Fatalf("a settled run was claimed again: %+v %v", res, e)
+	}
+	d.take(w.p.Tenant)
+	w.clock.Advance(24 * time.Hour)
+	res, e = s.Tick(ctx)
+	if e != nil || res.Started != 1 || len(res.Deliveries) != 1 || res.Deliveries[0].Outcome != r.DeliveryOutcomeDelivered || res.Deliveries[0].Delivery != r.DeliveryDelivered {
+		t.Fatalf("%+v %v", res, e)
+	}
+	runs := w.runs(t, v.ID)
+	if len(runs) != 2 || runs[0].Delivery != r.DeliveryDelivered || runs[1].Delivery != r.DeliveryNone {
+		t.Fatalf("%+v", runs)
+	}
+	if got := d.all(); len(got) != 1 || got[0].RunID != runs[0].ID || got[0].Tenant != w.p.Tenant {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A delivery that is still owed when the deployment has restarted without the deliverer, or without the endpoint of the run's tenant, has
+// nowhere to go: it is settled failed without an attempt and without a record of one, and the run is not claimed again. (Before S16-C a
+// scheduler without a deliverer that claimed such a run called a deliverer it did not have.)
+func TestAPendingDeliveryWithNowhereToGoIsSettledFailedWithoutAnAttempt(t *testing.T) {
+	ctx := context.Background()
+	for name, restarted := range map[string]r.Deliverer{
+		"without a deliverer":                            nil,
+		"with a deliverer that does not take the tenant": &tenantDeliverer{takes: map[string]bool{"another-tenant": true}},
+	} {
+		w := newScheduleWorld(t, 0)
+		w.deliver.script = []string{r.DeliveryOutcomeServerError}
+		v, e := w.schedules.Create(ctx, w.p, dailyAt("08:00"), "k")
+		if e != nil {
+			t.Fatal(e)
+		}
+		w.clock.Advance(24 * time.Hour)
+		w.bind(nil)
+		w.tick(t)
+		if run := w.storedRun(t, v.ID); run.Delivery != r.DeliveryPending || run.Attempts != 1 || len(w.deliver.all()) != 1 {
+			t.Fatalf("%s: %+v", name, run)
+		}
+		s, e := r.NewSchedules(w.svc, r.ScheduleOptions{Store: w.store, Deliver: restarted, Resolve: quietResolve})
+		if e != nil {
+			t.Fatal(e)
+		}
+		w.clock.Advance(30 * time.Second)
+		res, e := s.Tick(ctx)
+		if e != nil || res.Advanced != 1 || len(res.Deliveries) != 0 {
+			t.Fatalf("%s: %+v %v", name, res, e)
+		}
+		if run := w.storedRun(t, v.ID); run.State != r.RunRefused || run.Delivery != r.DeliveryFailed || run.Attempts != 1 {
+			t.Fatalf("%s: %+v", name, run)
+		}
+		if d, ok := restarted.(*tenantDeliverer); ok && len(d.all()) != 0 {
+			t.Fatalf("%s: the deliverer was given the run: %+v", name, d.all())
+		}
+		if len(w.deliver.all()) != 1 {
+			t.Fatalf("%s: another attempt was made", name)
+		}
+		w.clock.Advance(time.Hour)
+		if res, e := s.Tick(ctx); e != nil || res.Advanced != 0 {
+			t.Fatalf("%s: a settled run was claimed again: %+v %v", name, res, e)
+		}
+	}
+}

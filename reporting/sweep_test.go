@@ -44,6 +44,33 @@ func TestSweepOptionsDefaultsAndBounds(t *testing.T) {
 	}
 }
 
+// The runs' retention (S16-C): ninety days unless the sweep is told otherwise, a week at least and ten years at most. Zero is the default,
+// never "no retention", and a value outside the bounds is refused, so that a slip cannot delete the runs people still look at.
+func TestTheRunsRetentionIsNinetyDaysByDefaultAndBounded(t *testing.T) {
+	const day = 24 * time.Hour
+	got, e := r.SweepOptions{}.Resolved()
+	if e != nil || got.RunRetention != 2160*time.Hour {
+		t.Fatal(got, e)
+	}
+	for _, kept := range []time.Duration{7 * day, 30 * day, 3650 * day} {
+		if got, e := (r.SweepOptions{RunRetention: kept}).Resolved(); e != nil || got.RunRetention != kept || got.Grace != 24*time.Hour || got.Batch != 500 {
+			t.Fatal(kept, got, e)
+		}
+	}
+	for name, kept := range map[string]time.Duration{
+		"a day": day, "an hour under a week": 7*day - time.Hour, "a nanosecond under a week": 7*day - 1, "negative": -90 * day, "a nanosecond over ten years": 3650*day + 1, "eleven years": 4015 * day,
+	} {
+		if _, e := (r.SweepOptions{RunRetention: kept}).Resolved(); !errors.Is(e, r.ErrInvalid) {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+	// A service refuses it before it asks the store.
+	v := newIssueEnv(t, envOpts{})
+	if _, e := v.s.Sweep(context.Background(), r.SweepOptions{RunRetention: day}); !errors.Is(e, r.ErrInvalid) {
+		t.Fatal(e)
+	}
+}
+
 // A reduced job is held to its own shape: the job as admitted without its frozen read, marked, still bound to its request hash where the
 // hash can be recomputed. Anything else, and a job that is marked reduced at admission, is refused.
 func TestReducedJobsAreValidatedAndAdmissionRefusesThem(t *testing.T) {
