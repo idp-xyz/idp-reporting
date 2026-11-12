@@ -45,8 +45,20 @@ func NewSchedules(svc *Service, o ScheduleOptions) (*Schedules, error) {
 // Limit is the schedules one identity may hold.
 func (s *Schedules) Limit() int { return s.limit }
 
-// Delivers says whether runs that end are delivered (a webhook, an email, or both behind one fan-out: delivery.Multi).
+// Delivers says whether runs that end are delivered (a webhook, an email, or both behind one fan-out: delivery.Multi). With a deliverer
+// that takes some tenants' runs only (TenantDeliverer), it says that there is one, not that every tenant's run has somewhere to go.
 func (s *Schedules) Delivers() bool { return s.deliver != nil }
+
+// delivers says whether a run of the tenant is delivered: there is a deliverer, and it takes that tenant's runs.
+func (s *Schedules) delivers(tenant string) bool {
+	if s.deliver == nil {
+		return false
+	}
+	if d, ok := s.deliver.(TenantDeliverer); ok {
+		return d.DeliversTo(tenant)
+	}
+	return true
+}
 
 // ScheduleView is what the API shows of a schedule: the definition as the person wrote it, its state and its next occurrence.
 type ScheduleView struct {
@@ -313,6 +325,15 @@ type Deliverer interface {
 	Deliver(ctx context.Context, n Notification) DeliveryResult
 }
 
+// TenantDeliverer is a Deliverer that takes the runs of some tenants only (S16-C, ADR 0020's second amendment: a webhook endpoint per
+// tenant, and none for a tenant the deployment gave none). DeliversTo says whether a run of the tenant has anywhere to go. The scheduler
+// asks it when a run ends and before every attempt: a run of a tenant it does not deliver to ends with delivery none, exactly as every run
+// does without a deliverer, and is never given to Deliver. A Deliverer that is not one takes every tenant's runs.
+type TenantDeliverer interface {
+	Deliverer
+	DeliversTo(tenant string) bool
+}
+
 // DeliveryRecord is one attempt as the scheduler reports it, for the log: ids, the attempt's number, its outcome word and status, and the
 // delivery's state after it.
 type DeliveryRecord struct {
@@ -402,13 +423,20 @@ func (s *Schedules) advance(parent context.Context, c RunClaim) (run ScheduleRun
 			return run, 0, nil, false
 		}
 		if !RunOpen(run.State) {
-			if s.deliver != nil {
+			if s.delivers(run.Owner.Tenant) {
 				run.Delivery = DeliveryPending
 			}
 			s.recordEnd(ctx, run)
 		}
 	}
-	if run.Delivery == DeliveryPending && !RunOpen(run.State) {
+	switch {
+	case run.Delivery != DeliveryPending || RunOpen(run.State):
+	case !s.delivers(run.Owner.Tenant):
+		// The delivery was owed when the run ended and has nowhere to go now: the deployment restarted without the deliverer, or without the
+		// endpoint of this run's tenant (S16-C). It is settled failed, without an attempt and without a record of one, so that the run is
+		// not claimed again for ever and the retention can remove it.
+		run.Delivery = DeliveryFailed
+	default:
 		n := Notification{Event: NotificationEvent, RunID: run.ID, ScheduleID: run.ScheduleID, Tenant: run.Owner.Tenant, Issuer: run.Owner.Issuer, Subject: run.Owner.Subject,
 			Integration: run.Owner.Integration, DueAt: stamp(run.DueAt), FinishedAt: stamp(run.FinishedAt), State: run.State, SnapshotID: run.SnapshotID, ArtifactID: run.ArtifactID,
 			Format: run.Format, ErrorCode: run.ErrorCode, Attempt: run.Attempts + 1, SentAt: stamp(now)}

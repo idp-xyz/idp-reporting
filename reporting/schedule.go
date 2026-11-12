@@ -202,8 +202,9 @@ const (
 	RunCancelled = "cancelled"
 )
 
-// The states of a run's delivery: none (no deliverer is configured, or the run is not over), pending, delivered, or failed (refused by the
-// receiver, or its attempts used up).
+// The states of a run's delivery: none (no deliverer is configured, or none that takes the runs of its tenant, or the run is not over),
+// pending, delivered, or failed (refused by the receiver, its attempts used up, or its deliverer gone while it was pending). Delivered,
+// failed and none are settled: the retention removes a run only then (S16-C).
 const (
 	DeliveryNone      = "none"
 	DeliveryPending   = "pending"
@@ -327,6 +328,21 @@ func (l ScheduleListing) Valid(most int) bool {
 // out by the store's clock, each for the lease (its generation one higher). UpdateRun records what the scheduler did with a claimed run (its
 // state, ids, code, delivery and attempts; the rest is the run's own), releases the lease and sets when the run is to be looked at again;
 // it is ErrLease, changing nothing, when the claim no longer holds the run (another generation, or the lease ran out).
+//
+// The runs' retention (S16-C, ADR 0020's second amendment) is not a method of this interface: it is a step of the store's sweep
+// (Repository.Sweep, SweepOptions.RunRetention, SweepResult.Runs and Schedules), because the role that keeps schedules never deletes and the
+// sweep's does. A store that keeps both holds its sweep to this rule, by its own clock:
+//
+//   - a run goes once it has ended (it is not open), its delivery is settled (delivered, failed or none: not pending) and its end is more
+//     than the retention ago; a run without an end is never deleted;
+//   - but not the newest run (by occurrence) of a schedule that is not deleted, however old: a schedule always shows when it last ran;
+//   - a deleted schedule goes once it has no run left and was deleted more than the retention ago: with its last run, or, having none, a
+//     retention after its deletion. Until then it keeps its key, so that a replay of its creation is still ErrNotFound; afterwards the key
+//     is free, as that of a schedule that never was;
+//   - nothing else: not a schedule that is active or paused, not an open run, not a run whose delivery is pending.
+//
+// A deleted run is ErrNotFound's kind of absence everywhere: it is not listed, and a listing paged before it is empty, as before any id the
+// store does not hold.
 type ScheduleStore interface {
 	CreateSchedule(ctx context.Context, s Schedule, limit int) (Schedule, error)
 	Schedule(ctx context.Context, i Identity, id string) (Schedule, error)
