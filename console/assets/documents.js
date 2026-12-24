@@ -64,6 +64,29 @@ window.reportingTemplateSpace = (() => {
     path: (path, of = space) => (of === 'team' ? '/team' : '') + path,
   };
 })();
+// Until when a result is served (S25-C, ADR 0026), as the server says it on a job, an issue record and a schedule's run: a UTC time to the
+// second, only on one that succeeded and is not expired. It is shown, never judged by this browser's clock: the server refuses what is
+// over, and the source product what the person may no longer read. One wording for the task list, the register and the runs.
+window.reportingServedUntil = (() => {
+  const valid = v =>
+    v.result_expires_at === undefined ||
+    (typeof v.result_expires_at === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v.result_expires_at) &&
+      Number.isFinite(Date.parse(v.result_expires_at)) &&
+      new Date(v.result_expires_at).toISOString().slice(0, 19) + 'Z' === v.result_expires_at &&
+      v.state === 'succeeded' &&
+      v.expired === undefined);
+  // The note under a result's buttons; null when the server said no time. A file is downloaded, a snapshot is looked at.
+  const note = (v, file) => {
+    if (!v.result_expires_at) return null;
+    const n = document.createElement('small');
+    n.className = 'served-until';
+    const at = new Date(v.result_expires_at).toLocaleString('zh-CN', {hour12: false});
+    n.textContent = file ? '可下载至 ' + at : '可查看至 ' + at;
+    return n;
+  };
+  return {valid, note};
+})();
 window.reportingIssueGroup = (() => {
   const valid = g =>
     !!g &&
@@ -1150,6 +1173,8 @@ window.createReportingDocuments = function (ports) {
         b.className = 'button secondary';
         b.addEventListener('click', () => onDownload(v));
         actions.append(b);
+        const until = window.reportingServedUntil.note(v, true);
+        if (until) actions.append(until);
       }
       row.append(actions);
       body.append(row);
@@ -1193,7 +1218,8 @@ window.createReportingDocuments = function (ports) {
           : v.row_index === undefined && window.reportingIssueGroup.valid(v.group)) ||
         (v.error_code !== undefined &&
           (v.state !== 'failed' || typeof v.error_code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(v.error_code))) ||
-        (v.expired !== undefined && (v.expired !== true || v.state !== 'succeeded'))
+        (v.expired !== undefined && (v.expired !== true || v.state !== 'succeeded')) ||
+        !window.reportingServedUntil.valid(v)
       )
         throw Error('无法验证出具记录。');
       // Until the source product has confirmed there is no number, no file and no confirmation.

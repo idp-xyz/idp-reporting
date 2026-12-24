@@ -321,6 +321,9 @@ func newAdapter(c Config) (*Adapter, error) {
 // Close releases the idle connections (the server calls it when it stops).
 func (a *Adapter) Close() { a.tr.CloseIdleConnections() }
 
+// KeptResults says whether the connection declares kept results (r.KeepingAdapter): Config.KeptResults as it was given.
+func (a *Adapter) KeptResults() bool { return a.kept }
+
 // Error is every error the adapter returns: a fixed text for the operation and the reason, the platform error it is (errors.Is), and the
 // request id the source was sent, when a request was made. It never holds the URL, the credential or a byte of an answer.
 type Error struct {

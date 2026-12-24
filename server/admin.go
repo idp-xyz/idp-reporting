@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	r "idp.local/reporting/reporting"
 	"idp.local/reporting/transport/httpapi"
 )
 
@@ -26,9 +27,9 @@ func (s *Server) adminView(_ context.Context, tenant string) (httpapi.AdminConfi
 		BindingsLoadedAt:  loaded.Format(time.RFC3339),
 		SignIn:            c.SignIn != nil,
 	}
-	for _, x := range c.Connections {
+	for n, x := range c.Connections {
 		if x.Tenant == tenant {
-			v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: x.Integration, SourceTenant: x.SourceTenant, Adapter: x.Adapter})
+			v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: x.Integration, SourceTenant: x.SourceTenant, Adapter: x.Adapter, KeptResults: r.DeclaresKeptResults(s.connections[n].Adapter)})
 		}
 	}
 	for _, b := range bindings {

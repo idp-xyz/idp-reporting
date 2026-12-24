@@ -210,14 +210,14 @@ func resolvePerson(people []r.Principal, i r.Identity) (r.Principal, bool) {
 
 // demoAdminView is the demo's answer to the administrator's view (S18-B): its connections (the contract simulators of its tenant), its people
 // as bindings of the demo token's client, and the scheduled reports' state. The demo has no webhook and no browser sign-in of its own.
-func demoAdminView(p r.Principal, people []r.Principal, schedules *r.Schedules, started time.Time) httpapi.AdminView {
+func demoAdminView(p r.Principal, people []r.Principal, schedules *r.Schedules, started time.Time, kept bool) httpapi.AdminView {
 	return func(_ context.Context, tenant string) (httpapi.AdminConfiguration, error) {
 		v := httpapi.AdminConfiguration{Tenant: tenant, Version: "demo", StartedAt: started.Format(time.RFC3339), BindingsLoadedAt: started.Format(time.RFC3339)}
 		if tenant != p.Tenant {
 			return v, nil
 		}
 		for _, id := range p.Integrations {
-			v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: id, SourceTenant: "tenant_a", Adapter: "contract-simulator"})
+			v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: id, SourceTenant: "tenant_a", Adapter: "contract-simulator", KeptResults: kept})
 		}
 		for _, q := range people {
 			v.Bindings = append(v.Bindings, httpapi.AdminBinding{Subject: q.Subject, ClientID: "reporting-demo", Integrations: slices.Clone(q.Integrations), Roles: slices.Clone(q.Roles)})
@@ -275,6 +275,7 @@ func run() error {
 	sweepInterval := flag.Duration("sweep-interval", 10*time.Minute, "retention sweep (S04-B) every interval in the worker loop: expired artifacts and snapshots are deleted once 24 hours past their expiry; 0 disables it")
 	administrator := flag.Bool("administrator", false, "S18-B: the demo token's person (user_a) also holds the administrator role (the tenant's audit, the 管理 page); the colleague keeps the default roles")
 	scheduleInterval := flag.Duration("schedule-interval", 30*time.Second, "scheduled reports (S16-A): a pass of the scheduler every interval; 0 turns the schedules (routes and scheduler) off")
+	scopeLifetime := flag.Duration("scope-lifetime", 0, "S25-C (ADR 0026): the demo's sources vouch for the scope of each read this long from its preparation, so that scheduled results, export files and issued documents outlive the ten minutes a read lasts (results at most 7 days after it); 0, the default, vouches for nothing; at most 87600h")
 	layoutDir := flag.String("layout-directory", "", "optional private single-process layout directory (0700)")
 	dashboardDir := flag.String("dashboard-directory", "", "optional private single-process dashboard directory (0700)")
 	typst := flag.String("pdf-typst", "", "optional pinned Typst binary; with -pdf-typst-sha256 and -pdf-fonts enables PDF export")
@@ -314,6 +315,9 @@ func run() error {
 	}
 	if *scheduleInterval < 0 {
 		return fmt.Errorf("-schedule-interval must be 0 (off) or positive")
+	}
+	if *scopeLifetime < 0 || *scopeLifetime > r.DefaultIssuedRetention {
+		return fmt.Errorf("-scope-lifetime must be 0 (the sources vouch for nothing) or at most %s", r.DefaultIssuedRetention)
 	}
 	if *sweepInterval < 0 {
 		return fmt.Errorf("-sweep-interval must be 0 (off) or positive")
@@ -371,6 +375,8 @@ func run() error {
 		}
 		repo = memory.New(time.Now)
 		a, b := contractsim.Financial(), contractsim.Shipment()
+		a.SetScopeLifetime(*scopeLifetime)
+		b.SetScopeLifetime(*scopeLifetime)
 		for _, person := range people {
 			a.Grant(contractsim.DemoOwner(person, contractsim.FinanceIntegration), contractsim.DefaultGrant())
 			grant := contractsim.DefaultGrant()
@@ -396,6 +402,7 @@ func run() error {
 			return openFailure("separate durable source fixture could not be opened", e)
 		}
 		defer source.Close()
+		source.SetScopeLifetime(*scopeLifetime)
 		for i, seed := range []contractsim.Fixture{contractsim.Financial().Fixture(), contractsim.Shipment().Fixture()} {
 			id := []string{contractsim.FinanceIntegration, contractsim.ShipmentIntegration}[i]
 			if e = source.EnsureFixture(dbctx, id, "tenant_a", seed); e != nil {
@@ -524,7 +531,7 @@ func run() error {
 		}
 	}
 	// S18-B: the administrator's read-only view of the demo's configuration (its two connections and its people).
-	if handler, e = httpapi.WithAdministration(handler, auth, demoAdminView(p, people, schedules, started)); e != nil {
+	if handler, e = httpapi.WithAdministration(handler, auth, demoAdminView(p, people, schedules, started, *scopeLifetime > 0)); e != nil {
 		return e
 	}
 	// S12-B: the demo records people's actions in its store too (memory, or the fixture database).

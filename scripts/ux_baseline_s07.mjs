@@ -11,6 +11,9 @@
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
 //   [--tasks core|team --colleague-token-file FILE]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
+// S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
+// demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
+// scripts/ci_browser_evidence.sh starts it: T12 fails when the run's file says no time or one within the ten minutes its read lasts.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
@@ -264,6 +267,55 @@ async function openPage(name) {
   await sleep(250);
 }
 
+// The schedule T12 opens: the receivables' report as a daily workbook, due at the next whole minute that is at least five seconds away.
+const reportName = '应收日报';
+const api = async (method, path, body) => {
+  const response = await fetch(base + '/api/reporting/v1' + path, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(body ? {'Content-Type': 'application/json', 'Idempotency-Key': 'baseline-schedule'} : {}),
+    },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(method + ' ' + path + ': ' + response.status + ' ' + (await response.text()));
+  return response.json();
+};
+const makeSchedule = () =>
+  api('POST', '/schedules', {
+    name: reportName,
+    export_format: 'xlsx',
+    as_of: 'previous_day',
+    recurrence: {
+      frequency: 'daily',
+      at: new Date(Date.now() + 65000).toISOString().slice(11, 16),
+      timezone: 'UTC',
+    },
+    query: {
+      schema_version: '1.0',
+      integration_id: 'brant-contract-demo',
+      dataset: {id: 'receivables.aging', version: '1.0.0'},
+      company_ids: ['company_demo'],
+      metrics: [{id: 'ar.open_balance', version: '1.0.0'}],
+      dimensions: ['customer.id', 'aging.bucket'],
+      filters: [],
+      sort: [],
+      as_of: '2026-10-26',
+      timezone: 'Asia/Shanghai',
+      currency_policy: {id: 'ledger_base', version: '1.0.0'},
+      page: {limit: 50},
+    },
+  });
+async function finishedRun(id) {
+  for (const started = Date.now(); Date.now() - started < 150000; await sleep(1000)) {
+    const [run] = await api('GET', '/schedules/' + id + '/runs?limit=1');
+    if (run?.state === 'succeeded') return run;
+    if (run && !['due', 'snapshot', 'export'].includes(run.state))
+      throw new Error('the scheduled run ended ' + run.state + ' ' + (run.error_code || ''));
+  }
+  throw new Error('the scheduled run did not finish');
+}
+
 async function coreTasks() {
   // T1 · 登录到第一份导出：sign in, reach the workbench, scope the query, freeze a snapshot, export Excel.
   await task('T1 登录 → 冻结快照 → 导出 Excel', async () => {
@@ -378,6 +430,9 @@ async function coreTasks() {
     );
     await idle();
   });
+
+  // Not a task: T12's schedule is made here, after the last task that reads the task list, so that its run is over by the time T12 needs it.
+  const schedule = await makeSchedule();
 
   // T5 · 三个设计面之间来回：文档工作室 → 看板工作室 → 模板中心 → 文档工作室.
   await task('T5 文档工作室 → 看板工作室 → 模板中心 → 文档工作室', async () => {
@@ -691,6 +746,29 @@ async function coreTasks() {
     );
     await clickBtn('#page-workspace .result-actions', '导出 Excel');
     await waitFor(`window.__t11Downloaded`, 'the workbook with the layout', 90000);
+    await idle();
+  });
+
+  // T12 · 打开定时报表的一次运行并下载 (S25-C, ADR 0026): the report ran by itself; the person opens 定时报表, the report's runs, and takes the
+  // workbook, which says until when it can be downloaded: days, not the ten minutes of the read it was made from.
+  const run = await finishedRun(schedule.schedule_id);
+  await task('T12 定时报表 → 运行记录 → 下载结果', async () => {
+    const days = (Date.parse(run.result_expires_at || '') - Date.now()) / 86400000;
+    if (!(days > 0.5)) throw new Error('the run is served until ' + run.result_expires_at);
+    await openPage('schedules');
+    const report = `[...document.querySelectorAll('#schedules-body tr')].find(r=>r.textContent.includes(${JSON.stringify(reportName)}))`;
+    await waitFor(report, 'the schedule', 30000);
+    await clickExpr(`[...${report}.querySelectorAll('button')].find(b=>b.textContent==='运行记录')`, '运行记录');
+    await waitFor(
+      `document.querySelector('#schedule-runs-body .served-until')?.textContent.startsWith('可下载至 ')`,
+      'the run and until when its file is served',
+      30000
+    );
+    await evalJs(
+      `(()=>{const n=document.getElementById('notice');window.__t12Downloaded=false;new MutationObserver(()=>{if(n.textContent.includes('下载已发起'))window.__t12Downloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
+    );
+    await clickBtn('#schedule-runs-body', '下载');
+    await waitFor(`window.__t12Downloaded`, "the run's workbook", 60000);
     await idle();
   });
 }

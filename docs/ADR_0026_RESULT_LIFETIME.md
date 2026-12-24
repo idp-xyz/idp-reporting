@@ -204,6 +204,17 @@ below); no other decision changed. What S25-B2 settled that the text left open:
   `reads` what a read is for, so that a source need not vouch for previews, would be an additive field of the request; it is not
   decided, and nothing here needs it.
 
+Amended 2026-12-23, with S25-C (docs/S25C_SCOPE.md). No decision changed. What S25-C settled that decision 8 left open:
+
+- **Where the time is not said.** Not beside `expired`, and not on an issue whose document was cancelled: its file is refused from
+  then on (S24-A), so a time would promise what is not given.
+- **A run says its last job's time.** The run's snapshot and file are kept results of one class made from one read and end together.
+  The run stores no time of its own: it is read from the job, so that it cannot disagree with what is served.
+- **The wording.** 可下载至 for a file, as decision 8 has it, and 可查看至 for a snapshot, which is opened and not downloaded.
+- **The workbook's `expires_at`** is the file's own time, no longer its snapshot's.
+- **The baseline task** opens a report that ran minutes ago, not yesterday's: it counts the person's steps. That the file outlives its
+  read is held by the Go tests.
+
 ## Questions for the product owner
 
 - **Q1, the model.** (a) The source vouches for the scope and the platform keeps by class, as above (recommended). (b) After

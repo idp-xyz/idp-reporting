@@ -498,9 +498,9 @@ func TestTheDemosPeopleResolveAndTheAdministratorsViewListsThem(t *testing.T) {
 	if _, ok := resolvePerson(people, other); ok {
 		t.Fatal("an unknown identity resolved")
 	}
-	view := demoAdminView(p, people, nil, time.Unix(0, 0))
+	view := demoAdminView(p, people, nil, time.Unix(0, 0), true)
 	v, e := view(context.Background(), p.Tenant)
-	if e != nil || len(v.Connections) != 2 || len(v.Bindings) != 2 || v.Schedules.Enabled {
+	if e != nil || len(v.Connections) != 2 || len(v.Bindings) != 2 || v.Schedules.Enabled || !v.Connections[0].KeptResults || !v.Connections[1].KeptResults {
 		t.Fatalf("%+v %v", v, e)
 	}
 	if v, _ := view(context.Background(), "tenant_y"); len(v.Connections)+len(v.Bindings) != 0 {

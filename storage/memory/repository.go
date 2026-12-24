@@ -208,6 +208,32 @@ func (s *Store) Job(ctx context.Context, i r.Identity, id string) (r.Job, error)
 	}
 	return clone(v)
 }
+
+// JobsByID reads the identity's jobs among the ids (S25-C); see r.Repository.
+func (s *Store) JobsByID(ctx context.Context, i r.Identity, ids []string) ([]r.Job, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
+	if !i.Valid() || !r.ValidJobIDs(ids) {
+		return nil, r.ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out, seen := []r.Job{}, map[string]bool{}
+	for _, id := range ids {
+		v, ok := s.jobs[id]
+		if !ok || v.Owner.Identity != i || seen[id] {
+			continue
+		}
+		seen[id] = true
+		c, e := clone(v)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
 func (s *Store) Cancel(ctx context.Context, i r.Identity, id string) (r.Job, error) {
 	if e := ctx.Err(); e != nil {
 		return r.Job{}, e

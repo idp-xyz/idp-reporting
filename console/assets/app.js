@@ -1514,7 +1514,9 @@
       !!runStates[v.state] &&
       !!deliveryStates[v.delivery] &&
       (v.snapshot_id === undefined || isID(v.snapshot_id)) &&
-      (v.artifact_id === undefined || isID(v.artifact_id))
+      (v.artifact_id === undefined || isID(v.artifact_id)) &&
+      (v.expired === undefined || (v.expired === true && v.state === 'succeeded')) &&
+      window.reportingServedUntil.valid(v)
     );
   }
   function renderSchedules() {
@@ -1617,7 +1619,10 @@
         )
       );
       const actions = node('td');
-      if (run.snapshot_id && run.state === 'succeeded')
+      // S25-C: what a run left is served until its time; after it the run and its ids stay, without a button that could only be refused.
+      const served = run.state === 'succeeded' && !run.expired;
+      if (run.expired) actions.append(node('span', '已过期并清除', 'badge neutral expired'));
+      if (run.snapshot_id && served)
         actions.append(
           button('查看结果', () =>
             perform(
@@ -1631,7 +1636,7 @@
             )
           )
         );
-      if (run.artifact_id && run.state === 'succeeded')
+      if (run.artifact_id && served)
         actions.append(
           button('下载', () =>
             perform(m => download(run.artifact_id, m, run.export_format === 'xlsx' ? undefined : run.export_format), {
@@ -1639,6 +1644,8 @@
             })
           )
         );
+      const until = window.reportingServedUntil.note(run, !!run.artifact_id);
+      if (until) actions.append(until);
       row.append(node('td', when(run.due_at)), node('td', run.as_of || '—'), result, delivery, actions);
       body.append(row);
     }
@@ -1811,13 +1818,19 @@
               ? node('span', '可用 · ' + known.count + ' 个数据集', 'badge')
               : node('span', known.state.text, 'badge ' + known.state.tone)
       );
-      row.append(node('td', c.integration_id), node('td', c.source_tenant), node('td', c.adapter), status);
+      row.append(
+        node('td', c.integration_id),
+        node('td', c.source_tenant),
+        node('td', c.adapter),
+        node('td', c.kept_results === undefined ? '—' : c.kept_results ? '读取过期后仍保留' : '随读取一起过期'),
+        status
+      );
       $('admin-connections').append(row);
     }
     if (!v.connections.length) {
       const row = node('tr');
       const cell = node('td', '本租户没有产品连接。');
-      cell.colSpan = 4;
+      cell.colSpan = 5;
       row.append(cell);
       $('admin-connections').append(row);
     }
@@ -1850,7 +1863,13 @@
       typeof v.tenant === 'string' &&
       Array.isArray(v.connections) &&
       v.connections.length <= 256 &&
-      v.connections.every(c => c && typeof c.integration_id === 'string' && typeof c.adapter === 'string') &&
+      v.connections.every(
+        c =>
+          c &&
+          typeof c.integration_id === 'string' &&
+          typeof c.adapter === 'string' &&
+          (c.kept_results === undefined || typeof c.kept_results === 'boolean')
+      ) &&
       Array.isArray(v.bindings) &&
       v.bindings.length <= 4096 &&
       v.bindings.every(b => b && typeof b.subject === 'string' && Array.isArray(b.integrations)) &&
@@ -3479,6 +3498,8 @@
             )
           )
         );
+      const until = window.reportingServedUntil.note(j, j.kind !== 'snapshot');
+      if (until) actions.append(until);
       // A running issue job sits between the product's reservation and its confirmation: it finishes, or fails and voids. Only a queued one is cancelled.
       if (j.state === 'queued' || (j.state === 'running' && j.kind !== 'issue'))
         actions.append(button('取消', () => cancelJob(j.job_id), 'danger'));
@@ -3531,6 +3552,7 @@
       (j.kind === 'issue' && (j.format !== 'pdf' || !checkIssue(j.issue, j.state))) ||
       (j.error_code !== undefined && (j.state !== 'failed' || !validCode(j.error_code))) ||
       (j.expired !== undefined && (j.expired !== true || j.state !== 'succeeded')) ||
+      !window.reportingServedUntil.valid(j) ||
       // S23-B: an export that carried a layout names it: {id, version}, nothing else; no other kind carries one.
       (j.layout !== undefined &&
         (j.kind !== 'export' ||
@@ -3605,7 +3627,10 @@
   function rememberJob(j, context) {
     checkJob(j);
     const previous = state.jobs.get(j.job_id) || {};
-    state.jobs.set(j.job_id, Object.assign({}, previous, context || {}, j));
+    const known = Object.assign({}, previous, context || {}, j);
+    // Until when the result is served is this answer's to say: a result that is over says no time, and an older one is not kept (S25-C).
+    if (j.result_expires_at === undefined) delete known.result_expires_at;
+    state.jobs.set(j.job_id, known);
     if (state.jobs.size > maxKnownJobs) state.jobs.delete(state.jobs.keys().next().value);
     renderJobs();
     return state.jobs.get(j.job_id);
@@ -3623,6 +3648,7 @@
         j.state = 'restricted';
         delete j.snapshot_id;
         delete j.artifact_id;
+        delete j.result_expires_at;
         renderJobs();
       }
       throw error;

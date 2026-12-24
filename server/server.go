@@ -127,10 +127,11 @@ type Server struct {
 	opts    options
 	version string
 
-	verifier *accessjwt.Verifier
-	issuer   issuerFiles // the bindings in force and their digest (ADR 0016); replaced by a successful reload under reloadMu
-	store    Store
-	svc      *r.Service
+	connections []r.Connection // the connections in force, in the configuration's order; they need a restart to change
+	verifier    *accessjwt.Verifier
+	issuer      issuerFiles // the bindings in force and their digest (ADR 0016); replaced by a successful reload under reloadMu
+	store       Store
+	svc         *r.Service
 	// schedules is the scheduled reports' service when the configuration has a schedules section (S16-A); nil otherwise. webhook and email say
 	// which deliverers of a run's end are configured (S16-B); attempts collects what they report during a pass, for the log.
 	schedules      *r.Schedules
@@ -342,6 +343,7 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 	if err != nil {
 		return refuse(StepAdapters, err.Error())
 	}
+	s.connections = connections
 	s.defer_(func() { closeAll(closers) })
 	// 4. The store.
 	var objectStore r.ObjectStore

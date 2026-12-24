@@ -63,7 +63,9 @@ type ScheduleView struct {
 }
 
 // RunView is what the API shows of a run: its occurrence, its state, the jobs it submitted (read through GET /jobs/{id}), their results once
-// they succeeded (GET /snapshots/{id}/rows, GET /artifacts/{id}/content) and its delivery.
+// they succeeded (GET /snapshots/{id}/rows, GET /artifacts/{id}/content) and its delivery. Expired and ResultExpiresAt say of a run that
+// succeeded what its last job's view says of itself (S25-C, ADR 0026 decision 8): whether the results are still served, and until when.
+// The snapshot and the file of a run are kept results of one class made from one read, so one time holds for both.
 type RunView struct {
 	ID          string `json:"run_id"`
 	ScheduleID  string `json:"schedule_id"`
@@ -78,6 +80,9 @@ type RunView struct {
 	ErrorCode   string `json:"error_code,omitempty"`
 	Delivery    string `json:"delivery"`
 	FinishedAt  string `json:"finished_at,omitempty"`
+	Expired     bool   `json:"expired,omitempty"`
+
+	ResultExpiresAt string `json:"result_expires_at,omitempty"`
 }
 
 func stamp(t time.Time) string {
@@ -254,11 +259,48 @@ func (s *Schedules) Runs(ctx context.Context, p Principal, id string, l Schedule
 	if e != nil {
 		return nil, e
 	}
+	// Until when a run's results are served is its last job's to say. The jobs of a page are read together; a run that succeeded and whose
+	// job is not there, not its owner's or not succeeded is a store that does not agree with itself, and the page fails closed as the
+	// listings of jobs and issues do. The source is not asked: a time is not an authorization, and every read of a result asks.
+	ids := []string{}
+	for _, v := range runs {
+		if v.State == RunSucceeded {
+			ids = append(ids, v.lastJob())
+		}
+	}
+	jobs := map[string]Job{}
+	if len(ids) > 0 {
+		all, e := s.svc.repo.JobsByID(ctx, p.Identity, ids)
+		if e != nil {
+			return nil, e
+		}
+		for _, j := range all {
+			jobs[j.ID] = j
+		}
+	}
 	out := make([]RunView, 0, len(runs))
 	for _, v := range runs {
-		out = append(out, runView(v))
+		view := runView(v)
+		if v.State == RunSucceeded {
+			j, ok := jobs[v.lastJob()]
+			if !ok || j.Owner != v.Owner || j.State != "succeeded" {
+				return nil, ErrIntegrity
+			}
+			if view.Expired = s.svc.expired(j); !view.Expired {
+				view.ResultExpiresAt = servedUntil(j)
+			}
+		}
+		out = append(out, view)
 	}
 	return out, nil
+}
+
+// lastJob is the job whose result ended the run: its export's, or its snapshot's when the schedule asks for no file.
+func (v ScheduleRun) lastJob() string {
+	if v.ExportJob != "" {
+		return v.ExportJob
+	}
+	return v.SnapshotJob
 }
 
 // Notification is what a delivery says of a run that ended: whose it is, which occurrence, how it ended and the ids of its results. It carries

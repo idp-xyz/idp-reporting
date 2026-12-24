@@ -707,6 +707,49 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 			t.Fatal(views, e)
 		}
 	})
+	t.Run("jobs_by_id_are_the_identitys_alone", func(t *testing.T) {
+		// S25-C: a schedule's runs name their jobs, and the store reads a page of them at once.
+		v := envVia(t, through, factory(t))
+		snap := freeze(t, v, contractsim.FinancialQuery(), "one")
+		ex := export(t, v, snap.SnapshotID, "two")
+		queued, e := v.s.SubmitSnapshot(ctx, v.p, contractsim.ShipmentQuery(), "three")
+		if e != nil {
+			t.Fatal(e)
+		}
+		absent := strings.Repeat("0", 32)
+		jobs, e := v.repo.JobsByID(ctx, v.p.Identity, []string{queued.ID, absent, snap.ID, ex.ID, snap.ID})
+		if e != nil || len(jobs) != 3 {
+			t.Fatal(len(jobs), e)
+		}
+		for _, j := range jobs {
+			one, e := v.repo.Job(ctx, v.p.Identity, j.ID)
+			if e != nil || r.Digest(one) != r.Digest(j) || !slices.Contains([]string{snap.ID, ex.ID, queued.ID}, j.ID) {
+				t.Fatalf("job %s is not the one Job reads: %v", j.ID, e)
+			}
+		}
+		for _, change := range []func(*r.Identity){func(i *r.Identity) { i.Subject = "stranger" }, func(i *r.Identity) { i.Issuer = "elsewhere" }, func(i *r.Identity) { i.Tenant = "tenant_other" }} {
+			i := v.p.Identity
+			change(&i)
+			if jobs, e := v.repo.JobsByID(ctx, i, []string{snap.ID, ex.ID}); e != nil || len(jobs) != 0 {
+				t.Fatalf("%+v reads %d of another's jobs: %v", i, len(jobs), e)
+			}
+		}
+		many := make([]string, r.MaxJobListing+1)
+		for n := range many {
+			many[n] = r.NewID()
+		}
+		for name, ids := range map[string][]string{"none": nil, "too many": many, "not an id": {snap.ID, "x"}} {
+			if _, e := v.repo.JobsByID(ctx, v.p.Identity, ids); !errors.Is(e, r.ErrInvalid) {
+				t.Fatalf("%s: %v", name, e)
+			}
+		}
+		if _, e := v.repo.JobsByID(ctx, r.Identity{}, []string{snap.ID}); !errors.Is(e, r.ErrInvalid) {
+			t.Fatalf("no identity: %v", e)
+		}
+		if jobs, e := v.repo.JobsByID(ctx, v.p.Identity, many[:r.MaxJobListing]); e != nil || len(jobs) != 0 {
+			t.Fatal(len(jobs), e)
+		}
+	})
 	t.Run("a_group_issue_job_and_its_record_round_trip", func(t *testing.T) {
 		v := envVia(t, through, factory(t))
 		snap := freeze(t, v, contractsim.FinancialQuery(), "snap")

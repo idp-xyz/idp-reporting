@@ -271,6 +271,7 @@ func admit(ctx context.Context, q querier, j r.Job) (r.Job, error) {
 const (
 	jobByID       = "SELECT " + jobFields + " FROM reporting_s01.jobs WHERE id=$1"
 	jobIdentity   = " AND tenant=$2 AND issuer=$3 AND subject=$4"
+	jobsByID      = "SELECT " + jobFields + " FROM reporting_s01.jobs WHERE id=ANY($1)"
 	assetByID     = "SELECT data::text,data_sha256,id,kind,tenant,integration,issuer,subject,expires_at FROM reporting_s01.assets WHERE id=$1"
 	assetIdentity = " AND tenant=$2 AND issuer=$3 AND subject=$4 AND kind=$5"
 )
@@ -287,6 +288,14 @@ func (s *Store) Job(ctx context.Context, i r.Identity, id string) (r.Job, error)
 		return err
 	})
 	return j, e
+}
+
+// JobsByID reads the identity's jobs among the ids in one statement, by the primary key (S25-C); see r.Repository.
+func (s *Store) JobsByID(ctx context.Context, i r.Identity, ids []string) ([]r.Job, error) {
+	if !i.Valid() || !r.ValidJobIDs(ids) {
+		return nil, r.ErrInvalid
+	}
+	return s.jobs(ctx, i, jobsByID+jobIdentity, ids, i.Tenant, i.Issuer, i.Subject)
 }
 
 // Cancel cancels a queued job, and a running one of any kind but issue: the source product may
@@ -605,9 +614,14 @@ func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string
 	if limit < 1 || limit > most || !i.Valid() || len(integrations) == 0 {
 		return nil, r.ErrInvalid
 	}
+	return s.jobs(ctx, i, sql, append([]any{i.Tenant, i.Issuer, i.Subject, integrations, limit}, extra...)...)
+}
+
+// jobs runs a statement that answers job rows as the identity: every row must read as a job, or none is answered.
+func (s *Store) jobs(ctx context.Context, i r.Identity, sql string, args ...any) ([]r.Job, error) {
 	out := []r.Job{}
 	e := asIdentity(ctx, s.pool, i, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, sql, append([]any{i.Tenant, i.Issuer, i.Subject, integrations, limit}, extra...)...)
+		rows, e := tx.Query(ctx, sql, args...)
 		if e != nil {
 			return e
 		}

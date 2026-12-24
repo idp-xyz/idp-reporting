@@ -354,6 +354,28 @@ func TestAScheduledRunsResultsAreKeptWhenTheSourceVouchesForTheScope(t *testing.
 		if run.State != r.RunSucceeded || run.SnapshotID == "" || run.ArtifactID == "" {
 			t.Fatalf("vouch %v: %+v", vouch, run)
 		}
+		// S25-C: the run says until when its results are served, as its jobs do, and that both end together.
+		freeze, e := w.store.Job(ctx, w.p.Identity, run.SnapshotJob)
+		if e != nil {
+			t.Fatal(e)
+		}
+		export, e := w.store.Job(ctx, w.p.Identity, run.ExportJob)
+		if e != nil {
+			t.Fatal(e)
+		}
+		end := freeze.Prepared.ExpiresAt
+		if vouch {
+			end = end.Add(r.DefaultResultsRetention)
+		}
+		if !freeze.ResultEnd().Equal(end) || !export.ResultEnd().Equal(end) || run.Expired || run.ResultExpiresAt != end.UTC().Format(time.RFC3339) {
+			t.Fatalf("vouch %v: the run says %q (expired %v), its jobs end at %s and %s", vouch, run.ResultExpiresAt, run.Expired, freeze.ResultEnd(), export.ResultEnd())
+		}
+		says := func(expired bool) {
+			t.Helper()
+			if got := w.runs(t, v.ID)[0]; got.Expired != expired || (got.ResultExpiresAt == "") != expired || got.State != r.RunSucceeded || got.ArtifactID != run.ArtifactID {
+				t.Fatalf("vouch %v: %+v", vouch, got)
+			}
+		}
 		read := func() (rows, file error) {
 			_, rows = w.svc.Rows(ctx, w.p, run.SnapshotID, 10, "")
 			_, file = w.svc.Download(ctx, w.p, run.ArtifactID)
@@ -366,6 +388,7 @@ func TestAScheduledRunsResultsAreKeptWhenTheSourceVouchesForTheScope(t *testing.
 			if !errors.Is(rows, r.ErrIntegrity) || !errors.Is(file, r.ErrIntegrity) {
 				t.Fatalf("without a scope the run's results end with the read: %v, %v", rows, file)
 			}
+			says(true)
 			continue
 		}
 		if rows != nil || file != nil {
@@ -374,6 +397,7 @@ func TestAScheduledRunsResultsAreKeptWhenTheSourceVouchesForTheScope(t *testing.
 		// The source still decides: a revocation reaches what is kept.
 		owner := contractsim.DemoOwner(w.p, contractsim.FinanceIntegration)
 		w.source.Revoke(owner)
+		says(false) // a time is not an authorization: the run says until when, the source says whether
 		if rows, file = read(); !errors.Is(rows, r.ErrDenied) || !errors.Is(file, r.ErrDenied) {
 			t.Fatalf("a revocation does not reach the kept results: %v, %v", rows, file)
 		}
@@ -383,6 +407,13 @@ func TestAScheduledRunsResultsAreKeptWhenTheSourceVouchesForTheScope(t *testing.
 		if rows, file = read(); !errors.Is(rows, r.ErrIntegrity) || !errors.Is(file, r.ErrIntegrity) {
 			t.Fatalf("eight days later the results are still served: %v, %v", rows, file)
 		}
+		says(true)
+		// Retention reduces the jobs: the run is still listed, and still says that its results are over.
+		w.clock.Advance(48 * time.Hour)
+		if res, e := w.svc.Sweep(ctx, r.SweepOptions{Grace: 24 * time.Hour}); e != nil || res.Jobs != 2 {
+			t.Fatalf("%+v %v", res, e)
+		}
+		says(true)
 	}
 }
 

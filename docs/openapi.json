@@ -5138,6 +5138,11 @@
             "type": "boolean",
             "description": "Present (true) for a succeeded job whose results are no longer served (S04-B)."
           },
+          "result_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Until when the job's snapshot or file is served (S25-C, ADR 0026): UTC, whole seconds, rounded down. Present for a succeeded job that is not `expired` and whose issued document is not cancelled; never with `expired`. A time, not an authorization: every read of the result asks the source product."
+          },
           "layout": {
             "$ref": "#/components/schemas/LayoutRef",
             "description": "Present for an export job that carries a layout (S23-A, ADR 0024): the layout version the file is rendered through. Absent for an export of the whole snapshot and for every other kind."
@@ -5232,6 +5237,11 @@
           },
           "expired": {
             "type": "boolean"
+          },
+          "result_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Until when the document's file is served, as in `JobView` (S25-C); absent once the file is over or the document is cancelled."
           }
         },
         "required": [
@@ -6923,6 +6933,15 @@
           "finished_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "Present (true) for a succeeded run whose results are no longer served (S25-C)."
+          },
+          "result_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Until when the run's snapshot and file are served, as in `JobView` (S25-C): present for a succeeded run that is not `expired`."
           }
         }
       },
@@ -7017,12 +7036,17 @@
           "adapter": {
             "type": "string",
             "description": "The adapter's registered name; its options are never shown."
+          },
+          "kept_results": {
+            "type": "boolean",
+            "description": "Whether the connection declares kept results (S25-C, ADR 0026): what is made from a read the source vouches for outlives that read."
           }
         },
         "required": [
           "integration_id",
           "source_tenant",
-          "adapter"
+          "adapter",
+          "kept_results"
         ],
         "additionalProperties": false
       },

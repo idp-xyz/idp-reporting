@@ -92,7 +92,7 @@ func TestHTTPJobsListingPerIdentity(t *testing.T) {
 		ids = append(ids, j["job_id"].(string))
 		for k := range j {
 			switch k {
-			case "job_id", "kind", "state", "snapshot_id", "format", "artifact_id", "error_code", "issue", "expired":
+			case "job_id", "kind", "state", "snapshot_id", "format", "artifact_id", "error_code", "issue", "expired", "result_expires_at":
 			default:
 				t.Errorf("a listed job carries %q: %v", k, j)
 			}

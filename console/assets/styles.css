@@ -1216,6 +1216,13 @@ html[lang="en"] #page-documents .toolrail button small {
 .badge.expired {
   margin-left: 5px;
 }
+/* S25-C: until when a result is served, under the buttons that open it. */
+.served-until {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
 
 /* ---- cards, notes, empty states, lists (the prototype's dc-* and catalog-* components) ---- */
 .panel {
