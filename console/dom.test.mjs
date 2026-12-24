@@ -1118,6 +1118,7 @@ test('an old task cancellation error cannot replace a changed-query result', asy
       job.state = 'running';
       delete job.snapshot_id;
       delete job.artifact_id;
+      delete job.result_expires_at;
       return new Response(JSON.stringify(job), {headers: {'Content-Type': 'application/json'}});
     }
     if (phase === 'cancel' && path.endsWith('/cancel')) {
@@ -10176,17 +10177,27 @@ test("S03-M M5: the console's validator refuses a 2.1 template that a 2.0 one ne
 // a result; the job, its ids and, for an issue, its record stay. The server says so with `expired: true` on a job that succeeded.
 test('an expired job shows 已过期并清除 where it showed a result or a download, and only a succeeded job can say so', async () => {
   let mode = '';
+  // S25-C: what the console does not believe of a result's time: not a UTC time to the second, not a real one, or on what is over or not made.
+  const untils = {
+    'a date': {result_expires_at: '2026-11-20'},
+    'an offset': {result_expires_at: '2026-11-20T08:00:00+08:00'},
+    'no such day': {result_expires_at: '2026-02-30T08:00:00Z'},
+    'a number': {result_expires_at: 1763625600},
+    'a time on what is over': {result_expires_at: '2026-11-20T08:00:00Z', expired: true},
+    'a time on what is not made': {result_expires_at: '2026-11-20T08:00:00Z', state: 'running'},
+  };
   const a = app(async (path, options) => {
     if (mode && /\/jobs\/[a-f0-9]{32}$/.test(path)) {
+      if (mode === 'refused') return problem(403, 'AUTH_SCOPE_DENIED');
       const value = await (await fetch(url + path, options)).json();
       return json(
         mode === 'expired'
-          ? {...value, expired: true}
+          ? {...value, expired: true, result_expires_at: undefined}
           : mode === 'false'
             ? {...value, expired: false}
             : mode === 'text'
               ? {...value, expired: 'yes'}
-              : value
+              : {...value, ...untils[mode]}
       );
     }
   });
@@ -10205,14 +10216,37 @@ test('an expired job shows 已过期并清除 where it showed a result or a down
     }
     assert.ok(rows().some(row => buttons(row).includes('查看结果')));
     assert.ok(rows().some(row => buttons(row).includes('下载')));
+    // S25-C: the server's own time, under the buttons: a file is downloaded until it, a snapshot looked at.
+    const jobs = await (
+      await fetch(url + '/api/reporting/v1/jobs?limit=100', {headers: {Authorization: 'Bearer ' + token}})
+    ).json();
+    for (const row of rows()) {
+      const job = jobs.find(j => j.job_id === row.cells[1].textContent);
+      assert.match(job.result_expires_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      assert.equal(
+        row.querySelector('.served-until').textContent,
+        (job.kind === 'export' ? '可下载至 ' : '可查看至 ') +
+          new Date(job.result_expires_at).toLocaleString('zh-CN', {hour12: false})
+      );
+    }
     // A flag that is not `true`, or a text, is not a view the console believes: the notice says so and the rows are as they were.
-    for (const m of ['false', 'text']) {
+    for (const m of ['false', 'text', ...Object.keys(untils)]) {
       mode = m;
-      for (const row of rows()) row.querySelector('button').click();
-      await until(() => /无法验证的响应/.test(a.$('notice').textContent), 'the flag ' + m + ' is refused');
+      // One refresh at a time, each with its own notice: what is refused is this answer, not the one before it.
+      for (let n = 0; n < rows().length; n++) {
+        a.$('notice').textContent = '';
+        rows()[n].querySelector('button').click();
+        await until(() => /无法验证的响应/.test(a.$('notice').textContent), 'the flag ' + m + ' is refused');
+      }
       for (const row of rows()) assert.equal(row.querySelector('.expired'), null);
       assert.ok(rows().some(row => buttons(row).includes('下载')));
     }
+    // The source refuses the person: nothing is offered of the result, and no time of it stays on show.
+    mode = 'refused';
+    rows()[0].querySelector('button').click();
+    await until(() => !buttons(rows()[0]).some(b => b === '查看结果' || b === '下载'), 'refused');
+    assert.equal(rows()[0].querySelector('.served-until'), null);
+    assert.ok(rows()[1].querySelector('.served-until'));
     // After: the label replaces the result and the download; the refresh stays, and so do the state and the ids.
     mode = 'expired';
     for (const row of rows()) row.querySelector('button').click();
@@ -10222,6 +10256,7 @@ test('an expired job shows 已过期并清除 where it showed a result or a down
     );
     for (const row of rows()) {
       assert.equal(row.querySelector('.expired').textContent, '已过期并清除');
+      assert.equal(row.querySelector('.served-until'), null);
       assert.deepEqual(buttons(row), ['刷新']);
       assert.equal(row.cells[2].textContent, '已完成');
       assert.match(row.cells[1].textContent, /^[a-f0-9]{32}$/);
@@ -10286,7 +10321,7 @@ test('the issue list shows 已过期并清除 for an issue whose file expired, k
       stamp: 'ISSUED No. AR-000004 - ' + issued + ' - ' + '1'.repeat(32),
       expired: true,
     });
-    assert.match(await refresh([rec(), second]), /共 2 条/);
+    assert.match(await refresh([rec({result_expires_at: '2036-10-26T06:12:03Z'}), second]), /共 2 条/);
     const rows = [...a.$('doc-issues-body').rows];
     assert.equal(rows.length, 2);
     assert.deepEqual(
@@ -10294,6 +10329,11 @@ test('the issue list shows 已过期并清除 for an issue whose file expired, k
       ['下载']
     );
     assert.equal(rows[0].querySelector('.expired'), null);
+    assert.equal(
+      rows[0].querySelector('.served-until').textContent,
+      '可下载至 ' + new Date('2036-10-26T06:12:03Z').toLocaleString('zh-CN', {hour12: false})
+    );
+    assert.equal(rows[1].querySelector('.served-until'), null);
     assert.deepEqual(
       [...rows[1].querySelectorAll('button')].map(b => b.textContent),
       []
@@ -10311,6 +10351,9 @@ test('the issue list shows 已过期并清除 for an issue whose file expired, k
       ['expired on a queued record', open({expired: true})],
       ['expired on a failed record', open({state: 'failed', error_code: 'INTEGRITY_FAILURE', expired: true})],
       ['expired on a running record', open({state: 'running', expired: true})],
+      ['a time that is not one', rec({result_expires_at: 'tomorrow'})],
+      ['a time on a file that is over', rec({result_expires_at: '2036-10-26T06:12:03Z', expired: true})],
+      ['a time on a queued record', open({result_expires_at: '2036-10-26T06:12:03Z'})],
     ]) {
       assert.match(await refresh([record]), /无法验证出具记录。|不应带有/, label);
       assert.equal(a.$('doc-issues-wrap').hidden, true, label);
@@ -15559,6 +15602,44 @@ test('S18-A: 设为定时 makes a schedule of the current query; the page lists 
       '被拒绝 AUTH_SCOPE_DENIED',
       '推送失败',
     ]);
+    // S25-C: a run that succeeded says until when what it left is served; once that is over it says so and offers nothing.
+    const ran = {
+      schedule_id: 'd'.repeat(32),
+      state: 'succeeded',
+      as_of: '2026-11-08',
+      delivery: 'none',
+      snapshot_id: 'e'.repeat(32),
+    };
+    const at = '2026-11-16T00:10:00Z';
+    runs.splice(
+      0,
+      1,
+      {...ran, run_id: '1'.repeat(32), artifact_id: 'f'.repeat(32), export_format: 'xlsx', result_expires_at: at},
+      {...ran, run_id: '2'.repeat(32), result_expires_at: at},
+      {...ran, run_id: '3'.repeat(32), artifact_id: 'f'.repeat(32), export_format: 'xlsx', expired: true}
+    );
+    press('运行记录');
+    await until(() => a.$('schedule-runs-body').rows.length === 3, 'three runs');
+    const local = new Date(at).toLocaleString('zh-CN', {hour12: false});
+    assert.deepEqual(
+      [...a.$('schedule-runs-body').rows].map(r => [
+        [...r.querySelectorAll('button')].map(b => b.textContent).join(),
+        r.querySelector('.served-until')?.textContent,
+        r.querySelector('.expired')?.textContent,
+      ]),
+      [
+        ['查看结果,下载', '可下载至 ' + local, undefined],
+        ['查看结果', '可查看至 ' + local, undefined],
+        ['', undefined, '已过期并清除'],
+      ]
+    );
+    for (const wrong of [{result_expires_at: 'soon'}, {expired: 'yes'}, {expired: true}, {state: 'failed'}]) {
+      runs.splice(0, runs.length, {...ran, run_id: '4'.repeat(32), result_expires_at: at, ...wrong});
+      a.$('notice').textContent = '';
+      press('运行记录');
+      await until(() => /无法验证/.test(a.$('notice').textContent), 'refused: ' + JSON.stringify(wrong));
+      assert.equal(a.$('schedule-runs-body').rows.length, 3, 'the runs on show stay');
+    }
     a.w.confirm = () => true;
     press('删除');
     await until(() => a.$('schedules-body').rows.length === 0 && !a.$('schedules-empty').hidden, 'deleted');
@@ -15603,8 +15684,13 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
     version: 'v1.2.3',
     started_at: '2026-11-09T08:00:00Z',
     connections: [
-      {integration_id: 'brant-contract-demo', source_tenant: 'tenant_a', adapter: 'contract-simulator'},
-      {integration_id: 'other-product', source_tenant: 'tenant_b', adapter: 'erp'},
+      {
+        integration_id: 'brant-contract-demo',
+        source_tenant: 'tenant_a',
+        adapter: 'contract-simulator',
+        kept_results: false,
+      },
+      {integration_id: 'other-product', source_tenant: 'tenant_b', adapter: 'erp', kept_results: true},
     ],
     connections_sha256: 'a'.repeat(64),
     bindings: [
@@ -15638,12 +15724,13 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
     const cells = (id, n) => [...admin.$(id).rows[n].cells].map(c => c.textContent);
     assert.deepEqual(cells('admin-bindings', 0), ['user_a', 'console', 'brant-contract-demo', '查看、审计管理']);
     assert.equal(cells('admin-bindings', 1)[3], '默认（查看、设计、发布、出具）');
-    assert.equal(cells('admin-connections', 1)[3], '未检查（不在您的绑定中）');
+    assert.deepEqual(cells('admin-connections', 1).slice(3), ['读取过期后仍保留', '未检查（不在您的绑定中）']);
+    assert.equal(cells('admin-connections', 0)[3], '随读取一起过期');
     assert.match(admin.$('admin-summary').textContent, /aaaaaaaaaaaa/);
     assert.match(admin.$('admin-delivery').textContent, /已配置 · 接收方 hooks\.example\.com/);
     assert.doesNotMatch(admin.$('page-admin').textContent, /secret/i);
     admin.click('admin-check');
-    await until(() => cells('admin-connections', 0)[3].startsWith('可用'), 'the own product checked');
+    await until(() => cells('admin-connections', 0)[4].startsWith('可用'), 'the own product checked');
     assert.equal(admin.errors.length, 0, admin.errors.join('|'));
   } finally {
     admin.close();

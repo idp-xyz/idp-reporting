@@ -154,9 +154,12 @@ func issueAndCancel(t *testing.T, direct bool) {
 	if c == nil || c.Ref != rec.CancellationRef || c.CancelledAt != rec.CancelledAt.UTC().Format(time.RFC3339) || c.Reason != reason {
 		t.Fatalf("the view's cancellation %+v, the product's %+v", c, rec)
 	}
-	// The record keeps every field it had.
+	// The record keeps every field it had; the time its file was served until goes with the file (S25-C).
+	if before.ResultExpiresAt == "" || view.ResultExpiresAt != "" {
+		t.Fatalf("the file is served until %q before its cancellation and %q after it", before.ResultExpiresAt, view.ResultExpiresAt)
+	}
 	kept := view
-	kept.Cancellation = nil
+	kept.Cancellation, kept.ResultExpiresAt = nil, before.ResultExpiresAt
 	if !reflect.DeepEqual(kept, before) {
 		t.Fatalf("the cancellation changed the record:\n%+v\n%+v", kept, before)
 	}

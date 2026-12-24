@@ -244,6 +244,8 @@ window.reportingEnglish = {
   待刷新: 'Awaiting refresh',
   刷新: 'Refresh',
   已过期并清除: 'Expired and cleared',
+  '可下载至 {0}': 'Download until {0}',
+  '可查看至 {0}': 'View until {0}',
   查看结果: 'View result',
   任务查看: 'Task view',
   下载: 'Download',
@@ -1876,6 +1878,9 @@ window.reportingEnglish = {
   '本租户每个访问令牌主体与客户端可用的产品和角色；未写角色的绑定拥有默认角色（查看、设计、发布、出具）。':
     'The products and roles of each access-token subject and client in this tenant; a binding without roles has the default roles (view, design, publish, issue).',
   '本租户没有产品连接。': 'This tenant has no product connections.',
+  导出与定时结果: 'Exports and scheduled results',
+  读取过期后仍保留: 'Kept after the read expires',
+  随读取一起过期: 'Expire with the read',
   来源租户: 'Source tenant',
   检查连接: 'Check connections',
   正在冻结快照: 'Freezing snapshot',
@@ -1886,8 +1891,8 @@ window.reportingEnglish = {
   '每天 {0}': 'Daily at {0}',
   每月: 'Monthly',
   '每月 {0} 日 {1}': 'Monthly on day {0} at {1}',
-  '每次运行冻结的快照、导出的文件与推送结果，最新在前。':
-    "Each run's frozen snapshot, exported file and delivery result, newest first.",
+  '每次运行冻结的快照、导出的文件与推送结果，最新在前；结果保留到所示时间，每次打开或下载仍经来源产品授权。':
+    "Each run's frozen snapshot, exported file and delivery result, newest first; results are kept until the time shown, and the source product still authorizes every time one is opened or downloaded.",
   浏览器登录: 'Browser sign-in',
   生效中的配置: 'Configuration in force',
   租户: 'Tenant',
@@ -2132,8 +2137,8 @@ window.reportingEnglish = {
   按已保存的版本生成PDF: 'Generate PDF from the saved version',
   'PDF 预览每次从当前有权访问的冻结快照生成，并在返回前复核授权与摘要；下载由浏览器发起。需要服务端启用 PDF 渲染。按已保存的版本预览不代表该版本当前已发布，也不是正式出具。':
     'Each PDF preview is generated from a frozen snapshot you are currently authorised to access, with authorisation and digest rechecked before returning; the download is started by the browser. Requires PDF rendering to be enabled on the server. Previewing the saved version does not mean that version is currently published, nor is it an official issue.',
-  '正式出具只接受当前发布版本（编辑器打开的须是它，且未改动），按预览与导出中的行号对应的冻结快照行生成（2.0 分带模板按该行所在的分组生成一份文档，记录与任务显示分组字段与键值，不显示行号），不带 PREVIEW 标记而带编号印章 ISSUED No.、出具时间与记录 ID。编号和出具时间由来源产品分配，平台渲染后由来源产品确认文件；来源产品拒绝（无权限或未获批准）或确认失败时不会生成正式文件，平台自己不编号。任务由服务器后台执行并永久记录：排队中的出具任务可以取消，已开始执行的不能取消（它会完成，或失败并通知来源产品作废预留）。记录列出编号、来源产品的确认引用与确认时间、模板版本摘要、快照摘要与 PDF 摘要；PDF 随来源快照授权到期而不可下载，记录永久保留。':
-    "Official issue accepts only the currently published version (the editor must hold it, unchanged), and generates from the frozen snapshot row matching the row number in Preview and export (2.0 banded templates generate one document for the group containing that row, and records and tasks show the group fields and key values rather than the row number); it carries no PREVIEW mark but an ISSUED No. number stamp, the issue time and the record ID. The number and issue time are assigned by the source product, and after the platform renders the file the source product confirms it; if the source product refuses (no permission or not approved) or confirmation fails, no official file is generated, and the platform never assigns numbers itself. Tasks run in the server background and are recorded permanently: a queued issue task can be cancelled, but one that has started cannot (it will complete, or fail and notify the source product to void the reservation). Records list the number, the source product's confirmation reference and time, the template version digest, the snapshot digest and the PDF digest; the PDF can no longer be downloaded once the source snapshot's authorisation expires, but the record is kept permanently.",
+  '正式出具只接受当前发布版本（编辑器打开的须是它，且未改动），按预览与导出中的行号对应的冻结快照行生成（2.0 分带模板按该行所在的分组生成一份文档，记录与任务显示分组字段与键值，不显示行号），不带 PREVIEW 标记而带编号印章 ISSUED No.、出具时间与记录 ID。编号和出具时间由来源产品分配，平台渲染后由来源产品确认文件；来源产品拒绝（无权限或未获批准）或确认失败时不会生成正式文件，平台自己不编号。任务由服务器后台执行并永久记录：排队中的出具任务可以取消，已开始执行的不能取消（它会完成，或失败并通知来源产品作废预留）。记录列出编号、来源产品的确认引用与确认时间、模板版本摘要、快照摘要与 PDF 摘要；PDF 可下载到记录上所示的时间，单据作废后不再提供；记录永久保留。':
+    "Official issue accepts only the currently published version (the editor must hold it, unchanged), and generates from the frozen snapshot row matching the row number in Preview and export (2.0 banded templates generate one document for the group containing that row, and records and tasks show the group fields and key values rather than the row number); it carries no PREVIEW mark but an ISSUED No. number stamp, the issue time and the record ID. The number and issue time are assigned by the source product, and after the platform renders the file the source product confirms it; if the source product refuses (no permission or not approved) or confirmation fails, no official file is generated, and the platform never assigns numbers itself. Tasks run in the server background and are recorded permanently: a queued issue task can be cancelled, but one that has started cannot (it will complete, or fail and notify the source product to void the reservation). Records list the number, the source product's confirmation reference and time, the template version digest, the snapshot digest and the PDF digest; the PDF can be downloaded until the time shown on the record and is no longer served once the document is cancelled; the record is kept permanently.",
   复制为新模板: 'Copy as new template',
   '让一个保存过的版本成为当前发布版本；之后的编辑不改变它':
     'Makes a saved version the current publication; later edits do not change it',

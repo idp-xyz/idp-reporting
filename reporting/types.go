@@ -457,6 +457,11 @@ type JobView struct {
 	// snapshot or artifact is not downloadable and, once the retention grace has passed, is deleted (S04-B). State stays
 	// the job's own state, the audit of what happened; the ids stay as the job recorded them.
 	Expired bool `json:"expired,omitempty"`
+	// ResultExpiresAt is until when the result is served (S25-C, ADR 0026 decision 8): the expiry the job froze for it, UTC, whole
+	// seconds, rounded down, so that it never promises a second the result is not there. Present exactly for a job that succeeded, is not
+	// Expired and is not an issue whose document was cancelled (its file is refused from then on). It is a time, not an authorization:
+	// every read of the result asks the source, and a refusal there comes before this time.
+	ResultExpiresAt string `json:"result_expires_at,omitempty"`
 	// Layout names the layout version an export job carries (S23-A, ADR 0024); absent for an export of the whole snapshot and for every
 	// other kind.
 	Layout *LayoutRef `json:"layout,omitempty"`
@@ -525,6 +530,9 @@ type IssueView struct {
 	// retention grace has passed the PDF is deleted (S04-B). The record itself, with the product's number and references,
 	// the file's digest and page count, is permanent and unchanged.
 	Expired bool `json:"expired,omitempty"`
+	// ResultExpiresAt is until when the document's file is served, as a job's view says it (JobView.ResultExpiresAt): absent once the file is
+	// over or the document cancelled.
+	ResultExpiresAt string `json:"result_expires_at,omitempty"`
 }
 type Claim struct{ Job Job }
 type Publication struct {
@@ -575,6 +583,8 @@ type IssueResult struct {
 // returned unchanged, because the product may already hold a reservation for it. Issues lists
 // an identity's issue jobs under the given integrations, newest first, at most limit of them;
 // Jobs lists its jobs the same way (S07-C), narrowed and paged by a JobListing (S07-E).
+// JobsByID reads the identity's jobs among at most MaxJobListing ids in one read, in no order (S25-C: the runs of a schedule name
+// theirs): an id that names no job of the identity is left out, more ids or an id that is not one are ErrInvalid.
 //
 // Fail and ResolveFailure are fenced by the claim. Fail fails a job that is running, at the
 // claim's generation, with a lease that has not run out by the store's clock; anything else is
@@ -624,6 +634,7 @@ type Repository interface {
 	RecordCancellation(context.Context, Identity, IssueCancellationRecord) (IssueCancellationRecord, error)
 	Issues(context.Context, Identity, []string, int) ([]Job, error)
 	Jobs(context.Context, Identity, JobListing) ([]Job, error)
+	JobsByID(context.Context, Identity, []string) ([]Job, error)
 	Sweep(context.Context, SweepOptions) (SweepResult, error)
 }
 
@@ -674,6 +685,11 @@ const MaxArtifactBytes = 8 << 20
 const MaxIssuePages = 100
 const MaxIssueListing = 100
 const MaxJobListing = 100
+
+// ValidJobIDs says whether ids is what Repository.JobsByID reads: 1 to MaxJobListing job ids.
+func ValidJobIDs(ids []string) bool {
+	return len(ids) > 0 && len(ids) <= MaxJobListing && !slices.ContainsFunc(ids, func(id string) bool { return !validID(id) })
+}
 
 // JobListing is one page of an identity's jobs (S07-E): under Integrations, newest first, at most Limit (1..MaxJobListing) of them;
 // of one Kind and one State when they are set; strictly older than the identity's job Before when it is set (the last job of the

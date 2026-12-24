@@ -553,7 +553,18 @@ func view(j Job) JobView {
 		// Which layout version an export prints (S23-A): the identity, never the presentation itself.
 		v.Layout = &LayoutRef{ID: j.Presentation.LayoutID, Version: j.Presentation.LayoutVersion}
 	}
+	v.ResultExpiresAt = servedUntil(j)
 	return v
+}
+
+// servedUntil is until when the result of a job that succeeded is served, as a view says it (JobView.ResultExpiresAt): "" for a job that
+// made nothing and for one whose frozen read retention cleared. The callers that know more take it back: a result that is over
+// (expiredView, issueRecord) and a cancelled document's file are not served at all.
+func servedUntil(j Job) string {
+	if j.State != "succeeded" || j.Reduced {
+		return ""
+	}
+	return stamp(j.ResultEnd())
 }
 
 // issueSummary is what an issue job says about itself: its template and the row it freezes, or, for a schema 2.0
@@ -591,7 +602,7 @@ func (s *Service) expiredView(ctx context.Context, p Principal, j Job) (JobView,
 	if j.State != "succeeded" {
 		return out, nil
 	}
-	out.Expired = true
+	out.Expired, out.ResultExpiresAt = true, ""
 	if j.Kind == "issue" {
 		rec, e := s.issueView(ctx, p, j)
 		if e != nil {
@@ -618,6 +629,9 @@ func (s *Service) jobView(ctx context.Context, p Principal, j Job) (JobView, Iss
 		return JobView{}, IssueView{}, e
 	}
 	v.Issue.Number, v.Issue.Cancellation = rec.Number, rec.Cancellation
+	if rec.Cancellation != nil {
+		v.ResultExpiresAt = ""
+	}
 	return v, rec, nil
 }
 
@@ -849,7 +863,9 @@ func (s *Service) issueRecord(ctx context.Context, p Principal, j Job) (IssueVie
 	v.Number = rec.Number
 	v.ArtifactID, v.SnapshotSHA256, v.SHA256, v.Pages, v.Stamp, v.IssuedAt = rec.ArtifactID, rec.SnapshotSHA256, rec.SHA256, rec.Pages, rec.Stamp, rec.IssuedAt.UTC().Format(time.RFC3339)
 	v.ReservationRef, v.ConfirmationRef, v.ConfirmedAt = rec.ReservationRef, rec.ConfirmationRef, rec.ConfirmedAt.UTC().Format(time.RFC3339)
-	v.Expired = s.expired(j)
+	if v.Expired = s.expired(j); !v.Expired && rec.Cancellation == nil {
+		v.ResultExpiresAt = servedUntil(j)
+	}
 	if c := rec.Cancellation; c != nil {
 		if ValidateCancellation(rec, *c) != nil {
 			return IssueView{}, Issue{}, fmt.Errorf("the cancellation read with an issue record is not that record's: %w", ErrIntegrity)
@@ -1275,6 +1291,10 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 		if !sameBasis(j, snap) {
 			return ErrIntegrity
 		}
+		// A file that says until when it is served says its own time, not its snapshot's (S25-C): the workbook's Metadata sheet prints the
+		// expiry of the snapshot it is given. For a file that ends with its snapshot the two are one value, and the bytes what they were.
+		shown := snap
+		shown.ExpiresAt = fileEnd(j, snap)
 		var b []byte
 		if j.Presentation != nil {
 			// The frozen presentation (S23-A): the writer renders through it or the job is refused; without one the writer is called
@@ -1283,9 +1303,9 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 			if !ok {
 				return ErrUnsupported
 			}
-			b, e = pw.WritePresented(ctx, snap, *j.Presentation)
+			b, e = pw.WritePresented(ctx, shown, *j.Presentation)
 		} else {
-			b, e = w.Write(ctx, snap)
+			b, e = w.Write(ctx, shown)
 		}
 		if e != nil {
 			return e
