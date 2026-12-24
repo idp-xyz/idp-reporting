@@ -4,6 +4,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 
 ## 现状（2026-11-06）
 
+- 2026-12-23（ADR 0030）：平台给谁用、先做什么、不做什么，见 docs/PRODUCT.md；做到哪了，见 docs/ROADMAP.md。下面几条是 2026-11-06 的状态，此后的进度以路线图为准。
 - 最近一轮是 ADR 0011：三个设计器统一版本与发布（S07-G），报表工作台成为首页、数据中心并入数据抽屉（S07-H）。数据库迁移到 010。历次切片见 docs/HISTORY.md。
 - 数据只来自合同模拟器 `adapters/contractsim`：应收账龄与运单两套合成数据，数据与授权规则写死在代码里（docs/TEST_SCENARIOS.md）。仓库里没有任何真实来源产品的适配器。
 - 生产服务端 `reporting-server` 已有配置、密钥、健康与就绪、日志、重载、优雅停机与可选的 `/metrics`，但这不是上线准入：`GET /capabilities` 的 `production_approved` 恒为 false。真实发行方（IdP）、真实适配器、数据对账与准入决定仍未完成，见 docs/DEPLOYMENT.md 上线清单第 16–19 项。
@@ -81,8 +82,10 @@ npm run format:check                                           # Prettier（ADR 
 
 | 想知道 | 看 |
 |---|---|
+| 产品定义：给谁用、场景的优先级、不做什么 | docs/PRODUCT.md |
+| 路线图与进度 | docs/ROADMAP.md |
 | 架构基线与接口合同 | docs/s00/ARCHITECTURE.md、docs/s00/INTERFACES.md |
-| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0028_CATALOGUE_SEMANTICS.md（0013、0021 为提案；0012 仅决定 6 已接受） |
+| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0032_DIRECT_SOURCES.md（0013、0021、0031、0032 为提案；0012 仅决定 6 已接受；0029 是提案，在 PR #118） |
 | API | docs/API.md |
 | 控制台与设计器 | docs/CONSOLE.md、docs/STUDIO.md，用户手册 docs/manual/ |
 | 嵌入 | docs/EMBEDDING.md |
