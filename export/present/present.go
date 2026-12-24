@@ -77,7 +77,7 @@ func (c Column) Header() string {
 func (c Column) Numeric() bool { return r.NumericColumnType(c.Source.Type) }
 
 // Row is one printed row: a row of the snapshot (Index is its index there) or the subtotal row of a group (Subtotal, Index -1, Group the
-// exact key the group shares).
+// exact key the group shares, "" for the group of the rows without a value).
 type Row struct {
 	Index    int
 	Subtotal bool
@@ -85,8 +85,8 @@ type Row struct {
 	Cells    []Cell
 }
 
-// Cell is one printed cell: the exact string it stands for (the frozen value, or the exact sum of a subtotal; "" where the row has none,
-// as in the label cell of a subtotal row), the text as printed, and the mark the rules gave it ("" for none).
+// Cell is one printed cell: the exact string it stands for (the frozen value, or the exact sum of a subtotal; "" where there is none,
+// as in the label cell of a subtotal row, for an absent value and for the subtotal of values that are all absent), the text as printed, and the mark the rules gave it ("" for none).
 type Cell struct {
 	Exact string
 	Text  string
@@ -152,19 +152,19 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 			}
 		}
 	}
-	// The rows, each group's subtotal row after its last row. The groups are the exact frozen strings of the subtotal column, ordered by
-	// their first row (ADR 0004 decision 2); the rows keep the snapshot's order inside them. Without subtotals every row is one group of
+	// The rows, each group's subtotal row after its last row. The groups are the exact frozen cells of the subtotal column, ordered by
+	// their first row (ADR 0004 decision 2): the rows without a value are one group, another than the rows of the empty text; the rows keep the snapshot's order inside them. Without subtotals every row is one group of
 	// its own and no subtotal row is added.
 	by := -1
 	if p.SubtotalBy != "" {
 		by = index[p.SubtotalBy]
 	}
 	type group struct {
-		key  string
+		key  r.Cell
 		rows []int
 	}
 	var groups []*group
-	position := map[string]*group{}
+	position := map[r.Cell]*group{}
 	for i, row := range rows {
 		if len(row) != len(cols) {
 			return nil, r.ErrIntegrity
@@ -173,10 +173,8 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 			groups = append(groups, &group{rows: []int{i}})
 			continue
 		}
-		// The group's key is the frozen text of the subtotal column. A cell without a value there fails closed until a column can
-		// declare one (S26-B decides the group of the rows without a value).
-		key, e := row[by].Required()
-		if e != nil {
+		key := row[by]
+		if _, _, e := key.In(cols[by]); e != nil {
 			return nil, e
 		}
 		g, ok := position[key]
@@ -200,19 +198,21 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 		for _, i := range g.rows {
 			out := Row{Index: i, Cells: make([]Cell, len(t.Columns))}
 			for k, c := range t.Columns {
-				// A cell is printed, marked and summed by its text; one without a value fails closed (S26-B: what each does with it).
-				v, e := rows[i][c.Index].Required()
+				// An absent value prints nothing, may be marked as blank and is left out of the sum.
+				v, has, e := rows[i][c.Index].In(c.Source)
 				if e != nil {
 					return nil, e
 				}
-				cell, e := c.cell(v)
-				if e != nil {
+				var cell Cell
+				if has {
+					if cell, e = c.cell(v); e != nil {
+						return nil, e
+					}
+				}
+				if cell.Mark, e = c.mark(rows[i][c.Index], marks[k]); e != nil {
 					return nil, e
 				}
-				if cell.Mark, e = c.mark(v, marks[k]); e != nil {
-					return nil, e
-				}
-				if sums != nil && sums[k] != nil {
+				if has && sums != nil && sums[k] != nil {
 					if e := sums[k].Add(v); e != nil {
 						return nil, e
 					}
@@ -222,10 +222,12 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 			t.Rows = append(t.Rows, out)
 		}
 		if by >= 0 {
-			sub := Row{Index: -1, Subtotal: true, Group: g.key, Cells: make([]Cell, len(t.Columns))}
+			sub := Row{Index: -1, Subtotal: true, Group: g.key.Text(), Cells: make([]Cell, len(t.Columns))}
 			labelled := false
 			for k, c := range t.Columns {
 				switch {
+				case sums[k] != nil && sums[k].Empty():
+					// None of the group's values is there: the subtotal has none either, and it is never a zero (ADR 0028 decision 1).
 				case sums[k] != nil:
 					v := sums[k].String()
 					sub.Cells[k] = Cell{Exact: v, Text: Format(v, c.Format)}
@@ -248,15 +250,15 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 			}
 			continue
 		}
-		v, e := total.Required()
+		v, has, e := total.In(c.Source)
 		if e != nil {
 			return nil, e
 		}
-		cell, e := c.cell(v)
-		if e != nil {
-			return nil, e
+		if has {
+			if totals[k], e = c.cell(v); e != nil {
+				return nil, e
+			}
 		}
-		totals[k] = cell
 		some = true
 	}
 	if some {
@@ -281,10 +283,10 @@ func (c Column) cell(v string) (Cell, error) {
 	return Cell{Exact: v, Text: Format(v, c.Format)}, nil
 }
 
-// mark is the mark of the first rule in rules that holds for the value, or "".
-func (c Column) mark(v string, rules []r.Mark) (string, error) {
+// mark is the mark of the first rule in rules that holds for the cell, or "".
+func (c Column) mark(v r.Cell, rules []r.Mark) (string, error) {
 	for _, m := range rules {
-		holds, e := Holds(m, v, c.Numeric())
+		holds, e := Holds(m, v, c.Source)
 		if e != nil {
 			return "", e
 		}
@@ -295,12 +297,24 @@ func (c Column) mark(v string, rules []r.Mark) (string, error) {
 	return "", nil
 }
 
-// Holds says whether the mark's relation holds for a value: an exact decimal comparison on a numeric column, an exact string comparison
-// (eq, ne) or emptiness (blank) on any other. A numeric value that is not an exact number is reporting.ErrIntegrity.
-func Holds(m r.Mark, v string, numeric bool) (bool, error) {
-	if numeric {
+// Holds says whether the mark's relation holds for a cell of the column: an exact decimal comparison on a numeric column, an exact string
+// comparison (eq, ne) or emptiness (blank) on any other. On a nullable column of any type blank holds for an absent value too, and no
+// other relation does: ne compares with a value that is there (ADR 0028 decision 1). A numeric value that is not an exact number is
+// reporting.ErrIntegrity.
+func Holds(m r.Mark, cell r.Cell, c r.Column) (bool, error) {
+	v, has, e := cell.In(c)
+	if e != nil {
+		return false, e
+	}
+	if !has {
+		return m.When == r.WhenBlank, nil
+	}
+	if r.NumericColumnType(c.Type) {
 		if m.When == r.WhenBlank {
-			return false, fmt.Errorf("a numeric column has no blank: %w", r.ErrIntegrity)
+			if c.Nullable {
+				return false, nil
+			}
+			return false, fmt.Errorf("a numeric column that always has a value has no blank: %w", r.ErrIntegrity)
 		}
 		c, e := Compare(v, m.Value)
 		if e != nil {
@@ -415,6 +429,7 @@ func RoundTrips(v string, scale int) bool {
 type Sum struct {
 	scale int // the column's declared scale, if any
 	frac  int // the longest fraction seen; sum is scaled by 10^frac
+	some  bool
 	sum   big.Int
 }
 
@@ -432,15 +447,19 @@ func (c *Sum) Add(v string) error {
 		c.frac = len(f)
 	}
 	c.sum.Add(&c.sum, scaled(v, c.frac))
+	c.some = true
 	return nil
 }
+
+// Empty says that nothing was added. The sum of a nullable column's values is then no value, and not the zero String writes.
+func (c *Sum) Empty() bool { return !c.some }
 
 // Frac is the number of fraction digits the sum is scaled by.
 func (c *Sum) Frac() int { return c.frac }
 
 // Copy is an independent sum with the same scale, fraction and value.
 func (c *Sum) Copy() *Sum {
-	out := &Sum{scale: c.scale, frac: c.frac}
+	out := &Sum{scale: c.scale, frac: c.frac, some: c.some}
 	out.sum.Set(&c.sum)
 	return out
 }

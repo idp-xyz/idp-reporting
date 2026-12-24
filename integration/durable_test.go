@@ -179,7 +179,7 @@ func TestDurablePostgresContract(t *testing.T) {
 			t.Fatal(e)
 		}
 		changed := contractsim.Financial().Fixture()
-		changed.Records = []contractsim.Record{{Company: "company_demo", Key: "r1", Values: []string{"changed", "current", "999.00"}}}
+		changed.Records = []contractsim.Record{{Company: "company_demo", Key: "r1", Values: r.Cells("changed", "current", "999.00")}}
 		if e = v.source.ReplaceFixture(ctx, q.Integration, "tenant_a", changed); e != nil {
 			t.Fatal(e)
 		}
@@ -668,7 +668,7 @@ func TestDurablePostgresContract(t *testing.T) {
 		wrapped := intercept{Adapter: v.source, afterRead: func() {
 			once.Do(func() {
 				changed := contractsim.Financial().Fixture()
-				changed.Records = []contractsim.Record{{Company: "company_demo", Key: "row_0000", Values: []string{"changed", "current", "999.00"}}}
+				changed.Records = []contractsim.Record{{Company: "company_demo", Key: "row_0000", Values: r.Cells("changed", "current", "999.00")}}
 				if e := v.source.ReplaceFixture(ctx, contractsim.FinanceIntegration, "tenant_a", changed); e != nil {
 					t.Fatal(e)
 				}

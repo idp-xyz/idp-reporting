@@ -18,7 +18,7 @@ func TestExportPreservesPreciseTextAndNoFormulas(t *testing.T) {
 	p := contractsim.DemoPrincipal()
 	a := contractsim.Financial()
 	a.Grant(contractsim.DemoOwner(p, contractsim.FinanceIntegration), contractsim.DefaultGrant())
-	a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: []string{"=HYPERLINK(\"https://example.invalid\")", "current", "9007199254740993.01"}}})
+	a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: r.Cells("=HYPERLINK(\"https://example.invalid\")", "current", "9007199254740993.01")}})
 	s, e := r.NewService(r.Config{Repository: memory.New(time.Now), Connections: []r.Connection{{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: a}}, CursorKey: []byte("01234567890123456789012345678901"), Writer: xlsx.Writer{}})
 	if e != nil {
 		t.Fatal(e)

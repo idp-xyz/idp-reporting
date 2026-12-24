@@ -273,7 +273,7 @@ func NewGroupRig(t *testing.T, newEnv NewEnv, extra ...string) *Rig {
 	for i, row := range GroupData {
 		key := fmt.Sprintf("g%d", i+1)
 		grant.Rows = append(grant.Rows, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: row})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(row...)})
 	}
 	g.Env.ReplaceRecords(records)
 	g.P.Grant = grant

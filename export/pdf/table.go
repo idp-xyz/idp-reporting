@@ -209,6 +209,9 @@ func newTableLayout(spec tableSpec, data *doctemplates.TableData, m *measurer) (
 	for i, row := range data.Rows {
 		texts := make([]string, len(row))
 		for j, v := range row {
+			if lay.columns[j].metric && v == "" && data.Columns[j].Nullable {
+				continue // an amount that is not there: an empty cell, and nothing added
+			}
 			if lay.columns[j].metric {
 				if !exactNumber.MatchString(v) {
 					return nil, nil, nil, r.ErrIntegrity
@@ -238,7 +241,16 @@ func newTableLayout(spec tableSpec, data *doctemplates.TableData, m *measurer) (
 		if s == nil {
 			continue
 		}
-		if total, ok := data.Totals[data.Columns[j].ID]; ok && !s.Equals(total) {
+		total, ok := data.Totals[data.Columns[j].ID]
+		if !ok {
+			continue
+		}
+		agrees := s.Equals(total)
+		if data.Columns[j].Nullable && s.Empty() {
+			// Nothing was added: the total has no value either. A read without rows may say zero, having nothing to add.
+			agrees = total == "" || agrees && len(data.Rows) == 0
+		}
+		if !agrees {
 			return nil, nil, nil, fmt.Errorf("pdf: the rows of %s do not add up to the snapshot's total: %w", data.Columns[j].ID, r.ErrIntegrity)
 		}
 	}
@@ -256,19 +268,30 @@ func newTableLayout(spec tableSpec, data *doctemplates.TableData, m *measurer) (
 			if s == nil {
 				continue
 			}
-			if err := s.Add(row[j]); err != nil {
-				return nil, nil, nil, err
+			if absent := row[j] == "" && data.Columns[j].Nullable; !absent {
+				if err := s.Add(row[j]); err != nil {
+					return nil, nil, nil, err
+				}
 			}
-			running[i][j] = groupDigits(s.String())
+			running[i][j] = shownSum(s, data.Columns[j])
 		}
 	}
 	zero := make([]string, len(lay.columns))
 	for j, s := range sums {
 		if s != nil {
-			zero[j] = groupDigits(s.Zero().String())
+			zero[j] = shownSum(s.Zero(), data.Columns[j])
 		}
 	}
 	return lay, running, zero, nil
+}
+
+// shownSum is a carried sum or a total as printed: grouped digits, and nothing while every value of a nullable column so far is absent
+// (ADR 0028 decision 1: such a sum has no value, and is not a zero).
+func shownSum(s *present.Sum, c r.Column) string {
+	if c.Nullable && s.Empty() {
+		return ""
+	}
+	return groupDigits(s.String())
 }
 
 // content is a column's content width: between its rules, less the insets.

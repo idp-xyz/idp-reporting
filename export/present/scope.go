@@ -22,7 +22,7 @@ type Scope struct {
 
 // ScopeFilter is one filter of the query: the field, the operator and the value exactly as the query has them (Value is the JSON array of
 // strings of an `in` or a `between`, as text), the values that Value carries (reporting.FilterValues, the one decoding of it: one for a
-// scalar operator, 1..32 for `in`, two for `between`) and the label of the snapshot's column the field names.
+// scalar operator, 1..32 for `in`, two for `between`, none for `null` and `not_null`) and the label of the snapshot's column the field names.
 type ScopeFilter struct {
 	Field    string
 	Operator string
@@ -58,7 +58,7 @@ func ScopeOf(s r.Snapshot) (Scope, error) {
 	var out Scope
 	for _, f := range q.Filters {
 		c, ok := columns[f.Field]
-		if !ok || c.Label == "" || !r.OperatorFits(f.Operator, c.Type) {
+		if !ok || c.Label == "" || !r.OperatorFits(f.Operator, c) {
 			return Scope{}, fmt.Errorf("a filter of the frozen query does not fit the frozen columns: %w", r.ErrIntegrity)
 		}
 		values, e := r.FilterValues(f)
@@ -91,8 +91,8 @@ func ScopeOf(s r.Snapshot) (Scope, error) {
 // (the sheet's keys and notes are English). Closed lists beside reporting.FilterOperators and reporting.SortDirections; `between` has a
 // sentence of its own. They are data to the writers: the PDF checks every character of them against its fonts like a value.
 var (
-	operatorChinese  = map[string]string{r.OpEq: "等于", r.OpNe: "不等于", r.OpLt: "小于", r.OpLe: "不大于", r.OpGt: "大于", r.OpGe: "不小于", r.OpIn: "属于", r.OpPrefix: "开头为", r.OpContains: "包含"}
-	operatorEnglish  = map[string]string{r.OpEq: "equals", r.OpNe: "does not equal", r.OpLt: "is less than", r.OpLe: "is less than or equal to", r.OpGt: "is greater than", r.OpGe: "is greater than or equal to", r.OpIn: "is one of", r.OpPrefix: "starts with", r.OpContains: "contains"}
+	operatorChinese  = map[string]string{r.OpEq: "等于", r.OpNe: "不等于", r.OpLt: "小于", r.OpLe: "不大于", r.OpGt: "大于", r.OpGe: "不小于", r.OpIn: "属于", r.OpPrefix: "开头为", r.OpContains: "包含", r.OpNull: "没有值", r.OpNotNull: "有值"}
+	operatorEnglish  = map[string]string{r.OpEq: "equals", r.OpNe: "does not equal", r.OpLt: "is less than", r.OpLe: "is less than or equal to", r.OpGt: "is greater than", r.OpGe: "is greater than or equal to", r.OpIn: "is one of", r.OpPrefix: "starts with", r.OpContains: "contains", r.OpNull: "has no value", r.OpNotNull: "has a value"}
 	directionChinese = map[string]string{"asc": "升序", "desc": "降序"}
 	directionEnglish = map[string]string{"asc": "ascending", "desc": "descending"}
 )
@@ -112,6 +112,8 @@ func (f ScopeFilter) Chinese() string {
 		return f.Label + " 介于 " + values[0] + " 和 " + values[1] + " 之间"
 	case r.OpIn:
 		return f.Label + " " + operatorChinese[f.Operator] + " " + strings.Join(values, "、")
+	case r.OpNull, r.OpNotNull:
+		return f.Label + " " + operatorChinese[f.Operator]
 	}
 	return f.Label + " " + operatorChinese[f.Operator] + " " + values[0]
 }
@@ -124,6 +126,8 @@ func (f ScopeFilter) English() string {
 		return f.Label + " is between " + f.Values[0] + " and " + f.Values[1]
 	case r.OpIn:
 		return f.Label + " " + operatorEnglish[f.Operator] + " " + strings.Join(f.Values, ", ")
+	case r.OpNull, r.OpNotNull:
+		return f.Label + " " + operatorEnglish[f.Operator]
 	}
 	return f.Label + " " + operatorEnglish[f.Operator] + " " + f.Values[0]
 }

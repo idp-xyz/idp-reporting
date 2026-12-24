@@ -42,18 +42,19 @@ carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `X-Repo
 (one wrapper, applied by the core API and by each optional mount; a route adds only its own headers).
 
 JSON POST bodies require application/json. Unknown/case-mismatched fields,
-duplicate keys, null, extra roots, excessive nesting and >1 MiB bodies are rejected.
+duplicate keys, null (but in an issue request's `group`, below), extra roots, excessive nesting and >1 MiB bodies are rejected.
 QuerySpec accepts only the dataset/version, metrics, dimensions, timezone and
 currency policy declared by a published catalog entry. Company IDs are constrained selectors.
 
 **Filters and sort** (S20-A, ADR 0023). A query's `filters` and `sort` are accepted exactly as far as the catalog entry declares them
 (`filters` and `sorts` of the entry; an entry without them takes none, as before). At most 16 filters, a conjunction, each
-`{field, operator, value}` on a declared field with one of its declared operators (`eq ne lt le gt ge in between prefix contains`), its
+`{field, operator, value}` on a declared field with one of its declared operators (`eq ne lt le gt ge in between prefix contains`, and `null` and `not_null` on a nullable column,
+which take no value: `"value": ""`), its
 `value` a string well formed for the column: a date `YYYY-MM-DD`; an integer or a decimal as the column writes it (exactly its scale), at
 most 128 characters; `true` or `false`; a string of 1..128 characters without control characters; from the entry's closed `values` when
 it has them and the operator is `eq`, `ne` or `in`. `in` and `between` carry their values in `value` as a JSON array of strings as text
 (`"value": "[\"current\",\"1_30\"]"`): 1..32 for `in`, exactly 2 in ascending order for `between` (the first not greater than the second,
-compared as the column's type compares: exactly for numbers, as text for dates and strings). A field the entry marks `required`
+compared as the column's type compares: exactly for numbers, as text for dates and strings). A row without a value in the field matches `null` alone, never `ne` (S26-B). A field the entry marks `required`
 must be filtered exactly once. At most 3 `sort` keys `{field, direction}`, in the order they apply, each on a declared field in a declared
 direction (`asc`, `desc`), no field twice. Anything else — an undeclared field, operator or direction, a value off the list or malformed, a
 required filter missing or doubled — is 422 `UNSUPPORTED_COMBINATION`, as any combination the catalog does not publish; the platform never
@@ -67,7 +68,8 @@ asc/desc; `shipments.daily` — `shipment.destination_country` eq/in, `shipment.
 `shipment.count` and `shipment.destination_country` asc/desc.
 
 Cells and totals are strings with declared types (string/date/boolean/integer/
-decimal), scale, currency and unit. No float64 business conversion. Totals cover
+decimal), scale, currency and unit. In a column that declares `nullable: true` (S26-B, ADR 0028 decision 1) a cell, and the total of a
+metric, may be `null`: there is no value. It is not the empty string and never a zero; a column without the key has a value in every row. No float64 business conversion. Totals cover
 the full original authorized result. A truncated preview says `preview`; a
 partial snapshot page says `page`; all rows says `complete`. Snapshot paging does
 not reread the source. Cursor alone confers no access.
@@ -132,7 +134,7 @@ are the snapshot's.
   (by field, operator, value), and the m rows after those the sort keys, `sort_<i> | <words> | <field> | <direction>`, in the order they
   apply (i from 1). The words are English with the column's label (`equals`, `does not equal`, `is less than`,
   `is less than or equal to`, `is greater than`, `is greater than or equal to`, `is one of a, b`, `is between a and b`, `starts with`,
-  `contains`; `ascending`, `descending`); the cells beside them are exactly what the query has, the value of an `in` or a `between` the
+  `contains`, `has no value`, `has a value`; `ascending`, `descending`); the cells beside them are exactly what the query has, the value of an `in` or a `between` the
   JSON array of strings it carries. All are text cells, like the rest of the sheet:
 
   ```
@@ -144,7 +146,7 @@ are the snapshot's.
 
 - **PDF.** Under the meta line of the first page, in words: `筛选：账龄区间 属于 current、1_30；应收余额 不小于 -1.00` and
   `排序：应收余额 降序` (the column's label, the operator in a word — 等于, 不等于, 小于, 不大于, 大于, 不小于, 属于 with the values
-  joined by 、, 介于 a 和 b 之间, 开头为, 包含; 升序, 降序 — and the values; filters joined by ；, sort keys by 、). In the footer of
+  joined by 、, 介于 a 和 b 之间, 开头为, 包含, 没有值, 有值; 升序, 降序 — and the values; filters joined by ；, sort keys by 、). In the footer of
   every page, beside the snapshot's id: `快照 <id>（已按 2 项条件筛选、1 项排序）` (or `（已按 2 项条件筛选）`, `（已按 1 项排序）`), so
   that the page with the total row says the total is a narrowed scope's. A value is the query's exact string: a number is not grouped
   (`1000.00`, where the table's cells print `1,000.00`), a boolean is `true` or `false`. A value that could be misread in the sentence
@@ -254,7 +256,7 @@ escaped as Go's `encoding/json` escapes: `"` and `\` with a backslash, the contr
 and every other control below U+0020 as `\u00xx` in lowercase hexadecimal, `<`, `>` and `&` as `\u003c`, `\u003e` and
 `\u0026`, U+2028 and U+2029 as `\u2028` and `\u2029`; DEL and every other character, ideographs included, as
 themselves in UTF-8; a byte that is not valid UTF-8 as the six characters `\ufffd` (a valid U+FFFD is written as
-itself). Test vectors (reporting/row_digest_test.go reproduces them):
+itself). A cell without a value (S26-B) is `null` in the array, without quotes. Test vectors (reporting/row_digest_test.go reproduces them):
 
 | Row | The bytes hashed | SHA-256 |
 |---|---|---|
@@ -320,7 +322,8 @@ before; the console shows it and, for 1.x, outlines the box or column on the can
 Schema 2.0 (S03-J, ADR 0004): a closed JSON form beside 1.x, `schema_version: "2.0"`, with `binding`, an optional
 `group: {fields}` (1-3 distinct dimension fields of the dataset, never metrics) and `bands`; it has no `elements`,
 `print`, `background` or `table` key and no 1.x template is converted by the server. One document is made per row group:
-the frozen rows are partitioned by the exact strings of the group fields (the empty string is a key like any other),
+the frozen rows are partitioned by the exact strings of the group fields (the empty string is a key like any other, and the rows without
+a value in a nullable field are one group whose key is `null`; S26-B),
 groups ordered by their first row, each keeping the snapshot's row order; without `group` the whole snapshot is one
 document (of no rows if the snapshot has none, with a header, an empty table and a zero total). `bands` has
 `page_header` (every page), `document_header` (the first page, under the page header), `detail` (required: exactly one
@@ -636,10 +639,12 @@ what the exports print:
   unit conversion.
 - `subtotals.by` names a column of the layout that is a dimension of the dataset. The rows are partitioned by its exact frozen strings,
   the groups ordered by their first row and the snapshot's order kept inside, and each group is followed by a 小计 row with the exact
-  decimal sum of each shown metric (the rule the document tables use for their totals). The source's 合计 row is shown as it came.
+  decimal sum of each shown metric (the rule the document tables use for their totals); a cell without a value is left out of the sum, a
+  group none of whose cells has one shows no sum, and the rows without a value in the subtotal column are a group of their own (S26-B). The source's 合计 row is shown as it came.
 - `marks` is 1..8 rules `{column, when, value?, mark}`: `when` is `lt le gt ge eq ne` on a numeric column (an exact decimal comparison with
   `value`, an exact decimal string) or `eq ne blank` on any other column (an exact string comparison; `blank` is the empty string and takes
-  no `value`); `mark` is `good`, `warn`, `bad` or `note`, a closed palette with one light colour each, the same on screen, in the PDF and in
+  no `value`); on a nullable column of any type `blank` is allowed and matches a cell without a value too, which no other relation matches
+  (S26-B); `mark` is `good`, `warn`, `bad` or `note`, a closed palette with one light colour each, the same on screen, in the PDF and in
   the workbook. The first rule that holds colours the cell; a mark never hides a row, changes a value or adds text.
 - Bounds and refusals (400 INVALID_REQUEST): 100 columns, 8 marks, 64 KiB, unknown keys, a 1.0 document with a 1.1 key, a format on a
   column that is not numeric, a subtotal column that is not a dimension or not in the layout, a mark whose column is not in the layout or

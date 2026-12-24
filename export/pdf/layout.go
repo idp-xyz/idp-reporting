@@ -130,10 +130,10 @@ func plainTable(s r.Snapshot) (*shown, error) {
 	}
 	dims := len(s.Query.Dimensions)
 	numeric := func(j int) bool { return r.NumericColumnType(cols[j].Type) }
-	// What is printed is a cell's text. A cell without a value fails closed until a column can declare one (S26-B: an empty cell).
+	// What is printed is a cell's text, and nothing for a value that is not there.
 	value := func(j int, cell r.Cell) (string, error) {
-		v, e := cell.Required()
-		if e != nil {
+		v, has, e := cell.In(cols[j])
+		if e != nil || !has {
 			return "", e
 		}
 		if j < dims || !numeric(j) {

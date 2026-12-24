@@ -39,7 +39,7 @@ func Financial() *Simulator {
 			{Field: "ar.open_balance", Directions: []string{"asc", "desc"}},
 			{Field: "customer.id", Directions: []string{"asc", "desc"}},
 		}}
-	s := New(d, []Record{{Company: "company_demo", Key: "r1", Values: []string{"customer_a", "current", "100.25"}}, {Company: "company_demo", Key: "r2", Values: []string{"customer_b", "1_30", "-0.24"}}, {Company: "company_demo", Key: "r3", Values: []string{"customer_c", "31_60", "9007199254740893.00"}}, {Company: "company_demo", Key: "secret", Values: []string{"hidden", "current", "999.99"}}, {Company: "company_other", Key: "r1", Values: []string{"other_company", "current", "666.66"}}})
+	s := New(d, []Record{{Company: "company_demo", Key: "r1", Values: r.Cells("customer_a", "current", "100.25")}, {Company: "company_demo", Key: "r2", Values: r.Cells("customer_b", "1_30", "-0.24")}, {Company: "company_demo", Key: "r3", Values: r.Cells("customer_c", "31_60", "9007199254740893.00")}, {Company: "company_demo", Key: "secret", Values: r.Cells("hidden", "current", "999.99")}, {Company: "company_other", Key: "r1", Values: r.Cells("other_company", "current", "666.66")}})
 	s.prefix = "AR"
 	return s
 }

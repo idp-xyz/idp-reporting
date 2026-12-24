@@ -236,7 +236,7 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 				}
 				col++
 			case cell.Exact == "":
-				// The label cell of a subtotal row in a numeric column.
+				// The label cell of a subtotal row in a numeric column, or a value that is not there: both cells are empty.
 				if e = text("Data", name, cell.Text, row.Subtotal, fill); e != nil {
 					return nil, e
 				}
@@ -278,16 +278,15 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 				col = c
 			}
 		}
-		// The source's total as its exact text. A total without a value fails closed until a metric can declare one (S26-B decides
-		// what the sheet writes for it).
-		exact, e := s.Result.Totals[m.ID].Required()
+		// The source's total as its exact text; empty cells, and no number, for a total without a value.
+		exact, has, e := s.Result.Totals[m.ID].In(col)
 		if e != nil {
 			return nil, e
 		}
 		if e := putText("Totals", i+2, []string{m.ID, "", exact, col.Currency, col.Unit}); e != nil {
 			return nil, e
 		}
-		if r.NumericColumnType(col.Type) {
+		if has && r.NumericColumnType(col.Type) {
 			format, ok := formats[m.ID]
 			if !ok {
 				format = r.DefaultNumberFormat

@@ -34,7 +34,7 @@ var schemaTypes = map[string]reflect.Type{
 
 type schema struct {
 	Ref                  string            `json:"$ref"`
-	Type                 string            `json:"type"`
+	Type                 any               `json:"type"` // one type, or the list of a cell's two
 	Properties           map[string]schema `json:"properties"`
 	Required             []string          `json:"required"`
 	Items                *schema           `json:"items"`
@@ -43,6 +43,9 @@ type schema struct {
 }
 
 func nameOf(ref string) string { return strings.TrimPrefix(ref, "#/components/schemas/") }
+
+// cellType is the schema of a cell (reporting.Cell): a string, or null for an absent value.
+var cellType = []any{"string", "null"}
 
 // field checks one property's schema against the Go field's type.
 func field(t *testing.T, where string, s schema, ft reflect.Type) {
@@ -53,27 +56,33 @@ func field(t *testing.T, where string, s schema, ft reflect.Type) {
 	switch ft.Kind() {
 	case reflect.String:
 		if s.Type != "string" {
-			t.Errorf("%s: %q, want string", where, s.Type)
+			t.Errorf("%s: %v, want string", where, s.Type)
 		}
 	case reflect.Int:
 		if s.Type != "integer" {
-			t.Errorf("%s: %q, want integer", where, s.Type)
+			t.Errorf("%s: %v, want integer", where, s.Type)
 		}
 	case reflect.Bool:
 		if s.Type != "boolean" {
-			t.Errorf("%s: %q, want boolean", where, s.Type)
+			t.Errorf("%s: %v, want boolean", where, s.Type)
 		}
 	case reflect.Slice:
 		if s.Type != "array" || s.Items == nil {
-			t.Errorf("%s: %q, want array", where, s.Type)
+			t.Errorf("%s: %v, want array", where, s.Type)
 			return
 		}
 		field(t, where+"[]", *s.Items, ft.Elem())
 	case reflect.Map:
-		if s.Type != "object" || !reflect.DeepEqual(s.AdditionalProperties, map[string]any{"type": "string"}) {
-			t.Errorf("%s: want an object of strings", where)
+		if s.Type != "object" || ft.Elem() != reflect.TypeFor[r.Cell]() || !reflect.DeepEqual(s.AdditionalProperties, map[string]any{"type": cellType}) {
+			t.Errorf("%s: want an object of cells", where)
 		}
 	case reflect.Struct:
+		if ft == reflect.TypeFor[r.Cell]() {
+			if !reflect.DeepEqual(s.Type, cellType) {
+				t.Errorf("%s: %v, want a string or null", where, s.Type)
+			}
+			return
+		}
 		if schemaTypes[nameOf(s.Ref)] != ft {
 			t.Errorf("%s: $ref %q, want the schema of %v", where, s.Ref, ft)
 		}

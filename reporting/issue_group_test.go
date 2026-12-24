@@ -41,7 +41,7 @@ func newGroupEnv(t *testing.T, o envOpts) (*issueEnv, r.Snapshot) {
 	for i, row := range groupData {
 		key := "g" + string(rune('1'+i))
 		grant.Rows = append(grant.Rows, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: row})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(row...)})
 	}
 	v.finance.ReplaceRecords(records)
 	v.finance.Grant(v.owner, grant)

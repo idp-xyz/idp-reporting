@@ -1218,7 +1218,13 @@
       typeof d.dataset.version === 'string' &&
       Array.isArray(d.columns) &&
       d.columns.length <= 100 &&
-      d.columns.every(c => typeof c.id === 'string' && typeof c.label === 'string' && typeof c.type === 'string') &&
+      d.columns.every(
+        c =>
+          typeof c.id === 'string' &&
+          typeof c.label === 'string' &&
+          typeof c.type === 'string' &&
+          (c.nullable === undefined || typeof c.nullable === 'boolean')
+      ) &&
       Array.isArray(d.metrics) &&
       Array.isArray(d.dimensions) &&
       typeof d.timezone === 'string' &&
@@ -2444,23 +2450,36 @@
     if (d.currency_policy) q.currency_policy = copy(d.currency_policy);
     return q;
   }
+  // A cell of a row and a total: a text, or null for an absent value where the column says that it may be (S26-B, ADR 0028 decision 1).
+  const isCell = (v, column) => typeof v === 'string' || (v === null && !!column && column.nullable === true);
   function checkResult(result) {
     if (
       !result ||
       !Array.isArray(result.columns) ||
       result.columns.length > 100 ||
       !result.columns.every(
-        c => typeof c.id === 'string' && typeof c.label === 'string' && typeof c.type === 'string'
+        c =>
+          typeof c.id === 'string' &&
+          typeof c.label === 'string' &&
+          typeof c.type === 'string' &&
+          (c.nullable === undefined || typeof c.nullable === 'boolean')
       ) ||
       !Array.isArray(result.rows) ||
       result.rows.length > 1000 ||
       !result.rows.every(
         row =>
-          Array.isArray(row) && row.length === result.columns.length && row.every(value => typeof value === 'string')
+          Array.isArray(row) &&
+          row.length === result.columns.length &&
+          row.every((value, i) => isCell(value, result.columns[i]))
       ) ||
       !result.totals ||
       typeof result.totals !== 'object' ||
-      !Object.values(result.totals).every(v => typeof v === 'string')
+      !Object.entries(result.totals).every(([id, v]) =>
+        isCell(
+          v,
+          result.columns.find(c => c.id === id)
+        )
+      )
     )
       throw new Failure(0, 'INVALID_RESPONSE');
   }
@@ -2504,8 +2523,10 @@
         const row = node('tr');
         for (const entry of visibleColumns(result)) {
           const i = result.columns.findIndex(c => c.id === entry.id);
-          const cell = node('td', values[i], entry.align === 'right' ? 'layout-right' : 'layout-left');
-          cell.title = values[i];
+          // An absent value is an empty cell, as the exports write it; its title says so, and tells it from an empty text.
+          const absent = values[i] === null;
+          const cell = node('td', absent ? '' : values[i], entry.align === 'right' ? 'layout-right' : 'layout-left');
+          cell.title = absent ? '没有值' : values[i];
           row.append(cell);
         }
         body.append(row);
@@ -2532,7 +2553,8 @@
       const row = node('tr', undefined, r.subtotal ? 'layout-subtotal' : undefined);
       r.cells.forEach((cell, k) => {
         const td = node('td', cell.text, 'layout-' + table.columns[k].align + (cell.mark ? ' mark-' + cell.mark : ''));
-        if (cell.exact !== '') td.title = cell.exact;
+        if (cell.absent) td.title = '没有值';
+        else if (cell.exact !== '') td.title = cell.exact;
         row.append(td);
       });
       body.append(row);
@@ -2659,7 +2681,14 @@
       ['eq', '等于'],
       ['ne', '不等于'],
       ['blank', '为空'],
-    ];
+    ],
+    // 为空 fits a nullable column of any type (S26-B): a number has no empty text, but it may have no value.
+    whensOf = column =>
+      !present.numericType(column.type)
+        ? textWhens
+        : column.nullable
+          ? [...numericWhens, ['blank', '为空']]
+          : numericWhens;
   function choice(ariaLabel, pairs, value) {
     const s = node('select');
     s.setAttribute('aria-label', ariaLabel);
@@ -2846,11 +2875,11 @@
       col.addEventListener('change', () =>
         designed(next => {
           const m = next.marks[i],
-            type = result.columns.find(k => k.id === col.value).type;
+            to = result.columns.find(k => k.id === col.value);
           m.column = col.value;
-          // A relation the new column's type does not allow starts over with one it does: equal to 0 on a number, blank on a text.
-          if (present.numericType(type) !== numeric) {
-            if (present.numericType(type)) {
+          // A relation the new column does not allow starts over with one it does: equal to 0 on a number, blank on a text.
+          if (present.numericType(to.type) !== numeric || !whensOf(to).some(([w]) => w === m.when)) {
+            if (present.numericType(to.type)) {
               m.when = 'eq';
               m.value = '0';
             } else {
@@ -2860,7 +2889,7 @@
           }
         })
       );
-      const when = choice(n + ' 关系', numeric ? numericWhens : textWhens, rule.when);
+      const when = choice(n + ' 关系', whensOf(column), rule.when);
       when.addEventListener('change', () =>
         designed(next => {
           const m = next.marks[i];
@@ -3360,7 +3389,7 @@
             ? (column?.label || id) + ' · 筛选后范围合计' + unit
             : (column?.label || id) + ' · 原范围合计' + unit
         ),
-        node('strong', value)
+        node('strong', value === null ? '没有值' : value)
       );
       summary.append(card);
     }

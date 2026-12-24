@@ -52,13 +52,13 @@ func WithDocumentTemplates(fallback http.Handler, service *r.Service, authentica
 // field that differs inside it or a value the layout could not print is refused at once with the preview's code
 // and detail (the worker checks again from the stored snapshot). It returns the group as the job freezes it. An
 // unknown key is not found; neither refusal carries a value.
-func resolveIssueGroup(layout doctemplates.Document, snap r.Snapshot, row *int, key *[]string) (*r.IssueGroup, error) {
+func resolveIssueGroup(layout doctemplates.Document, snap r.Snapshot, row *int, key *[]r.Cell) (*r.IssueGroup, error) {
 	var group doctemplates.RowGroup
 	var e error
 	if row != nil {
 		group, e = doctemplates.GroupOf(layout, snap, *row)
 	} else {
-		group, e = doctemplates.GroupByKey(layout, snap, r.Cells(*key...))
+		group, e = doctemplates.GroupByKey(layout, snap, *key)
 	}
 	if e != nil {
 		return nil, e
@@ -135,7 +135,7 @@ func mountTemplateRoutes(mux *http.ServeMux, base, issues string, space docSpace
 				Version    *int      `json:"version"`
 				SnapshotID string    `json:"snapshot_id"`
 				RowIndex   *int      `json:"row_index"`
-				Group      *[]string `json:"group"`
+				Group      *[]r.Cell `json:"group"`
 			}
 			if e := decode(w, req, &input, bodySmall); e != nil {
 				return e

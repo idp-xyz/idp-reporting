@@ -103,8 +103,8 @@ func TestEveryOperatorOfEveryTypeHasItsWords(t *testing.T) {
 	// The table above is every operator of the closed set on every type it fits (ADR 0023 decision 1), and nothing fits that is not there.
 	for _, column := range typedColumns() {
 		for _, op := range r.FilterOperators {
-			if r.OperatorFits(op, column.Type) != covered[[2]string{column.Type, op}] {
-				t.Errorf("%s on a %s column: fits %v, has words in this test %v", op, column.Type, r.OperatorFits(op, column.Type), covered[[2]string{column.Type, op}])
+			if r.OperatorFits(op, column) != covered[[2]string{column.Type, op}] {
+				t.Errorf("%s on a %s column: fits %v, has words in this test %v", op, column.Type, r.OperatorFits(op, column), covered[[2]string{column.Type, op}])
 			}
 		}
 	}

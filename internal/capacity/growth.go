@@ -64,7 +64,7 @@ func growthCase(ctx context.Context, dsn string, admin *pgxpool.Pool, rowsN int,
 	for i := 0; i < rowsN; i++ {
 		key := fmt.Sprintf("r%05d", i)
 		keys = append(keys, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: []string{fmt.Sprintf("customer_%05d", i), "current", fmt.Sprintf("%d.25", 100+i)}})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(fmt.Sprintf("customer_%05d", i), "current", fmt.Sprintf("%d.25", 100+i))})
 	}
 	ds := r.Dataset{Ref: q.Dataset, Dimensions: q.Dimensions, Metrics: q.Metrics, CurrencyPolicy: q.CurrencyPolicy, Timezone: q.Timezone, Columns: []r.Column{{ID: "customer.id", Label: "客户", Type: "string"}, {ID: "aging.bucket", Label: "账龄区间", Type: "string"}, {ID: "ar.open_balance", Label: "应收余额", Type: "decimal", Scale: 2, Currency: "CNY"}}}
 	src := contractsim.New(ds, records)

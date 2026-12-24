@@ -70,20 +70,24 @@ func groupColumns(d Document, s r.Snapshot) ([]int, error) {
 // groupKey is the key of a row: the length of each value before it, so that no two different
 // tuples of values make the same key.
 //
-// The key is made of the values' texts. A cell without a value fails closed (reporting.Cell.Required) until a dimension can declare
-// that it may be absent: S26-B gives the rows without a value in a group field their own group, and this key its way to say so.
-func groupKey(row []r.Cell, cols []int) (string, []r.Cell, error) {
+// A cell without a value is a dash, which no length is: the rows without a value in a group field are one group, and not the group of
+// the empty text (ADR 0028 decision 1). In a dimension that is not nullable such a cell is an integrity failure (reporting.Cell.In).
+func groupKey(row []r.Cell, cols []int, columns []r.Column) (string, []r.Cell, error) {
 	var b strings.Builder
 	parts := make([]r.Cell, len(cols))
 	for i, j := range cols {
 		if j >= len(row) {
 			return "", nil, r.ErrIntegrity
 		}
-		v, e := row[j].Required()
+		v, has, e := row[j].In(columns[j])
 		if e != nil {
 			return "", nil, e
 		}
 		parts[i] = row[j]
+		if !has {
+			b.WriteByte('-')
+			continue
+		}
 		b.WriteString(strconv.Itoa(len(v)))
 		b.WriteByte(':')
 		b.WriteString(v)
@@ -92,7 +96,7 @@ func groupKey(row []r.Cell, cols []int) (string, []r.Cell, error) {
 }
 
 // Groups partitions the frozen rows of the snapshot by the exact strings of the group fields
-// (the empty string is a key like any other), ordered by their first row; the rows of a group keep
+// (the empty string is a key like any other, and so is no value at all, null), ordered by their first row; the rows of a group keep
 // the snapshot's order. Without a group the whole snapshot is one group, with every row, or none
 // when the snapshot has none. It refuses a field the snapshot lacks (denied) and a metric as a group
 // field (unsupported).
@@ -123,7 +127,7 @@ func Groups(d Document, s r.Snapshot) ([]RowGroup, error) {
 	var out []*RowGroup
 	byKey := map[string]*RowGroup{}
 	for i, row := range rows {
-		key, parts, e := groupKey(row, cols)
+		key, parts, e := groupKey(row, cols, s.Result.Columns)
 		if e != nil {
 			return nil, e
 		}
@@ -192,7 +196,9 @@ func GroupByKey(d Document, s r.Snapshot, key []r.Cell) (RowGroup, error) {
 // the layout prints it with grouped digits, as the table prints its totals, see GroupDigits). The group
 // must be one of the snapshot's, whole. A field that is not a group field must hold the same value
 // in every row, else the document is refused with INCONSISTENT_GROUP: picking one row's value would
-// be a silent decision. A sum of a value that is not a decimal is an integrity failure.
+// be a silent decision, and a value beside an absent one is not the same value. An absent value prints
+// nothing; it is left out of a sum, and a sum of values that are all absent prints nothing either. A sum
+// of a value that is not a decimal is an integrity failure.
 func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableData, error) {
 	if e := groupable(d, s); e != nil {
 		return nil, nil, e
@@ -226,25 +232,26 @@ func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableD
 				return nil, nil, r.ErrDenied
 			}
 			if i, isGroup := groupPos[it.Field]; isGroup {
-				v, e := g.Key[i].Required()
+				v, _, e := g.Key[i].In(s.Result.Columns[j])
 				if e != nil {
 					return nil, nil, e
 				}
 				text = v
 				break
 			}
+			var first r.Cell
 			for n, i := range g.Rows {
 				row := s.Result.Rows[i]
 				if j >= len(row) {
 					return nil, nil, r.ErrIntegrity
 				}
-				v, e := row[j].Required()
+				v, _, e := row[j].In(s.Result.Columns[j])
 				if e != nil {
 					return nil, nil, e
 				}
 				if n == 0 {
-					text = v
-				} else if v != text {
+					first, text = row[j], v
+				} else if row[j] != first {
 					return nil, nil, Refuse(r.ErrUnsupported, Detail{Reason: ReasonInconsistentGroup, Band: bi.Band, Element: it.ID, Column: it.Field}.At(i))
 				}
 			}
@@ -263,21 +270,27 @@ func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableD
 			if c := s.Result.Columns[j]; c.Type != "decimal" && c.Type != "integer" {
 				return nil, nil, fmt.Errorf("doctemplates: a group sum needs a numeric metric: %w", r.ErrUnsupported)
 			}
-			sum := newDecimalSum(s.Result.Columns[j].Scale)
+			sum, added := newDecimalSum(s.Result.Columns[j].Scale), false
 			for _, i := range g.Rows {
 				row := s.Result.Rows[i]
 				if j >= len(row) {
 					return nil, nil, r.ErrIntegrity
 				}
-				v, e := row[j].Required()
+				v, has, e := row[j].In(s.Result.Columns[j])
 				if e != nil {
 					return nil, nil, e
+				}
+				if !has {
+					continue
 				}
 				if e := sum.add(v); e != nil {
 					return nil, nil, e
 				}
+				added = true
 			}
-			text = sum.String()
+			if text = ""; added || !s.Result.Columns[j].Nullable {
+				text = sum.String()
+			}
 		}
 		// A value a code cannot encode as it is: outside the symbology's alphabet or empty, or longer than it takes.
 		if it.Type != TypeText {
@@ -436,7 +449,7 @@ func bindGroupTable(t Item, s r.Snapshot, rows []int, metrics map[string]bool) (
 			if j >= len(row) {
 				return nil, r.ErrIntegrity
 			}
-			v, e := row[j].Required()
+			v, _, e := row[j].In(s.Result.Columns[j])
 			if e != nil || !utf8.ValidString(v) {
 				return nil, r.ErrIntegrity
 			}

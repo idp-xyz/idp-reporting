@@ -73,7 +73,7 @@ func newCheckFixture(t *testing.T, customers []string, withAssets bool) *checkFi
 	for i, c := range customers {
 		key := fmt.Sprintf("r%03d", i)
 		keys = append(keys, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: []string{c, "current", fmt.Sprintf("%d.00", 100+i)}})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(c, "current", fmt.Sprintf("%d.00", 100+i))})
 	}
 	source := contractsim.New(d, records)
 	owner := contractsim.DemoOwner(p, contractsim.FinanceIntegration)

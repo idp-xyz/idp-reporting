@@ -22,7 +22,7 @@ func Shipment() *Simulator {
 			{Field: "shipment.count", Directions: []string{"asc", "desc"}},
 			{Field: "shipment.destination_country", Directions: []string{"asc", "desc"}},
 		}}
-	s := New(d, []Record{{Company: "company_demo", Key: "r1", Values: []string{"CN", "express", "9007199254740993"}}, {Company: "company_demo", Key: "r2", Values: []string{"DE", "standard", "7"}}, {Company: "company_demo", Key: "secret", Values: []string{"US", "hidden", "999"}}, {Company: "company_other", Key: "r1", Values: []string{"GB", "other_company", "666"}}})
+	s := New(d, []Record{{Company: "company_demo", Key: "r1", Values: r.Cells("CN", "express", "9007199254740993")}, {Company: "company_demo", Key: "r2", Values: r.Cells("DE", "standard", "7")}, {Company: "company_demo", Key: "secret", Values: r.Cells("US", "hidden", "999")}, {Company: "company_other", Key: "r1", Values: r.Cells("GB", "other_company", "666")}})
 	s.prefix = "SH"
 	return s
 }

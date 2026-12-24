@@ -238,17 +238,13 @@ func (h *handler) page(w http.ResponseWriter, req *http.Request) {
 		failed(w, err)
 		return
 	}
-	// On the wire a row is a list of texts and a total a text: the protocol has no absent value until a column can declare one
-	// (S26-B). An adapter that answers a cell without a value answers what this revision cannot carry.
-	rows, err := r.RequiredRows(page.Rows)
-	if err != nil {
-		failed(w, err)
-		return
+	// Rows and totals are lists and objects on the wire, also when they are empty: never a null in their place.
+	rows, totals := page.Rows, page.Totals
+	if rows == nil {
+		rows = [][]r.Cell{}
 	}
-	totals, err := r.RequiredTotals(page.Totals)
-	if err != nil {
-		failed(w, err)
-		return
+	if totals == nil {
+		totals = map[string]r.Cell{}
 	}
 	next := page.NextCursor
 	answer(w, protocol.PageResponse{Ref: page.Ref, QueryHash: page.QueryHash, Watermark: page.Watermark, Rows: rows, Totals: totals, NextCursor: &next})

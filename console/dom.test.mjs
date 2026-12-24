@@ -19088,3 +19088,174 @@ test('S23-B B6: a narrowed snapshot (S20-B) through a layout with subtotals: the
     a.close();
   }
 });
+
+// ---- S26-B: a value may be absent (docs/ADR_0028, decision 1; docs/S26B_SCOPE.md) ----
+// The demo's own datasets always have every value, so the receivables entry is made nullable on the way to the console, and the query's
+// answer holds null where a source would have sent it: no region on the second row, the empty text on the third, no amount on two.
+const SPARSE = [
+  ['customer_a', 'current', '100.25'],
+  [null, 'current', null],
+  ['', '1_30', '0.00'],
+  [null, '31_60', '50.00'],
+  ['customer_a', '31_60', null],
+];
+const sparseAnswer =
+  ({rows = SPARSE, total = '150.25', bodies = [], nullable = true} = {}) =>
+  async (path, options) => {
+    if (!path.endsWith('/queries') || options?.method !== 'POST') return undefined;
+    const body = JSON.parse(options.body);
+    bodies.push(body);
+    const real = await (
+      await fetch(url + path, {...options, body: JSON.stringify({...body, filters: [], sort: []})})
+    ).json();
+    if (nullable) for (const c of real.columns) if (c.id !== 'aging.bucket') c.nullable = true;
+    return json({...real, rows, totals: {'ar.open_balance': total}});
+  };
+const sparseCatalog = catalogWith(entry => {
+  for (const c of entry.columns) if (c.id !== 'aging.bucket') c.nullable = true;
+  entry.filters.find(f => f.field === 'customer.id').operators.push('null', 'not_null');
+});
+
+test('S26-B: 没有值 and 有值 are chosen without a value, an absent value is an empty cell and never a zero, and a layout marks it, groups it apart from the empty text and leaves it out of the 小计', async () => {
+  const bodies = [];
+  const a = app(eachOf(sparseCatalog, sparseAnswer({bodies})), {companies: true});
+  try {
+    await a.login();
+    const n = narrowOf(a);
+    n.add('filter', 'customer.id');
+    assert.deepEqual(n.read('filter', 'customer.id').choices.slice(-2), ['没有值', '有值']);
+    n.type('customer.id', 'customer_a');
+    n.choose('filter', 'customer.id', 'null');
+    assert.deepEqual(n.read('filter', 'customer.id').controls, [], 'no control for a value');
+    await previewNow(a);
+    assert.deepEqual(bodies.at(-1).filters, [{field: 'customer.id', operator: 'null', value: ''}]);
+    assert.match(evidenceLines(a).join('\n') + a.$('query-chip')?.textContent, /客户 没有值/);
+    n.choose('filter', 'customer.id', 'not_null');
+    await previewNow(a);
+    assert.deepEqual(bodies.at(-1).filters, [{field: 'customer.id', operator: 'not_null', value: ''}]);
+    // The table: an absent value and the empty text both print nothing; only the absent one says so.
+    const cells = [...a.$('result-table').tBodies[0].rows].map(r => [...r.cells]);
+    assert.deepEqual(
+      cells.map(r => r.map(c => c.textContent)),
+      SPARSE.map(r => r.map(v => v ?? ''))
+    );
+    assert.equal(cells[1][0].title, '没有值');
+    assert.notEqual(cells[2][0].title, '没有值');
+    assert.equal(totalCard(a)[1], '150.25');
+    // A layout: 为空 is offered on a nullable number, takes no value, and marks the cells without one; 小计 by the customer.
+    a.click('layout-mark-add');
+    let rule = ld.rule(ld.rules(a)[0]);
+    change(a, rule.column, 'ar.open_balance');
+    rule = ld.rule(ld.rules(a)[0]);
+    assert.deepEqual([...rule.when.options].map(o => o.value).at(-1), 'blank');
+    change(a, rule.when, 'blank');
+    assert.deepEqual(layoutJSON(a).marks, [
+      {column: 'ar.open_balance', when: 'blank', mark: layoutJSON(a).marks[0].mark},
+    ]);
+    change(a, a.$('layout-subtotals'), 'customer.id');
+    const shown = [...a.$('result-table').tBodies[0].rows];
+    assert.deepEqual(
+      shown.map(r => [...r.cells].map(c => c.textContent)),
+      [
+        ['customer_a', 'current', '100.25'],
+        ['customer_a', '31_60', ''],
+        ['小计', '', '100.25'],
+        ['', 'current', ''],
+        ['', '31_60', '50.00'],
+        ['小计', '', '50.00'],
+        ['', '1_30', '0.00'],
+        ['小计', '', '0.00'],
+      ]
+    );
+    assert.deepEqual(
+      shown.map(r => /\bmark-/.test(r.cells[2].className)),
+      [false, true, false, true, false, false, false, false]
+    );
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S26-B: a null in a column that is not nullable is no answer, and a total without a value says 没有值', async () => {
+  for (const nullable of [false, true]) {
+    const a = app(
+      eachOf(sparseCatalog, sparseAnswer({nullable, rows: [['customer_a', 'current', null]], total: null}))
+    );
+    try {
+      await a.login();
+      a.configure();
+      a.click('preview');
+      await until(
+        () => !a.$('preview').disabled && (nullable ? !a.$('result-table-wrap').hidden : a.$('notice').textContent),
+        'answer'
+      );
+      if (nullable) assert.equal(totalCard(a)[1], '没有值');
+      else assert.equal(a.$('result-table').tBodies[0]?.rows.length || 0, 0, 'nothing of the answer is shown');
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+});
+
+test('S26-B: a chart lists a row without a value and draws nothing for it: no bar of zero, no point, a line that breaks there, no slice', async () => {
+  const rows = [
+    ['a', 'current', '10.00'],
+    ['b', 'current', '30.00'],
+    [null, 'current', null],
+    ['d', 'current', '20.00'],
+  ];
+  const a = app(eachOf(sparseCatalog, sparseAnswer({rows, total: '60.00'})));
+  try {
+    await a.login();
+    a.configure();
+    a.click('preview');
+    await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
+    for (const type of ['bar', 'line', 'pie', 'metric']) a.click('board-add-' + type);
+    const cards = [...a.$('board-widgets').children],
+      card = selector => cards.find(c => c.querySelector(selector));
+    const line = card('.board-line');
+    assert.equal(line.querySelectorAll('circle.board-point').length, 3);
+    assert.deepEqual(
+      [...line.querySelectorAll('polyline')].map(p => p.getAttribute('points').split(' ').length),
+      [2, 1]
+    );
+    const pie = card('.board-pie');
+    assert.equal(pie.querySelectorAll('.board-slice').length, 3);
+    assert.match(pie.textContent, /没有值的行不绘制扇区：第 3 行。/);
+    for (const c of cards.filter(c => /第 3 行/.test(c.textContent)))
+      assert.match(c.textContent, /第 3 行 · 没有值/, 'the category says it has no value');
+    assert.equal(/null/.test(a.$('board-widgets').textContent), false);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+  // No row has a value: each chart says so and draws nothing.
+  const b = app(eachOf(sparseCatalog, sparseAnswer({rows: [['a', 'current', null]], total: null})));
+  try {
+    await b.login();
+    b.configure();
+    b.click('preview');
+    await until(() => !b.$('preview').disabled && !b.$('result-table-wrap').hidden, 'query');
+    for (const type of ['bar', 'line', 'pie']) b.click('board-add-' + type);
+    assert.equal(b.$('board-widgets').textContent.split('绘图范围内的行都没有值。').length - 1, 3);
+    assert.equal(b.$('board-widgets').querySelectorAll('.board-slice,.board-point').length, 0);
+    assert.equal(b.errors.length, 0, b.errors.join('|'));
+  } finally {
+    b.close();
+  }
+});
+
+test('S26-B: the group of the rows without a value is named in words, and is not the group of the empty text', async () => {
+  const a = app();
+  try {
+    const group = {...groupView, key: [null]};
+    assert.equal(a.w.reportingIssueGroup.valid(group), true);
+    assert.equal(a.w.reportingIssueGroup.text(group), 'customer.id 没有值（1 行）');
+    assert.equal(a.w.reportingIssueGroup.text({...groupView, key: ['']}), 'customer.id = （1 行）');
+    assert.equal(a.w.reportingIssueGroup.valid({...groupView, key: [undefined]}), false);
+  } finally {
+    a.close();
+  }
+});
