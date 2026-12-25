@@ -62,14 +62,18 @@ type Config struct {
 	// LoopbackHTTP.
 	BaseURL      string
 	LoopbackHTTP bool
-	// Timeout bounds one request, connection to the last byte of the answer: 0 is DefaultTimeout, at most MaxTimeout.
+	// Timeout bounds one request, connection to the last byte of the answer: 0 is DefaultTimeout, at most MaxTimeout. With Credentials
+	// it bounds the wait for an access token and the request together, and the request for the token by itself.
 	Timeout time.Duration
 	// RootCAs, when set, replaces the system's roots for the source's certificate.
 	RootCAs *x509.CertPool
 	// Certificate, when set, is the platform's client certificate (mTLS).
 	Certificate *tls.Certificate
-	// Token, when set, is sent as `Authorization: Bearer`. A connection needs a token or a client certificate, unless LoopbackHTTP.
+	// Token, when set, is sent as `Authorization: Bearer`. A connection needs a token, client credentials or a client certificate, unless
+	// LoopbackHTTP.
 	Token string
+	// Credentials, when set, is where the bearer comes from in place of Token (ADR 0029, S27-A).
+	Credentials *ClientCredentials
 	// MaxResponseBytes bounds every answer: 0 is protocol.MaxResponseBytes, the bounds MinResponseBytes..protocol.MaxResponseBytes.
 	MaxResponseBytes int
 	// Issuance is IssuanceNone (or ""), IssuanceRows or IssuanceGroups.
@@ -93,7 +97,8 @@ type Config struct {
 }
 
 // Options is a connection's `options` object (docs/DEPLOYMENT.md). No field holds a secret: AuthEnv names the environment variable that
-// holds the bearer credential, and the key of the client certificate is a file.
+// holds the bearer credential, ClientSecretEnv the one that holds the client's secret at the token endpoint, and the key of the client
+// certificate is a file.
 type Options struct {
 	BaseURL          string `json:"base_url"`
 	LoopbackHTTP     bool   `json:"loopback_http"`
@@ -102,6 +107,12 @@ type Options struct {
 	ClientCertFile   string `json:"client_cert_file"`
 	ClientKeyFile    string `json:"client_key_file"`
 	AuthEnv          string `json:"auth_env"`
+	TokenURL         string `json:"token_url"`
+	ClientID         string `json:"client_id"`
+	ClientSecretEnv  string `json:"client_secret_env"`
+	TokenScope       string `json:"token_scope"`
+	TokenAudience    string `json:"token_audience"`
+	TokenCAFile      string `json:"token_ca_file"`
 	MaxResponseBytes int    `json:"max_response_bytes"`
 	Issuance         string `json:"issuance"`
 	Companies        bool   `json:"companies"`
@@ -117,7 +128,8 @@ func errConfig(field, rule string) error {
 }
 
 // Factory is the server's AdapterFactory for the adapter `http`: the options are read strictly, the files they name are read now (a
-// failure refuses the start) and the credential comes from the environment variable auth_env names.
+// failure refuses the start) and the credential, or the client's secret at the token endpoint, comes from the environment variable that
+// auth_env or client_secret_env names. The token endpoint is not asked here: a server starts without it, as it does without the source.
 func Factory(options json.RawMessage, getenv func(string) string) (r.Adapter, error) {
 	var o Options
 	if len(options) == 0 || r.DecodeStrict(bytes.NewReader(options), &o) != nil {
@@ -137,16 +149,9 @@ func (o Options) Config(getenv func(string) string) (Config, error) {
 		return Config{}, errConfig("timeout", "must be 0 or 1..60 seconds")
 	}
 	c.Timeout = time.Duration(o.Timeout) * time.Second
-	if o.CAFile != "" {
-		b, err := readFile(o.CAFile, false)
-		if err != nil {
-			return Config{}, errConfig("ca_file", "must be an absolute path to a readable regular file of at most 64 KiB")
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(b) {
-			return Config{}, errConfig("ca_file", "must hold at least one PEM certificate")
-		}
-		c.RootCAs = pool
+	var err error
+	if c.RootCAs, err = roots("ca_file", o.CAFile); err != nil {
+		return Config{}, err
 	}
 	if (o.ClientCertFile == "") != (o.ClientKeyFile == "") {
 		return Config{}, errConfig("client_cert_file, client_key_file", "must be both or neither")
@@ -167,15 +172,55 @@ func (o Options) Config(getenv func(string) string) (Config, error) {
 		c.Certificate = &pair
 	}
 	if o.AuthEnv != "" {
-		if !envName.MatchString(o.AuthEnv) {
-			return Config{}, errConfig("auth_env", "must be the name of an environment variable (A-Z, 0-9, _)")
-		}
-		c.Token = getenv(o.AuthEnv)
-		if c.Token == "" {
-			return Config{}, errConfig("auth_env", "names an environment variable that is not set")
+		if c.Token, err = fromEnv("auth_env", o.AuthEnv, getenv); err != nil {
+			return Config{}, err
 		}
 	}
+	if o.TokenURL == "" && o.ClientID == "" && o.ClientSecretEnv == "" && o.TokenScope == "" && o.TokenAudience == "" && o.TokenCAFile == "" {
+		return c, nil
+	}
+	if o.AuthEnv != "" {
+		return Config{}, errConfig("auth_env, token_url", "must not both be given: a connection has one bearer")
+	}
+	if o.TokenURL == "" || o.ClientID == "" || o.ClientSecretEnv == "" {
+		return Config{}, errConfig("token_url, client_id, client_secret_env", "must be given together")
+	}
+	c.Credentials = &ClientCredentials{TokenURL: o.TokenURL, ClientID: o.ClientID, Scope: o.TokenScope, Audience: o.TokenAudience}
+	if c.Credentials.ClientSecret, err = fromEnv("client_secret_env", o.ClientSecretEnv, getenv); err != nil {
+		return Config{}, err
+	}
+	if c.Credentials.RootCAs, err = roots("token_ca_file", o.TokenCAFile); err != nil {
+		return Config{}, err
+	}
 	return c, nil
+}
+
+// fromEnv is the value of the environment variable an option names.
+func fromEnv(field, name string, getenv func(string) string) (string, error) {
+	if !envName.MatchString(name) {
+		return "", errConfig(field, "must be the name of an environment variable (A-Z, 0-9, _)")
+	}
+	v := getenv(name)
+	if v == "" {
+		return "", errConfig(field, "names an environment variable that is not set")
+	}
+	return v, nil
+}
+
+// roots reads the CA file an option names; without one it is nil, the system's roots.
+func roots(field, name string) (*x509.CertPool, error) {
+	if name == "" {
+		return nil, nil
+	}
+	b, err := readFile(name, false)
+	if err != nil {
+		return nil, errConfig(field, "must be an absolute path to a readable regular file of at most 64 KiB")
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(b) {
+		return nil, errConfig(field, "must hold at least one PEM certificate")
+	}
+	return pool, nil
 }
 
 // readFile reads a configuration file: absolute and clean, not a symbolic link, regular, at most 64 KiB; a key must not be readable by
@@ -196,7 +241,8 @@ func readFile(name string, secret bool) ([]byte, error) {
 // it issued when the connection declares cancellation.
 type Adapter struct {
 	base    string
-	token   string
+	token   string       // the fixed bearer, or
+	tokens  *tokenSource // where the bearer comes from, or neither
 	timeout time.Duration
 	max     int
 	kept    bool // the connection declares kept results: a read may vouch for a scope beyond its own expiry
@@ -257,20 +303,55 @@ func New(c Config) (r.Adapter, error) {
 	return nil, errConfig("issuance", `must be "none", "rows" or "groups"`)
 }
 
-func newAdapter(c Config) (*Adapter, error) {
-	u, err := url.Parse(c.BaseURL)
+// endpoint checks a URL the adapter is to call: https://, or http:// to a loopback IP address where the connection allows it.
+func endpoint(field, raw string, loopback bool) (*url.URL, error) {
+	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" {
-		return nil, errConfig("base_url", "must be https://host[:port][/path] without user, query or fragment")
+		return nil, errConfig(field, "must be https://host[:port][/path] without user, query or fragment")
 	}
 	switch u.Scheme {
 	case "https":
 	case "http":
 		ip := net.ParseIP(u.Hostname())
-		if !c.LoopbackHTTP || ip == nil || !ip.IsLoopback() {
-			return nil, errConfig("base_url", "must be https://, or http:// to a loopback IP address with loopback_http")
+		if !loopback || ip == nil || !ip.IsLoopback() {
+			return nil, errConfig(field, "must be https://, or http:// to a loopback IP address with loopback_http")
 		}
 	default:
-		return nil, errConfig("base_url", "must be https://")
+		return nil, errConfig(field, "must be https://")
+	}
+	return u, nil
+}
+
+// transport is the adapter's way to one host, the source's or the token endpoint's.
+func transport(timeout time.Duration, roots *x509.CertPool, certificate *tls.Certificate) *http.Transport {
+	tlsc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+	if certificate != nil {
+		tlsc.Certificates = []tls.Certificate{*certificate}
+	}
+	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	return &http.Transport{
+		Proxy:                  nil, // a proxy is the host's network, not an environment variable the process inherits
+		DialContext:            dialer.DialContext,
+		TLSClientConfig:        tlsc,
+		TLSHandshakeTimeout:    timeout,
+		ResponseHeaderTimeout:  timeout,
+		MaxIdleConns:           32,
+		MaxIdleConnsPerHost:    32,
+		IdleConnTimeout:        90 * time.Second,
+		MaxResponseHeaderBytes: 64 << 10,
+		ForceAttemptHTTP2:      true,
+	}
+}
+
+// clientOf is a client over the transport that follows no redirect.
+func clientOf(tr *http.Transport) *http.Client {
+	return &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func newAdapter(c Config) (*Adapter, error) {
+	u, err := endpoint("base_url", c.BaseURL, c.LoopbackHTTP)
+	if err != nil {
+		return nil, err
 	}
 	p := strings.TrimSuffix(u.Path, "/")
 	if p != "" && (path.Clean(p) != p || !strings.HasPrefix(p, "/")) {
@@ -291,35 +372,32 @@ func newAdapter(c Config) (*Adapter, error) {
 	if c.Token != "" && !protocol.Printable(c.Token, 4096) {
 		return nil, errConfig("auth_env", "names a credential that is not 1..4096 printable characters without a space")
 	}
-	if c.Token == "" && c.Certificate == nil && !c.LoopbackHTTP {
-		return nil, errConfig("auth_env, client_cert_file", "must name a credential: a bearer credential, a client certificate or both")
+	if c.Token == "" && c.Credentials == nil && c.Certificate == nil && !c.LoopbackHTTP {
+		return nil, errConfig("auth_env, token_url, client_cert_file", "must name a credential: a bearer credential, a client certificate or both")
+	}
+	if c.Token != "" && c.Credentials != nil {
+		return nil, errConfig("auth_env, token_url", "must not both be given: a connection has one bearer")
 	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	tlsc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.RootCAs}
-	if c.Certificate != nil {
-		tlsc.Certificates = []tls.Certificate{*c.Certificate}
+	var tokens *tokenSource
+	if c.Credentials != nil {
+		if tokens, err = newTokenSource(*c.Credentials, c.LoopbackHTTP, c.Timeout, c.Now); err != nil {
+			return nil, err
+		}
 	}
-	dialer := &net.Dialer{Timeout: c.Timeout, KeepAlive: 30 * time.Second}
-	tr := &http.Transport{
-		Proxy:                  nil, // a proxy is the host's network, not an environment variable the process inherits
-		DialContext:            dialer.DialContext,
-		TLSClientConfig:        tlsc,
-		TLSHandshakeTimeout:    c.Timeout,
-		ResponseHeaderTimeout:  c.Timeout,
-		MaxIdleConns:           32,
-		MaxIdleConnsPerHost:    32,
-		IdleConnTimeout:        90 * time.Second,
-		MaxResponseHeaderBytes: 64 << 10,
-		ForceAttemptHTTP2:      true,
-	}
-	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Adapter{base: u.Scheme + "://" + u.Host + p, token: c.Token, timeout: c.Timeout, max: c.MaxResponseBytes, kept: c.KeptResults, now: c.Now, client: client, tr: tr, catalog: map[catalogKey]r.Dataset{}}, nil
+	tr := transport(c.Timeout, c.RootCAs, c.Certificate)
+	return &Adapter{base: u.Scheme + "://" + u.Host + p, token: c.Token, tokens: tokens, timeout: c.Timeout, max: c.MaxResponseBytes, kept: c.KeptResults, now: c.Now, client: clientOf(tr), tr: tr, catalog: map[catalogKey]r.Dataset{}}, nil
 }
 
 // Close releases the idle connections (the server calls it when it stops).
-func (a *Adapter) Close() { a.tr.CloseIdleConnections() }
+func (a *Adapter) Close() {
+	a.tr.CloseIdleConnections()
+	if a.tokens != nil {
+		a.tokens.tr.CloseIdleConnections()
+	}
+}
 
 // KeptResults says whether the connection declares kept results (r.KeepingAdapter): Config.KeptResults as it was given.
 func (a *Adapter) KeptResults() bool { return a.kept }
@@ -361,9 +439,19 @@ func (a *Adapter) call(parent context.Context, op, route string, issue bool, in,
 	if err != nil || len(body) > protocol.MaxRequestBytes {
 		return fail(op, "the request is over the protocol's bound", r.ErrBudget)
 	}
-	id := r.NewID()
 	ctx, cancel := context.WithTimeout(parent, a.timeout)
 	defer cancel()
+	token := a.token
+	if a.tokens != nil {
+		var reason string
+		if token, reason = a.tokens.bearer(ctx); reason != "" {
+			if e := parent.Err(); e != nil {
+				return e
+			}
+			return fail(op, reason, r.ErrUnavailable)
+		}
+	}
+	id := r.NewID()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+route, bytes.NewReader(body))
 	if err != nil {
 		return fail(op, "the request cannot be made", r.ErrUnavailable)
@@ -371,8 +459,8 @@ func (a *Adapter) call(parent context.Context, op, route string, issue bool, in,
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set(protocol.RequestIDHeader, id)
-	if a.token != "" {
-		req.Header.Set("Authorization", "Bearer "+a.token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	if tp := tracecontext.Traceparent(ctx); tp != "" {
 		req.Header.Set("traceparent", tp)
@@ -386,6 +474,9 @@ func (a *Adapter) call(parent context.Context, op, route string, issue bool, in,
 		return wrap("the source did not answer in time or could not be reached", r.ErrUnavailable)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized && a.tokens != nil {
+		a.tokens.drop(token) // the next request asks for another; this one is not repeated
+	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(a.max)+1))
 	// A body cut short by the timeout is the source's slowness, not a malformed answer: when the timeout has fired, the read's own
 	// outcome does not matter (a source that ends its body only because the request was cancelled can make the read succeed first).

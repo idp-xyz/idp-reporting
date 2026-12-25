@@ -274,6 +274,22 @@ func TestSecretLikeNames(t *testing.T) {
 	}
 }
 
+// The options of a client at a token endpoint (ADR 0029, S27-A) are named like secrets and hold none: the file may have them, and nothing
+// that merely resembles them.
+func TestTheOptionsOfAClientMayBeInTheFile(t *testing.T) {
+	const secret = "TOPSECRET-value-Zq7"
+	for _, n := range []string{"client_secret_env", "token_url", "token_scope", "token_audience", "token_ca_file"} {
+		if err := scanFree(map[string]any{n: "x"}, "options", 0); err != nil {
+			t.Errorf("%s: %v", n, err)
+		}
+	}
+	for _, n := range []string{"client_secret", "client_secret_envs", "Client_Secret_Env", "clientSecretEnv", "token", "token_urls", "token_value", "access_token", "auth_token_url", "secret_env", "password_env"} {
+		if err := scanFree(map[string]any{"token_url": "x", n: secret}, "options", 0); err == nil || strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), n) {
+			t.Errorf("%s: %v", n, err)
+		}
+	}
+}
+
 // The configuration's schema has no field that could reach a test-only option, and no field that could hold a secret: the shipped command's
 // loader refuses the names that would, which is what keeps InsecureTestOnly out of production.
 func TestShippedCommandCannotReachTheTestOnlyOptions(t *testing.T) {

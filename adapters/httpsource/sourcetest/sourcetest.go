@@ -27,6 +27,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 
 	"idp.local/reporting/adapters/httpsource/protocol"
 	r "idp.local/reporting/reporting"
@@ -36,6 +37,9 @@ import (
 type Options struct {
 	// Token, when set, is the bearer credential every request must carry; a request without it is 401 without a body.
 	Token string
+	// Accept, when set, says in place of Token whether a request's bearer is valid: a product that verifies the access tokens of its own
+	// authorization server (ADR 0029, S27-A; Tokens.Valid). A request without a valid one is 401 without a body.
+	Accept func(token string) bool
 	// RequireClientCertificate refuses (401) a request that did not present a verified client certificate (mTLS; the server's TLS
 	// configuration verifies it).
 	RequireClientCertificate bool
@@ -73,6 +77,12 @@ func (h *handler) guard(next http.Handler) http.Handler {
 		if h.o.Token != "" && subtle.ConstantTimeCompare([]byte(req.Header.Get("Authorization")), []byte("Bearer "+h.o.Token)) != 1 {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
+		}
+		if h.o.Accept != nil {
+			if token, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer "); !ok || !h.o.Accept(token) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 		}
 		if h.o.RequireClientCertificate && (req.TLS == nil || len(req.TLS.VerifiedChains) == 0) {
 			w.WriteHeader(http.StatusUnauthorized)

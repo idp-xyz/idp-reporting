@@ -1031,7 +1031,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The platform's service credential, from the environment variable the connection's auth_env names."
+        "description": "The platform's service credential: the one from the environment variable the connection's auth_env names, or an access token that the product's authorization server issued to the platform's client by the client credentials grant (the connection's token_url, ADR 0029)."
       },
       "mutualTLS": {
         "type": "mutualTLS",
