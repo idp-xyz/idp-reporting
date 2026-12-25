@@ -63,7 +63,7 @@ jobs:
         TestNamesAreQuoted
         TestPostgresAuditContract
         TestPostgresContract
-        TestPostgresDatasetContract
+        TestPostgresDatasetContract TestPostgresLabelContract
         TestPostgresDesignBackend
         TestPostgresDirectReadContract
         TestPostgresFileContract

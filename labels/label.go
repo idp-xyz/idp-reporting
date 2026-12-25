@@ -2,7 +2,8 @@
 //
 // It is its own kind of template and not a preset of doctemplates: it has no dataset, no group, no banner and no stamp, because a label is
 // printed by the hundred from the warehouse system's own data while this platform may be down. Validate holds a template to its own shape.
-// Convert (publication.go) turns a valid one into what PHI is sent, held to what PHI says it prints. Nothing here talks to PHI.
+// Convert (publication.go) turns a valid one into what PHI is sent, held to what PHI says it prints. A Store keeps labels in versions and
+// records with each publication what PHI is to be told; a Sender (phi.go) tells it. The one place that talks to PHI is the package phi.
 package labels
 
 import (
