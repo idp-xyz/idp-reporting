@@ -257,6 +257,54 @@ func runScheduleContract(t *testing.T, h scheduleHarness) {
 	}
 }
 
+// S28-E: a schedule of a report keeps the report, its parameters and their names, and no query; every run started from it carries them, as they
+// were when the run was started, and the update of a run changes neither.
+func runReportScheduleContract(t *testing.T, h scheduleHarness) {
+	ctx := context.Background()
+	s := h.store
+	a := r.Identity{Tenant: "t", Issuer: "i", Subject: "reports"}
+	report := r.ScheduledReport{ID: r.NewID(), Space: "team", Name: "应收账龄", Parameters: []r.ScheduledParameter{
+		{ID: "company", Label: "公司", Values: []string{"company_a", "company_b"}}, {ID: "as_of", Label: "时点", Relative: "yesterday"}, {ID: "bucket", Label: "账龄段"}}}
+	v := scheduleOf(a, "r1")
+	v.Query, v.AsOf, v.Report, v.Format = r.QuerySpec{}, "", report.Clone(), "xlsx"
+	want := r.Digest(report)
+	made, e := s.CreateSchedule(ctx, v, 5)
+	if e != nil || made.Report == nil || r.Digest(*made.Report) != want {
+		t.Fatalf("%+v %v", made, e)
+	}
+	// The store keeps its own copy.
+	v.Report.Parameters[0].Values[0] = "changed"
+	got, e := s.Schedule(ctx, a, made.ID)
+	if e != nil || got.Report == nil || r.Digest(*got.Report) != want || got.AsOf != "" || got.Query.Integration != "" || got.Owner.Integration != v.Owner.Integration {
+		t.Fatalf("%+v %v", got, e)
+	}
+	both := scheduleOf(a, "r2")
+	both.Report = report.Clone()
+	if _, e := s.CreateSchedule(ctx, both, 5); !errors.Is(e, r.ErrInvalid) {
+		t.Fatalf("a schedule of a query and a report: %v", e)
+	}
+	h.makeDue(t)
+	if n, e := s.StartDueRuns(ctx, 10); n != 1 || e != nil {
+		t.Fatal(n, e)
+	}
+	claims := mustClaim(t, s)
+	if len(claims) != 1 || claims[0].Run.Report == nil || r.Digest(*claims[0].Run.Report) != want || claims[0].Run.Query.AsOf != "" || claims[0].Run.Format != "xlsx" {
+		t.Fatalf("%+v", claims)
+	}
+	run := claims[0].Run
+	run.State, run.ErrorCode, run.FinishedAt = r.RunRefused, r.ReportWithdrawnCode, time.Now()
+	if e := s.UpdateRun(ctx, claims[0], run, 0); e != nil {
+		t.Fatal(e)
+	}
+	runs, e := s.ScheduleRuns(ctx, a, made.ID, r.ScheduleListing{Limit: 10})
+	if e != nil || len(runs) != 1 || runs[0].State != r.RunRefused || runs[0].ErrorCode != r.ReportWithdrawnCode || runs[0].Report == nil || r.Digest(*runs[0].Report) != want {
+		t.Fatalf("%+v %v", runs, e)
+	}
+	if still, e := s.Schedule(ctx, a, made.ID); e != nil || still.State != r.ScheduleActive || r.Digest(*still.Report) != want {
+		t.Fatalf("the schedule did not stay: %+v %v", still, e)
+	}
+}
+
 func mustClaim(t *testing.T, s r.ScheduleStore) []r.RunClaim {
 	t.Helper()
 	claims, e := s.ClaimRuns(context.Background(), r.RunLease, 100)
@@ -323,6 +371,7 @@ func TestMemoryScheduleContract(t *testing.T) {
 		return scheduleHarness{store: store, makeDue: func(*testing.T) { clock.Advance(25 * time.Hour) }, expireLeases: func(*testing.T) { clock.Advance(r.RunLease + time.Second) }}
 	}
 	t.Run("contract", func(t *testing.T) { runScheduleContract(t, harness()) })
+	t.Run("report", func(t *testing.T) { runReportScheduleContract(t, harness()) })
 	t.Run("concurrent_schedulers", func(t *testing.T) { concurrentStarts(t, harness(), 6) })
 }
 
@@ -363,6 +412,7 @@ func TestPostgresScheduleContract(t *testing.T) {
 		}
 	}
 	t.Run("contract", func(t *testing.T) { reset(t); runScheduleContract(t, harness) })
+	t.Run("report", func(t *testing.T) { reset(t); runReportScheduleContract(t, harness) })
 	t.Run("concurrent_schedulers", func(t *testing.T) { reset(t); concurrentStarts(t, harness, 6) })
 	t.Run("an_occurrence_that_has_its_run_gets_no_second_one", func(t *testing.T) {
 		reset(t)

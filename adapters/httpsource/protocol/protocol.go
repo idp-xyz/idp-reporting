@@ -16,13 +16,17 @@ import (
 // Version is the protocol's version, the v1 of every path.
 const Version = 1
 
-// Revision is the minor revision of version 1: 3 since S25-B2 added the optional scope_expires_at of a read (ADR 0026); 2 since S24-A
+// Revision is the minor revision of version 1: 6 since S29-A added a dataset's optional max_rows and, for a dataset that has it, pages of
+// up to MaxLargePageRows (ADR 0033 decision 5); 5 since S26-C added the type datetime and a metric's optional aggregation (ADR 0028
+// decisions 2 and 3); 4 since S26-B added the absent value: a column's optional nullable, null for a cell, a
+// total or a value of a group's key where the column declares it, and the operators null and not_null (ADR 0028); 3 since S25-B2 added
+// the optional scope_expires_at of a read (ADR 0026); 2 since S24-A
 // added the optional route issue-cancellations (ADR 0025); 1 since S19-B added the optional route companies and S20-A the optional
 // filters and sorts of a dataset, which a query then carries (docs/SOURCE_HTTP_PROTOCOL.md). A minor revision only adds optional routes
 // and optional fields; a source of an earlier revision is served unchanged. The number is written here, in the title of
 // docs/SOURCE_HTTP_PROTOCOL.md and in docs/source-openapi.json (info.version), and nowhere else: TestTheOpenAPIDescriptionIsTheProtocol
 // holds the two documents to this constant.
-const Revision = 3
+const Revision = 6
 
 // Prefix is the path every route of version 1 starts with, under the connection's base URL.
 const Prefix = "/reporting-source/v1"
@@ -56,6 +60,7 @@ const (
 	MaxWatermark      = 256
 	MaxCursor         = 2048
 	MaxPageRows       = 100
+	MaxLargePageRows  = r.LargePageSize  // of a dataset that declares max_rows
 	MaxReadLifetime   = 15 * time.Minute // a read's expiry is at most this far ahead of the platform's clock
 	MaxLabelBytes     = 256
 	MaxReasonBytes    = 1024
@@ -204,12 +209,16 @@ type PageRequest struct {
 	Cursor  string   `json:"cursor"`
 	Limit   int      `json:"limit"`
 }
+
+// PageResponse is one page of a read. A cell of its rows and a total is a text of its column's type, or null where the column declares
+// nullable (S26-B); a null anywhere else in an answer is refused by the strict decoder, and one in a column that does not declare it by
+// the validation of the page (reporting.ValidateSourcePage).
 type PageResponse struct {
 	Ref        string            `json:"ref"`
 	QueryHash  string            `json:"query_hash"`
 	Watermark  string            `json:"watermark"`
-	Rows       [][]string        `json:"rows"`
-	Totals     map[string]string `json:"totals"`
+	Rows       [][]r.Cell        `json:"rows"`
+	Totals     map[string]r.Cell `json:"totals"`
 	NextCursor *string           `json:"next_cursor"`
 }
 
@@ -221,10 +230,11 @@ type AuthorizeResponse struct {
 	Authorized *bool `json:"authorized"`
 }
 
-// Group is the row group of a schema 2.0 issue (reporting.IssueGroup).
+// Group is the row group of a schema 2.0 issue (reporting.IssueGroup). A value of its key is null for the rows without a value in that
+// field, which only a dimension that declares nullable has (S26-B).
 type Group struct {
 	Fields     []string `json:"fields"`
-	Key        []string `json:"key"`
+	Key        []r.Cell `json:"key"`
 	Rows       []int    `json:"rows"`
 	RowsSHA256 string   `json:"rows_sha256"`
 }
@@ -242,16 +252,14 @@ type Intent struct {
 	Group           *Group `json:"group,omitempty"`
 }
 
-// IntentOf is the wire form of an intent. On the wire a group's key is a list of texts (the protocol has no absent value until a
-// column can declare one, S26-B): a key the core accepts holds a value in every cell (reporting.ValidGroupShape), and the adapter
-// refuses a group that is not well formed before it writes the intent (httpsource's PrepareDocument), so no key is written here
-// whose cell has no value.
+// IntentOf is the wire form of an intent. The adapter refuses a group that is not well formed before it writes the intent (httpsource's
+// PrepareDocument).
 func IntentOf(in r.IssueIntent) Intent {
 	read := ReadOf(in.Prepared)
 	out := Intent{JobID: in.JobID, Read: &read, RowIndex: in.RowIndex, RowSHA256: in.RowSHA256, TemplateID: in.TemplateID, TemplateVersion: in.TemplateVersion, TemplateSHA256: in.TemplateSHA256}
 	if in.Group != nil {
 		g := in.Group.Clone()
-		out.Group = &Group{Fields: g.Fields, Key: r.Texts(g.Key), Rows: g.Rows, RowsSHA256: g.RowsSHA256}
+		out.Group = &Group{Fields: g.Fields, Key: g.Key, Rows: g.Rows, RowsSHA256: g.RowsSHA256}
 	}
 	return out
 }
@@ -267,7 +275,7 @@ func (w Intent) IssueIntent(sc r.SourceContext) (r.IssueIntent, bool) {
 	}
 	in := r.IssueIntent{JobID: w.JobID, Prepared: p, RowIndex: w.RowIndex, RowSHA256: w.RowSHA256, TemplateID: w.TemplateID, TemplateVersion: w.TemplateVersion, TemplateSHA256: w.TemplateSHA256}
 	if w.Group != nil {
-		g := r.IssueGroup{Fields: w.Group.Fields, Key: r.Cells(w.Group.Key...), Rows: w.Group.Rows, RowsSHA256: w.Group.RowsSHA256}.Clone()
+		g := r.IssueGroup{Fields: w.Group.Fields, Key: w.Group.Key, Rows: w.Group.Rows, RowsSHA256: w.Group.RowsSHA256}.Clone()
 		in.Group = &g
 	}
 	return in, true

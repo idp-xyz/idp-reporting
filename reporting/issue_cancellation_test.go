@@ -188,9 +188,13 @@ func TestCancelIssueAsksTheProductThenRecordsTheReceipt(t *testing.T) {
 	if !reflect.DeepEqual(got.Cancellation, wantCancellation) {
 		t.Fatalf("the cancellation in the view: %+v", got.Cancellation)
 	}
-	// Nothing else of the view changed: the state word is the job's, the number, the digest and the page count are what was issued.
+	// Nothing else of the view changed: the state word is the job's, the number, the digest and the page count are what was issued. The time
+	// the file was served until goes with the file (S25-C): it is refused from now on, so the view promises none.
+	if issue.ResultExpiresAt == "" || got.ResultExpiresAt != "" {
+		t.Fatalf("the file is served until %q before its cancellation and %q after it", issue.ResultExpiresAt, got.ResultExpiresAt)
+	}
 	unchanged := got
-	unchanged.Cancellation = nil
+	unchanged.Cancellation, unchanged.ResultExpiresAt = nil, issue.ResultExpiresAt
 	if !reflect.DeepEqual(unchanged, issue) || got.State != "succeeded" || got.Number != "AR-000001" || got.SHA256 != issue.SHA256 || got.Pages != 2 {
 		t.Fatalf("the view changed beyond its cancellation:\n%+v\n%+v", got, issue)
 	}

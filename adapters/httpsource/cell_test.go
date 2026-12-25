@@ -12,13 +12,13 @@ import (
 	r "idp.local/reporting/reporting"
 )
 
-// The cell and the wire (S26-A, ADR 0028 decision 1). In the core a row is a list of cells; on the wire of this revision of the
-// protocol it is still a list of texts, and a total a text, because no column can declare that it may be absent (S26-B adds the
-// declaration and, with it, null on the wire). So nothing a product sends or is sent has changed.
+// The cell and the wire (S26-A, S26-B, ADR 0028 decision 1). A cell of a row, a total and a value of a group's key are a text or null on
+// the wire, and null is taken only in a column that the catalog declares nullable. This file holds a dataset that declares none to what
+// it always was; nullable_test.go has one that does.
 
-// A null in a page, as a cell or as a total, is an answer that is not the protocol's JSON: it is refused where every null in an answer
-// is refused, by the strict decoder, in its words, and nothing of the page is passed on. A page that verifies is passed on as cells,
-// each with the value the source wrote.
+// A null in a page of a dataset that declares no nullable column does not verify, as a cell or as a total, and a null anywhere else in
+// an answer is not the protocol's JSON: nothing of the page is passed on. A page that verifies is passed on as cells, each with the
+// value the source wrote.
 func TestAPageHoldsTextsAndANullInItIsNoAnswer(t *testing.T) {
 	q, hash := query()
 	const notJSON = "http source pages: the answer is not one strict JSON object of the protocol's shape: INTEGRITY_FAILURE"
@@ -44,8 +44,12 @@ func TestAPageHoldsTextsAndANullInItIsNoAnswer(t *testing.T) {
 		page, err := g.adapter.ReadPage(ctx, g.sc, p, "", 50)
 		want(t, err, r.ErrIntegrity, name)
 		noLeak(t, err, g.srv)
-		if !strings.HasPrefix(err.Error(), notJSON) {
-			t.Errorf("%s is refused as %q, want %q", name, err, notJSON)
+		words := notJSON
+		if name == "a null cell of a dimension" || name == "a null cell of a metric" || name == "a null total" {
+			words = "http source pages: a row or a total does not fit the dataset's columns: INTEGRITY_FAILURE"
+		}
+		if !strings.HasPrefix(err.Error(), words) {
+			t.Errorf("%s is refused as %q, want %q", name, err, words)
 		}
 		if !reflect.DeepEqual(page, r.SourcePage{}) {
 			t.Errorf("%s: something of the page was passed on: %+v", name, page)
@@ -74,10 +78,9 @@ func TestAPageHoldsTextsAndANullInItIsNoAnswer(t *testing.T) {
 	}
 }
 
-// A group's key is written on the wire as texts. A key that holds a cell without a value is not well formed (no dimension can be
-// without one yet), and the adapter refuses the intent before anything is sent, so the wire never carries an empty text in the place
-// of a value that is absent.
-func TestAnIntentWhoseKeyHoldsACellWithoutAValueIsNotSent(t *testing.T) {
+// A group's key travels as cells: null for the group of the rows without a value, never the empty text in its place, so that the product
+// is asked about the group the person named. Whether a document may be issued for it is the product's to say.
+func TestAnIntentCarriesAKeyWithoutAValueAsNull(t *testing.T) {
 	o := watchWire(t)
 	a := adapterOf(t, o.srv)
 	q, hash := query()
@@ -88,11 +91,14 @@ func TestAnIntentWhoseKeyHoldsACellWithoutAValueIsNotSent(t *testing.T) {
 	before := o.requests()
 	group := &r.IssueGroup{Fields: []string{q.Dimensions[0]}, Key: []r.Cell{r.NoValue()}, Rows: []int{0}, RowsSHA256: strings.Repeat("0", 64)}
 	_, err = a.(r.DocumentAuthority).PrepareDocument(ctx, o.sc, r.IssueIntent{JobID: r.NewID(), Prepared: p, TemplateID: r.NewID(), TemplateVersion: 1, TemplateSHA256: strings.Repeat("0", 64), Group: group})
-	want(t, err, r.ErrInvalid, "a group whose key holds a cell without a value")
-	if n := o.requests() - before; n != 0 {
-		t.Fatalf("the intent reached the source: %d requests", n)
+	if n := o.requests() - before; n != 1 || err == nil {
+		t.Fatalf("the intent with a null in its key: %d requests, %v", n, err)
 	}
-	// The same intent with a value in the key is sent (and refused by the source, whose rows the digest of zeros is not).
+	if b := string(o.body("prepare")); !strings.Contains(b, `"key":[null]`) {
+		t.Fatalf("the key on the wire: %s", b)
+	}
+	// The same intent with a value in the key (both refused by the source, whose rows the digest of zeros is not).
+	before = o.requests()
 	group.Key = r.Cells("customer_a")
 	_, err = a.(r.DocumentAuthority).PrepareDocument(ctx, o.sc, r.IssueIntent{JobID: r.NewID(), Prepared: p, TemplateID: r.NewID(), TemplateVersion: 1, TemplateSHA256: strings.Repeat("0", 64), Group: group})
 	if n := o.requests() - before; n != 1 || err == nil {
@@ -133,10 +139,9 @@ func (h holed) ReadPage(ctx context.Context, sc r.SourceContext, p r.PreparedRea
 	return page, e
 }
 
-// The reference source writes this revision's wire: an adapter behind it that answers a cell without a value, in a row or as a total,
-// answers what the wire cannot carry, and the source says so (integrity) and writes no page. Nothing the simulators answer is such a
-// cell, so the reference source serves them as it did.
-func TestTheReferenceSourceWritesNoCellWithoutAValue(t *testing.T) {
+// The reference source writes what the adapter behind it answers, an absent value as null. Where the dataset does not declare the column
+// nullable, the platform's adapter in front of it refuses the page whole.
+func TestAnUndeclaredAbsentValueIsRefusedBehindTheReferenceSource(t *testing.T) {
 	sim := contractsim.Financial()
 	owner := contractsim.DemoOwner(contractsim.DemoPrincipal(), contractsim.FinanceIntegration)
 	sim.Grant(owner, contractsim.DefaultGrant())

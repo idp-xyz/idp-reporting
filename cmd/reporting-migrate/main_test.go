@@ -65,10 +65,18 @@ func TestMigrateCommandArguments(t *testing.T) {
 		"verify deep without it":   {[]string{"verify-objects", "--deep", "--ids"}, "--object-store-endpoint"},
 		"verify secret as a flag":  {[]string{"verify-objects", "--object-store-secret-key=SECRETVALUE"}, "REPORTING_OBJECT_STORE_SECRET_KEY"},
 		"verify keys missing":      {[]string{"verify-objects", "--object-store-endpoint=https://s3.example.com", "--object-store-bucket=reports-bucket"}, "REPORTING_OBJECT_STORE_ACCESS_KEY"},
+		// An erasure names whose results, and is told that they cannot be brought back (S33-A).
+		"erase nobody":             {[]string{"erase", "--dry-run"}, "--tenant and --issuer"},
+		"erase without the issuer": {[]string{"erase", "--tenant", "t", "--subject", "y", "--dry-run"}, "--tenant and --issuer"},
+		"erase by omission":        {[]string{"erase", "--tenant", "t", "--issuer", "x", "--dry-run"}, "or --whole-tenant"},
+		"erase two things":         {[]string{"erase", "--tenant", "t", "--issuer", "x", "--subject", "y", "--whole-tenant", "--dry-run"}, "or --whole-tenant"},
+		"erase without a word":     {[]string{"erase", "--tenant", "t", "--issuer", "x", "--subject", "y"}, "give --accept-data-loss"},
+		"erase no rows at a time":  {[]string{"erase", "--tenant", "t", "--issuer", "x", "--subject", "y", "--batch", "0", "--dry-run"}, "--batch must be positive"},
+		"erase keys missing":       {[]string{"erase", "--tenant", "t", "--issuer", "x", "--subject", "y", "--dry-run", "--object-store-endpoint=https://s3.example.com", "--object-store-bucket=reports-bucket"}, "REPORTING_OBJECT_STORE_ACCESS_KEY"},
 		"http off loopback":        {[]string{"sweep", "--object-store-endpoint=http://s3.example.com", "--object-store-bucket=reports-bucket", "--object-store-loopback-http"}, "loopback"},
 	} {
 		keys := "AK0123456789"
-		if name == "keys missing" || name == "verify keys missing" {
+		if name == "keys missing" || name == "verify keys missing" || name == "erase keys missing" {
 			keys = ""
 		}
 		t.Setenv("REPORTING_OBJECT_STORE_ACCESS_KEY", keys)
@@ -315,7 +323,7 @@ func retention(t *testing.T, admin *pgxpool.Pool, dsn string, expect func([]stri
 			_, _ = admin.Exec(context.Background(), "REASSIGN OWNED BY "+role+" TO postgres; DROP OWNED BY "+role+"; DROP ROLE IF EXISTS "+role)
 		})
 	}
-	expect([]string{"roles", "--migrator-role", "reporting_cli_mig_t", "--app-role", "reporting_cli_app_t", "--sweep-role", "reporting_cli_sweep_t"}, false, "reporting_cli_sweep_t may read every table, delete expired assets, reduce finished jobs and write the sweeps ledger, nothing else")
+	expect([]string{"roles", "--migrator-role", "reporting_cli_mig_t", "--app-role", "reporting_cli_app_t", "--sweep-role", "reporting_cli_sweep_t"}, false, "reporting_cli_sweep_t may read every table, delete expired assets, reduce finished jobs and write the sweeps ledger and the record of erasures, nothing else")
 	// Rows: a snapshot, an artifact and the jobs of a finished run 48 hours past their expiry; an issue record; a snapshot 1 hour past its
 	// expiry (inside the grace), one still valid, one with no readable expiry, one past its grace but named by a running job together
 	// with an artifact of it; a corrupt job payload past its grace.
@@ -396,6 +404,7 @@ encode(sha256(convert_to('{"ID":"kept","Query":{"filters":"secret"},"Prepared":{
 	t.Setenv("REPORTING_STORE_DSN", dsn)
 	objectSweep(t, admin, expect)
 	verifyObjects(t, admin, expect)
+	eraseBeforeTheTime(t, admin, dsn, expect)
 }
 
 // objectSweep drives the operator's sweep with and without the object store flags (S04-E) against the throwaway S3-compatible server: rows whose files are

@@ -226,7 +226,7 @@ func TestCommandUsageAndVersion(t *testing.T) {
 }
 
 // The shipped command registers the platform's generic source adapter and nothing else (S19-A): no simulator, no product's code.
-func TestShippedCommandRegistersOnlyTheHTTPAdapter(t *testing.T) {
+func TestShippedCommandRegistersOnlyThePlatformsOwnAdapters(t *testing.T) {
 	src, err := os.ReadFile("../cmd/reporting-server/main.go")
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestShippedCommandRegistersOnlyTheHTTPAdapter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(reg), "contractsim") || len(DefaultRegistry()) != 1 || DefaultRegistry()[HTTPAdapter] == nil {
-		t.Error("the shipped registry is not the http adapter alone")
+	if strings.Contains(string(reg), "contractsim") || len(DefaultRegistry()) != 2 || DefaultRegistry()[HTTPAdapter] == nil || DefaultRegistry()[DirectAdapter] == nil {
+		t.Error("the shipped registry is not the http and the direct adapter alone")
 	}
 }

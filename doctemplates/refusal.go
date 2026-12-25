@@ -18,11 +18,15 @@ const (
 	ReasonNotCovered = "NOT_COVERED"
 	// ReasonInconsistentGroup: a field that is not a group field differs between the rows of a group.
 	ReasonInconsistentGroup = "INCONSISTENT_GROUP"
+	// ReasonNotSummed: a group sum of a metric its source does not declare may be added (S26-C, ADR 0028 decision 3).
+	ReasonNotSummed = "NOT_SUMMED"
 	// ReasonTooManyPages: the document needs more pages than the platform lays out.
 	ReasonTooManyPages = "TOO_MANY_PAGES"
 	// ReasonBandOverflow: a band, or the table's header and total rows, is taller than the space
 	// its page has for it.
 	ReasonBandOverflow = "BAND_OVERFLOW"
+	// ReasonIssueNumber: the template shows the number of an issued document, and what was asked for has none (a print, S32-A).
+	ReasonIssueNumber = "ISSUE_NUMBER"
 )
 
 // Detail says why and where a document was refused: the reason and, where they apply, the band,

@@ -206,12 +206,13 @@ type ConnectionConfig struct {
 	Options      json.RawMessage `json:"options"`
 }
 
-// QuotasConfig is S04-D's and S04-G's four quotas; zero is the default of each.
+// QuotasConfig is S04-D's and S04-G's four quotas and S29-A's; zero is the default of each.
 type QuotasConfig struct {
 	JobsInFlight      int `json:"jobs_in_flight"`
 	StoredResults     int `json:"stored_results"`
 	AdmissionsPerHour int `json:"admissions_per_hour"`
 	QueriesInFlight   int `json:"queries_in_flight"`
+	StoredRows        int `json:"stored_rows"`
 }
 
 // RetentionConfig is the sweep loop (SweepInterval 0, the default, turns it off) and how long a result is kept after the read it was made
@@ -738,18 +739,18 @@ func (c *Config) WorkerCount() int {
 	return c.Workers
 }
 
-// QuotaValues resolves the four quotas (zero is the default of each); a value out of its bounds is a configuration problem naming the field.
+// QuotaValues resolves the quotas (zero is the default of each); a value out of its bounds is a configuration problem naming the field.
 func (c *Config) QuotaValues() (r.Quotas, error) {
 	q := c.Quotas
 	for _, f := range []struct {
 		name     string
 		v, bound int
-	}{{"quotas.jobs_in_flight", q.JobsInFlight, r.MaxJobsInFlight}, {"quotas.stored_results", q.StoredResults, r.MaxStoredResults}, {"quotas.admissions_per_hour", q.AdmissionsPerHour, r.MaxAdmissionsPerHour}, {"quotas.queries_in_flight", q.QueriesInFlight, r.MaxQueriesInFlight}} {
+	}{{"quotas.jobs_in_flight", q.JobsInFlight, r.MaxJobsInFlight}, {"quotas.stored_results", q.StoredResults, r.MaxStoredResults}, {"quotas.admissions_per_hour", q.AdmissionsPerHour, r.MaxAdmissionsPerHour}, {"quotas.queries_in_flight", q.QueriesInFlight, r.MaxQueriesInFlight}, {"quotas.stored_rows", q.StoredRows, r.MaxStoredRows}} {
 		if f.v < 0 || f.v > f.bound {
 			return r.Quotas{}, configProblem("%s must be 0 (the default) or between 1 and %d", f.name, f.bound)
 		}
 	}
-	resolved, err := r.Quotas{JobsInFlight: q.JobsInFlight, StoredResults: q.StoredResults, AdmissionsPerHour: q.AdmissionsPerHour, QueriesInFlight: q.QueriesInFlight}.Resolved()
+	resolved, err := r.Quotas{JobsInFlight: q.JobsInFlight, StoredResults: q.StoredResults, AdmissionsPerHour: q.AdmissionsPerHour, QueriesInFlight: q.QueriesInFlight, StoredRows: q.StoredRows}.Resolved()
 	if err != nil {
 		return r.Quotas{}, configProblem("the quotas are out of their bounds")
 	}

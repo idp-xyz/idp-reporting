@@ -141,8 +141,11 @@ func TestTheShippedServerCancelsAnIssueThroughAnHTTPSource(t *testing.T) {
 		t.Fatalf("the view's cancellation %+v, the product's %+v", c, theirs)
 	}
 	// The record keeps every field it had: without its cancellation the view is the one of before, to the byte.
+	if first.ResultExpiresAt == "" || view.ResultExpiresAt != "" {
+		t.Fatalf("the file is served until %q before its cancellation and %q after it", first.ResultExpiresAt, view.ResultExpiresAt)
+	}
 	kept := view
-	kept.Cancellation = nil
+	kept.Cancellation, kept.ResultExpiresAt = nil, first.ResultExpiresAt // the time goes with the file (S25-C)
 	if was, is := mustJSON(first), mustJSON(kept); was != is || kept.State != "succeeded" {
 		t.Fatalf("the cancellation changed the record:\n%s\n%s", is, was)
 	}

@@ -31,10 +31,10 @@ const (
 // snapshot's row indices of the group, strictly ascending and never none; RowsSHA256 is RowsDigest of those rows
 // as the snapshot holds them.
 //
-// A key is a list of cells (ADR 0028 decision 1, S26-A), as the row it is a projection of is. A key whose cells all
-// have a value is encoded and digested exactly as the list of strings it was, and no other key exists yet:
-// ValidGroupShape refuses a key that holds a cell without a value until a dimension can declare that it may be absent
-// (S26-B).
+// A key is a list of cells (ADR 0028 decision 1), as the row it is a projection of is. A key whose cells all have a value
+// is encoded and digested exactly as the list of strings it was. A cell without a value stands in it as null: the rows
+// without a value in a group field are one group, and whether a document may be issued for it is the product's decision
+// when it is asked to prepare it. VerifyGroup finds such a key in the snapshot only where the dimension is nullable.
 type IssueGroup struct {
 	Fields     []string
 	Key        []Cell
@@ -67,7 +67,7 @@ func GroupIssueSupported(adapter any) bool {
 }
 
 // RowsDigest is the digest of a list of rows (IssueGroup.RowsSHA256): the SHA-256, in lowercase hexadecimal, of the
-// rows as one JSON array of the rows' arrays of strings, with no white space and escaped as docs/API.md specifies
+// rows as one JSON array of the rows' arrays of strings (null for a cell without a value), with no white space and escaped as docs/API.md specifies
 // for the digest of one row (Digest(row)), so that a product not written in Go can reproduce it. No rows is `[]`.
 // A cell that has a value is its string, as it always was (Cell.MarshalJSON).
 func RowsDigest(rows [][]Cell) string {
@@ -120,9 +120,8 @@ func ValidGroupShape(g IssueGroup) bool {
 		}
 	}
 	for _, cell := range g.Key {
-		// A key's cell has a value: no dimension can be without one yet (S26-B).
-		v, ok := cell.Value()
-		if !ok || len(v) > maxGroupKeyBytes || !utf8.ValidString(v) {
+		// Whether the dimension may be without a value is the snapshot's to say (VerifyGroup): a group alone does not know its columns.
+		if v, ok := cell.Value(); ok && (len(v) > maxGroupKeyBytes || !utf8.ValidString(v)) {
 			return false
 		}
 	}
@@ -186,6 +185,9 @@ func VerifyGroup(snap Snapshot, g IssueGroup) error {
 		i, ok := columns[f]
 		if !ok || !slices.Contains(snap.Query.Dimensions, f) {
 			return fmt.Errorf("a group field is not a dimension of the snapshot: %w", ErrInvalid)
+		}
+		if g.Key[k].IsNull() && !snap.Result.Columns[i].Nullable {
+			return fmt.Errorf("a key without a value in a dimension that always has one: %w", ErrInvalid)
 		}
 		at[k] = i
 	}

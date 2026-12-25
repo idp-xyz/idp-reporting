@@ -144,6 +144,8 @@ type bindingEntry struct {
 	Roles        []string `json:"roles"`
 	// Email is where the person's scheduled runs' ends are mailed (S16-B): absent for none.
 	Email string `json:"email"`
+	// Companies are the person's companies of each product that is read directly (S31-A): required for those, refused for the others.
+	Companies map[string][]string `json:"companies"`
 }
 
 // issuerFiles are the two files a reload re-reads. digest is the SHA-256 of the bindings file as read (ADR 0016: what is in force).
@@ -159,6 +161,9 @@ const (
 	CodeIssuerFileInvalid     = "ISSUER_FILE_INVALID"     // the bindings file is not the strict list of bindings
 	CodeIssuerConfigRefused   = "ISSUER_CONFIG_REFUSED"   // accessjwt refused the whole configuration (the JWKS, a binding, a duplicate)
 	CodeIssuerBindingUnserved = "ISSUER_BINDING_UNSERVED" // a binding names a product no connection of its tenant serves (ADR 0016)
+	// CodeIssuerBindingCompanies: a binding does not say which companies of a directly read product its person may read, or says it of a
+	// product whose source decides that itself (S31-A).
+	CodeIssuerBindingCompanies = "ISSUER_BINDING_COMPANIES"
 )
 
 // readIssuerFiles reads the keys and the bindings. The returned error is a *fileProblem or a *reloadError carrying a code.
@@ -197,6 +202,30 @@ func unservedBindings(list []accessjwt.Binding, conns []ConnectionConfig) int {
 	return n
 }
 
+// misplacedCompanies counts the products of the bindings whose companies are missing or are named where they decide nothing (S31-A, ADR 0032
+// decision 5). A directly read product needs them, because nobody else says whose rows a person may read; of every other product the
+// source says it, and a list in the bindings would read like a restriction that is not one.
+func misplacedCompanies(list []accessjwt.Binding, conns []ConnectionConfig) int {
+	direct := map[[2]string]bool{}
+	for _, c := range conns {
+		direct[[2]string{c.Tenant, c.Integration}] = c.Adapter == DirectAdapter
+	}
+	n := 0
+	for _, b := range list {
+		for _, integration := range b.Integrations {
+			if _, named := b.Companies[integration]; named != direct[[2]string{b.Tenant, integration}] {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// companiesProblem is the start's and check-config's refusal of misplaced companies: a count and the rule, no identifier.
+func companiesProblem(n int) error {
+	return &fileProblem{"issuer.bindings_file", fmt.Sprintf("%d product(s) of the bindings say their companies wrongly: a product read directly (adapter %q) needs an entry in the binding's companies, a list of company ids or [\"*\"] for everything, and no other product may have one", n, DirectAdapter)}
+}
+
 // unservedProblem is the start's and check-config's refusal of unserved bindings: a count and the rule, no identifier.
 func unservedProblem(n int) error {
 	return &fileProblem{"issuer.bindings_file", fmt.Sprintf("%d product(s) of the bindings are not served by a connection of the binding's tenant; add the connection (a restart) before the binding (a reload)", n)}
@@ -224,12 +253,17 @@ func connectionsDigest(conns []ConnectionConfig) string {
 }
 
 // bindingChanges compares two binding lists: a binding is its subject, client and tenant; changed is the same binding with another list of
-// products (in any order). Counts only: the lists are personal data.
+// products (in any order) or other companies of one (S31-A). Counts only: the lists are personal data.
 func bindingChanges(before, after []accessjwt.Binding) (added, removed, changed int) {
 	key := func(b accessjwt.Binding) string { return b.Subject + "\x00" + b.ClientID + "\x00" + b.Tenant }
 	set := func(b accessjwt.Binding) string {
 		s := slices.Clone(b.Integrations)
 		slices.Sort(s)
+		for i, product := range s {
+			companies := slices.Clone(b.Companies[product])
+			slices.Sort(companies)
+			s[i] = strings.Join(append([]string{product}, companies...), "\x01")
+		}
 		return strings.Join(s, "\x00")
 	}
 	old := map[string]string{}
@@ -256,7 +290,7 @@ func bindingChanges(before, after []accessjwt.Binding) (added, removed, changed 
 	return
 }
 
-// parseBindings reads the bindings file strictly: a JSON list of {subject, client_id, tenant, integrations[, roles][, email]}, no unknown or
+// parseBindings reads the bindings file strictly: a JSON list of {subject, client_id, tenant, integrations[, roles][, email][, companies]}, no unknown or
 // repeated field, nothing after the list.
 func parseBindings(raw []byte) ([]accessjwt.Binding, error) {
 	bad := func(rule string) ([]accessjwt.Binding, error) {
@@ -281,7 +315,7 @@ func parseBindings(raw []byte) ([]accessjwt.Binding, error) {
 	if len(list) > 4096 {
 		return bad("the file holds more than 4096 bindings")
 	}
-	allowed := map[string]bool{"subject": true, "client_id": true, "tenant": true, "integrations": true, "roles": true, "email": true}
+	allowed := map[string]bool{"subject": true, "client_id": true, "tenant": true, "integrations": true, "roles": true, "email": true, "companies": true}
 	for _, item := range list {
 		m, ok := item.(map[string]any)
 		if !ok {
@@ -308,7 +342,7 @@ func parseBindings(raw []byte) ([]accessjwt.Binding, error) {
 		if e.Email != "" && !email.ValidAddress(e.Email) {
 			return bad(fmt.Sprintf("a binding's email must be one address: an RFC 5322 addr-spec of printable ASCII, at most %d characters, without a display name (leave the field out for no mail)", accessjwt.MaxEmailBytes))
 		}
-		out = append(out, accessjwt.Binding{Subject: e.Subject, ClientID: e.ClientID, Tenant: e.Tenant, Integrations: e.Integrations, Roles: e.Roles, Email: e.Email})
+		out = append(out, accessjwt.Binding{Subject: e.Subject, ClientID: e.ClientID, Tenant: e.Tenant, Integrations: e.Integrations, Roles: e.Roles, Email: e.Email, Companies: e.Companies})
 	}
 	return out, nil
 }
@@ -332,10 +366,13 @@ func newVerifier(c IssuerConfig, conns []ConnectionConfig) (*accessjwt.Verifier,
 	}
 	v, err := accessjwt.New(issuerConfig(c, files))
 	if err != nil {
-		return nil, issuerFiles{}, &fileProblem{"issuer", "the issuer, the audience, the scope, the lifetime, the keys or the bindings are refused by the access-token profile (https issuer; RSA 2048-4096 keys with e=65537, at most 16; unique kids; bindings with unique subject and client, at most 32 integrations each, an email that is one address)"}
+		return nil, issuerFiles{}, &fileProblem{"issuer", "the issuer, the audience, the scope, the lifetime, the keys or the bindings are refused by the access-token profile (https issuer; RSA 2048-4096 keys with e=65537, at most 16; unique kids; bindings with unique subject and client, at most 32 integrations each, an email that is one address, companies of the binding's own products: at most 1000 distinct ids each, or \"*\" alone)"}
 	}
 	if n := unservedBindings(files.bindings, conns); n > 0 {
 		return nil, issuerFiles{}, unservedProblem(n)
+	}
+	if n := misplacedCompanies(files.bindings, conns); n > 0 {
+		return nil, issuerFiles{}, companiesProblem(n)
 	}
 	return v, files, nil
 }

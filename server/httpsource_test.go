@@ -135,7 +135,4 @@ func TestTheHTTPAdapterIsNotASimulator(t *testing.T) {
 	if err != nil || isSimulator(a) {
 		t.Fatal(a, err)
 	}
-	if len(DefaultRegistry()) != 1 {
-		t.Fatal("the shipped registry has more than the http adapter")
-	}
 }

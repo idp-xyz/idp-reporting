@@ -105,7 +105,7 @@ func TestTheProtocolCarriesTheContractSimulatorsBehaviour(t *testing.T) {
 		t.Fatalf("%+v %v", last, err)
 	}
 	// The source's data changes; the frozen read does not.
-	g.sim.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: []string{"changed", "current", "1.00"}}})
+	g.sim.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: r.Cells("changed", "current", "1.00")}})
 	again, err := g.adapter.ReadPage(ctx, g.sc, p, "", 2)
 	if err != nil || again.Rows[0][0] != r.Text("customer_a") || again.Watermark != "fixture-v1" {
 		t.Fatalf("%+v %v", again, err)

@@ -9,16 +9,48 @@
 // S12-D: --tasks team runs instead the three tasks of ADR 0018's team space, which need two people of one tenant: the demo started with
 // REPORTING_DEMO_COLLEAGUE_TOKEN, whose token --colleague-token-file names (docs/UX_BASELINE_S07.md, "团队任务"). Its totals are held apart.
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
-//   [--tasks core|team --colleague-token-file FILE]
+//   [--tasks core|team|reader|modeler|files|large|summary|print|issue --colleague-token-file FILE [--reader-token-file FILE]]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
+// S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
+// demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
+// scripts/ci_browser_evidence.sh starts it: T12 fails when the run's file says no time or one within the ten minutes its read lasts.
+// S26-C adds T13 (按数据集的时区找出某个时刻之后的行), on the demo's transit-contract-demo.
+// S28-C: --tasks reader runs the acceptance task of M1 (ADR 0031): somebody who holds the viewer role alone (REPORTING_DEMO_READER_TOKEN,
+// --reader-token-file) signs in, opens a published report by its name, changes a condition, runs it and takes the workbook. The reports are
+// made over the API before the task (scripts/demo_reports.mjs). Its totals are held apart, like the team's.
+// S28-E adds R2 to it: the same person has the report run by itself and opens what the run left. The demo must run its schedules (-schedule-interval 1s).
+// S31-C: --tasks modeler runs the acceptance task of M2 (ADR 0032): a modeler makes a dataset over a view of a business database (D1), a second one
+// publishes it (D2), a designer makes a report of it that a colleague publishes (D3), and a reader opens that and sees their own warehouse (D4),
+// with no code written anywhere. The demo must read the database itself (-direct FILE, on what scripts/demo_warehouse.sql makes).
+// S31-F: --tasks files does the same for data that no system holds (ADR 0012): a modeler pastes a table (F1), a second one confirms it and makes a
+// dataset over it (F2), the first publishes that and reads it in the workbench (F3). The demo must run with -files.
+// S29-D: --tasks large runs the acceptance task of M3 (ADR 0033): somebody who holds the viewer role alone opens a published detail report whose
+// result has more than a thousand rows, goes to a page in the middle and to the last one, and takes the whole workbook (L1), whose every row and
+// total is held to what the source made. The demo must run with -lines 23456.
+// S30-D: --tasks summary runs the acceptance task of M5 (ADR 0036): the same person opens a report of the same many lines, reads them added up by
+// service and country with subtotals, turns that into a cross-tab by week and takes the workbook (S1), whose every sum is held to what this
+// script adds up itself. The demo must run with -lines 23456.
+// S32-B: --tasks print runs the acceptance task of M4's printing (ADR 0034): the same person opens a report of three hundred lines that wait for
+// a label, takes one out of the choice and gets the others as one PDF, a page each (P1). The demo must run with -lines 6300 and the PDF flags.
+// S24-C: --tasks issue runs the other half of M4's acceptance (ADR 0025): an issuer issues the three documents of a snapshot at once, each under its
+// own number (B1), and cancels one of them with a reason (B2). The demo must run with the PDF flags.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
+import {inflateRawSync} from 'node:zlib';
+import {
+  demoReports,
+  largeReport,
+  publishDemoReports,
+  publishLabelReport,
+  publishStatementTemplate,
+  summaryReport,
+} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team --colleague-token-file FILE]'
+      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large|summary|print|issue --colleague-token-file FILE [--reader-token-file FILE]]'
   );
   process.exit(2);
 };
@@ -33,6 +65,7 @@ try {
       cdp: {type: 'string'},
       tasks: {type: 'string'},
       'colleague-token-file': {type: 'string'},
+      'reader-token-file': {type: 'string'},
     },
     strict: true,
   }));
@@ -51,11 +84,16 @@ try {
 if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(baseUrl.hostname))
   usage('--base must be an http loopback address');
 const set = args.tasks || 'core';
-if (!['core', 'team'].includes(set)) usage('--tasks is core or team');
-if ((set === 'team') !== !!args['colleague-token-file'])
-  usage('--colleague-token-file goes with --tasks team, and only with it');
+if (!['core', 'team', 'reader', 'modeler', 'files', 'large', 'summary', 'print', 'issue'].includes(set))
+  usage('--tasks is core, team, reader, modeler, files, large, summary, print or issue');
+if ((set !== 'core') !== !!args['colleague-token-file'])
+  usage('--colleague-token-file goes with every --tasks but core, and only with them');
+const reads = ['reader', 'modeler', 'large', 'summary', 'print'].includes(set);
+if (reads !== !!args['reader-token-file'])
+  usage('--reader-token-file goes with --tasks reader, modeler, large, summary and print, and only with them');
 const token = readFileSync(args['token-file'], 'utf8').trim();
-const colleagueToken = set === 'team' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
+const colleagueToken = set !== 'core' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
+const readerToken = reads ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function connect(url) {
@@ -264,6 +302,55 @@ async function openPage(name) {
   await sleep(250);
 }
 
+// The schedule T12 opens: the receivables' report as a daily workbook, due at the next whole minute that is at least five seconds away.
+const reportName = '应收日报';
+const api = async (method, path, body, as = token) => {
+  const response = await fetch(base + '/api/reporting/v1' + path, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + as,
+      ...(body ? {'Content-Type': 'application/json', 'Idempotency-Key': 'baseline-schedule'} : {}),
+    },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(method + ' ' + path + ': ' + response.status + ' ' + (await response.text()));
+  return response.json();
+};
+const makeSchedule = () =>
+  api('POST', '/schedules', {
+    name: reportName,
+    export_format: 'xlsx',
+    as_of: 'previous_day',
+    recurrence: {
+      frequency: 'daily',
+      at: new Date(Date.now() + 65000).toISOString().slice(11, 16),
+      timezone: 'UTC',
+    },
+    query: {
+      schema_version: '1.0',
+      integration_id: 'brant-contract-demo',
+      dataset: {id: 'receivables.aging', version: '1.0.0'},
+      company_ids: ['company_demo'],
+      metrics: [{id: 'ar.open_balance', version: '1.0.0'}],
+      dimensions: ['customer.id', 'aging.bucket'],
+      filters: [],
+      sort: [],
+      as_of: '2026-10-26',
+      timezone: 'Asia/Shanghai',
+      currency_policy: {id: 'ledger_base', version: '1.0.0'},
+      page: {limit: 50},
+    },
+  });
+async function finishedRun(id, as = token) {
+  for (const started = Date.now(); Date.now() - started < 150000; await sleep(1000)) {
+    const [run] = await api('GET', '/schedules/' + id + '/runs?limit=1', undefined, as);
+    if (run?.state === 'succeeded') return run;
+    if (run && !['due', 'snapshot', 'export'].includes(run.state))
+      throw new Error('the scheduled run ended ' + run.state + ' ' + (run.error_code || ''));
+  }
+  throw new Error('the scheduled run did not finish');
+}
+
 async function coreTasks() {
   // T1 · 登录到第一份导出：sign in, reach the workbench, scope the query, freeze a snapshot, export Excel.
   await task('T1 登录 → 冻结快照 → 导出 Excel', async () => {
@@ -378,6 +465,9 @@ async function coreTasks() {
     );
     await idle();
   });
+
+  // Not a task: T12's schedule is made here, after the last task that reads the task list, so that its run is over by the time T12 needs it.
+  const schedule = await makeSchedule();
 
   // T5 · 三个设计面之间来回：文档工作室 → 看板工作室 → 模板中心 → 文档工作室.
   await task('T5 文档工作室 → 看板工作室 → 模板中心 → 文档工作室', async () => {
@@ -693,6 +783,62 @@ async function coreTasks() {
     await waitFor(`window.__t11Downloaded`, 'the workbook with the layout', 90000);
     await idle();
   });
+
+  // T12 · 打开定时报表的一次运行并下载 (S25-C, ADR 0026): the report ran by itself; the person opens 定时报表, the report's runs, and takes the
+  // workbook, which says until when it can be downloaded: days, not the ten minutes of the read it was made from.
+  const run = await finishedRun(schedule.schedule_id);
+  await task('T12 定时报表 → 运行记录 → 下载结果', async () => {
+    const days = (Date.parse(run.result_expires_at || '') - Date.now()) / 86400000;
+    if (!(days > 0.5)) throw new Error('the run is served until ' + run.result_expires_at);
+    await openPage('schedules');
+    const report = `[...document.querySelectorAll('#schedules-body tr')].find(r=>r.textContent.includes(${JSON.stringify(reportName)}))`;
+    await waitFor(report, 'the schedule', 30000);
+    await clickExpr(`[...${report}.querySelectorAll('button')].find(b=>b.textContent==='运行记录')`, '运行记录');
+    await waitFor(
+      `document.querySelector('#schedule-runs-body .served-until')?.textContent.startsWith('可下载至 ')`,
+      'the run and until when its file is served',
+      30000
+    );
+    await evalJs(
+      `(()=>{const n=document.getElementById('notice');window.__t12Downloaded=false;new MutationObserver(()=>{if(n.textContent.includes('下载已发起'))window.__t12Downloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
+    );
+    await clickBtn('#schedule-runs-body', '下载');
+    await waitFor(`window.__t12Downloaded`, "the run's workbook", 60000);
+    await idle();
+  });
+
+  // T13 · 找出某个时刻之后签收的运单 (S26-C, ADR 0028 decision 2): "what was delivered after ten this morning", asked and answered in the
+  // dataset's own time. The person goes to the workbench, picks the product, adds the filter 签收时间, gives a date and a time as Shanghai's
+  // clocks show it (不小于 is chosen already) and asks for the preview. TR-1, delivered at five past one that night, is the row that a
+  // console which read the time in UTC, or in the machine's own timezone, would get wrong. A console without instants has no such dataset.
+  await task('T13 找出 10:00 以后签收的运单', async () => {
+    await openPage('workspace');
+    if (!(await evalJs(`!!${q('#query-product option[value="transit-contract-demo"]')}`)))
+      throw new Error('not possible: no dataset has an instant (before S26-C)');
+    await choose(q('#query-product'), 'transit-contract-demo', '产品连接');
+    const add = `[...document.querySelectorAll('#query-filter-add button')].find(b=>b.dataset.field==='shipment.delivered_at'&&!b.disabled)`;
+    await waitFor(add, 'the filters of the dataset', 30000);
+    await chooseCompany();
+    await clickExpr(add, '添加筛选：签收时间');
+    // The control is the browser's own date-time field, whose parts take keys in the order of the browser's locale; the script sets the text
+    // the field would hold and pays one typed text for it.
+    texts++;
+    await evalJs(
+      `(()=>{const i=document.querySelector('#query-filter-rows input[type="datetime-local"]');i.value='2026-10-26T10:00';i.dispatchEvent(new Event('input',{bubbles:true}));})()`
+    );
+    await idle();
+    await clickBtn('#page-workspace', '查询预览');
+    await waitFor(
+      `document.getElementById('result-kind').textContent==='查询预览'&&document.querySelector('#result-table thead')?.textContent.includes('签收时间（Asia/Shanghai）')&&!document.getElementById('preview').disabled`,
+      'the shipments',
+      60000
+    );
+    const found = await evalJs(
+      `[...document.querySelectorAll('#result-table tbody tr')].map(r=>r.cells[0].textContent+' '+r.cells[4].textContent).join(', ')`
+    );
+    if (found !== 'TR-2 2026-10-26 18:00:00, TR-4 2026-10-26 11:00:00')
+      throw new Error('the shipments found are ' + found);
+  });
 }
 
 // ---- S12-D: the team space (ADR 0018 decisions 2 and 3), two people of one tenant -------------------------------------------------------
@@ -803,6 +949,676 @@ async function teamTasks() {
     );
     await sleep(300);
   });
+
+  // T14 · 把查询存为报表，由同事发布 (S28-D, ADR 0031): the designer's half and the approver's half of what a reader opens in R1.
+  const name = '应收一览';
+  await task('T14 工作台：查询 → 存为报表 → 保存；同事：打开 → 发布', async () => {
+    await openPage('workspace');
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+    await signIn();
+    await previewData();
+    await click('#report-from-result');
+    await waitFor(q('#report-edit-name'), 'the editor', 30000);
+    await typeInto('#report-edit-name', name);
+    await click('#report-save');
+    await waitFor(
+      `document.getElementById('report-version')?.textContent==='版本 1 · 草稿'`,
+      'the saved report',
+      30000
+    );
+    if (!(await evalJs(`document.getElementById('report-publish').disabled`)))
+      throw new Error('the one who saved it may publish it');
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+    // The address is the report's still: whoever signs in here opens it, as a link sent by the designer would.
+    await signIn(colleagueToken);
+    await waitFor(`${q('#report-publish')}&&!${q('#report-publish')}.disabled`, 'the report for its approver', 30000);
+    await click('#report-publish');
+    await waitFor(`!document.getElementById('rp-d-publish').hidden`, 'the confirmation', 30000);
+    await click('#rp-publish-confirm');
+    await waitFor(`document.getElementById('report-version')?.textContent==='版本 1 · 已发布'`, 'published', 30000);
+    await idle();
+  });
+}
+
+// ---- S28-C: what M1 is for (ADR 0031): somebody who may only read, and a published report ------------------------------------------------
+async function readerTasks() {
+  const [report] = demoReports;
+  await publishDemoReports(base, token, colleagueToken);
+  const session = await (
+    await fetch(base + '/api/reporting/v1/session', {headers: {Authorization: 'Bearer ' + readerToken}})
+  ).json();
+  if (JSON.stringify(session.roles) !== '["viewer"]')
+    throw new Error('the reader holds ' + JSON.stringify(session.roles));
+  await task('R1 只读者：登录 → 打开已发布报表 → 改条件 → 运行 → 下载 Excel', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(report.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, report.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    // One bucket instead of all of them; the company is chosen and the date has its default.
+    const box = `[...document.querySelectorAll('[data-parameter="bucket"] label')].find(l=>l.textContent.trim()==='current')`;
+    await clickExpr(box, '账龄段 current');
+    await click('#report-run');
+    await waitFor(q('#report-table'), 'the table of the run', 60000);
+    const found = await evalJs(
+      `[...document.querySelectorAll('#report-table tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' ')).join(', ')`
+    );
+    if (found !== 'current customer_a 100.25, 小计  100.25') throw new Error('the table reads ' + found);
+    await evalJs(
+      `(()=>{const n=document.getElementById('notice');window.__reportDownloaded=false;new MutationObserver(()=>{if(n.textContent.includes('下载已发起'))window.__reportDownloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
+    );
+    await click('#report-export-xlsx');
+    await waitFor(`window.__reportDownloaded`, "the report's workbook", 60000);
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+  // R2 · 让这张报表每天自己运行，再看它运行的结果 (S28-E, ADR 0031 decision 5): on the report as R1 left it, with the bucket chosen there. The page
+  // proposes everything but the time. The run is the server's own, at the next whole minute that is at least five seconds away; the wait is not
+  // the person's cost. What opens is the report with the rows of that run, for the day the run was due.
+  await task('R2 只读者：设为定时 → 运行记录 → 打开那次结果', async () => {
+    await click('#report-schedule');
+    await waitFor(`!document.getElementById('sc-d-new').hidden`, 'the schedule dialog');
+    const at = await evalJs(
+      `(()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:document.getElementById('sc-timezone').value,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(Date.now()+65000));const g=t=>p.find(x=>x.type===t).value;return g('hour')+':'+g('minute');})()`
+    );
+    // The browser's own time field takes keys in the order of its locale: the script sets its text and pays one typed text for it.
+    texts++;
+    await evalJs(
+      `(()=>{const i=document.getElementById('sc-at');i.value=${JSON.stringify(at)};i.dispatchEvent(new Event('input',{bubbles:true}));})()`
+    );
+    await click('#sc-create');
+    const row = `[...document.querySelectorAll('#schedules-body tr')].find(r=>r.textContent.includes(${JSON.stringify('报表“' + report.name + '”')}))`;
+    await waitFor(`!document.getElementById('page-schedules').hidden&&${row}`, 'the schedule in the list', 30000);
+    const said = await evalJs(`${row}.cells[1].textContent`);
+    if (!said.includes('账龄段 current') || !said.includes('每次运行当时已发布的版本'))
+      throw new Error('the list says ' + said);
+    const id = (await api('GET', '/schedules?limit=1', undefined, readerToken))[0].schedule_id;
+    const run = await finishedRun(id, readerToken);
+    if (!run.artifact_id || run.report?.version !== 1) throw new Error('the run is ' + JSON.stringify(run));
+    await clickExpr(`[...${row}.querySelectorAll('button')].find(b=>b.textContent==='运行记录')`, '运行记录');
+    const open = `[...document.querySelectorAll('#schedule-runs-body button')].find(b=>b.textContent==='查看结果')`;
+    await waitFor(open, 'the run', 30000);
+    await clickExpr(open, '查看结果');
+    await waitFor(
+      `!document.getElementById('page-reports').hidden&&${q('#report-table')}`,
+      'the run in its report',
+      60000
+    );
+    const found = await evalJs(
+      `[...document.querySelectorAll('#report-table tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' ')).join(', ')`
+    );
+    if (found !== 'current customer_a 100.25, 小计  100.25') throw new Error('the run reads ' + found);
+  });
+}
+
+// ---- S31-C: what M2 is for (ADR 0032): from a view of a business database to a report that a reader opens, and no code ----------------------
+async function modelerTasks() {
+  const product = 'warehouse-direct-demo',
+    name = '每日发货';
+  // The rows of scripts/demo_warehouse.sql as a person reads them: warehouse, the order's last digits, customer, carrier, pieces, weight, freight.
+  // They are the same on every day it has. One freight is past what a binary floating point number holds. The thousands' commas are the page's.
+  const expected = {
+    SH01: [
+      'SH01 101 华东贸易 顺丰 12 30.5 118.20',
+      'SH01 102 蓉城商贸 德邦 40 210.0 90071992547409.93',
+      'SH01 103 远航电子  3 4.2 ',
+    ],
+    others: [
+      'CD01 301 蓉城商贸 德邦 9 27.3 88.88',
+      'SH02 201 华东贸易 顺丰 7 18.0 64.00',
+      'SH02 202 远航电子 中通 25 96.4 233.10',
+    ],
+  };
+  const rowsOf = async table =>
+    JSON.parse(
+      await evalJs(
+        `JSON.stringify([...document.querySelectorAll('${table} tbody tr')].map(r=>[...r.cells].map(c=>c.textContent)))`
+      )
+    )
+      .map(r => [r[0], r[1].split('-')[1], r[2], r[3], ...r.slice(6).map(n => n.replaceAll(',', ''))].join(' '))
+      .sort();
+  const reads = async (table, rows, who) => {
+    const found = await rowsOf(table);
+    if (JSON.stringify(found) !== JSON.stringify(rows)) throw new Error(who + ' reads ' + JSON.stringify(found));
+  };
+  const leave = async () => {
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+  };
+  await task('D1 建模者：登录 → 新建数据集 → 选视图 → 选公司列 → 预览 → 保存', async () => {
+    await signIn();
+    await openPage('datasets');
+    await waitFor(q('#datasets-new'), 'the datasets', 30000);
+    await click('#datasets-new');
+    await waitFor(q('#dataset-relation'), "the database's views", 30000);
+    const view = await evalJs(
+      `[...document.getElementById('dataset-relation').options].find(o=>o.textContent.startsWith('warehouse.shipments')).value`
+    );
+    await choose(q('#dataset-relation'), view, 'the view');
+    await waitFor(q('#dataset-columns'), 'its columns', 30000);
+    await choose(q('#dataset-scope'), 'warehouse', 'whose a row is');
+    await click('#dataset-look');
+    await waitFor(q('#dataset-preview-table'), 'the preview', 30000);
+    await reads(
+      '#dataset-preview-table',
+      expected.others.slice(0, 1).concat(expected.SH01, expected.others.slice(1)),
+      'the modeler'
+    );
+    await click('#dataset-save');
+    await waitFor(q('#dataset-publish'), 'the saved dataset', 30000);
+    if (!(await evalJs(`document.getElementById('dataset-publish').disabled`)))
+      throw new Error('the one who saved it may publish it');
+  });
+  await task('D2 另一位建模者：登录 → 打开数据集 → 发布', async () => {
+    await leave();
+    await signIn(colleagueToken);
+    await openPage('datasets');
+    await waitFor(q('.dataset-open'), 'the list', 30000);
+    await click('.dataset-open');
+    await waitFor(`${q('#dataset-publish')}&&!${q('#dataset-publish')}.disabled`, 'the dataset', 30000);
+    await click('#dataset-publish');
+    await waitFor(q('#dataset-confirm'), 'the question');
+    await click('#dataset-confirm');
+    await waitFor(`/已发布/.test(document.getElementById('dataset-version').textContent)`, 'published', 30000);
+  });
+  await task('D3 设计者：登录 → 查询新数据集 → 存为报表 → 保存；同事：打开 → 发布', async () => {
+    await leave();
+    await signIn();
+    await openPage('workspace');
+    await choose(q('#query-product'), product, 'the product');
+    await waitFor(`document.getElementById('query-dataset').textContent.includes('发货明细')`, 'the dataset', 30000);
+    const box = `[...document.querySelectorAll('#query-companies-picker .company-option label')].find(l=>l.textContent.includes('上海一号仓'))`;
+    await waitFor(box, 'the warehouses', 30000);
+    await clickExpr(box, '上海一号仓');
+    await click('#preview');
+    await waitFor(`!document.getElementById('result-table-wrap').hidden`, 'the rows', 60000);
+    await click('#report-from-result');
+    await waitFor(q('#report-edit-name'), 'the editor', 30000);
+    await typeInto('#report-edit-name', name);
+    await click('#report-save');
+    await waitFor(
+      `document.getElementById('report-version')?.textContent==='版本 1 · 草稿'`,
+      'the saved report',
+      30000
+    );
+    await leave();
+    await signIn(colleagueToken);
+    await waitFor(`${q('#report-publish')}&&!${q('#report-publish')}.disabled`, 'the report for its approver', 30000);
+    await click('#report-publish');
+    await waitFor(`!document.getElementById('rp-d-publish').hidden`, 'the confirmation', 30000);
+    await click('#rp-publish-confirm');
+    await waitFor(`document.getElementById('report-version')?.textContent==='版本 1 · 已发布'`, 'published', 30000);
+  });
+  await task('D4 只读者：登录 → 打开报表 → 运行，只看到自己的仓库', async () => {
+    await leave();
+    // The person came with the report's address in the browser; a reader of their own starts at the reports.
+    await evalJs(`(()=>{location.hash='';})()`);
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(name)})`;
+    await waitFor(link, 'the published reports', 30000);
+    await clickExpr(link, name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await click('#report-run');
+    await waitFor(q('#report-table'), 'the table of the run', 60000);
+    await reads('#report-table', expected.SH01, 'the reader');
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+}
+
+// ---- S31-F: a table no system holds (ADR 0012): given, confirmed by a second person, a dataset, a result ------------------------------------
+async function filesTasks() {
+  const product = 'manual-files-demo';
+  const leave = async () => {
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+  };
+  await task('F1 建模者：登录 → 新建数据表 → 粘贴 → 检查 → 命名 → 保存', async () => {
+    await signIn();
+    await openPage('datasets');
+    await waitFor(q('#manual-new'), 'the tables', 30000);
+    await click('#manual-new');
+    await typeInto(
+      '#manual-text',
+      '仓库\t月份\t预算金额\nSH01\t2026/1/31\t1,200.50\nSH01\t2026/2/28\t90,071,992,547,409.93\nCD01\t2026/1/31\t80\n'
+    );
+    await click('#manual-check');
+    await waitFor(q('#manual-save'), 'what was read', 30000);
+    const total = await evalJs(`document.getElementById('manual-columns').tBodies[0].rows[2].cells[3].textContent`);
+    if (total !== '90,071,992,548,690.43') throw new Error('the total is ' + total);
+    await typeInto('#manual-name', '2026 年预算');
+    await click('#manual-save');
+    await waitFor(q('#manual-confirm'), 'the saved version', 30000);
+    if (!(await evalJs(`document.getElementById('manual-confirm').disabled`)))
+      throw new Error('the one who saved it may confirm it');
+  });
+  await task('F2 另一位建模者：登录 → 打开数据表 → 确认 → 用它新建数据集 → 选公司列 → 预览 → 保存', async () => {
+    await leave();
+    await signIn(colleagueToken);
+    await openPage('datasets');
+    await waitFor(q('#manual-table-list .link-button'), 'the list', 30000);
+    await click('#manual-table-list .link-button');
+    await waitFor(`${q('#manual-confirm')}&&!${q('#manual-confirm')}.disabled`, 'the version', 30000);
+    await click('#manual-confirm');
+    await waitFor(q('#manual-sure'), 'the question');
+    await click('#manual-sure');
+    await waitFor(q('#manual-define'), 'in force', 30000);
+    await click('#manual-define');
+    await waitFor(q('#dataset-columns'), 'the proposal', 30000);
+    await choose(q('#dataset-scope'), '仓库', 'whose a row is');
+    await click('#dataset-look');
+    await waitFor(q('#dataset-preview-table'), 'the preview', 30000);
+    await click('#dataset-save');
+    await waitFor(q('#dataset-publish'), 'the saved dataset', 30000);
+  });
+  await task('F3 第一位建模者：登录 → 打开数据集 → 发布 → 在工作台查询', async () => {
+    await leave();
+    await signIn();
+    await openPage('datasets');
+    await waitFor(q('.dataset-open'), 'the list', 30000);
+    await click('.dataset-open');
+    await waitFor(`${q('#dataset-publish')}&&!${q('#dataset-publish')}.disabled`, 'the dataset', 30000);
+    await click('#dataset-publish');
+    await waitFor(q('#dataset-confirm'), 'the question');
+    await click('#dataset-confirm');
+    await waitFor(`/已发布/.test(document.getElementById('dataset-version').textContent)`, 'published', 30000);
+    await openPage('workspace');
+    await choose(q('#query-product'), product, 'the product');
+    await waitFor(`document.getElementById('query-dataset').textContent.includes('2026 年预算')`, 'the dataset', 30000);
+    await sleep(500);
+    await click('#preview');
+    await waitFor(`!document.getElementById('result-table-wrap').hidden`, 'the rows', 60000);
+    const rows = await evalJs(
+      `[...document.querySelectorAll('#result-table-wrap tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' ')).join(' | ')`
+    );
+    if (rows !== 'CD01 2026-01-31 80.00 | SH01 2026-01-31 1200.50 | SH01 2026-02-28 90071992547409.93')
+      throw new Error('the workbench reads ' + rows);
+  });
+}
+
+// ---- S29: what M3 is for (ADR 0033): more than a thousand rows, any page of them, and all of them in one file ---------------------------------
+// The files of a workbook, by their names (a zip whose directory is at its end).
+function unzip(bytes) {
+  const files = new Map(),
+    end = bytes.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
+  let at = bytes.readUInt32LE(end + 16);
+  for (let n = bytes.readUInt16LE(end + 10); n > 0; n--) {
+    const method = bytes.readUInt16LE(at + 10),
+      size = bytes.readUInt32LE(at + 20),
+      name = bytes.readUInt16LE(at + 28),
+      local = bytes.readUInt32LE(at + 42),
+      start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28),
+      data = bytes.subarray(start, start + size);
+    files.set(bytes.toString('utf8', at + 46, at + 46 + name), method ? inflateRawSync(data) : data);
+    at += 46 + name + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  return files;
+}
+// The texts of the cells of every row of a sheet.
+const cellsOf = sheet =>
+  [...sheet.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map(r =>
+    [...r[1].matchAll(/<c [^>]*?(?:\/>|>(.*?)<\/c>)/gs)].map(c => (c[1] || '').replace(/<[^>]*>/g, ''))
+  );
+// The lines as adapters/contractsim/lines.go says it makes them, in thousandths and hundredths, in the order the reports ask for.
+const LINES = 23456,
+  fixed = (n, places) => String(Math.floor(n / 10 ** places)) + '.' + String(n % 10 ** places).padStart(places, '0'),
+  grouped = text => text.replace(/^\d+/, d => d.replace(/\B(?=(\d{3})+$)/g, ',')),
+  sourceLines = () =>
+    Array.from({length: LINES}, (_, n) => ({
+      day: '2026-10-' + String((n % 31) + 1).padStart(2, '0'),
+      no: 'SL-' + String(n + 1).padStart(7, '0'),
+      service: ['economy', 'express', 'standard'][n % 3],
+      country: ['AU', 'CA', 'DE', 'FR', 'GB', 'JP', 'US'][n % 7],
+      pieces: (n % 9) + 1,
+      grams: ((n % 997) + 1) * 137,
+      cents: ((n % 4999) + 1) * 1234,
+    })).sort((a, b) => (a.day + a.no < b.day + b.no ? -1 : 1));
+// The next file the page makes, and its bytes once it has.
+const watchFile = () =>
+  evalJs(
+    `(()=>{const o=URL.createObjectURL.bind(URL);window.__file=null;URL.createObjectURL=b=>{window.__file=b;return o(b);};})()`
+  );
+async function fileMade() {
+  await waitFor(
+    `window.__file||/没有生成/.test(document.getElementById('report-note').textContent)`,
+    'the workbook',
+    60000
+  );
+  if (!(await evalJs(`!!window.__file`)))
+    throw new Error('the page says ' + (await evalJs(`document.getElementById('report-note').textContent`)));
+  return Buffer.from(
+    await evalJs(
+      `new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(window.__file);})`
+    ),
+    'base64'
+  );
+}
+async function largeTasks() {
+  await publishDemoReports(base, token, colleagueToken, [largeReport]);
+  const lines = sourceLines();
+  const shown = l =>
+      [l.day, l.no, l.service, l.country, l.pieces, grouped(fixed(l.grams, 3)), grouped(fixed(l.cents, 2))].join(' '),
+    sums = list => list.reduce((a, l) => [a[0] + l.pieces, a[1] + l.grams, a[2] + l.cents], [0, 0, 0]);
+  const pages = Math.ceil(LINES / 100),
+    middle = Math.floor(pages / 2);
+  const holds = async number => {
+    await waitFor(
+      `/第 ${number} \\/ ${pages} 页$/.test(document.getElementById('report-page-info').textContent)`,
+      'page ' + number,
+      30000
+    );
+    const rows = await evalJs(
+        `[...document.querySelectorAll('#report-table tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' '))`
+      ),
+      want = lines.slice((number - 1) * 100, number * 100).map(shown);
+    if (JSON.stringify(rows) !== JSON.stringify(want))
+      throw new Error('page ' + number + ' reads ' + rows.length + ' rows, from ' + rows[0] + '; not ' + want[0]);
+  };
+  await task('L1 只读者：登录 → 打开明细报表 → 运行 → 翻到中间一页 → 最后一页 → 下载整张 Excel', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(largeReport.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, largeReport.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await click('#report-run');
+    await waitFor(q('#report-pager'), 'the first page of the result', 60000);
+    await holds(1);
+    const [pieces, grams, cents] = sums(lines),
+      total = await evalJs(`document.getElementById('report-totals').textContent.replace(/,/g,'')`);
+    for (const text of [String(pieces), fixed(grams, 3), fixed(cents, 2)])
+      if (!total.includes(text)) throw new Error('the totals read ' + total + ' without ' + text);
+    await typeInto('#report-page-number', String(middle));
+    await click('#report-page-go');
+    await holds(middle);
+    await click('#report-page-last');
+    await holds(pages);
+    await watchFile();
+    await click('#report-export-xlsx');
+    const bytes = await fileMade();
+    // The headings, every line with a subtotal after the last one of its day, and the totals; the cells as the source made them.
+    const files = unzip(bytes),
+      rows = cellsOf(files.get('xl/worksheets/sheet1.xml').toString('utf8'));
+    const number = (n, places) => String(Number(fixed(n, places))),
+      // Every figure is in the workbook twice: as a number and, exactly, as a text.
+      figures = (p, g, c) => [String(p), number(g, 3), number(c, 2)].flatMap(v => [v, v]),
+      raw = l => [l.day, l.no, l.service, l.country, ...figures(l.pieces, l.grams, l.cents)],
+      want = [];
+    for (let i = 0; i < lines.length;) {
+      let end = i;
+      while (end < lines.length && lines[end].day === lines[i].day) want.push(raw(lines[end++]));
+      const [p, g, c] = sums(lines.slice(i, end));
+      want.push(['小计', '', '', '', ...figures(p, g, c)]);
+      i = end;
+    }
+    const first = rows.findIndex(r => r[0] === want[0][0]);
+    if (first < 1) throw new Error('the workbook begins ' + JSON.stringify(rows.slice(0, 3)));
+    want.forEach((w, i) => {
+      const got = (rows[first + i] || []).map((v, k) => (k > 3 && v !== '' ? String(Number(v)) : v));
+      if (JSON.stringify(got) !== JSON.stringify(w))
+        throw new Error(
+          'row ' + (first + i + 1) + ' of the workbook reads ' + JSON.stringify(got) + ', not ' + JSON.stringify(w)
+        );
+    });
+    if (rows.length !== first + want.length)
+      throw new Error('the workbook has ' + rows.length + ' rows, not ' + (first + want.length));
+    // The totals are a sheet of their own, whose texts are among the workbook's strings.
+    const strings = files.get('xl/sharedStrings.xml').toString('utf8');
+    for (const text of [String(pieces), fixed(grams, 3), fixed(cents, 2)])
+      if (!strings.includes('>' + text + '<')) throw new Error('the totals of the workbook are without ' + text);
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+}
+
+// ---- S30: what M5 is for (ADR 0036): the same many lines added up in the groups a reader asks for -----------------------------------------------
+// The texts of a sheet of a workbook by its name, a shared string as itself.
+function sheetNamed(files, name) {
+  const attribute = (tag, a) => (new RegExp(`(?:^|\\s)${a}="([^"]*)"`).exec(tag) || [])[1],
+    text = x =>
+      x
+        .replace(/<[^>]*>/g, '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&'),
+    file = path => files.get(path).toString('utf8');
+  const sheet = [...file('xl/workbook.xml').matchAll(/<sheet [^>]*>/g)].find(m => attribute(m[0], 'name') === name);
+  if (!sheet) throw new Error('the workbook has no sheet ' + name);
+  const link = [...file('xl/_rels/workbook.xml.rels').matchAll(/<Relationship [^>]*>/g)].find(
+    m => attribute(m[0], 'Id') === attribute(sheet[0], 'r:id')
+  );
+  const strings = [...file('xl/sharedStrings.xml').matchAll(/<si>(.*?)<\/si>/gs)].map(m => text(m[1]));
+  return [
+    ...file('xl/' + attribute(link[0], 'Target').replace(/^\/?(xl\/)?/, '')).matchAll(/<row [^>]*>(.*?)<\/row>/gs),
+  ].map(r =>
+    [...r[1].matchAll(/<c ([^>]*?)(?:\/>|>(.*?)<\/c>)/gs)].map(c => {
+      const value = text(c[2] || '');
+      return attribute(c[1], 't') === 's' ? strings[Number(value)] : value;
+    })
+  );
+}
+async function summaryTasks() {
+  await publishDemoReports(base, token, colleagueToken, [summaryReport]);
+  const lines = sourceLines();
+  // The ISO weeks of October 2026, whose first day is a Thursday, by hand: the 5th is the Monday of week 41.
+  const week = day => 'W' + (40 + Math.floor((Number(day.slice(-2)) + 2) / 7));
+  const of = pick => {
+      const list = lines.filter(pick);
+      return {
+        cents: list.reduce((n, l) => n + l.cents, 0),
+        pieces: list.reduce((n, l) => n + l.pieces, 0),
+        rows: list.length,
+      };
+    },
+    services = ['economy', 'express', 'standard'],
+    countries = ['AU', 'CA', 'DE', 'FR', 'GB', 'JP', 'US'],
+    weeks = ['W40', 'W41', 'W42', 'W43', 'W44'];
+  const shown = f => [grouped(fixed(f.cents, 2)), grouped(String(f.pieces)), grouped(String(f.rows))];
+  const read = () =>
+    evalJs(
+      `[...document.querySelectorAll('#report-summary-0-table tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' | '))`
+    );
+  const same = (got, want, what) => {
+    if (JSON.stringify(got) === JSON.stringify(want)) return;
+    const at = want.findIndex((w, i) => JSON.stringify(w) !== JSON.stringify(got[i]));
+    throw new Error(
+      `${what} has ${got.length} lines, not ${want.length}; line ${at + 1} reads ${JSON.stringify(got[at])}, not ${JSON.stringify(want[at])}`
+    );
+  };
+  const levels = [
+    ['服务', '目的国', '运费 (CNY)', '件数', '行数'],
+    ...services.flatMap(s => [
+      ...countries.map(c => [s, c, ...shown(of(l => l.service === s && l.country === c))]),
+      [s, '小计', ...shown(of(l => l.service === s))],
+    ]),
+    ['合计', '', ...shown(of(() => true))],
+  ].map(r => r.join(' | '));
+  await task('S1 只读者：登录 → 打开汇总报表 → 运行 → 改成服务 × 周的交叉表 → 下载 Excel', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(summaryReport.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, summaryReport.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await click('#report-run');
+    await waitFor(
+      `${q('#report-summary-0-table')}&&!document.getElementById('report-run').disabled`,
+      'the summary',
+      60000
+    );
+    same(await read(), levels, 'the summary');
+    await click('#report-summary-0-turn');
+    await click('#report-summary-0-form-row-1-off');
+    await choose(q('#report-summary-0-form-across'), 'line.booked_on', 'the date across');
+    await choose(q('#report-summary-0-form-across-by'), 'week', 'by week');
+    await waitFor(
+      `/2026-W44/.test(document.getElementById('report-summary-0-table').textContent)&&!document.querySelector('#report-summary-0 [aria-busy]')`,
+      'the cross-tab',
+      30000
+    );
+    // Every figure of every week, then of all of them; by service, then in all.
+    const across = [...weeks.map(w => l => week(l.day) === w), () => true],
+      cross = [...services.map(s => [s, l => l.service === s]), ['合计', () => true]].map(([name, pick]) => [
+        name,
+        across.map(a => of(l => pick(l) && a(l))),
+      ]);
+    same(
+      await read(),
+      [
+        ['服务', ...weeks.map(w => '2026-' + w), '合计'],
+        across.flatMap(() => ['运费 (CNY)', '件数', '行数']),
+        ...cross.map(([name, figures]) => [name, ...figures.flatMap(shown)]),
+      ].map(r => r.join(' | ')),
+      'the cross-tab'
+    );
+    await watchFile();
+    await click('#report-export-xlsx');
+    const files = unzip(await fileMade()),
+      sheet = sheetNamed(files, '按服务 × 下单日期'),
+      from = sheet.findIndex(r => r[0] === 'economy');
+    if (from < 0) throw new Error('the sheet of the summary reads ' + JSON.stringify(sheet.slice(0, 8)));
+    same(
+      sheet.slice(from).map(r => r.map((v, i) => (i ? String(Number(v)) : v))),
+      cross.map(([name, figures]) => [
+        name,
+        ...figures.flatMap(f => [String(Number(fixed(f.cents, 2))), String(f.pieces), String(f.rows)]),
+      ]),
+      'the sheet of the summary'
+    );
+    // The lines themselves are in the workbook as before.
+    const strings = files.get('xl/workbook.xml').toString('utf8');
+    if (!/<sheet [^>]*name="Data"/.test(strings)) throw new Error('the workbook has no lines');
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+}
+
+// ---- S32: what M4's printing is for (ADR 0034): the labels of a wave in one file, by somebody who may only read --------------------------------
+async function printTasks() {
+  const report = await publishLabelReport(base, token, colleagueToken);
+  // The lines of express to CA as adapters/contractsim/lines.go makes them: every 21st from the second, in the order the report asks for.
+  const two = n => String(n).padStart(2, '0'),
+    lines = Array.from({length: 6300}, (_, n) => n)
+      .filter(n => n % 3 === 1 && n % 7 === 1)
+      .map(n => ({day: '2026-10-' + two((n % 31) + 1), no: 'SL-' + String(n + 1).padStart(7, '0')}))
+      .sort((a, b) => (a.day + a.no < b.day + b.no ? -1 : 1))
+      .map(l => l.no),
+    damaged = lines[lines.length >> 1];
+  await task('P1 只读者：登录 → 打开报表 → 选服务和目的国 → 运行 → 打印标签：去掉一张，其余得到一个 PDF', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(report.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, report.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await choose(`document.querySelector('[data-parameter="service"] select')`, 'express', '服务');
+    await choose(`document.querySelector('[data-parameter="country"] select')`, 'CA', '目的国');
+    await click('#report-run');
+    await waitFor(`${q('#report-print-open-1')}&&!document.getElementById('report-run').disabled`, 'the run', 60000);
+    await click('#report-print-open-1');
+    await waitFor(
+      `${q('#report-print-go')}||/。/.test(document.getElementById('report-print-note').textContent)`,
+      'the labels of the run',
+      60000
+    );
+    const title = await evalJs(
+      `(document.getElementById('report-print-title')||document.getElementById('report-print-note')).textContent`
+    );
+    if (title !== `标签共 ${lines.length} 份，${lines.length} 页`) throw new Error('the plan reads ' + title);
+    const listed = await evalJs(
+      `[...document.querySelectorAll('#report-print-list .print-key')].map(k=>k.textContent)`
+    );
+    if (JSON.stringify(listed) !== JSON.stringify(lines))
+      throw new Error('the list has ' + listed.length + ' labels, from ' + listed[0] + '; not ' + lines[0]);
+    await typeInto('#report-print-search', damaged);
+    await clickExpr(
+      `[...document.querySelectorAll('#report-print-list .print-item')].find(l=>!l.hidden)`,
+      '标签 ' + damaged
+    );
+    const chosen = await evalJs(`document.getElementById('report-print-chosen').textContent`);
+    if (chosen !== `已选 ${lines.length - 1} 份，${lines.length - 1} 页`) throw new Error('chosen: ' + chosen);
+    await evalJs(
+      `(()=>{const o=URL.createObjectURL.bind(URL);window.__file=null;URL.createObjectURL=b=>{window.__file=b;return o(b);};})()`
+    );
+    await click('#report-print-go');
+    await waitFor(
+      `window.__file||/没有生成/.test(document.getElementById('report-note').textContent)`,
+      'the print',
+      60000
+    );
+    if (!(await evalJs(`!!window.__file`)))
+      throw new Error('the page says ' + (await evalJs(`document.getElementById('report-note').textContent`)));
+    const pdf = Buffer.from(
+      await evalJs(
+        `new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(window.__file);})`
+      ),
+      'base64'
+    ).toString('latin1');
+    // A page for each label, of the label's own size: 100 mm are 283.46 points.
+    const sheets = [...pdf.matchAll(/\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/g)].map(m => m.slice(1).map(Number));
+    if (!pdf.startsWith('%PDF-') || sheets.length !== lines.length - 1)
+      throw new Error('the file has ' + sheets.length + ' pages');
+    if (sheets.some(s => s.some(side => Math.abs(side - 283.46) > 0.1)))
+      throw new Error('a page is ' + sheets.find(s => s.some(side => Math.abs(side - 283.46) > 0.1)));
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+    const [job] = await api('GET', '/jobs?limit=1', undefined, readerToken);
+    if (job.kind !== 'export' || job.print?.documents !== lines.length - 1)
+      throw new Error('the job is ' + JSON.stringify(job));
+  });
+}
+
+// ---- S24-C: many documents issued at once, and one of them cancelled (ADR 0025) ----------------------------------------------------------------
+async function issueTasks() {
+  // The precondition: a statement for each customer, designed in the team space by one person and published by another.
+  await publishStatementTemplate(base, token, colleagueToken);
+  const text = id => evalJs(`document.getElementById(${JSON.stringify(id)}).textContent`);
+  let numbers;
+  await task('B1 登录 → 出具 → 冻结快照 → 批量出具三份对账单', async () => {
+    await signIn();
+    await openPage('issue');
+    await click('#issue-data-open');
+    await waitFor(
+      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
+      'the data drawer'
+    );
+    await chooseCompany();
+    await clickBtn('#sh-d-data', '创建快照');
+    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the only template is picked', 60000);
+    await click('#issue-batch-open');
+    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await click('#issue-confirm');
+    await waitFor(
+      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
+      'issued',
+      90000
+    );
+    const records = await api('GET', '/issues?limit=100');
+    numbers = records.map(r => r.number);
+    if (records.length !== 3 || new Set(numbers).size !== 3 || new Set(records.map(r => r.batch)).size !== 1)
+      throw new Error('the register has ' + JSON.stringify(records.map(r => [r.number, r.batch])));
+    const customers = records.map(r => r.group.key[0]).sort();
+    if (customers.join() !== 'customer_a,customer_b,customer_c') throw new Error('the documents are of ' + customers);
+  });
+  await task('B2 作废其中一份，写明理由', async () => {
+    const row = `[...document.querySelectorAll('#issue-records-body tr')].find(r=>r.cells[0].textContent===${JSON.stringify('No. ' + numbers[1])})`;
+    await waitFor(`!!${row}`, 'the record');
+    await clickExpr(`[...${row}.querySelectorAll('button')].find(b=>b.textContent==='作废…')`, '作废…');
+    await waitFor(`!document.getElementById('sh-d-void').hidden`, 'the dialog');
+    if (!(await text('issue-void-summary')).includes('No. ' + numbers[1])) throw new Error('another document');
+    await typeInto('#issue-void-reason', '客户退回：金额有误');
+    await click('#issue-void-confirm');
+    await waitFor(`${row}?.cells[1].textContent.startsWith('已作废')`, 'the register says so', 30000);
+    const records = await api('GET', '/issues?limit=100');
+    const cancelled = records.filter(r => r.cancellation).map(r => [r.number, r.cancellation.reason]);
+    if (JSON.stringify(cancelled) !== JSON.stringify([[numbers[1], '客户退回：金额有误']]))
+      throw new Error('cancelled: ' + JSON.stringify(cancelled));
+    const file = records.find(r => r.cancellation).artifact_id;
+    const answer = await fetch(base + '/api/reporting/v1/artifacts/' + file + '/content', {
+      headers: {Authorization: 'Bearer ' + token},
+    });
+    if (answer.status !== 409) throw new Error('its file is answered with ' + answer.status);
+  });
 }
 
 async function main() {
@@ -822,6 +1638,13 @@ async function main() {
   await meter();
 
   if (set === 'team') await teamTasks();
+  else if (set === 'reader') await readerTasks();
+  else if (set === 'modeler') await modelerTasks();
+  else if (set === 'files') await filesTasks();
+  else if (set === 'large') await largeTasks();
+  else if (set === 'summary') await summaryTasks();
+  else if (set === 'print') await printTasks();
+  else if (set === 'issue') await issueTasks();
   else await coreTasks();
 
   const meterState = await read();

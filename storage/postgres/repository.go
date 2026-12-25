@@ -76,22 +76,24 @@ func (s *Store) ResetFixture(ctx context.Context) error {
 	if !s.fixture {
 		return r.ErrDenied
 	}
-	_, e := s.pool.Exec(ctx, "TRUNCATE reporting_s01.assets, reporting_s01.jobs, reporting_s01.sweeps, reporting_s01.designs, reporting_s01.audit_events, reporting_s01.schedule_runs, reporting_s01.schedules, reporting_s01.issue_cancellations")
+	_, e := s.pool.Exec(ctx, "TRUNCATE reporting_s01.asset_parts, reporting_s01.file_releases, reporting_s01.file_versions, reporting_s01.files, reporting_s01.assets, reporting_s01.jobs, reporting_s01.sweeps, reporting_s01.designs, reporting_s01.audit_events, reporting_s01.schedule_runs, reporting_s01.schedules, reporting_s01.issue_cancellations, reporting_s01.report_releases, reporting_s01.report_versions, reporting_s01.reports, reporting_s01.direct_reads, reporting_s01.dataset_releases, reporting_s01.dataset_versions, reporting_s01.datasets")
 	return e
 }
 
 type scanner interface{ Scan(...any) error }
 
-const jobFields = "id,tenant,integration,issuer,subject,kind,idem_key,request_hash,data::text,data_sha256,state,generation,lease_until,snapshot_id,artifact_id,error_code"
+// jobFields are the columns a job is read by. The last is the label of the job's batch (S24-B, migration issue_batches), the empty string
+// for a job without one: the column the batch's count and listing read, which a job's payload must agree with.
+const jobFields = "id,tenant,integration,issuer,subject,kind,idem_key,request_hash,data::text,data_sha256,state,generation,lease_until,snapshot_id,artifact_id,error_code,coalesce(batch,'')"
 
 func scanJob(row scanner) (r.Job, error) {
 	var j r.Job
 	var b []byte
-	var state, snapshot, artifact, code, digest, id, kind, key, requestHash string
+	var state, snapshot, artifact, code, digest, id, kind, key, requestHash, batch string
 	var owner r.Owner
 	var gen int64
 	var lease *time.Time
-	if e := row.Scan(&id, &owner.Tenant, &owner.Integration, &owner.Issuer, &owner.Subject, &kind, &key, &requestHash, &b, &digest, &state, &gen, &lease, &snapshot, &artifact, &code); e != nil {
+	if e := row.Scan(&id, &owner.Tenant, &owner.Integration, &owner.Issuer, &owner.Subject, &kind, &key, &requestHash, &b, &digest, &state, &gen, &lease, &snapshot, &artifact, &code, &batch); e != nil {
 		if errors.Is(e, pgx.ErrNoRows) {
 			return j, r.ErrNotFound
 		}
@@ -105,7 +107,9 @@ func scanJob(row scanner) (r.Job, error) {
 	if j.Reduced {
 		valid = r.ValidateReduced
 	}
-	if j.ID != id || j.Owner != owner || j.Kind != kind || j.Key != key || j.RequestHash != requestHash || valid(j) != nil {
+	// The label's column is what a batch is counted and listed by, and the payload's label is what the job's key binds and its views show:
+	// a job whose two labels differ is not served under either.
+	if j.ID != id || j.Owner != owner || j.Kind != kind || j.Key != key || j.RequestHash != requestHash || j.Batch != batch || valid(j) != nil {
 		return r.Job{}, r.ErrIntegrity
 	}
 	j.State = state
@@ -120,8 +124,8 @@ func scanJob(row scanner) (r.Job, error) {
 	return j, nil
 }
 
-const admitSQL = `INSERT INTO reporting_s01.jobs(id,tenant,integration,issuer,subject,kind,state,idem_key,request_hash,source_expires_at,data,snapshot_id,data_sha256)
-VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$8,$9,$10,$11,encode(sha256(convert_to($10::jsonb::text,'UTF8')),'hex'))
+const admitSQL = `INSERT INTO reporting_s01.jobs(id,tenant,integration,issuer,subject,kind,state,idem_key,request_hash,source_expires_at,data,snapshot_id,data_sha256,batch)
+VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$8,$9,$10,$11,encode(sha256(convert_to($10::jsonb::text,'UTF8')),'hex'),$12)
 ON CONFLICT(tenant,integration,issuer,subject,kind,idem_key) DO UPDATE SET request_hash=reporting_s01.jobs.request_hash
 RETURNING ` + jobFields
 
@@ -158,10 +162,44 @@ const (
 	// S07-E: of one kind ($6) and one state ($7) when they are not empty, and strictly older than the identity's job $8 when it is not empty
 	// (a job that is not the identity's, or not under $4, makes the comparison null and the page empty).
 	jobListingSQL = "SELECT " + jobFields + " FROM reporting_s01.jobs WHERE tenant=$1 AND issuer=$2 AND subject=$3 AND integration=ANY($4)" +
-		" AND ($6='' OR kind=$6) AND ($7='' OR state=$7)" +
+		jobListingNarrowSQL
+	// jobListingNarrowSQL is what narrows and pages a listing of an identity's jobs: the kind, the state and the cursor (S07-E), then the
+	// order and the limit.
+	jobListingNarrowSQL = " AND ($6='' OR kind=$6) AND ($7='' OR state=$7)" +
 		" AND ($8='' OR (created_at,id) < (SELECT b.created_at,b.id FROM reporting_s01.jobs b WHERE b.id=$8 AND b.tenant=$1 AND b.issuer=$2 AND b.subject=$3 AND b.integration=ANY($4)))" +
 		" ORDER BY created_at DESC, id DESC LIMIT $5"
+	// The label of a batch (S24-B, migration issue_batches, docs/OPERATIONS.md "Batches of issues"). admitBatchSQL counts the jobs the
+	// identity already has under a label, in every state and of every age, under any integration: the count an admission of a labelled
+	// job holds to MaxIssueBatch under the identity's lock. batchListingSQL is the job listing of one label ($9): a statement of its own,
+	// not one more optional predicate of jobListingSQL, so that its plan is the one that reads the label's rows whatever plan the listing
+	// without a label has been given. The partial index jobs_identity_batch serves both: the count reads it alone, the listing reads the
+	// rows of the label in the order it answers them.
+	admitBatchSQL   = labelCountSQL + jobIdentity
+	batchListingSQL = "SELECT " + jobFields + " FROM reporting_s01.jobs WHERE tenant=$1 AND issuer=$2 AND subject=$3 AND batch=$9 AND integration=ANY($4)" +
+		jobListingNarrowSQL
+	// labelCountSQL counts the jobs under a label ($1) and labelRowsSQL reads them, with no identity predicate: admitBatchSQL is the
+	// count with the identity's predicate (jobIdentity), and the two as they stand exist only for the test that the policies of 007
+	// keep a label to its identity without it (UnscopedBatchQueriesForTests).
+	labelCountSQL = `SELECT count(*) FROM reporting_s01.jobs WHERE batch=$1`
+	labelRowsSQL  = "SELECT " + jobFields + " FROM reporting_s01.jobs WHERE batch=$1"
 )
+
+// BatchStatementsForTests returns the two statements that find jobs by the label of a batch, exactly as the store runs them (the count of
+// an admission and the listing of the label's issue jobs), for the test that holds their plans to the index of migration issue_batches.
+// Nothing in the platform runs them through this.
+func BatchStatementsForTests(batch string) []CapacityStatement {
+	return []CapacityStatement{
+		{"batch count", admitBatchSQL, func(i r.Identity, _ []string) []any { return []any{batch, i.Tenant, i.Issuer, i.Subject} }},
+		{"batch listing", batchListingSQL, func(i r.Identity, integrations []string) []any {
+			return []any{i.Tenant, i.Issuer, i.Subject, integrations, r.MaxJobListing, "issue", "", "", batch}
+		}},
+	}
+}
+
+// UnscopedBatchQueriesForTests returns the count of a label's jobs and the read of them with their identity predicates removed, each
+// taking the label alone, for the qualification that a label says nothing of another identity's jobs to a connection with a context
+// (two identities may use the same label; each sees and counts its own). Nothing in the platform runs them.
+func UnscopedBatchQueriesForTests() (count, rows string) { return labelCountSQL, labelRowsSQL }
 
 // CapacityStatement is one of the statements whose plan the capacity qualification holds to the indexes of migration 009 (S04-G): the three
 // counts of an admission, taken one at a time, and the issue listing. Args makes its arguments for an identity.
@@ -219,6 +257,18 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 			return err
 		}
 		if !replay {
+			// The bound of a batch (S24-B): the jobs the identity has under the job's label, counted under the identity's lock, so that
+			// two admissions under one label count one after the other and the second sees what the first committed. Before the quotas:
+			// a full batch stays full, and a quota's refusal says to wait.
+			if j.Batch != "" {
+				var labelled int
+				if err = tx.QueryRow(ctx, admitBatchSQL, j.Batch, o.Tenant, o.Issuer, o.Subject).Scan(&labelled); err != nil {
+					return err
+				}
+				if labelled >= r.MaxIssueBatch {
+					return r.ErrBatchFull
+				}
+			}
 			var inFlight, results, lastHour int
 			if err = tx.QueryRow(ctx, admitCountSQL, o.Tenant, o.Issuer, o.Subject).Scan(&inFlight, &results, &lastHour); err != nil {
 				return err
@@ -231,6 +281,15 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 				return &r.QuotaError{Quota: r.QuotaStoredResults}
 			case lastHour >= quotas.AdmissionsPerHour:
 				return &r.QuotaError{Quota: r.QuotaAdmissionsPerHour}
+			}
+			if j.LargeRows > 0 {
+				var rows int
+				if err = tx.QueryRow(ctx, storedRowsSQL, o.Tenant, o.Issuer, o.Subject).Scan(&rows); err != nil {
+					return err
+				}
+				if rows >= quotas.StoredRows {
+					return &r.QuotaError{Quota: r.QuotaStoredRows}
+				}
 			}
 		}
 		v, err = admit(ctx, tx, j)
@@ -251,7 +310,12 @@ func admit(ctx context.Context, q querier, j r.Job) (r.Job, error) {
 	// until), and Publish is fenced by it. Once the job has ended it is the time after which the sweep may reduce its payload
 	// (r.Job.ReduceAfter): Publish sets it to the result's expiry when the job keeps its result beyond the read, Fail and Cancel bring it
 	// back to the read's expiry (keptUntil, readEnd). For a job that keeps nothing all three are the read's expiry, written once, here.
-	v, e := scanJob(q.QueryRow(ctx, admitSQL, j.ID, j.Owner.Tenant, j.Owner.Integration, j.Owner.Issuer, j.Owner.Subject, j.Kind, j.Key, j.RequestHash, j.PublishDeadline(), b, j.SnapshotID))
+	// The label of the job's batch is written to its column as the payload has it (S24-B): NULL for a job without one.
+	var batch *string
+	if j.Batch != "" {
+		batch = &j.Batch
+	}
+	v, e := scanJob(q.QueryRow(ctx, admitSQL, j.ID, j.Owner.Tenant, j.Owner.Integration, j.Owner.Issuer, j.Owner.Subject, j.Kind, j.Key, j.RequestHash, j.PublishDeadline(), b, j.SnapshotID, batch))
 	var pgerr *pgconn.PgError
 	if errors.As(e, &pgerr) && pgerr.Code == "23505" {
 		return r.Job{}, r.ErrConflict
@@ -271,6 +335,7 @@ func admit(ctx context.Context, q querier, j r.Job) (r.Job, error) {
 const (
 	jobByID       = "SELECT " + jobFields + " FROM reporting_s01.jobs WHERE id=$1"
 	jobIdentity   = " AND tenant=$2 AND issuer=$3 AND subject=$4"
+	jobsByID      = "SELECT " + jobFields + " FROM reporting_s01.jobs WHERE id=ANY($1)"
 	assetByID     = "SELECT data::text,data_sha256,id,kind,tenant,integration,issuer,subject,expires_at FROM reporting_s01.assets WHERE id=$1"
 	assetIdentity = " AND tenant=$2 AND issuer=$3 AND subject=$4 AND kind=$5"
 )
@@ -287,6 +352,14 @@ func (s *Store) Job(ctx context.Context, i r.Identity, id string) (r.Job, error)
 		return err
 	})
 	return j, e
+}
+
+// JobsByID reads the identity's jobs among the ids in one statement, by the primary key (S25-C); see r.Repository.
+func (s *Store) JobsByID(ctx context.Context, i r.Identity, ids []string) ([]r.Job, error) {
+	if !i.Valid() || !r.ValidJobIDs(ids) {
+		return nil, r.ErrInvalid
+	}
+	return s.jobs(ctx, i, jobsByID+jobIdentity, ids, i.Tenant, i.Issuer, i.Subject)
 }
 
 // Cancel cancels a queued job, and a running one of any kind but issue: the source product may
@@ -346,11 +419,21 @@ WHERE id=$2`
 // the next job, so that nil still means that nothing is claimable. Its kind and its generation come from their own columns, never from
 // the payload; nothing is logged.
 func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error) {
-	if lease < time.Second || lease > 5*time.Minute {
+	return s.claim(ctx, lease, "")
+}
+
+// ClaimSmall is Claim that passes by the jobs whose result may be large (S29-A), by the key of their payload: a payload that cannot be read
+// is failed by either.
+func (s *Store) ClaimSmall(ctx context.Context, lease time.Duration) (*r.Claim, error) {
+	return s.claim(ctx, lease, smallJobsWhere)
+}
+
+func (s *Store) claim(ctx context.Context, lease time.Duration, where string) (*r.Claim, error) {
+	if !r.ValidLease(lease) {
 		return nil, r.ErrInvalid
 	}
 	for {
-		claim, failed, e := s.claimNext(ctx, lease)
+		claim, failed, e := s.claimNext(ctx, lease, where)
 		if e != nil || !failed {
 			return claim, e
 		}
@@ -359,7 +442,7 @@ func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error
 
 // claimNext claims one job, or fails one that cannot be decoded (the bool is true then and the caller claims again); an error of any
 // other kind rolls the transaction back, so that no job is left claimed by a claim that was never answered.
-func (s *Store) claimNext(ctx context.Context, lease time.Duration) (*r.Claim, bool, error) {
+func (s *Store) claimNext(ctx context.Context, lease time.Duration, where string) (*r.Claim, bool, error) {
 	tx, e := beginWorker(ctx, s.pool)
 	if e != nil {
 		return nil, false, e
@@ -367,7 +450,7 @@ func (s *Store) claimNext(ctx context.Context, lease time.Duration) (*r.Claim, b
 	defer rollback(ctx, tx)
 	var id, kind string
 	var prior int64
-	e = tx.QueryRow(ctx, `SELECT id,kind,generation FROM reporting_s01.jobs WHERE state='queued' OR (state='running' AND lease_until<=clock_timestamp()) ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id, &kind, &prior)
+	e = tx.QueryRow(ctx, `SELECT id,kind,generation FROM reporting_s01.jobs WHERE (state='queued' OR (state='running' AND lease_until<=clock_timestamp()))`+where+` ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id, &kind, &prior)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -418,7 +501,8 @@ func (s *Store) Publish(ctx context.Context, c r.Claim, p r.Publication) error {
 	}
 	// Where the content lives is the store's: with an object store the artifact must be an object already put and carry no content, without
 	// one it must carry its content and name no object (S04-E). The row never promises what the store cannot serve.
-	if p.Artifact != nil && (s.objects != nil) != (p.Artifact.Object != "") {
+	// A large file is in parts beside its row either way (S29-B), as the rows it was made of are.
+	if p.Artifact != nil && len(p.Artifact.Parts) == 0 && (s.objects != nil) != (p.Artifact.Object != "") {
 		return r.ErrIntegrity
 	}
 	// expires is the asset's expiry as the column (S04-B) keeps it: the snapshot's and the artifact's, never the issue record's, which
@@ -433,9 +517,19 @@ func (s *Store) Publish(ctx context.Context, c r.Claim, p r.Publication) error {
 	if p.Snapshot != nil {
 		snapshotID = p.Snapshot.ID
 		assets = append(assets, asset{p.Snapshot.ID, "snapshot", p.Snapshot, &p.Snapshot.ExpiresAt})
+		if p.Snapshot.Result.Large() {
+			if e = keepParts(ctx, tx, "snapshot", p.Snapshot.ID, p.Snapshot.Owner, p.Snapshot.Result.Parts, p.Snapshot.ExpiresAt); e != nil {
+				return e
+			}
+		}
 	} else {
 		artifactID = p.Artifact.ID
 		assets = append(assets, asset{p.Artifact.ID, "artifact", p.Artifact, &p.Artifact.ExpiresAt})
+		if len(p.Artifact.Parts) > 0 {
+			if e = keepParts(ctx, tx, "artifact", p.Artifact.ID, p.Artifact.Owner, p.Artifact.Parts, p.Artifact.ExpiresAt); e != nil {
+				return e
+			}
+		}
 		if p.Issue != nil {
 			assets = append(assets, asset{p.Issue.ID, "issue", p.Issue, nil})
 		}
@@ -457,20 +551,7 @@ WHERE id=$3 AND state='running' AND generation=$4 AND lease_until>clock_timestam
 		return e
 	}
 	if result.RowsAffected() != 1 {
-		// Two things refuse the update, and they are not the same. A claim that still holds the
-		// job (running, its generation, its lease not run out) whose source read has expired by the
-		// store's clock has not lost anything: it is denied, as in the memory store, so that the
-		// worker voids what the product confirmed. Whatever else refuses it, the lease is lost.
-		var expired bool
-		e = tx.QueryRow(ctx, `SELECT source_expires_at<=clock_timestamp() FROM reporting_s01.jobs
-WHERE id=$1 AND state='running' AND generation=$2 AND lease_until>clock_timestamp()`, j.ID, c.Job.Generation).Scan(&expired)
-		if e == nil && expired {
-			return r.ErrDenied
-		}
-		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
-			return e
-		}
-		return r.ErrLease
+		return refused(ctx, tx, c)
 	}
 	return tx.Commit(ctx)
 }
@@ -551,9 +632,10 @@ func (a *assetRow) decode(out any) error {
 			return r.ErrIntegrity
 		}
 	case *r.Artifact:
-		// The content is in the row or in the object store, never both and never neither; an object is the key of the artifact's own id, with a
-		// length and a digest (S04-E).
-		if v.ID != resourceID || v.Owner != owner || resourceKind != "artifact" || !sameExpiry(v.ExpiresAt) || (v.Object != "") == (len(v.Content) > 0) || (v.Object != "" && !r.ValidArtifactBody(*v)) {
+		// The content is in the row, in the object store or in parts, in exactly one of them; an object is the key of the artifact's own id, with
+		// a length and a digest (S04-E), and parts add up to the length they say (S29-B).
+		inline := len(v.Content) > 0 && v.Object == "" && len(v.Parts) == 0
+		if v.ID != resourceID || v.Owner != owner || resourceKind != "artifact" || !sameExpiry(v.ExpiresAt) || (!inline && !r.ValidArtifactBody(*v)) {
 			return r.ErrIntegrity
 		}
 	case *r.Issue:
@@ -596,18 +678,27 @@ func (s *Store) Jobs(ctx context.Context, i r.Identity, l r.JobListing) ([]r.Job
 	if !l.Valid() {
 		return nil, r.ErrInvalid
 	}
+	if l.Batch != "" {
+		// The jobs of one label (S24-B): the same page, by the statement that reads the label's rows.
+		return s.listing(ctx, i, l.Integrations, l.Limit, r.MaxJobListing, batchListingSQL, l.Kind, l.State, l.Before, l.Batch)
+	}
 	return s.listing(ctx, i, l.Integrations, l.Limit, r.MaxJobListing, jobListingSQL, l.Kind, l.State, l.Before)
 }
 
-// listing runs one of the two listing statements as the identity, newest first, at most limit (1..most) jobs; extra are the job
-// listing's kind, state and cursor.
+// listing runs one of the listing statements as the identity, newest first, at most limit (1..most) jobs; extra are the job
+// listing's kind, state and cursor, and the label of a batch's listing.
 func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string, limit, most int, sql string, extra ...any) ([]r.Job, error) {
 	if limit < 1 || limit > most || !i.Valid() || len(integrations) == 0 {
 		return nil, r.ErrInvalid
 	}
+	return s.jobs(ctx, i, sql, append([]any{i.Tenant, i.Issuer, i.Subject, integrations, limit}, extra...)...)
+}
+
+// jobs runs a statement that answers job rows as the identity: every row must read as a job, or none is answered.
+func (s *Store) jobs(ctx context.Context, i r.Identity, sql string, args ...any) ([]r.Job, error) {
 	out := []r.Job{}
 	e := asIdentity(ctx, s.pool, i, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, sql, append([]any{i.Tenant, i.Issuer, i.Subject, integrations, limit}, extra...)...)
+		rows, e := tx.Query(ctx, sql, args...)
 		if e != nil {
 			return e
 		}

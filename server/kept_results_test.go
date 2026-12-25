@@ -88,6 +88,10 @@ func TestAConnectionThatDeclaresKeptResultsServesAnExportAfterItsRead(t *testing
 	if status != 200 || json.Unmarshal(body, &kept) != nil || kept.Expired || kept.ArtifactID != export.ArtifactID {
 		t.Fatalf("the export's view after the read: %d %s", status, body)
 	}
+	// S25-C: and it says until when, by the source's hour, where the freeze's says nothing more.
+	if until, e := time.Parse(time.RFC3339, kept.ResultExpiresAt); e != nil || !strings.HasSuffix(kept.ResultExpiresAt, "Z") || !until.After(time.Now().Add(30*time.Minute)) || until.After(time.Now().Add(time.Hour+10*time.Second)) {
+		t.Fatalf("the export is served until %q: %v", kept.ResultExpiresAt, e)
+	}
 	if status, body := download(); status != 200 {
 		t.Fatalf("the kept export after its read: %d %s", status, body)
 	}
@@ -113,6 +117,37 @@ func TestAConnectionThatDeclaresKeptResultsServesAnExportAfterItsRead(t *testing
 	for _, secret := range []string{testSourceAuth, "127.0.0.1:"} {
 		if strings.Contains(s.log.String(), secret) {
 			t.Fatalf("the log shows %q", secret)
+		}
+	}
+}
+
+// S25-C: the administrator's view says of each connection whether it declares kept results, which is the operator's word and nobody's
+// secret; the same adapter without the option, and an adapter that has no such option, say false.
+func TestTheAdministratorSeesWhichConnectionsDeclareKeptResults(t *testing.T) {
+	for name, c := range map[string]struct {
+		world func() *world
+		want  bool
+	}{
+		"declared": {func() *world { w, _ := httpWorldWith(t, map[string]any{"kept_results": true}, nil); return w }, true},
+		"declared by a connection that issues": {func() *world {
+			w, _ := httpWorldWith(t, map[string]any{"kept_results": true, "issuance": "groups", "cancellation": true}, nil)
+			return w
+		}, true},
+		"not declared": {func() *world { w, _ := httpWorldWith(t, nil, nil); return w }, false},
+		"a simulator":  {func() *world { return newWorld(t) }, false},
+	} {
+		w := c.world()
+		writeFile(t, w.binds, []byte(`[{"subject":"`+testSubject+`","client_id":"`+testClient+`","tenant":"`+testTenant+`","integrations":["`+w.finance+`"],"roles":["administrator"]}]`), 0o644)
+		s := startWorld(t, w)
+		code, _, body := s.do(t, "GET", api+"/admin/configuration", mint(t, w.keys[0], claims{}), nil)
+		var v struct {
+			Connections []map[string]any `json:"connections"`
+		}
+		if code != 200 || json.Unmarshal(body, &v) != nil || len(v.Connections) == 0 {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
+		if got := v.Connections[0]["kept_results"]; got != c.want {
+			t.Fatalf("%s: kept_results is %v: %s", name, got, body)
 		}
 	}
 }

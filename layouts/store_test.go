@@ -344,3 +344,37 @@ func TestDamagedOwnerFileCannotEraseHistory(t *testing.T) {
 		})
 	}
 }
+
+// The form of an instant (S26-C): the one key of a datetime column's format, alone, kept as written, and refused on any other column.
+func TestAFormatShowsAnInstant(t *testing.T) {
+	columns := []r.Column{{ID: "at", Label: "签收时间", Type: "datetime"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2}}
+	layout := func(column string, f *layouts.Format) layouts.Document {
+		return layouts.Document{Schema: "1.1", Binding: layouts.Binding{Integration: "source", Dataset: r.Ref{ID: "dataset", Version: "1"}}, Columns: []layouts.Column{{ID: column, Align: "left", Format: f}}}
+	}
+	for form, want := range map[string]string{"second": r.InstantSecond, "minute": r.InstantMinute, "date": r.InstantDate, "": ""} {
+		d := layout("at", &layouts.Format{Datetime: form})
+		if form == "" {
+			d.Columns[0].Format = nil
+		}
+		if e := layouts.Check(d, columns, []string{"at"}); e != nil {
+			t.Fatal(form, e)
+		}
+		if got := layouts.Presentation(d, "", 0).Columns[0]; got.Instant != want || got.Format != nil {
+			t.Errorf("%q is presented as %+v", form, got)
+		}
+	}
+	if b, _ := json.Marshal(layout("at", &layouts.Format{Datetime: "minute"}).Columns); string(b) != `[{"id":"at","align":"left","format":{"datetime":"minute"}}]` {
+		t.Errorf("as written: %s", b)
+	}
+	off := false
+	for name, f := range map[string]*layouts.Format{"an unknown form": {Datetime: "hour"}, "with grouping": {Datetime: "date", Grouping: &off}, "with a negative form": {Datetime: "date", Negative: "minus"}, "with a zero form": {Datetime: "date", Zero: "dash"}} {
+		if e := layouts.Validate(layout("at", f)); !errors.Is(e, r.ErrInvalid) {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+	for name, d := range map[string]layouts.Document{"an instant's form on a number": layout("amount", &layouts.Format{Datetime: "date"}), "a number's format on an instant": layout("at", &layouts.Format{Negative: "minus"})} {
+		if e := layouts.Check(d, columns, []string{"at"}); !errors.Is(e, r.ErrInvalid) {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+}

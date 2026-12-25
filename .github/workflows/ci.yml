@@ -35,6 +35,76 @@ jobs:
     name: Go format, vet, build, test and race
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # The tests that need a database, an object store or Typst, and no other, may skip in this job.
+      EXPECTED_SKIPS: >-
+        TestASourceThatChangedIsNotReadAsIfItHadNot
+        TestAnAccountThatCanWriteIsRefused
+        TestCheckConfigReadsTheDirectConnections
+        TestCheckConnectionsAsksMySQL
+        TestCheckConnectionsAsksTheDatabases
+        TestDurableDocumentAuthority
+        TestDurablePostgresContract
+        TestDurablePostgresIssues
+        TestImportDesigns
+        TestInstants
+        TestMigrateCommand
+        TestMySQLASourceThatChangedIsNotReadAsIfItHadNot
+        TestMySQLAnAccountThatCanWriteIsRefused
+        TestMySQLMeansWhatThePlatformMeans
+        TestMySQLNamedQueries
+        TestMySQLNamesAreQuoted
+        TestMySQLTextsAreComparedAsTheyAre
+        TestMySQLTheBounds
+        TestMySQLThePasswordNeedsTLS
+        TestMySQLTheTransactionCannotWrite
+        TestMySQLWhatTheDatabaseMakesUpIsNotShown
+        TestNamedQueries
+        TestNamesAreQuoted
+        TestPostgresAuditContract
+        TestPostgresContract
+        TestPostgresDatasetContract
+        TestPostgresDesignBackend
+        TestPostgresDirectReadContract
+        TestPostgresFileContract
+        TestPostgresMigrations
+        TestPostgresPartContract
+        TestPostgresReportContract
+        TestPostgresScheduleContract
+        TestS3Objects
+        TestServerAgainstPostgres
+        TestTheBounds
+        TestThePasswordNeedsTLS
+        TestTheServerEmptiesExpiredReads
+        TestTheShippedServerReadsADatabaseItself
+        TestTheShippedServerReadsMySQLItself
+        TestTheShippedServerServesTheDatasetsItsModelersPublish
+        TestTheStartHoldsTheAccountToReading
+        TestTheStatementMeansWhatThePlatformMeans
+        TestTheTransactionCannotWrite
+        TestTypstChecksIssuesBeforeTheProductIsAsked
+        TestTypstDrawsTheOverprintProfileOfA2xTemplate
+        TestTypstExportsThroughTheService
+        TestTypstFailsClosed
+        TestTypstIssuesDocuments
+        TestTypstIssuesTheWidestLegalStamp
+        TestTypstLaysOutDocuments
+        TestTypstPrintsDocumentsOneBehindTheOther
+        TestTypstPrintsLabelsWithCodesAndAPicture
+        TestTypstPrintsSummaries
+        TestTypstRefusesFontsItNamesDifferently
+        TestTypstRendersAndIssuesAFormOnOnePage
+        TestTypstRendersDocuments
+        TestTypstRendersEveryPresetAtItsSizeAndIssuesWithItsStamp
+        TestTypstRendersEverySampleWithItsOwnRows
+        TestTypstSlotsBoundPreviewsAndExports
+        TestTypstTheLargestPrintOfASampleIsAFile
+        TestTypstTheRaisedLimitsRenderCheckAndIssueWithinTheBudget
+        TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured
+        TestTypstTheWidestLegalStampFitsEveryPresetsStrip
+        TestTypstTheWidestStampOfAPrintFitsEveryPresetsStrip
+        TestTypstWhatAPrintRefuses
+        TestTypstWithAHardCoreLimitOfZero
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,12 +132,8 @@ jobs:
       # This job has neither a database, an object store nor Typst: the PostgreSQL entry tests, TestS3Objects (the client against a
       # throwaway S3-compatible server) and the Typst tests skip, and run in the postgres and pdf jobs.
       - name: Test
-        env:
-          EXPECTED_SKIPS: TestPostgresContract TestPostgresDesignBackend TestImportDesigns TestPostgresAuditContract TestPostgresScheduleContract TestDurablePostgresContract TestDurablePostgresIssues TestDurableDocumentAuthority TestPostgresMigrations TestMigrateCommand TestServerAgainstPostgres TestS3Objects TestTypstExportsThroughTheService TestTypstLaysOutDocuments TestTypstFailsClosed TestTypstRefusesFontsItNamesDifferently TestTypstWithAHardCoreLimitOfZero TestTypstRendersDocuments TestTypstSlotsBoundPreviewsAndExports TestTypstIssuesDocuments TestTypstIssuesTheWidestLegalStamp TestTypstChecksIssuesBeforeTheProductIsAsked TestTypstRendersEveryPresetAtItsSizeAndIssuesWithItsStamp TestTypstTheWidestLegalStampFitsEveryPresetsStrip TestTypstRendersEverySampleWithItsOwnRows TestTypstDrawsTheOverprintProfileOfA2xTemplate TestTypstTheRaisedLimitsRenderCheckAndIssueWithinTheBudget TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured TestTypstRendersAndIssuesAFormOnOnePage
         run: python3 -I scripts/go_test_strict.py -count=1
       - name: Race
-        env:
-          EXPECTED_SKIPS: TestPostgresContract TestPostgresDesignBackend TestImportDesigns TestPostgresAuditContract TestPostgresScheduleContract TestDurablePostgresContract TestDurablePostgresIssues TestDurableDocumentAuthority TestPostgresMigrations TestMigrateCommand TestServerAgainstPostgres TestS3Objects TestTypstExportsThroughTheService TestTypstLaysOutDocuments TestTypstFailsClosed TestTypstRefusesFontsItNamesDifferently TestTypstWithAHardCoreLimitOfZero TestTypstRendersDocuments TestTypstSlotsBoundPreviewsAndExports TestTypstIssuesDocuments TestTypstIssuesTheWidestLegalStamp TestTypstChecksIssuesBeforeTheProductIsAsked TestTypstRendersEveryPresetAtItsSizeAndIssuesWithItsStamp TestTypstTheWidestLegalStampFitsEveryPresetsStrip TestTypstRendersEverySampleWithItsOwnRows TestTypstDrawsTheOverprintProfileOfA2xTemplate TestTypstTheRaisedLimitsRenderCheckAndIssueWithinTheBudget TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured TestTypstRendersAndIssuesAFormOnOnePage
         run: python3 -I scripts/go_test_strict.py -race -count=1
 
   postgres:
@@ -87,7 +153,22 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
+      # The second database a direct source reads (S31-D). The image is Docker's official one, from its mirror, which does not limit pulls.
+      mysql:
+        image: public.ecr.aws/docker/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 55433:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
     env:
+      REPORTING_MYSQL_REQUIRE: "1"
+      REPORTING_MYSQL_TEST_ADDRESS: 127.0.0.1:55433
       # A missing DSN fails instead of skipping, and only the Typst tests, which run in the pdf job,
       # may skip in this job. The same for the object store (S04-E): its tests run against the throwaway S3-compatible server below.
       REPORTING_S01_REQUIRE_PG: "1"
@@ -95,7 +176,7 @@ jobs:
       REPORTING_OBJECT_STORE_TEST_ENDPOINT: http://127.0.0.1:59000
       REPORTING_OBJECT_STORE_TEST_ACCESS_KEY: reportingtest
       REPORTING_OBJECT_STORE_TEST_SECRET_KEY: reportingtestsecret
-      EXPECTED_SKIPS: TestTypstExportsThroughTheService TestTypstLaysOutDocuments TestTypstFailsClosed TestTypstRefusesFontsItNamesDifferently TestTypstWithAHardCoreLimitOfZero TestTypstRendersDocuments TestTypstSlotsBoundPreviewsAndExports TestTypstIssuesDocuments TestTypstIssuesTheWidestLegalStamp TestTypstChecksIssuesBeforeTheProductIsAsked TestTypstRendersEveryPresetAtItsSizeAndIssuesWithItsStamp TestTypstTheWidestLegalStampFitsEveryPresetsStrip TestTypstRendersEverySampleWithItsOwnRows TestTypstDrawsTheOverprintProfileOfA2xTemplate TestTypstTheRaisedLimitsRenderCheckAndIssueWithinTheBudget TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured TestTypstRendersAndIssuesAFormOnOnePage
+      EXPECTED_SKIPS: TestTypstExportsThroughTheService TestTypstLaysOutDocuments TestTypstFailsClosed TestTypstRefusesFontsItNamesDifferently TestTypstWithAHardCoreLimitOfZero TestTypstRendersDocuments TestTypstSlotsBoundPreviewsAndExports TestTypstIssuesDocuments TestTypstIssuesTheWidestLegalStamp TestTypstChecksIssuesBeforeTheProductIsAsked TestTypstRendersEveryPresetAtItsSizeAndIssuesWithItsStamp TestTypstTheWidestLegalStampFitsEveryPresetsStrip TestTypstRendersEverySampleWithItsOwnRows TestTypstDrawsTheOverprintProfileOfA2xTemplate TestTypstTheRaisedLimitsRenderCheckAndIssueWithinTheBudget TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured TestTypstRendersAndIssuesAFormOnOnePage TestTypstPrintsDocumentsOneBehindTheOther TestTypstPrintsLabelsWithCodesAndAPicture TestTypstPrintsSummaries TestTypstTheLargestPrintOfASampleIsAFile TestTypstTheWidestStampOfAPrintFitsEveryPresetsStrip TestTypstWhatAPrintRefuses
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,6 +263,10 @@ jobs:
           node --check console/assets/issue.js
           node --check console/assets/companies.js
           node --check console/assets/filters.js
+          node --check console/assets/report-editor.js
+          node --check console/assets/reports.js
+          node --check console/assets/files.js
+          node --check console/assets/datasets.js
           node --check console/assets/present.js
           node --check console/assets/embed.js
           node --check console/assets/en.js
@@ -190,6 +275,7 @@ jobs:
           node --check scripts/i18n_extract.mjs
           node --check console/embed-host/host.js
           node --check console/embed.dom.test.mjs
+          node --check console/datasets.dom.test.mjs
           node --check scripts/browser_visual_s03c4.mjs
           node --check scripts/browser_canvas_s03i.mjs
           node --check scripts/browser_canvas_s03l.mjs
@@ -205,7 +291,7 @@ jobs:
       # The formatter's verdict on the files package.json's "format" names (ADR 0014 decision 9): a change that is not formatted fails here.
       - name: Formatting
         run: npm run format:check
-      - run: node --test console/dom.test.mjs console/embed.dom.test.mjs console/i18n.test.mjs
+      - run: node --test console/dom.test.mjs console/embed.dom.test.mjs console/datasets.dom.test.mjs console/i18n.test.mjs
 
   pdf:
     name: PDF export and document previews with the pinned Typst, fonts and veraPDF
@@ -291,7 +377,7 @@ jobs:
           REPORTING_DOCUMENT_EVIDENCE_DIR: ${{ runner.temp }}/console-evidence
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          node --test console/dom.test.mjs console/embed.dom.test.mjs console/i18n.test.mjs
+          node --test console/dom.test.mjs console/embed.dom.test.mjs console/datasets.dom.test.mjs console/i18n.test.mjs
           # console_issued.json is the checker's expectation of the issued PDF of the real stack (the product's record,
           # the template's boxes and values) and console_issued.preview.pdf the preview of the same document, so that
           # the checker, not only veraPDF, checks it; console_issued_record.json is the record as it was read, kept out.
@@ -325,6 +411,19 @@ jobs:
     name: Console in a real browser (Chrome) and the task baseline
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    services:
+      # The business database of the modeler's tasks (S31-C, ADR 0032): the same pinned image as the postgres job's.
+      postgres:
+        image: postgres:16.15@sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -350,8 +449,24 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk
           google-chrome --version
-      # scripts/browser_console_s06c.mjs, scripts/browser_library_s06b.mjs and scripts/ux_baseline_s07.mjs against a fresh demo each;
+      # scripts/browser_console_s06c.mjs, browser_library_s06b.mjs, browser_english_s17a.mjs, browser_embed_s03n.mjs and ux_baseline_s07.mjs, a fresh demo each;
       # the baseline is held to docs/UX_BASELINE_S07.md. These scripts went stale twice when only people ran them (S07-A, S07-C).
+      # Synthetic data and an account that can only read it; the password is this job's own.
+      - name: The business database of the modeler's tasks
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          password="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          docker exec "$PG_CONTAINER" psql -q -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE warehouse"
+          docker exec -i "$PG_CONTAINER" psql -q -U postgres -d warehouse -v ON_ERROR_STOP=1 -v password="$password" < scripts/demo_warehouse.sql
+          cat > "$RUNNER_TEMP/warehouse.json" <<'JSON'
+          {"engine": "postgresql", "host": "127.0.0.1", "port": 55433, "database": "warehouse", "user": "warehouse_reader",
+           "auth_env": "REPORTING_WAREHOUSE_PASSWORD", "loopback_plaintext": true, "schemas": ["warehouse"],
+           "companies": {"relation": {"schema": "warehouse", "name": "site"}, "id": "code", "name": "name"}}
+          JSON
+          echo "::add-mask::$password"
+          echo "REPORTING_WAREHOUSE_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "REPORTING_WAREHOUSE_OPTIONS=$RUNNER_TEMP/warehouse.json" >> "$GITHUB_ENV"
       - name: Real-browser evidence and the task baseline
         run: scripts/ci_browser_evidence.sh "$RUNNER_TEMP/browser-evidence"
       - name: Keep the screenshots and reports

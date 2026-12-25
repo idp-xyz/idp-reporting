@@ -170,3 +170,17 @@ func sameJSON(a, b any) bool {
 	y, ey := json.Marshal(b)
 	return ex == nil && ey == nil && bytes.Equal(x, y)
 }
+
+// KeepingAdapter is the optional capability of an adapter that says whether its connection declares kept results (ADR 0026), in the manner
+// of ClassedAdapter: the administrator's view shows it (S25-C). It is what the operator declared, not what the source vouches for, which
+// each read says of itself; and it decides nothing here.
+type KeepingAdapter interface {
+	KeptResults() bool
+}
+
+// DeclaresKeptResults says whether an adapter's connection declares kept results: its own word when it is a KeepingAdapter, false when it
+// says none.
+func DeclaresKeptResults(a Adapter) bool {
+	k, ok := a.(KeepingAdapter)
+	return ok && k.KeptResults()
+}

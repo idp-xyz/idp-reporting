@@ -71,7 +71,7 @@ func (f *fakeRenderer) Issue(_ context.Context, d doctemplates.Document, values 
 
 func snapshot() r.Snapshot {
 	return r.Snapshot{ID: strings.Repeat("5", 32), Owner: r.Owner{Identity: contractsim.DemoPrincipal().Identity, Integration: "i"}, Query: r.QuerySpec{Dataset: r.Ref{ID: "d", Version: "1"}},
-		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2}}, Rows: r.CellRows([][]string{{"甲", "1.00"}, {"乙", "2.50"}}), Totals: r.CellTotals(map[string]string{"amount": "3.50"}), Completeness: "complete"}}
+		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Aggregation: r.AggregateSum}}, Rows: r.CellRows([][]string{{"甲", "1.00"}, {"乙", "2.50"}}), Totals: r.CellTotals(map[string]string{"amount": "3.50"}), Completeness: "complete"}}
 }
 
 func document() doctemplates.Document {
@@ -597,7 +597,7 @@ func TestIssuerRefusesA2xJobWithoutAGroup(t *testing.T) {
 func groupSnapshot() r.Snapshot {
 	return r.Snapshot{ID: strings.Repeat("5", 32), Owner: r.Owner{Identity: contractsim.DemoPrincipal().Identity, Integration: "i"},
 		Query: r.QuerySpec{Dataset: r.Ref{ID: "d", Version: "1"}, Dimensions: []string{"customer"}, Metrics: []r.Ref{{ID: "amount", Version: "1"}}},
-		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2}},
+		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Aggregation: r.AggregateSum}},
 			Rows: r.CellRows([][]string{{"甲", "1.00"}, {"乙", "2.50"}, {"甲", "3.00"}, {"乙", "4.00"}}), Totals: r.CellTotals(map[string]string{"amount": "10.50"}), Completeness: "complete"}}
 }
 

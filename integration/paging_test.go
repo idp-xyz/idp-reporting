@@ -15,7 +15,7 @@ func records(n int) ([]contractsim.Record, contractsim.Grant) {
 	for i := 0; i < n; i++ {
 		key := fmt.Sprintf("row_%04d", i)
 		g.Rows = append(g.Rows, key)
-		data = append(data, contractsim.Record{Company: "company_demo", Key: key, Values: []string{key, "current", "1.00"}})
+		data = append(data, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(key, "current", "1.00")})
 	}
 	return data, g
 }
@@ -26,7 +26,7 @@ func TestSourceMultiplePagesUseSameFrozenVersion(t *testing.T) {
 	p := contractsim.DemoPrincipal()
 	a.Grant(contractsim.DemoOwner(p, contractsim.FinanceIntegration), g)
 	wrapped := intercept{Adapter: a, afterRead: func() {
-		a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "row_0000", Values: []string{"changed", "current", "999.00"}}})
+		a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "row_0000", Values: r.Cells("changed", "current", "999.00")}})
 	}}
 	s, p, _ := intercepted(t, wrapped)
 	q := contractsim.FinancialQuery()

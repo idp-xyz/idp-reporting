@@ -15,11 +15,18 @@ import {readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync} from 'node:
 import {createServer} from 'node:http';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
+import {
+  demoReports,
+  publishDemoReports,
+  publishLabelReport,
+  publishStatementTemplate,
+  summaryReport,
+} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out DIR --token-file FILE [--proto FILE] [--base http://127.0.0.1:PORT] [--cdp PORT] [--proto-port PORT]'
+      '\nusage: --out DIR --token-file FILE [--proto FILE] [--base http://127.0.0.1:PORT] [--cdp PORT] [--proto-port PORT] [--colleague-token-file FILE]'
   );
   process.exit(2);
 };
@@ -33,6 +40,7 @@ try {
       base: {type: 'string'},
       cdp: {type: 'string'},
       'proto-port': {type: 'string'},
+      'colleague-token-file': {type: 'string'},
     },
     strict: true,
   }));
@@ -317,7 +325,7 @@ async function pair(name, left, right) {
   console.log('shot', name);
 }
 
-const PAGES = ['workspace', 'dashboard', 'issue', 'tasks', 'system'];
+const PAGES = ['reports', 'workspace', 'dashboard', 'issue', 'tasks', 'system'];
 let protoServer;
 async function main() {
   if (proto) {
@@ -389,6 +397,20 @@ async function main() {
   );
   await sleep(400);
 
+  // ---- S28-C: the first page is the reports. Nothing is published yet: the page says what will be here and offers the workbench ---------
+  check(
+    "a sign-in lands on the reports (S28-C): the rail's first entry is active, the header names the page, the empty list offers the workbench",
+    await evalJs(
+      `!document.getElementById('page-reports').hidden&&document.querySelector('.app-rail [aria-current="page"]').dataset.page==='reports'&&document.getElementById('shell-label').textContent==='报表'&&!!document.getElementById('reports-to-workspace')`
+    ),
+    await evalJs(`document.getElementById('page-reports').innerText.slice(0,300)`)
+  );
+  await shot('console-01a-reports-empty');
+  await contrast('the empty list of reports 1440 light', 3);
+  await click('#reports-to-workspace');
+  await waitFor(`!document.getElementById('page-workspace').hidden`, 'the workbench');
+  await sleep(300);
+
   // ---- the shell at 1440, beside the prototype's library and data centre ----------------------------------------------------------------
   const geo = await evalJs(
     `(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.left,y:b.top,w:b.width,h:b.height};};return {header:r('.console-header'),rail:r('.app-rail'),heading:r('#page-workspace .page-heading'),wordmark:r('.console-header .wordmark'),logout:r('#logout'),chip:r('#sh-data-chip')};})()`
@@ -404,9 +426,9 @@ async function main() {
     {geo, protoGeo}
   );
   check(
-    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role), the workbench active after the sign-in, the task count",
+    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role; S28-C puts 报表 first; S31-C adds a modeler's 数据集), the workbench active, the task count",
     await evalJs(
-      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表工作台','看板工作室','模板中心','文档工作室','正式出具','任务工作区','定时报表','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
+      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','报表工作台','看板工作室','模板中心','文档工作室','正式出具','任务工作区','定时报表','数据集','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
     )
   );
   // S07-C: the task count is the server's listing of the identity's jobs (at most 50), not this session's; it rises by one with the snapshot below.
@@ -535,11 +557,11 @@ async function main() {
   await clickExpr(wordOf('query-filter-rows', 'aging.bucket', '31_60'), '31_60');
   await clickExpr(offerOf('query-filter-add', 'ar.open_balance'), '添加筛选：应收余额');
   await clickExpr(wordOf('query-filter-rows', 'ar.open_balance', 'le'), '不大于');
-  await typeInto('#query-filter-rows .narrow-row[data-field="ar.open_balance"] .narrow-value input', '100');
+  await typeInto('#query-filter-rows .narrow-row[data-field="ar.open_balance"] .narrow-value input', '100.005');
   const malformed = await evalJs(NARROW);
   check(
     "a number that is not in the column's form holds the query and says the form",
-    malformed.previewDisabled && malformed.hint === '筛选“应收余额”的值须写成 2 位小数，例如 100.00。',
+    malformed.previewDisabled && malformed.hint === '筛选“应收余额”的值须是数字，最多 2 位小数，例如 100.00。',
     malformed
   );
   await typeInto(
@@ -1033,15 +1055,15 @@ async function main() {
       `document.getElementById('shell-label').textContent==='能力与环境'&&document.querySelectorAll('#identity-details dt').length===5&&document.querySelectorAll('#capability-details dt').length>=5`
     )
   );
-  // ADR 0016 (S10-B): the session's products, each with the state its catalog answered; on the demo both sources answer.
+  // ADR 0016 (S10-B): the session's products, each with the state its catalog answered; on the demo all of them answer (S31-C: the last is the one the platform reads itself; S32-B: the one of many lines).
   await waitFor(
-    `document.querySelectorAll('#connection-list li .badge').length===2&&[...document.querySelectorAll('#connection-list li .badge')].every(b=>b.textContent.startsWith('可用'))`,
+    `document.querySelectorAll('#connection-list li .badge').length===5&&[...document.querySelectorAll('#connection-list li .badge')].every(b=>b.textContent.startsWith('可用'))`,
     'the product connections checked'
   );
   check(
-    'the system page lists the two products of the session, each 可用 with its number of datasets',
+    'the system page lists the five products of the session, each 可用 with its number of datasets',
     await evalJs(
-      `JSON.stringify([...document.querySelectorAll('#connection-list li code')].map(c=>c.textContent))===JSON.stringify(['brant-contract-demo','shipment-contract-demo'])`
+      `JSON.stringify([...document.querySelectorAll('#connection-list li code')].map(c=>c.textContent).sort())===JSON.stringify(['brant-contract-demo','lines-contract-demo','shipment-contract-demo','transit-contract-demo','warehouse-direct-demo'])`
     )
   );
   await shot('console-13-system');
@@ -1273,6 +1295,379 @@ async function main() {
   await contrast('company picker with twenty companies 1440 light');
   check('no horizontal overflow with twenty companies at 1440', !(await overflow()).over, await overflow());
   await evalJs(`window.fetch=window.__realFetch`);
+
+  // ---- S28-C: two published reports, one of them run ---------------------------------------------------------------------------------------
+  if (args['colleague-token-file']) {
+    // In a session of its own: the one above holds the stubbed directory of twenty companies.
+    await clickBtn('.console-header', '退出工作区');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out of the stubbed directory');
+    await typeInto('#access-token', token);
+    await clickBtn('.connection-card', '连接工作区');
+    await waitFor(
+      `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
+      'signed in again',
+      30000
+    );
+    await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    await nav('reports');
+    await click('#reports-refresh');
+    const link = name =>
+      `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(name)})`;
+    await waitFor(link(demoReports[1].name), 'the published reports');
+    const look = async (what, shotName) => {
+      for (const [w, h, scheme, mobile] of [
+        [1440, 900, 'light', false],
+        [1440, 900, 'dark', false],
+        [768, 900, 'light', false],
+        [390, 844, 'light', true],
+        [390, 844, 'dark', true],
+      ]) {
+        await viewport(w, h, scheme, mobile);
+        await sleep(300);
+        const o = await overflow();
+        check(`no horizontal overflow at ${w} ${scheme} (${what})`, !o.over, o);
+        await contrast(`${what} ${w} ${scheme}`, 3);
+        await shot(`${shotName}-${w}-${scheme}`);
+      }
+      await viewport(1440, 900, 'light');
+      await sleep(200);
+    };
+    await look('the list of reports', 'reports-list');
+    for (const report of demoReports) {
+      await nav('reports');
+      await waitFor(link(report.name), report.name);
+      await clickExpr(link(report.name), report.name);
+      await waitFor(q('#report-run'), 'the report');
+      await sleep(200);
+      check(
+        `${report.name}: a condition of every parameter, inside the panel, each control at least 28 px high`,
+        await evalJs(
+          `(()=>{const f=document.getElementById('report-form').getBoundingClientRect();const all=[...document.querySelectorAll('.report-param')];return all.length===${report.parameters.length}&&all.every(p=>{const b=p.getBoundingClientRect();return b.left>=f.left-1&&b.right<=f.right+1&&[...p.querySelectorAll('input:not([type=checkbox]),select,textarea')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.right<=b.right+1;});});})()`
+        ),
+        await evalJs(
+          `[...document.querySelectorAll('.report-param')].map(p=>[p.dataset.parameter,Math.round(p.getBoundingClientRect().width),[...p.querySelectorAll('input,select,textarea')].filter(c=>c.offsetParent).map(c=>c.tagName+' '+Math.round(c.getBoundingClientRect().width)+'×'+Math.round(c.getBoundingClientRect().height))])`
+        )
+      );
+      await click('#report-run');
+      await waitFor(q('#report-table'), 'the table of the report', 40000);
+      await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 40000);
+      await look(report.name, 'report-' + (demoReports.indexOf(report) + 1));
+    }
+    check(
+      'a report has its address, which opens it again',
+      await evalJs(`/^#reports\\/team\\/[a-f0-9]{32}$/.test(location.hash)`),
+      await evalJs('location.hash')
+    );
+
+    // ---- S28-E: the report that runs by itself: the dialog with the conditions, and the list that names it ----------------------------------
+    await click('#report-schedule');
+    await waitFor(`!document.getElementById('sc-d-new').hidden`, 'the schedule dialog');
+    await sleep(300);
+    check(
+      'the schedule dialog says the report, its conditions and which date is fixed, and asks for no as-of rule',
+      await evalJs(
+        `document.getElementById('sc-query').textContent.includes(${JSON.stringify('报表“' + demoReports[1].name + '”')})&&!document.getElementById('sc-dates').hidden&&document.getElementById('sc-dates').textContent.includes('揽收时间')&&!document.getElementById('sc-asof').offsetParent&&document.getElementById('sc-format').value==='xlsx'`
+      ),
+      await evalJs(
+        `document.getElementById('sc-query').textContent+' | '+document.getElementById('sc-dates').textContent`
+      )
+    );
+    await look('the schedule dialog of a report', 'report-schedule');
+    await click('#sc-create');
+    const scheduled = `[...document.querySelectorAll('#schedules-body a')].find(a=>a.textContent===${JSON.stringify('报表“' + demoReports[1].name + '”')})`;
+    await waitFor(scheduled, 'the schedule in the list', 30000);
+    await look('the schedules with one of a report', 'schedules-report');
+    await clickExpr(scheduled, 'the link to the report');
+    await waitFor(`!document.getElementById('page-reports').hidden&&${q('#report-run')}`, 'the report of the schedule');
+
+    // ---- S28-D: the editor of a report, the table made on the workbench, the report's page for whoever works on it --------------------------
+    const parts = `[...document.querySelectorAll('#reports-edit-view .report-part')]`;
+    await click('#report-edit');
+    await waitFor(q('#report-editor-title'), 'the editor');
+    check(
+      'the editor (S28-D): every part inside the page, every control at least 28 px high and inside its part, the address its own',
+      await evalJs(
+        `/\\/edit$/.test(location.hash)&&${parts}.length===7&&${parts}.every(p=>{const f=p.getBoundingClientRect();return [...p.querySelectorAll('input:not([type=checkbox]),select,textarea,button')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.left>=f.left-1&&r.right<=f.right+1;});})`
+      ),
+      await evalJs(
+        `[location.hash,${parts}.length,${parts}.flatMap(p=>[...p.querySelectorAll('input:not([type=checkbox]),select,textarea,button')].filter(c=>c.offsetParent).map(c=>[c.id||c.textContent,Math.round(c.getBoundingClientRect().height)]).filter(c=>c[1]<28))]`
+      )
+    );
+    const inSight = id =>
+      `(()=>{const r=document.getElementById('${id}').getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&!!e&&!!e.closest('#${id}');})()`;
+    await evalJs(`window.scrollTo(0,document.body.scrollHeight/3)`);
+    await sleep(200);
+    check('保存 stays in sight in the middle of the editor', await evalJs(inSight('report-save')));
+    await shot('report-editor-middle');
+    await evalJs(`window.scrollTo(0,0)`);
+    await look('the editor of a report', 'report-editor');
+    await click('#report-design-table');
+    await waitFor(`!document.getElementById('report-table-bar').hidden`, 'the workbench for the table');
+    await chooseCompany();
+    await clickBtn('#page-workspace', '查询预览');
+    await waitFor(`!document.getElementById('report-table-use').disabled`, 'the table on the data', 40000);
+    check(
+      "the workbench as the place of a report's table: the bar names the report, the designer is open, the person's own layout has no buttons",
+      await evalJs(
+        `document.getElementById('report-table-name').textContent.includes(${JSON.stringify(demoReports[1].name)})&&document.getElementById('report-designer').open&&['layout-server-save','layout-publish','layout-versions','report-from-result'].every(id=>!document.getElementById(id).offsetParent)`
+      )
+    );
+    await evalJs(`document.getElementById('report-designer').scrollIntoView({block:'start'})`);
+    await sleep(200);
+    check('用到报表 stays in sight while the columns are changed', await evalJs(inSight('report-table-use')));
+    await shot('report-table-middle');
+    await evalJs(`window.scrollTo(0,0)`);
+    await look('the table of a report on the workbench', 'report-table');
+    await click('#report-table-use');
+    await waitFor(`!document.getElementById('reports-edit-view').hidden`, 'the editor again');
+    await click('#report-save');
+    await waitFor(
+      `document.getElementById('report-version')?.textContent==='版本 2 · 未发布'`,
+      'the saved version',
+      30000
+    );
+    check(
+      'the one who saved a version of the team cannot publish it, and the page says who can',
+      await evalJs(
+        `document.getElementById('report-publish').disabled&&document.getElementById('report-approval').textContent.includes('另一位发布者')`
+      )
+    );
+    await look('the page of a report for its designer', 'report-manage');
+    await click('#report-versions');
+    await waitFor(
+      `!document.getElementById('rp-d-versions').hidden&&document.querySelectorAll('#rp-version-list .version-card').length===2`,
+      'the history'
+    );
+    await sleep(300);
+    await contrast('the history of a report 1440 light', 3);
+    await shot('report-versions');
+    await clickBtn('#rp-d-versions', '关闭');
+
+    // ---- S30: the summaries of a report, its reader's settings, and the groups of a dashboard's charts ----------------------------------------
+    await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim(), [summaryReport]);
+    await nav('reports');
+    await click('#reports-refresh');
+    await waitFor(link(summaryReport.name), summaryReport.name);
+    await clickExpr(link(summaryReport.name), summaryReport.name);
+    await waitFor(q('#report-run'), 'the report of summaries');
+    await click('#report-run');
+    await waitFor(
+      `document.querySelectorAll('#report-summaries .summary-table').length===3&&!document.getElementById('report-run').disabled`,
+      'the summaries',
+      60000
+    );
+    await click('#report-summary-0-turn');
+    await waitFor(q('#report-summary-0-form'), 'the settings of a summary');
+    check(
+      'a summary (S30): every heading over its figures, the total in sight at the foot, the marks of its chart inside their place',
+      await evalJs(
+        `(()=>{const t=document.querySelector('#report-summary-1 .summary-table'),w=t.closest('.table-wrap').getBoundingClientRect(),f=t.rows[t.rows.length-1].cells[0].getBoundingClientRect(),h=[...t.tHead.rows[0].cells],b=[...t.tBodies[0].rows[0].cells],s=document.querySelector('#report-summary-1 svg').getBoundingClientRect(),bars=[...document.querySelectorAll('#report-summary-2 .summary-bar')].every(x=>{const a=x.getBoundingClientRect(),p=x.parentElement.getBoundingClientRect();return a.left>=p.left-1&&a.right<=p.right+1;});return h.length===5&&h.every((c,i)=>Math.abs(c.getBoundingClientRect().right-b[i].getBoundingClientRect().right)<1)&&f.bottom<=w.bottom+1&&s.width>300&&s.height>90&&bars;})()`
+      )
+    );
+    await look('the summaries of a run', 'report-summary');
+    // The same rows on a dashboard: a chart that draws the groups of the whole snapshot.
+    const setTo = (id, value) =>
+      evalJs(
+        `(()=>{const s=document.getElementById('${id}');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await nav('workspace');
+    await setTo('query-product', 'lines-contract-demo');
+    await waitFor(
+      `document.getElementById('query-dataset').value.startsWith('shipments.lines@')&&!document.getElementById('snapshot').disabled`,
+      'the dataset of many rows',
+      30000
+    );
+    await evalJs(`document.getElementById('snapshot').click()`);
+    await waitFor(
+      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
+      'the snapshot of many rows',
+      60000
+    );
+    await nav('dashboard');
+    await evalJs(`document.getElementById('board-reset').click()`);
+    for (const [kind, prefix, category, value] of [
+      ['bar', 'board-', 'line.service_code', 'line.charge'],
+      ['line', 'board-line-', 'line.booked_on', 'line.pieces'],
+      ['pie', 'board-pie-', 'line.destination_country', 'line.charge'],
+    ]) {
+      await setTo(prefix + 'category', category);
+      await setTo(prefix + 'value', value);
+      await evalJs(`document.getElementById('board-add-${kind}').click()`);
+    }
+    for (const [i, scope] of ['all', 'by.day', 'top.5'].entries())
+      await evalJs(
+        `(()=>{const s=document.getElementById('board-widgets').children[${i}].querySelector('.board-scope');s.value='${scope}';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await waitFor(`document.querySelectorAll('.board-groups figure').length===3`, 'the groups of the charts', 30000);
+    check(
+      'the charts of a dashboard over the whole snapshot (S30-D): each inside its card, its scope chosen on it, its figures under it',
+      await evalJs(
+        `[...document.getElementById('board-widgets').children].every(card=>{const c=card.getBoundingClientRect(),f=card.querySelector('.board-groups figure').getBoundingClientRect(),s=card.querySelector('.board-scope').getBoundingClientRect();return f.left>=c.left&&f.right<=c.right+1&&f.bottom<=c.bottom+1&&f.height>80&&s.height>=24&&!!card.querySelector('.board-groups details table');})`
+      )
+    );
+    await look('the groups on a dashboard', 'dashboard-groups');
+
+    // ---- S32-B: the documents of a run that may be printed: hundreds in a list that scrolls inside itself ------------------------------------
+    const labels = await publishLabelReport(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    await nav('reports');
+    await click('#reports-refresh');
+    await waitFor(link(labels.name), labels.name);
+    await clickExpr(link(labels.name), labels.name);
+    await waitFor(q('#report-run'), 'the report of the labels');
+    for (const [parameter, value] of [
+      ['service', 'express'],
+      ['country', 'CA'],
+    ])
+      await evalJs(
+        `(()=>{const s=document.querySelector('[data-parameter="${parameter}"] select');s.value='${value}';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await click('#report-run');
+    await waitFor(q('#report-print-open-1'), 'the offer to print', 40000);
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 40000);
+    await click('#report-print-open-1');
+    await waitFor(q('#report-print-go'), 'the labels of the run', 60000);
+    await evalJs(`document.getElementById('report-prints').scrollIntoView({block:'start',behavior:'instant'})`);
+    check(
+      'the labels (S32-B): three hundred lines inside a list of their own height, the button that prints them below it and in the panel',
+      await evalJs(
+        `(()=>{const l=document.getElementById('report-print-list'),p=document.getElementById('report-print-plan').getBoundingClientRect(),g=document.getElementById('report-print-go').getBoundingClientRect(),b=l.getBoundingClientRect();return l.children.length===300&&b.height<=340&&l.scrollHeight>b.height&&g.top>=b.bottom-1&&g.bottom<=p.bottom+1&&g.right<=p.right+1&&[...l.children].slice(0,20).every(i=>i.getBoundingClientRect().height>=24);})()`
+      )
+    );
+    await look('the labels of a run', 'report-print');
+    await click('#report-print-go');
+    await waitFor(`/^已下载 300 份/.test(document.getElementById('report-note').textContent)`, 'the print', 60000);
+    // The page of the tasks, by its address: the rail opens their panel.
+    await evalJs(`location.hash='#tasks'`);
+    await waitFor(
+      `/^打印 300 份/.test(document.querySelector('#tasks-body td').textContent)`,
+      'the print in the tasks'
+    );
+    check(
+      'what can be done with a task: every button as wide as its text, none over another',
+      await evalJs(
+        `[...document.querySelectorAll('#tasks-body tr')].every(row=>{const b=[...row.querySelectorAll('button')].map(b=>[b.scrollWidth<=b.clientWidth+1,b.getBoundingClientRect()]);return b.every(([fits,r],i)=>fits&&b.every(([,o],k)=>k<=i||r.right<=o.left+1||r.bottom<=o.top+1));})`
+      )
+    );
+    await look('the tasks with a print', 'tasks-print');
+
+    // ---- S24-C: many documents issued at once, and one of them cancelled --------------------------------------------------------------------
+    await publishStatementTemplate(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    await evalJs(`location.hash='#issue'`);
+    await waitFor(`!document.getElementById('page-issue').hidden`, 'the issue page');
+    await click('#issue-data-open');
+    await waitFor(
+      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
+      'the data drawer'
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('query-product');if(s.value!=='brant-contract-demo'){s.value='brant-contract-demo';s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
+    );
+    await waitFor(
+      `[...document.getElementById('query-dataset').options].some(o=>o.value.startsWith('receivables.aging@'))`,
+      'the receivables',
+      30000
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('query-dataset'),v=[...s.options].find(o=>o.value.startsWith('receivables.aging@')).value;if(s.value!==v){s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
+    );
+    await waitFor(`!document.getElementById('snapshot').disabled`, 'a query that can be frozen', 30000);
+    await click('#snapshot');
+    await waitFor(
+      `!!document.querySelector('#issue-templates input[type=radio][data-space=team]')`,
+      'the template',
+      60000
+    );
+    await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
+    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the template is picked', 30000);
+    await click('#issue-batch-open');
+    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
+    await look('the documents to issue', 'issue-batch');
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await click('#issue-confirm');
+    await waitFor(
+      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
+      'issued',
+      60000
+    );
+    const voids = `[...document.querySelectorAll('#issue-records-body button')].filter(b=>b.textContent==='作废…')`;
+    await waitFor(`${voids}.length===3`, 'the batch in the register', 30000);
+    await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
+    await look('three documents issued', 'issue-batch-done');
+    await clickExpr(voids + '[1]', '作废…');
+    await waitFor(`!document.getElementById('sh-d-void').hidden`, 'the dialog of the cancellation');
+    check(
+      'the cancellation (S24-C): the focus is on the reason, and the dialog says which number',
+      await evalJs(
+        `document.activeElement.id==='issue-void-reason'&&/No\\. [A-Z]+-\\d+/.test(document.getElementById('issue-void-summary').textContent)`
+      )
+    );
+    await look('the cancellation of a document', 'issue-void');
+    await evalJs(`document.getElementById('issue-void-reason').value='客户退回：金额有误'`);
+    await click('#issue-void-confirm');
+    await waitFor(
+      `/已作废/.test(document.getElementById('issue-records-body').textContent)`,
+      'the register says so',
+      30000
+    );
+    await evalJs(`document.getElementById('issue-records-wrap').scrollIntoView({block:'center',behavior:'instant'})`);
+    await look('the register with a cancelled document', 'issue-voided');
+
+    // ---- S31-C: the datasets page: the first words, a dataset proposed from a view, what is wrong said at its column, the preview, the versions ----
+    await nav('datasets');
+    await waitFor(q('#datasets-new'), 'the datasets');
+    await look('the datasets before the first', 'datasets-empty');
+    await click('#datasets-new');
+    await waitFor(q('#dataset-relation'), 'the views of the source');
+    const choose = (id, value) =>
+      evalJs(
+        `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${value};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await choose('dataset-relation', `[...s.options].find(o=>o.textContent.startsWith('warehouse.shipments')).value`);
+    await waitFor(q('#dataset-columns'), 'its columns');
+    await choose('dataset-scope', `'warehouse'`);
+    await click('[data-column="weight_kg"] button[id$="more"]');
+    await choose('dataset-c7-scale', `'0'`);
+    await click('#dataset-look');
+    await waitFor(q('.dataset-bad'), 'what does not fit');
+    await sleep(200);
+    check(
+      'what does not fit is said under its column (S31-C), and the control that puts it right is open there',
+      await evalJs(
+        `(()=>{const r=document.querySelector('[data-column="weight_kg"]').getBoundingClientRect(),w=document.querySelector('tr.dataset-wrong').getBoundingClientRect(),s=document.getElementById('dataset-c7-scale').getBoundingClientRect();return Math.abs(w.top-r.bottom)<=2&&s.top>=w.bottom-1&&s.height>=28;})()`
+      )
+    );
+    await look('a dataset that does not fit its source', 'datasets-wrong');
+    await choose('dataset-c7-scale', `'1'`);
+    await click('#dataset-look');
+    await waitFor(q('#dataset-preview-table'), 'the preview');
+    await sleep(200);
+    check(
+      'the definition: every control at least 28 px high and inside its part, the save in sight at the end of the page',
+      await evalJs(
+        `[...document.querySelectorAll('#page-datasets .report-part')].every(p=>{const f=p.getBoundingClientRect();return [...p.querySelectorAll('input:not([type=checkbox]),select')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.left>=f.left-1&&r.right<=f.right+1;});})`
+      ),
+      await evalJs(
+        `[...document.querySelectorAll('#page-datasets input:not([type=checkbox]),#page-datasets select')].filter(c=>c.offsetParent).map(c=>[c.id,Math.round(c.getBoundingClientRect().height)]).filter(c=>c[1]<28)`
+      )
+    );
+    await look('a dataset with its preview', 'datasets-preview');
+    await click('#dataset-save');
+    await waitFor(q('#dataset-publish'), 'the saved dataset');
+    check(
+      'the one who saved a dataset cannot publish it, and the page says who can',
+      await evalJs(
+        `document.getElementById('dataset-publish').disabled&&document.getElementById('dataset-approval').textContent.includes('另一位建模者')`
+      )
+    );
+    await click('#dataset-delete');
+    await waitFor(q('#dataset-confirm'), 'the question');
+    await look('a dataset with its versions and a question', 'datasets-versions');
+    await click('#dataset-back');
+    await waitFor(q('#datasets-table'), 'the list');
+    await look('the list of datasets', 'datasets-list');
+  }
 
   // ---- sign out --------------------------------------------------------------------------------------------------------------------------
   await nav('workspace');

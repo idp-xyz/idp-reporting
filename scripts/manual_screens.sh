@@ -27,7 +27,7 @@ cleanup() {
 trap cleanup EXIT
 
 (cd "$root" && "$GO" build -o "$work/reporting-demo" ./cmd/reporting-demo)
-head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$work/token"; chmod 600 "$work/token"
+for who in token colleague; do head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$work/$who"; chmod 600 "$work/$who"; done
 
 data="$work/data"; mkdir -p "$data"/{layouts,dashboards,templates,backgrounds}; chmod 700 "$data"/*
 pdf=()
@@ -36,7 +36,7 @@ if [ -n "${REPORTING_TYPST:-}" ]; then
 else
   echo "== note: REPORTING_TYPST is not set; the demo runs without a PDF renderer and the PDF figures show its refusals" >&2
 fi
-REPORTING_DEMO_TOKEN=$(cat "$work/token") "$work/reporting-demo" -profile contract-simulator -memory -listen "127.0.0.1:$PORT" \
+REPORTING_DEMO_TOKEN=$(cat "$work/token") REPORTING_DEMO_COLLEAGUE_TOKEN=$(cat "$work/colleague") "$work/reporting-demo" -profile contract-simulator -memory -direct demonstration -files -lines 6300 -listen "127.0.0.1:$PORT" \
   -layout-directory "$data/layouts" -dashboard-directory "$data/dashboards" -template-directory "$data/templates" -background-directory "$data/backgrounds" \
   ${pdf[@]+"${pdf[@]}"} > "$work/server.log" 2>&1 &
 server=$!
@@ -52,6 +52,6 @@ if [ "${CHROME_RUNNING:-0}" != 1 ]; then
 fi
 curl -fsS -o /dev/null "http://127.0.0.1:$CDP_PORT/json/version"
 
-(cd "$root" && node scripts/manual_screens.mjs --token-file "$work/token" --base "http://127.0.0.1:$PORT" --cdp "$CDP_PORT" --out "$out")
+(cd "$root" && node scripts/manual_screens.mjs --token-file "$work/token" --colleague-token-file "$work/colleague" --base "http://127.0.0.1:$PORT" --cdp "$CDP_PORT" --out "$out")
 status=0
 echo "== manual figures written to $out"

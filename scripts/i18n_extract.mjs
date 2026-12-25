@@ -18,11 +18,18 @@ export const SCRIPTS = [
   'versions.js',
   'studio.js',
   'library.js',
+  'issue-batch.js',
   'issue.js',
   'documents.js',
   'board.js',
   'companies.js',
   'filters.js',
+  'report-editor.js',
+  'summaries.js',
+  'prints.js',
+  'reports.js',
+  'files.js',
+  'datasets.js',
   'present.js',
 ];
 export const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];

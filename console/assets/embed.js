@@ -9,9 +9,13 @@
 // The token is held by app.js, in memory only; this module hands it over and keeps no copy.
 (function () {
   const views = {
-    '/embed/report': {page: 'workspace', key: 'dataset'},
-    '/embed/dashboard': {page: 'dashboard', key: 'dashboard'},
-    '/embed/document-designer': {page: 'documents', key: 'template'},
+    // One of the two: a published report of the shared space (S28-E), or a dataset to query freely.
+    '/embed/report': [
+      {page: 'reports', key: 'report'},
+      {page: 'workspace', key: 'dataset'},
+    ],
+    '/embed/dashboard': [{page: 'dashboard', key: 'dashboard'}],
+    '/embed/document-designer': [{page: 'documents', key: 'template'}],
   };
   const ID = /^[a-f0-9]{32}$/;
   const INTEGRATION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -49,20 +53,15 @@
   // The request of the embed page: which view, for which integration, framed by which origin, about which resource. Null when the
   // address is not exactly one the server serves (the server checked it too: this is the page checking what it will act on).
   window.reportingEmbedRequest = function (pathname, search) {
-    const view = views[pathname];
-    if (!view || typeof search !== 'string') return null;
+    if (!Object.hasOwn(views, pathname) || typeof search !== 'string') return null;
     const params = new URLSearchParams(search);
+    const view = views[pathname].find(v => params.has(v.key));
+    if (!view) return null;
     const keys = [...params.keys()];
     if (new Set(keys).size !== keys.length) return null;
     const take = key => params.get(key);
     const allowed = ['integration', 'parent', view.key].concat(view.key === 'template' ? ['version'] : []);
-    if (
-      !keys.every(k => allowed.includes(k)) ||
-      !params.has('integration') ||
-      !params.has('parent') ||
-      !params.has(view.key)
-    )
-      return null;
+    if (!keys.every(k => allowed.includes(k)) || !params.has('integration') || !params.has('parent')) return null;
     const integration = take('integration'),
       parent = take('parent'),
       id = take(view.key);
