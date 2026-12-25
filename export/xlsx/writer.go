@@ -309,7 +309,8 @@ func (b *book) instant(exact, shown string, clock *r.Clock, form string, bold bo
 func (b *book) put(sheet, name string, c cell) error {
 	var e error
 	if c.isNumber {
-		e = b.f.SetCellFloat(sheet, name, c.number, c.decimals, 64)
+		// As text: since 2.11.1 the library writes a number with 15 digits, and an instant needs more.
+		e = b.f.SetCellDefault(sheet, name, strconv.FormatFloat(c.number, 'f', c.decimals, 64))
 	} else {
 		e = b.f.SetCellStr(sheet, name, c.text)
 	}

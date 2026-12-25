@@ -1,0 +1,82 @@
+{
+  "source": "{\"root_nodes\":[{\"id\":\"e1\",\"type\":\"rect\",\"x\":200,\"y\":200,\"w\":9600,\"h\":14600,\"style\":{\"borderWidth\":1.4173}},{\"id\":\"e2\",\"type\":\"text\",\"x\":500,\"y\":500,\"w\":9000,\"h\":1000,\"content\":\"收货人\\nConsignee\",\"style\":{\"fontSize\":10}},{\"id\":\"e3\",\"type\":\"text\",\"x\":500,\"y\":1700,\"w\":7000,\"h\":800,\"style\":{\"fontSize\":16,\"fontWeight\":\"bold\"},\"binding\":{\"path\":\"consignee\",\"required\":true}},{\"id\":\"e4\",\"type\":\"image\",\"x\":8000,\"y\":500,\"w\":1500,\"h\":1500,\"rotation\":90,\"content\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQAQAAAAA3iMLMAAAAFElEQVR42mNgYGCo/4cDNaAjBgYAzuAR430AmlsAAAAASUVORK5CYII=\"},{\"id\":\"e5\",\"type\":\"line\",\"x\":500,\"y\":3000,\"w\":9000,\"h\":30},{\"id\":\"e6\",\"type\":\"barcode\",\"x\":800,\"y\":3400,\"w\":8400,\"h\":2500,\"style\":{\"symbology\":\"gs1-128\",\"include_text\":true},\"binding\":{\"path\":\"sscc\",\"required\":true}},{\"id\":\"e7\",\"type\":\"text\",\"x\":500,\"y\":6800,\"w\":4000,\"h\":600,\"style\":{\"fontSize\":12},\"binding\":{\"path\":\"sku\",\"required\":true}},{\"id\":\"e8\",\"type\":\"text\",\"x\":5000,\"y\":6800,\"w\":4000,\"h\":600,\"style\":{\"fontSize\":12,\"textAlign\":\"right\"},\"binding\":{\"path\":\"quantity\",\"required\":true}},{\"id\":\"e9\",\"type\":\"text\",\"x\":500,\"y\":7800,\"w\":4000,\"h\":600,\"style\":{\"fontSize\":12},\"binding\":{\"path\":\"gross_weight\"}},{\"id\":\"e10\",\"type\":\"text\",\"x\":5000,\"y\":7800,\"w\":4500,\"h\":1000,\"content\":\"超重 HEAVY\",\"style\":{\"fontSize\":20,\"fontWeight\":\"bold\"},\"visibility_condition\":{\"field\":\"gross_weight\",\"operator\":\"gt\",\"value\":\"20\"}},{\"id\":\"e11\",\"type\":\"text\",\"x\":500,\"y\":8800,\"w\":4000,\"h\":600,\"style\":{\"fontSize\":12},\"binding\":{\"path\":\"best_before\"}},{\"id\":\"e12\",\"type\":\"barcode\",\"x\":1200,\"y\":10000,\"w\":4400,\"h\":1200,\"style\":{\"symbology\":\"code128\",\"include_text\":false},\"binding\":{\"path\":\"batch\"},\"visibility_condition\":{\"field\":\"batch\",\"operator\":\"not_empty\"}},{\"id\":\"e13-present\",\"type\":\"group\",\"x\":0,\"y\":0,\"w\":10000,\"h\":15000,\"visibility_condition\":{\"field\":\"batch\",\"operator\":\"not_empty\"},\"children\":[{\"id\":\"e13\",\"type\":\"qr\",\"x\":6500,\"y\":10000,\"w\":2500,\"h\":2500,\"style\":{\"symbology\":\"qrcode\",\"ecc_level\":\"Q\"},\"binding\":{\"path\":\"batch\"},\"visibility_condition\":{\"field\":\"handling\",\"operator\":\"ne\",\"value\":\"无\"}}]},{\"id\":\"e14\",\"type\":\"text\",\"x\":500,\"y\":13000,\"w\":6000,\"h\":1200,\"style\":{\"fontSize\":24},\"binding\":{\"path\":\"handling\"},\"visibility_condition\":{\"field\":\"handling\",\"operator\":\"not_empty\"}}],\"width\":10000,\"height\":15000,\"dpi\":203}",
+  "source_checksum": "sha256:efc576b57e535f560a84addffec1cb92944ccc461f9cd871a8d6ec6a2bb61a49",
+  "compiler_version": "phi-node-ir/v1",
+  "schema_json": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "consignee",
+      "sscc",
+      "sku",
+      "quantity"
+    ],
+    "properties": {
+      "consignee": {
+        "title": "收货人",
+        "type": "string",
+        "maxLength": 40,
+        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\x00-\\x20\\x7f][^\\x00-\\x1f\\x7f]*$"
+      },
+      "sscc": {
+        "title": "箱号 SSCC",
+        "type": "string",
+        "maxLength": 40,
+        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\x00-\\x20\\x7f][^\\x00-\\x1f\\x7f]*$"
+      },
+      "sku": {
+        "title": "货号",
+        "type": "string",
+        "maxLength": 20,
+        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\x00-\\x20\\x7f][^\\x00-\\x1f\\x7f]*$"
+      },
+      "quantity": {
+        "title": "数量",
+        "type": "string",
+        "maxLength": 6,
+        "pattern": "^(0|-?[1-9][0-9]*)$"
+      },
+      "gross_weight": {
+        "title": "毛重（千克）",
+        "type": "string",
+        "maxLength": 8,
+        "pattern": "^(|-?(0|[1-9][0-9]*)(\\.[0-9]+)?)$"
+      },
+      "best_before": {
+        "title": "保质期至",
+        "type": "string",
+        "pattern": "^(|[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))$",
+        "anyOf": [
+          {
+            "maxLength": 0
+          },
+          {
+            "format": "date"
+          }
+        ]
+      },
+      "batch": {
+        "title": "批号",
+        "type": "string",
+        "maxLength": 20,
+        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+      },
+      "handling": {
+        "title": "搬运要求",
+        "type": "string",
+        "maxLength": 20,
+        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+      }
+    }
+  },
+  "parameters": {
+    "batch": "B7",
+    "best_before": "2027-06-30",
+    "consignee": "上海示例仓库",
+    "gross_weight": "12.50",
+    "handling": "易碎",
+    "quantity": "24",
+    "sku": "SKU-0001",
+    "sscc": "(00)106141411234567897"
+  }
+}

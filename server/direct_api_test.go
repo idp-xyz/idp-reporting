@@ -77,7 +77,7 @@ func TestTheShippedServerAsksAnAPIItself(t *testing.T) {
 		t.Errorf("catalog: %s", body)
 	}
 	ask(403, "AUTH_SCOPE_DENIED", "1100")
-	other := `{"warehouse":"1000","item":"螺栓","qty":"7788 pcs"}`
+	other := `{"warehouse":"1000","item":"螺栓","qty":"5081726354819 pcs"}`
 	rows.Store(&other)
 	ask(409, "INTEGRITY_FAILURE", "1000")
 	status.Store(401)
@@ -86,7 +86,7 @@ func TestTheShippedServerAsksAnAPIItself(t *testing.T) {
 	if len(ev) != 2 || ev[0]["code"] != direct.CodeValueMisfit || ev[0]["column"] != "qty" || ev[1]["code"] != direct.CodeRefused {
 		t.Errorf("the operator's lines: %v", ev)
 	}
-	for _, secret := range []string{testReaderPass, "/erp/", "7788", "螺栓"} {
+	for _, secret := range []string{testReaderPass, "/erp/", "5081726354819", "螺栓"} { // a value long enough not to turn up in an id or a time by chance
 		if strings.Contains(s.log.String(), secret) {
 			t.Errorf("the log carries %q", secret)
 		}
