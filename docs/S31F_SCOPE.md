@@ -21,7 +21,7 @@ A connection is `{"adapter": "direct", "options": {"engine": "files"}}`: no addr
 
 1. **The rows are in the platform's own database.** ADR 0012 decision 2 wanted a second one, because in the platform's store every row belonged to one person and expired. Since then it has shared spaces that do not expire (S11-A,
    S28, S31-B), with migrations, row-level security, roles and a backup, all of which a second database would need again. **This changes what the platform stores of business data and for how long, which is the product owner's to
-   decide**; the question is in ADR 0012 and waits for an answer.
+   decide**; the question is in ADR 0012, and the owner answered it on 2026-12-25: yes.
 2. **A version is the whole table, and is never changed.** No row is edited in place, so what a result was made from can be told: its watermark names the file and the version (`budget-2026@3`). The one change the database lets
    the platform make is to remove a version's rows.
 3. **One version is in force, and never by the word of the one who saved it.** Confirming needs a second person, always: a connection cannot choose otherwise, as ADR 0012 decision 3 would have let it. Before the version is in force the published datasets are checked

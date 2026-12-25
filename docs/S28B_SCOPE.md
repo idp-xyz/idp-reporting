@@ -1,7 +1,7 @@
 # S28-B · Running a report
 
 2026-12-24. The second slice of milestone M1 (docs/ADR_0031_THE_REPORT.md decision 3, docs/ROADMAP.md). A reader can run a published report over the API: give its
-parameters, read the frozen rows, take the workbook or the PDF. The console's page is S28-C. The ADR's two questions are still the product owner's; this
+parameters, read the frozen rows, take the workbook or the PDF. The console's page is S28-C. The ADR's two questions were still the product owner's (answered on 2026-12-25, as recommended); this
 slice, like S28-A, builds on the recommended answers.
 
 ## What

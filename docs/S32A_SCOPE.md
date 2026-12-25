@@ -3,7 +3,7 @@
 2026-12-24. A picker needs the pick lists of a wave on paper. They have no number, nobody confirms them, and until now the only PDF of them was a preview that says it is not a document. A report can now say that one of its documents may be printed; whoever may open the report plans a run of it, and gets some or all of its documents as one PDF. The console's
 part is S32-B.
 
-ADR 0034 is `proposed`: the product owner delegated the open decisions on 2026-12-24 and has not yet answered its two questions. The slice goes by the recommended answers.
+ADR 0034 was `proposed`: the product owner delegated the open decisions on 2026-12-24 and had not yet answered its two questions. The slice goes by the recommended answers. (On 2026-12-25 the owner answered both, as recommended.)
 
 ## What
 

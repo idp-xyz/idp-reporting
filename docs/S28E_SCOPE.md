@@ -2,7 +2,7 @@
 
 2026-12-24. The fifth and last slice of milestone M1 (docs/ADR_0031_THE_REPORT.md decisions 5 and 6, docs/ROADMAP.md). A reader opens a report, fills in its conditions
 and presses 设为定时; every occurrence runs what is published then, for that day. A product puts one report in its own page. The manual gets the chapter on reports, and
-its figures are taken again. The ADR's two questions are still the product owner's; this slice builds on the recommended answers.
+its figures are taken again. The ADR's two questions were still the product owner's (answered on 2026-12-25, as recommended); this slice builds on the recommended answers.
 
 ## What
 

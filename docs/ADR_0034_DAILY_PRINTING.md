@@ -1,7 +1,7 @@
 # ADR 0034 · Daily printing: documents and labels without a number, many at a time
 
-Date: 2026-12-24. Status: **proposed**. It is milestone M4 of docs/ROADMAP.md, with the batches of issues ADR 0025 decided (S24-B, S24-C). On 2026-12-24 the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现").
-By CODING_STANDARDS.md that starts the work and is not the answer to who may print what, which is the owner's: those are the questions at the end, and the work goes by the recommended answers until the owner has given their own.
+Date: 2026-12-24. Status: **accepted** by the product owner on 2026-12-25. It is milestone M4 of docs/ROADMAP.md, with the batches of issues ADR 0025 decided (S24-B, S24-C). On 2026-12-24 the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现").
+By CODING_STANDARDS.md that starts the work and is not the answer to who may print what, which is the owner's: those are the questions at the end, and the work went by the recommended answers. The owner has since answered both.
 
 ## Context
 
@@ -67,3 +67,10 @@ Note, 2026-12-25. ADR 0035 (labels are designed here and printed by PHI; accepte
 
 1. **May whoever can open a report print the documents its author allowed, without a number and without another right?** Recommended: yes; a second person publishes the report.
 2. **Is `PRINTED <time> - <id>` in the strip what such a paper should say?** Recommended: yes, on every page, and no way to turn it off.
+
+## The owner's answers (2026-12-25)
+
+The owner was shown each question with its recommended answer and agreed to all of them, as recommended.
+
+1. Whoever can open a report may print the documents its author allowed, without a number and without another right.
+2. `PRINTED <time> - <id>` stands in the strip of every page, and nothing turns it off.

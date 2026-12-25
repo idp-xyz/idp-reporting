@@ -1,16 +1,16 @@
 # ADR 0032 · Two ways in: a system that implements the protocol, and a system the platform reads directly
 
-Date: 2026-12-23. Status: **proposed**, with its direction decided. On 2026-12-23 the product owner said the platform is for "任何需要
+Date: 2026-12-23. Status: **accepted** by the product owner on 2026-12-25; question 5, a fact, is still to be told. On 2026-12-23 the product owner said the platform is for "任何需要
 报表的系统" (ADR 0030 decision 1) and was then asked one question, whether to add direct connection, with this recommendation: both
 ways side by side; the protocol for a system that keeps its rights in its own hands; direct connection first to a read-only database,
 then to an API and files; datasets defined in the platform, rights kept by the platform, the data class marked on every result. The
 owner answered "按你的建议" to that question. Decision 1 and the order of decision 8 are therefore the owner's. **How** the platform
 decides who sees which rows, who defines a dataset, and what is stored are contract-level (CODING_STANDARDS.md) and were not in that
-question: they are the five questions at the end, and nothing is built before they are answered. It is milestone M2 of docs/ROADMAP.md.
+question: they are the five questions at the end, and the owner's answers follow them. It is milestone M2 of docs/ROADMAP.md.
 
 Note, 2026-12-24: on that day the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"). The work has begun on the
 recommended answers to questions 1 to 4; on question 5, a fact only the owner has, it begins with PostgreSQL, whose driver is there. By CODING_STANDARDS.md a
-delegation starts the work and is not the answer, so the status stays `proposed` until the owner has answered them one by one. S31-A (docs/S31A_SCOPE.md) made
+delegation starts the work and is not the answer, so the status stayed `proposed` until the owner answered them on 2026-12-25. S31-A (docs/S31A_SCOPE.md) made
 decisions 3, 4, 5, 7 and 9 precise: an account is refused for any right to write outside the system schemas, whether or not it may read there; a database that does not
 answer does not stop the start; a dataset without a business date is asked for today only; what has expired is emptied by the servers and removed by the sweep.
 S31-C (docs/S31C_SCOPE.md) is the page and the milestone's acceptance task. S31-D (docs/S31D_SCOPE.md) took MySQL for the second database, engineering's choice under the delegation of
@@ -18,7 +18,7 @@ S31-C (docs/S31C_SCOPE.md) is the page and the milestone's acceptance task. S31-
 the API of decision 8 precise: a request takes the place of a relation, what the API narrows is narrowed again by the platform, an answer that may have left rows out is refused, and what a key may do cannot be asked, so that decision 3's refusal of an
 account that can write has no counterpart there. S31-B (docs/S31B_SCOPE.md) made decision 6 precise: a product's datasets are the platform's or its file's, never both; a publication asks the source whether the definition
 fits; a preview reads with the modeler's own companies; a withdrawal needs no second person and also ends what was already made from the version. S31-F (docs/S31F_SCOPE.md) is the files of
-decision 8: ADR 0012's manual datasets as an engine of this adapter, with this ADR's rights, but in the platform's own database and not in a second one, which is a question to the owner in ADR 0012. Their data class is
+decision 8: ADR 0012's manual datasets as an engine of this adapter, with this ADR's rights, but in the platform's own database and not in a second one, which was a question to the owner in ADR 0012 (answered on 2026-12-25: yes). Their data class is
 `manual-entry`, not decision 9's `direct-read`.
 
 ## Context
@@ -134,3 +134,14 @@ M2 is accepted when this passes in the real browser in CI, with no code written 
    as ADR 0026 keeps those of any source? Recommended: yes (decision 7).
 5. **Which database do the first real systems run on?** Not a recommendation but a fact only the owner has: PostgreSQL is built first because
    its driver is there; the answer decides S31-D, and if the first system is not on PostgreSQL, S31-D moves before S31-B.
+
+## The owner's answers (2026-12-25)
+
+The owner was shown each question with its recommended answer and agreed to all of them, as recommended.
+
+1. One scope column per dataset, and the companies of each person in the bindings file, changed by the operator. The owner was told what it rests on: a wrong list shows a
+   person the wrong rows, so the lists are checked person by person before a deployment goes live.
+2. The role `modeler` defines a dataset, and a second person publishes it.
+3. No SQL is typed in the console.
+4. The platform may keep a direct read's rows for up to 15 minutes, and what is made from it as long as ADR 0026 keeps the results of any source.
+5. Not told yet. PostgreSQL and MySQL can be connected today; another database is one more package.
