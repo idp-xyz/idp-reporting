@@ -13,7 +13,7 @@ import (
 
 // adminView is the administrator's read-only view of the configuration in force (S18-B, docs/S18_SCOPE.md): the connections and bindings of the
 // administrator's tenant, the digests of what is in force (the same values as the start and reload log lines), and the scheduled reports' and
-// sign-in's state. No adapter option, secret, key or the webhook's path is in it.
+// sign-in's state, and the PHI its labels go to (L2). No adapter option, secret, key or the path of the webhook or of PHI is in it.
 func (s *Server) adminView(_ context.Context, tenant string) (httpapi.AdminConfiguration, error) {
 	s.reloadMu.Lock()
 	bindings, digest, loaded := s.issuer.bindings, s.issuer.digest, s.bindingsLoadedAt
@@ -45,6 +45,16 @@ func (s *Server) adminView(_ context.Context, tenant string) (httpapi.AdminConfi
 			v.Schedules.Webhook = true
 			if u, err := url.Parse(sc.Webhook.URL); err == nil {
 				v.Schedules.WebhookHost = u.Host
+			}
+		}
+	}
+	if p := c.PHI; p != nil {
+		for _, t := range p.Tenants {
+			if t.Tenant == tenant {
+				v.PHI.Enabled, v.PHI.Tenant = true, t.PHITenant
+				if u, err := url.Parse(p.URL); err == nil {
+					v.PHI.Host = u.Host
+				}
 			}
 		}
 	}

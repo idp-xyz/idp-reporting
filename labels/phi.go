@@ -67,9 +67,10 @@ type Outage struct {
 func (e *Outage) Error() string { return e.Code }
 func (e *Outage) Unwrap() error { return r.ErrUnavailable }
 
-// PlainReason makes PHI's words fit to be kept and shown: one line, bounded.
+// PlainReason makes PHI's words fit to be kept and shown: one line, bounded, without the characters that nobody sees and that can turn the
+// order of the others around.
 func PlainReason(s string) string {
-	s = strings.Join(strings.FieldsFunc(strings.ToValidUTF8(s, "\uFFFD"), func(c rune) bool { return unicode.IsSpace(c) || unicode.IsControl(c) }), " ")
+	s = strings.Join(strings.FieldsFunc(strings.ToValidUTF8(s, "\uFFFD"), func(c rune) bool { return unicode.IsSpace(c) || unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }), " ")
 	if runes := []rune(s); len(runes) > MaxReasonRunes {
 		s = string(runes[:MaxReasonRunes-1]) + "…"
 	}

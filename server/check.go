@@ -41,6 +41,9 @@ type Report struct {
 	SignIn, SignInSecretSet bool
 	// Direct counts the connections the platform reads a database through itself (S31-A).
 	Direct int
+	// L2: the tenants whose labels go to PHI, and whether its key is in the environment.
+	PHITenants int
+	PHIKeySet  bool
 }
 
 // Print writes the report as lines of `name: value`.
@@ -55,6 +58,9 @@ func (p Report) Print(w io.Writer) {
 	}
 	if p.Direct > 0 {
 		fmt.Fprintf(w, "direct sources: %d, their options and datasets files read; check-connections asks the sources themselves\n", p.Direct)
+	}
+	if p.PHITenants > 0 {
+		fmt.Fprintf(w, "phi: labels of %d tenants; check-connections asks PHI itself\n", p.PHITenants)
 	}
 	fmt.Fprintf(w, "cursor keys: %d\n", p.CursorKeys)
 	fmt.Fprintf(w, "trusted kids: %d\n", len(p.TrustedKIDs))
@@ -83,6 +89,9 @@ func (p Report) Print(w io.Writer) {
 	}
 	if p.SignIn {
 		fmt.Fprintf(w, ", %s %s (a public client needs none)", signin.ClientSecretEnv, set(p.SignInSecretSet))
+	}
+	if p.PHITenants > 0 {
+		fmt.Fprintf(w, ", PHI's key %s", set(p.PHIKeySet))
 	}
 	fmt.Fprintln(w)
 }
@@ -140,6 +149,14 @@ func Check(cfg Config, reg Registry, getenv func(string) string) (Report, error)
 		rep.SignInSecretSet = secret != ""
 		if _, err := signin.New(si.Client(secret)); err != nil {
 			return rep, fmt.Errorf("sign_in is refused with %s or its ca_file (the value is not shown)", signin.ClientSecretEnv)
+		}
+	}
+	if p := cfg.PHI; p != nil {
+		rep.PHITenants, rep.PHIKeySet = len(p.Tenants), getenv(p.AuthEnv) != ""
+		if p.CAFile != "" {
+			if _, err := readTrustedFile("phi.ca_file", p.CAFile, publicFile, maxCertFileBytes); err != nil {
+				return rep, err
+			}
 		}
 	}
 	if p := cfg.PDF; p != nil {

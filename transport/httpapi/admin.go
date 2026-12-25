@@ -23,6 +23,14 @@ type AdminConfiguration struct {
 	BindingsLoadedAt  string            `json:"bindings_loaded_at"`
 	Schedules         AdminSchedules    `json:"schedules"`
 	SignIn            bool              `json:"sign_in"`
+	PHI               AdminPHI          `json:"phi"`
+}
+
+// AdminPHI says whether the tenant's labels are printed by a PHI, at which host, and under which of PHI's tenants (L2).
+type AdminPHI struct {
+	Enabled bool   `json:"enabled"`
+	Host    string `json:"host,omitempty"`
+	Tenant  string `json:"phi_tenant,omitempty"`
 }
 
 // AdminConnection is one product connection of the tenant: the product, the source product's tenant, the adapter's name and whether the
