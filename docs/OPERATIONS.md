@@ -33,12 +33,13 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 022 | issue_batches | `jobs.batch` with its check, and the partial index `jobs_identity_batch` (S24-B, "Batches of issues") | nothing; an older server reads the jobs that carry a label as corrupt (refused while there are any, unless accepted) |
 | 023 | report_prints | the audit's action `report.print` (S32-A, "Prints") | the audit's events of prints; an older server reads the print jobs as corrupt (refused while there are any of either, unless accepted) |
 | 024 | erasures | `erasures` with row-level security (S33-A, "Erasing before the time") | the record of what was erased, when and by whom (refused while there is any, unless accepted) |
-| 025 | labels | `labels`, `label_versions`, `label_releases`, `label_messages` with row-level security, and the audit's kind `label` (L2, "Labels") | every label with its versions and releases, what PHI was still to be told, and the audit's events of labels (refused while there is a label that is not deleted, unless accepted); **PHI keeps and prints what it has** |
-| 026 | label_images | `label_images` with row-level security (L3, "Labels") | the images of labels: a version that shows one can then neither be drawn nor published again (refused while there is an image, unless accepted); **PHI keeps and prints what it has** |
+| 025 | labels | `labels`, `label_versions`, `label_releases`, `label_messages` with row-level security, and the audit's kind `label` (L2, "Labels") | every label with its versions and releases, what PHI was still to be told, and the audit's events of labels (refused while there is a label that is not deleted, unless accepted); PHI has no label |
+| 026 | label_images | `label_images` with row-level security (L3, "Labels") | the images of labels: a version that shows one can then neither be drawn nor published again (refused while there is an image, unless accepted); PHI has no label |
 | 027 | run_retention | the counts `runs` and `schedules` of the `sweeps` ledger, and two partial indexes for the sweep (S16-C, "Scheduled reports") | how many runs and deleted schedules each sweep deleted (refused while a sweep has counted any, unless accepted); what a sweep deleted does not come back |
+| 028 | label_prints | the audit's action `label.print` (L4, "Labels") | the audit's events of label prints, the only record of who printed a label (refused while there are any, unless accepted) |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024) and "Labels" (025, 026). 027 adds to "Scheduled reports" and to "Retention".
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024) and "Labels" (025, 026, 028). 027 adds to "Scheduled reports" and to "Retention".
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -1059,10 +1060,10 @@ A print is an export job whose file is documents of a report's run, one behind t
 - **What it costs**: at most 500 documents, 1000 pages and 12 MiB of laid-out pages in one job, a few seconds of a renderer (docs/CAPACITY.md "Prints"). A job that ends with `BUDGET_EXCEEDED` was over those, or the renderer was slow or busy: print fewer at a time.
 - **Going back** below 023 is refused while there is an event of a print or a print job. With `--accept-data-loss` the events are deleted; the jobs stay, and an older server answers `INTEGRITY_FAILURE` for them.
 
-## Labels (L2, L3, ADR 0035)
+## Labels (L2, L3, L4, ADR 0035, ADR 0037)
 
 Migration 025 adds the labels that PHI prints. `labels` has one row per label, `label_versions` each saved version once with its digest and who saved it,
-`label_releases` each publication and withdrawal, `label_messages` what PHI is to be told of each published version and what came of it. They are the tenant's shared
+`label_releases` each publication and withdrawal, `label_messages` what every print of a published version hands to PHI. They are the tenant's shared
 space's (row-level security, the reserved subject `~team`). The application role inserts versions and releases and never changes or deletes them;
 `reporting-migrate status` reports a role that can. The step creates tables, so run `reporting-migrate roles` after `up`. The sweep does not touch them. They hold no
 data of a product: a label's sample values were typed by its designer. Back them up with the rest.
@@ -1071,30 +1072,27 @@ Migration 026 adds `label_images`: the pictures on labels, in the database and n
 its digest. Deleting one takes its bytes and leaves the row; it is refused while a version of a label that is not deleted shows it. Run `reporting-migrate roles` after this
 step too.
 
-**Every server sends**, every five seconds and at once after a publication or a withdrawal. The store gives each message to one of them for 90 seconds. A server that
-dies while sending leaves its message to the next one after that; sending it twice changes nothing in PHI. For the same reason a withdrawal that is made while its
-publication is being sent goes out when that has ended, at the latest after 90 seconds.
+Migration 028 lets the audit record the prints: who, when, which label, and the number of PHI's job. **The values of a print are kept nowhere here**; PHI has them with its job.
 
-**When labels do not arrive** the log has `label_message` with a code (docs/DEPLOYMENT.md "Logging"), `reporting_label_messages_total` counts them, and the page shows
-the same to people:
+**Labels are printed while this platform and PHI both answer.** Nothing waits here to be printed later. Whoever printed is told on the page:
 
 | Code | What to do |
 |---|---|
-| `PHI_UNAVAILABLE` | Nothing here: it is tried again, at most ten minutes apart. Look at PHI and the way to it. |
-| `PHI_DENIED` | The key, the tenant's name in PHI or the key's role. `check-connections` asks as each tenant. After a restart with the right ones what waits goes out. |
+| `PHI_UNAVAILABLE` | Look at PHI and the way to it. The person presses 打印 again: it is the same print, and PHI prints it once. |
+| `PHI_DENIED` | The key, the tenant's name in PHI or the key's role. `check-connections` asks as each tenant. |
 | `PHI_ANSWER` | Something else is at the address: a proxy's page, a redirect, another service. |
-| `PHI_REFUSED`, `PHI_CONFLICT` | The designer's: the page has PHI's words. It is not tried again. |
-| `PHI_NOT_CONFIGURED` | The tenant is not in `phi.tenants` any more and something was still waiting. |
+| `PHI_REFUSED` | The page has PHI's words: a value or the label's design. |
+| No printer to choose | `phi.tenants[].sites` names other sites than the ones the printers are at, or their computers were never connected to PHI. |
 
-What waits, as the migrator: `SELECT tenant, label_id, version, action, code, attempts, asked_at FROM reporting_s01.label_messages WHERE state = 'waiting' ORDER BY asked_at`.
-Alert on a message that waits for longer than an outage of PHI may take, above all one with `action = 'withdraw'`: that version can still be printed.
+What became of the paper is PHI's to say, on PHI's own page; the label's page repeats it.
 
-**After a restore of this store** PHI may have what the store does not know. A version that was published after the backup is in PHI and printed there, and is not on the
-page. Its number is given again to the next version saved here, which PHI then refuses (`PHI_CONFLICT`) without touching what it has: save the label once more and
-publish the higher number. A label that was new after the backup is gone here and keeps its name in PHI: make it again under another name. A withdrawal made after the backup is shown as in PHI again; withdrawing it once more is harmless. **After a restore of PHI** a version that
-the page shows as in PHI may be missing there, and it is not sent again by itself: save the label as a new version and publish that.
+**From a version before L4**, which sent published labels to PHI: PHI needs a version that takes a label with its print. What was published stays published and is printed the new way; an old server
+that still runs beside a new one goes on sending what is published to PHI, which does no harm. The labels PHI got before are not used from here any more; have PHI's operator remove them.
 
-`down --to 24` drops the four tables and is refused while there is a label unless `--accept-data-loss` is passed. Withdraw what must not be printed any more before.
+**After a restore of this store** the labels are as they were at the backup: a version published since is not there, and one withdrawn since can be printed again until it is withdrawn once
+more. PHI has nothing to put right.
+
+`down --to 24` drops the four tables and is refused while there is a label unless `--accept-data-loss` is passed.
 
 ## Backup and restore (S04-F)
 
@@ -1273,7 +1271,7 @@ single token (docs/S04H_SCOPE.md).
 | Typst binary and fonts pins (`-pdf-typst-sha256`, `-pdf-typst`, `-pdf-fonts`) | what the server will execute and which glyphs it draws; integrity, not secrecy | the flags and the files they name | the operator, from the Typst release and the font files | with write access to the files: run other code as the server's user (inside the Typst sandbox) | change the pin and the file together, rolling restart | on a Typst advisory; no age |
 | Source credential of an `http` connection (S19-A: the variable `options.auth_env` names, or the client's secret in the one `options.client_secret_env` names (S27-A), and/or the key of `options.client_cert_file`) | the platform's identity at that source product (never a person's: the person is the request's context) | the process environment and a key file (0600), from the host's secret store | the operator with the product team | call the product's reporting routes as the platform for any context the product accepts from it: read what the product would let any of the platform's subjects read, and reserve and void numbers when the connection issues | a rolling restart while the product, or its authorization server, accepts the old and the new credential; **a window, no downtime claim is made**. Access tokens obtained with a client's secret are in memory only and renew themselves | 90 days |
 | Webhook signing secrets (S16-A `REPORTING_WEBHOOK_SECRET`; S16-C one for each tenant with an endpoint of its own, `REPORTING_WEBHOOK_SECRET_…`) | that a notification is the platform's, at the receiver | the process environment, from the host's secret store, and the receiver | the operator (`openssl rand -hex 32`) | send that one receiver notifications that look like the platform's; the notification holds ids and an outcome, no data | the receiver accepts both, a rolling restart, the receiver drops the old one | 90 days |
-| PHI's key (L2: the variable `phi.auth_env` names) | the platform's identity at PHI, with the role of a designer there | the process environment, from the host's secret store | PHI's operator | publish and withdraw labels in the tenants PHI lets the key into, so that wrong labels are printed; it is no key to a product's data | a new key at PHI, then a rolling restart; without downtime while PHI accepts both. What waits in between goes out afterwards | 90 days |
+| PHI's key (L2: the variable `phi.auth_env` names) | the platform's identity at PHI, with the role of a designer there | the process environment, from the host's secret store | PHI's operator | print anything at the sites PHI lets the key into; it is no key to a product's data | a new key at PHI, then a rolling restart; without downtime while PHI accepts both | 90 days |
 | Demo token `REPORTING_DEMO_TOKEN` (**demo only; never a production credential**) | the demo's bearer authentication and its cursor key | the demo's environment | whoever starts the demo | use the demo; the demo serves contract-simulator data only | change it and restart; `REPORTING_DEMO_PREVIOUS_TOKENS` keeps the cursors of the old ones | not applicable |
 | Demo colleague token `REPORTING_DEMO_COLLEAGUE_TOKEN` (**demo only, optional**, S12-D) | a second person of the demo's tenant (subject `user_b`, the same source grants), so that the team space's approval can be shown and measured | the demo's environment | whoever starts the demo | act as that second person in the demo | change it and restart; at least 32 characters and different from the demo token, or the start stops | not applicable |
 | Demo reader token `REPORTING_DEMO_READER_TOKEN` (**demo only, optional**, S28-C) | a third person of the demo's tenant (subject `user_c`, the same source grants, the `viewer` role alone), so that what a reader of reports sees and can do can be shown and measured | the demo's environment | whoever starts the demo | read in the demo what that person may read | change it and restart; at least 32 characters and different from the demo's other tokens, or the start stops | not applicable |

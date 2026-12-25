@@ -124,6 +124,10 @@ which hands documents over to be printed, is the first to need them.
 Note, 2026-12-25 (L3, docs/L3_SCOPE.md). Labels can be designed here. All three slices are done; the acceptance above, on real printers and with a
 scanner, is not.
 
+Note, 2026-12-25 (L4, ADR 0037, proposed). Labels are printed from here, and PHI is handed the label with every print instead of keeping it. That changes decision 1 (this platform shows PHI's
+printers and hands prints over; it still talks to no printer and keeps no queue), the first row of decision 2, decision 6 (nothing is sent at a publication) and decision 9 (the sites are in
+the configuration). The last words of "Accepted when", that a label prints with this platform stopped, and the consequence that this platform cannot say how many were printed no longer hold.
+
 ## Rejected
 
 - **Labels as PDF through M4.** No new contract, but every label would need this platform online, the batch limits of M4 would become
