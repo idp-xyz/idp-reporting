@@ -1,7 +1,8 @@
 # ADR 0012 · Manually entered datasets: a source of their own, marked wherever they show
 
 Date: 2026-11-06. Status: **decision 6 accepted by the product owner on 2026-11-11** (the data class is the adapter's word: S08-A,
-which a real product's adapter needs too); **the rest proposed**. Engineering had marked the whole ADR accepted on 2026-11-11 under
+which a real product's adapter needs too); **that entered rows are kept until somebody removes them, in the platform's own database, accepted by the
+owner on 2026-12-25** (the answer at the end); **the rest proposed**. Engineering had marked the whole ADR accepted on 2026-11-11 under
 the owner's general delegation ("按你的建议全面开始吧"); what the platform stores of business data and who may see it are the owner's
 own decisions (CODING_STANDARDS.md), and, asked that evening, the owner chose to build S08-A alone and to wait with the manual
 source for the outcome of the real-source discovery. The answers to the open questions at the end are engineering's recommendations
@@ -15,7 +16,7 @@ written below in these points:
 
 - Decision 1: an engine of `adapters/direct`, not an adapter of its own; a connection is `{"adapter": "direct", "options": {"engine": "files"}}`.
 - **Decision 2: the rows are in the platform's own database** (migration 020), not in one of their own. The reason given below, that every row there belongs to one identity and may
-  expire, was true on 2026-11-06 and is not since S11-A, S28 and S31-B. It is a new question to the owner, the last one at the end.
+  expire, was true on 2026-11-06 and is not since S11-A, S28 and S31-B. It was a new question to the owner, answered on 2026-12-25: yes (at the end).
 - Decision 3: who saved a version never confirms it, on any connection. A version's rows can be removed, on purpose and for good, while it is not in force (decision 4 says never):
   personal data or a mistake must not have to stay.
 - Decision 5: replaced by ADR 0032 decisions 5 and 6, as that ADR says: the companies in the bindings, and the role `modeler`. Keeping files takes a modeler who may read everything.
@@ -131,3 +132,10 @@ per query, as before), and it has no formulas and no attachments.
   restrict each to a list of subjects, and may not widen it. Roles per dataset are not needed from the start: datasets with different
   keepers go in different connections (decision 5's last sentence), and a per-dataset restriction can be added inside the connection
   later without changing the contract. Every edit, confirmation and issue is an audit event of ADR 0018 decision 4.
+
+## The owner's answer to the question of 2026-12-24 (2026-12-25)
+
+- **Yes: the platform may keep the rows that people enter until somebody removes them**, in its own database, as S31-F built it. The owner was shown the
+  question with the recommended answer and its reason (no other system holds these rows) and agreed. Of the two questions of 2026-11-06, the second
+  (roles) is settled by the owner's answers to ADR 0032 the same day, which replaced decision 5: the companies in the bindings, and the role `modeler`. The first (drafts)
+  was not put to the owner: the answer to it above stays engineering's.

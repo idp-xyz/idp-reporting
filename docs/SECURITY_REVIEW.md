@@ -109,7 +109,7 @@
 - 每人每个标签至多 500 份，与入队在同一步里计数，并发请求也越不过；第 501 份是 413。每一份仍各自受配额约束、各自写审计。
 - 测试：`transport/httpapi/issue_plans_test.go`、`transport/httpapi/issue_batch_test.go`、`integration/batch_test.go`（`TestMemoryBatchBound`、`TestDurablePostgresContract` 的 `batches`、`TestPostgresMigrations`）。
 
-**汇总（S30，ADR 0036，docs/S30A_SCOPE.md）。** 平台把已经冻结的行分组相加。**报表能不能把这些数字当作自己的还等负责人确认**，目前按 ADR 0036 的建议做。
+**汇总（S30，ADR 0036，docs/S30A_SCOPE.md）。** 平台把已经冻结的行分组相加。报表可以把这些数字当作自己的，每次都与来源的合计核对，这是负责人 2026-12-25 的决定。
 
 - 汇总不多给任何数据：它只用调用者自己快照里的行（他人的一律 404），检查与读一页行相同；大结果读完以后、回答之前再问一次来源。换分组不能看到明细里没有的东西。
 - 只加目录里声明 `sum` 的指标，精确十进制，不经浮点数；所有分组之和必须等于来源给的合计，不等就是 409 `INTEGRITY_FAILURE`，一个数字也不给。来源把不能相加的指标错标成可相加，会在这里暴露。
@@ -118,7 +118,7 @@
 - 什么都不保存，没有新的表。不写审计，与读一页行相同；导出照旧写。
 - 测试：`reporting/summary_test.go`（独立用有理数核对、权限中途撤回、每个上限）、`transport/httpapi/summaries_test.go`、`export/xlsx/summary_test.go`、`export/pdf/typst_summary_test.go`。
 
-**不带编号的打印（S32-A，ADR 0034，docs/S32A_SCOPE.md）。** 拣货单、箱标这类没有编号的单据，从报表的一次运行成批打成一个 PDF。它是一次导出，不是出具：不向来源要号，出具登记簿里没有它。**谁能打、纸上印什么两个问题还等负责人确认**，目前按 ADR 0034 的建议做。
+**不带编号的打印（S32-A，ADR 0034，docs/S32A_SCOPE.md）。** 拣货单、箱标这类没有编号的单据，从报表的一次运行成批打成一个 PDF。它是一次导出，不是出具：不向来源要号，出具登记簿里没有它。能打开报表的人就能打印作者允许的单据，不另设权限；每页都印“PRINTED 时间 - 编号”，不能关掉。两条都是负责人 2026-12-25 的决定。
 
 - 能打印什么由报表决定（`presentations[].print`），没有“直接打印某个模板”的路由。共享空间的报表要由第二个人发布才生效。带出具编号的模板标不成可打印，保存、计划、打印、渲染四处都拒绝。
 - 运行的报表版本必须是现在已发布的那一版（自己的空间也一样）：草稿不能打，报表换版或撤回之后，旧的运行也不能再打（409 `SUPERSEDED`）。已经入队的任务照做，与导出相同。
@@ -187,8 +187,9 @@
 
 - 要成立的：来源产品通过固定协议接入后，平台的任何保证都不变——来源决定每次读取；来源的回答在验证通过之前不进入平台；来源不可用、超时或越出协议都关闭披露；凭据、来源地址与回答内容不进日志、错误与响应。
 - 做法：只用 HTTPS（TLS ≥ 1.2；`ca_file` 替换系统根证书即固定 CA；可选 mTLS），`http://` 只允许回环 IP 且需 `loopback_http`；不跟随重定向，不读环境代理；每个请求有超时（默认 10 秒，至多 60 秒）、请求 1 MiB、回答至多 1 MiB 的上限；回答用 `reporting.DecodeStrict` 严格解码（未知字段、大小写不同、`null`、重复键、尾随数据都拒绝）。每个回答都对照所问逐项验证：目录形状（`ValidateQuery`）、读取的查询摘要、数据集、公司、时区、币种政策、水位与 15 分钟内的到期、来源担保的范围到期时间（S25-B2：规范时间、不早于读取到期、不晚于 9999 年；晚于读取到期的只从声明了 `kept_results` 的连接接受，否则整个读取不通过）、页的引用/摘要/水位、行宽与每格类型、合计（`ValidateSourcePage`）、游标长度与前进、授权与作废只认 `true`、预留号码与时间。验证不过即 `INTEGRITY_FAILURE`，不转交；超时、5xx、401、重定向即 `AUTHORITY_UNAVAILABLE`；错误码是封闭集合，码与状态不符即完整性失败。请求总带完整来源上下文，别人上下文的读取在本地就拒绝、不发出。错误文本固定，只含操作、原因与请求编号。凭据只来自 `auth_env` 指名的环境变量，选项里不能出现密钥字段（配置的密钥名检查覆盖 `options`）。
-- 代码：`adapters/httpsource/httpsource.go`（`call`、`refusal`、`validDataset`、`PrepareRead`、`ReadPage`、`Authority`）、`adapters/httpsource/protocol`、`reporting/validation.go`（`ValidateSourcePage`）、`server/registry.go`（`DefaultRegistry`，`http` 不是模拟器）。
-- 测试：`TestEveryStatusMapsToItsPlatformError`、`TestAnswersThatDoNotVerifyAreIntegrityFailures`、`TestARedirectIsNeverFollowed`、`TestAnAnswerOverTheBoundIsRefused`、`TestASlowSourceIsUnavailableWithinTheTimeout`、`TestMutualTLSAndAPinnedCA`（含 TLS 1.1 被拒）、`TestTheConfigurationIsCheckedAndNeverShown`、`TestAReadOfAnotherContextIsNeverSent`、`TestTheRequestCarriesTheContextTheCredentialAndARequestID`、`TestMemoryContractOverHTTP` 与 `TestPostgresContract/over_http`（整套合同经协议运行）、`TestDocumentAuthorityOverHTTP`（出具授权一致性套件经协议运行）、`TestTheShippedRegistryServesAnHTTPSourceEndToEnd` 与 `TestABadHTTPConnectionRefusesTheStartAndIsNeverShown`（日志与拒绝中不出现凭据与地址）、`cmd/reporting-source-check` 的测试；范围担保（S25-B2）：`TestAScopeThatDoesNotVerifyIsAnIntegrityFailure`、`TestAScopeIsTakenOnlyFromAConnectionThatDeclaresKeptResults`、`TestAReadCarriesTheScopeTheSourceVouchesForAndComesBackUnchanged`、`TestAConnectionThatDoesNotDeclareKeptResultsTakesNoVouchedRead`。
+- 平台也可以作为客户端向产品的授权服务器取得访问令牌（S27-A，ADR 0029）：密钥来自 `client_secret_env` 指名的环境变量，只以 HTTP Basic 发给 `token_url`；令牌只在内存里，只发给 `base_url`。令牌端点与来源各用各的 CA，同样只用 HTTPS、不跟随重定向、有超时；回答至多 64 KiB，只读三个字段，不合格就当作没有令牌（`AUTHORITY_UNAVAILABLE`），错误里除状态码外不含回答的任何内容。同一连接同一时刻只问一次；到期前一分钟（短的提前十分之一）换新；来源答 401 就丢弃，不重发原请求。配置文件的密钥名检查为这五个不含密钥的选项名逐个放行，相近的名字仍然拒绝。
+- 代码：`adapters/httpsource/credential.go`（`tokenSource`）、`adapters/httpsource/httpsource.go`（`call`、`refusal`、`validDataset`、`PrepareRead`、`ReadPage`、`Authority`）、`adapters/httpsource/protocol`、`reporting/validation.go`（`ValidateSourcePage`）、`server/registry.go`（`DefaultRegistry`，`http` 不是模拟器）。
+- 测试：`TestEveryStatusMapsToItsPlatformError`、`TestAnswersThatDoNotVerifyAreIntegrityFailures`、`TestARedirectIsNeverFollowed`、`TestAnAnswerOverTheBoundIsRefused`、`TestASlowSourceIsUnavailableWithinTheTimeout`、`TestMutualTLSAndAPinnedCA`（含 TLS 1.1 被拒）、`TestTheConfigurationIsCheckedAndNeverShown`、`TestAReadOfAnotherContextIsNeverSent`、`TestTheRequestCarriesTheContextTheCredentialAndARequestID`、`TestMemoryContractOverHTTP` 与 `TestPostgresContract/over_http`（整套合同经协议运行）、`TestDocumentAuthorityOverHTTP`（出具授权一致性套件经协议运行）、`TestTheShippedRegistryServesAnHTTPSourceEndToEnd` 与 `TestABadHTTPConnectionRefusesTheStartAndIsNeverShown`（日志与拒绝中不出现凭据与地址）、`cmd/reporting-source-check` 的测试；范围担保（S25-B2）：`TestAScopeThatDoesNotVerifyIsAnIntegrityFailure`、`TestAScopeIsTakenOnlyFromAConnectionThatDeclaresKeptResults`、`TestAReadCarriesTheScopeTheSourceVouchesForAndComesBackUnchanged`、`TestAConnectionThatDoesNotDeclareKeptResultsTakesNoVouchedRead`；取得令牌（S27-A）：`TestATokenThatCannotBeObtainedIsAnUnavailableSource`、`TestARefusedTokenIsDropped`、`TestATokenIsRenewedBeforeItExpires`、`TestOneRequestForATokenAtATime`、`TestEachHostHasItsOwnRoots`、`TestTheOptionsOfAClientAreCheckedAndNeverShown`、`TestTheShippedServerObtainsItsBearerAsAClient`、`TestTheOptionsOfAClientMayBeInTheFile`。
 - 审查时看：协议只证明“这是平台”，代表谁看 context——来源产品必须在服务端映射 subject 并以自己的当前授权判断（`reporting-source-check` 的 C3、C4、R7–R10 检查，但只能抽查）；服务凭据泄露等于可以以平台身份为任意 context 发请求，所以凭据只给这一个产品、按产品分开、经 mTLS 更好。
 - 已知不覆盖：没有对真实产品端点测过；没有请求签名或防重放（依赖 TLS 与短时读取）；来源侧的限速与配额是产品自己的。（`Evidence.DataClass` 曾是核心固定值 `contract-simulator`；S08-A 起它是适配器自己的说法，经本协议读取的结果标注为 `business-data`，见“数据类别”一节。）
 

@@ -222,8 +222,8 @@ to erase one customer's data on request (docs/ROADMAP.md, the admission to produ
 
 Amended 2026-12-25, with S33-A (docs/S33A_SCOPE.md). No decision changed. `reporting-migrate erase` deletes what is kept before its time, by
 person, product or tenant, and records it. It leaves the issue records, as the sweep does, and the files of issued documents unless
-it is told to take them. Built under the owner's delegation of 2026-12-24; whether that is the right default is Q4 below, which waits for
-the owner's own answer.
+it is told to take them. Built under the owner's delegation of 2026-12-24; whether that is the right default was Q4 below, which
+the owner answered the same day: it is.
 
 ## Questions for the product owner
 
@@ -236,7 +236,7 @@ the owner's own answer.
   declare `kept_results: true` and refuses the read otherwise, so that the operator decides for each connection whether the
   product's data is kept (recommended). (b) No declaration: a source that sends the field is taken, as decision 2's words say.
 
-- **Q4, erasing on request** (asked on 2026-12-25, with S33-A; not answered yet). When an operator erases a customer's or a person's results before
+- **Q4, erasing on request** (asked on 2026-12-25, with S33-A). When an operator erases a customer's or a person's results before
   their time: (a) the files of issued documents stay unless the operator says otherwise, and the issue record always stays (recommended, and
   what was built: the document is the customer's own evidence, and nobody can make it again). (b) The files go with everything else. (c) The
   record goes too, and the platform can no longer say that the number was ever printed.
@@ -252,3 +252,7 @@ the owner's own answer.
 
 - **Q3: (a).** A connection declares `kept_results`. Without the declaration a read that vouches for a scope beyond its own
   expiry is refused, and nothing made from that connection's reads outlives them.
+
+## The owner's answer to Q4 (2026-12-25)
+
+- **Q4: (a).** The files of issued documents stay unless the operator says otherwise, and the issue record always stays. It is what S33-A built.

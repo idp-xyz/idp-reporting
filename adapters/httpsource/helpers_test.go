@@ -149,3 +149,13 @@ func newPKI(t *testing.T) pki {
 	p.clientCertFile, p.clientKeyFile = write("client.pem", cc, 0o644), write("client.key", ck, 0o600)
 	return p
 }
+
+// serverOf is a TLS server with the CA's certificate that takes a client certificate of the CA when it is shown one.
+func serverOf(t *testing.T, k pki, h http.Handler) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(h)
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{k.serverPair}, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: k.pool, MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv
+}

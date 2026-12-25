@@ -2,7 +2,7 @@
 
 2026-12-24. A person on the floor opens a report, runs it, sees the documents of the run in a list, takes out what they do not want and gets the rest as one PDF, in the order of the run. The server's part is S32-A.
 
-ADR 0034 is `proposed`; the slice goes by the recommended answers.
+ADR 0034 was `proposed`; the slice went by the recommended answers, which the owner gave on 2026-12-25.
 
 ## What
 

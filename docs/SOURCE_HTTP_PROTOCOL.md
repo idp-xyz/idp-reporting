@@ -27,9 +27,15 @@ contract simulators behind it and the platform behaves identically (docs/S19A_SC
   platform only to a loopback IP address with `loopback_http`, for tests.
 - **Every route is `POST`** under `{base_url}/reporting-source/v1/`, with a JSON body. Nothing of a request is in the query string: the
   identity of a person never appears in a URL, a proxy log or an access log line by the URL.
-- **Authentication of the platform** (the service, never a person): `Authorization: Bearer <credential>` with the credential the operator
-  gave both sides, and/or a client certificate (mTLS). A request without a valid one is **401** (a body is not needed). The platform
-  treats 401 as "the source is unavailable" and never retries it as another identity.
+- **Authentication of the platform** (the service, never a person): `Authorization: Bearer <credential>`, and/or a client certificate
+  (mTLS). The bearer is one of two things, by the connection (ADR 0029): a **credential the operator gave both sides**, or an **access
+  token** that the product's own authorization server issued, by the OAuth 2.0 client credentials grant (RFC 6749 section 4.4), to the
+  client the product registered for the platform. On the wire of these routes the two are the same. A product that takes such a token
+  verifies it as it verifies its other machine clients' tokens (issuer, audience, signature, expiry); its subject is the platform's client
+  and **never a person**: who a request is for is the `context` alone (section 2). The platform asks for a new token a minute before the
+  old one expires, or a tenth of its lifetime before when that is less. A request without a valid credential is **401** (a body is not
+  needed). The platform treats 401 as "the source is unavailable" and never retries it as another identity; a token that was refused is
+  not used again.
 - **Headers the platform sends**: `Content-Type: application/json`, `Accept: application/json`, `X-Request-Id` (32 lowercase hexadecimal
   characters, random per request: log it, so one refusal can be found on both sides), and `traceparent` (W3C Trace Context) when the
   platform's request carried a trace. The source may echo `X-Request-Id`; the platform does not require it.
@@ -358,7 +364,7 @@ Every refusal is the status of its code with exactly this body: `{"code": "<code
 | `expired` | 410 | `AUTH_SCOPE_DENIED` | A read or a reservation the source no longer holds or that has expired. For a read that vouches for a scope (S25-B2): its pages and a document's `prepare` after `expires_at`, its authorization after `scope_expires_at`. |
 | `unsupported` | 422 | `UNSUPPORTED_COMBINATION` | A dataset version or combination the source does not publish: a filter or a sort outside the dataset's declaration, an operator the source does not know. |
 | `integrity` | 422 | `INTEGRITY_FAILURE` | The request contradicts itself (a query hash that is not the query's). |
-| `budget` | 429 | `BUDGET_EXCEEDED` | The source's own bound on prepared reads or work is reached. |
+| `budget` | 429 | `BUDGET_EXCEEDED` | The source's own bound on prepared reads or work is reached; or, at `reads`, the result is larger than a read may be (section 3, `pages`) and the source can tell. It refuses then and does not cut the result: the totals of a cut read are not the totals of anything (ADR 0029). |
 | `unavailable` | 503 | `AUTHORITY_UNAVAILABLE` | The source's authority or data cannot be reached now. |
 
 How the platform reads an answer that is not `200`: a well-formed error body whose code is in the table **and** sent with its own status
@@ -403,6 +409,10 @@ reporting-source-check -base-url https://product.staging.internal -auth-env PROD
     -context context.json -query query.json [-client-cert-file c.pem -client-key-file c.key] [-issue [-cancellation]] [-companies] \
     [-kept-results]
 ```
+
+For a connection that obtains its bearer as an OAuth 2.0 client, `-token-url`, `-client-id` and `-client-secret-env` (the name of the
+variable that holds the client's secret) take the place of `-auth-env`, with `-token-scope`, `-token-audience` and `-token-ca-file` where
+the authorization server needs them. When no token can be obtained the check ends at C1, which says why.
 
 `context.json` is a context object (section 2) of a test subject the product has granted; `query.json` a query inside that grant with at
 least one row. The command checks the connection the platform would make (P1), the credential (A1: a request without it is 401), the

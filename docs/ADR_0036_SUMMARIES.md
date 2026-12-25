@@ -1,7 +1,7 @@
 # ADR 0036 · Summaries: the platform adds up the rows it holds, in the groups a person asks for
 
-Date: 2026-12-25. Status: **proposed**. It is milestone M5 of docs/ROADMAP.md (S30 of ADR 0027). On 2026-12-24 the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"). By CODING_STANDARDS.md that starts the
-work and is not the answer to what is the owner's own; the two questions are at the end, and the work goes by the recommended answers until the owner has given theirs.
+Date: 2026-12-25. Status: **accepted** by the product owner on 2026-12-25. It is milestone M5 of docs/ROADMAP.md (S30 of ADR 0027). On 2026-12-24 the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"). By CODING_STANDARDS.md that starts the
+work and is not the answer to what is the owner's own; the two questions are at the end, and the work went by the recommended answers until the owner gave theirs.
 
 ## Context
 
@@ -57,3 +57,10 @@ M5 is accepted when this passes in the real browser in CI: a reader opens a publ
 
 1. **May a report show, as its own figures, sums that the platform made?** Recommended: yes, within decision 1 and held to the source's total by decision 3. The subtotals of a table are such sums already.
 2. **How fast must a summary be?** ADR 0030 question 2. Recommended: at a million rows 95 of 100 within five seconds. Measured on 2026-12-25 (docs/CAPACITY.md): one summary 0.96 s, four in one request 1.46 s.
+
+## The owner's answers (2026-12-25)
+
+The owner was shown each question with its recommended answer and agreed to all of them, as recommended.
+
+1. A report may show sums the platform made as its own figures, held to the source's total each time.
+2. A summary of a million rows answers within five seconds, 95 of 100 (ADR 0030 question 2).

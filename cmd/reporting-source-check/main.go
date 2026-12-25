@@ -7,6 +7,9 @@
 //	    -context context.json -query query.json [-client-cert-file c.pem -client-key-file c.key] [-issue [-cancellation]] [-companies] \
 //	    [-kept-results] [-loopback-http] [-timeout 10]
 //
+// In place of -auth-env, the options of a connection that obtains its bearer as an OAuth 2.0 client (ADR 0029, S27-A): -token-url,
+// -client-id, -client-secret-env and, where the server needs them, -token-scope, -token-audience and -token-ca-file.
+//
 // context.json is the protocol's context object (platform_tenant, issuer, subject, integration, source_tenant) of a subject the product has
 // granted; query.json a query of the platform (docs/API.md) inside that grant, with at least one row. The rules F1–F6 (S20-A, ADR 0023)
 // exercise every filter and sort the query's dataset declares, with values of the query's own rows, and the refusal of what it does not
@@ -47,6 +50,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	var issue, companies, cancellation, keptResults bool
 	fs.StringVar(&o.BaseURL, "base-url", "", "the source's base URL (https://, or http:// to a loopback IP with -loopback-http)")
 	fs.StringVar(&o.AuthEnv, "auth-env", "", "the name of the environment variable that holds the bearer credential")
+	fs.StringVar(&o.TokenURL, "token-url", "", "in place of -auth-env: the token endpoint where the platform obtains its bearer as an OAuth 2.0 client (ADR 0029)")
+	fs.StringVar(&o.ClientID, "client-id", "", "with -token-url, the platform's client id there")
+	fs.StringVar(&o.ClientSecretEnv, "client-secret-env", "", "with -token-url, the name of the environment variable that holds the client's secret")
+	fs.StringVar(&o.TokenScope, "token-scope", "", "with -token-url, the scopes to ask for, if the server needs them")
+	fs.StringVar(&o.TokenAudience, "token-audience", "", "with -token-url, the audience to ask for, if the server needs it")
+	fs.StringVar(&o.TokenCAFile, "token-ca-file", "", "with -token-url, a PEM file of the CA that vouches for the token endpoint (absolute path); default: the system's roots")
 	fs.StringVar(&o.CAFile, "ca-file", "", "a PEM file of the CA that vouches for the source (absolute path); default: the system's roots")
 	fs.StringVar(&o.ClientCertFile, "client-cert-file", "", "the platform's client certificate for mTLS (absolute path)")
 	fs.StringVar(&o.ClientKeyFile, "client-key-file", "", "its private key (absolute path, mode 0600 or 0400)")

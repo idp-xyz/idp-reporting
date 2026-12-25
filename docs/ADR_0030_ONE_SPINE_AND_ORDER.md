@@ -5,7 +5,7 @@ planning had become scattered and its goal unclear, was given the review below w
 "按你的建议". Asked then what the review could not read in the repository, the owner gave the three answers of decision 1.
 None of the six decisions is contract-level (CODING_STANDARDS.md): they say what the platform is for and in what order the
 work goes, and every contract-level consequence is left to an ADR of its own, which stays proposed until the owner has
-answered its questions. The three questions at the end are **open**. It amends ADR 0027 decision 4 (the order). ADR 0027
+answered its questions. The owner answered the three questions at the end on 2026-12-25. It amends ADR 0027 decision 4 (the order). ADR 0027
 decisions 1, 2 and 5 stand.
 
 ## Context
@@ -118,9 +118,17 @@ over every read and every disclosure.
 3. **May S16-C and D wait until M5?** Recommended: yes. Schedules work today without them (S16-A and B); S16-D is taken up
    again with the schedule of a report in S28's ADR.
 
-Note, 2026-12-25. The owner has not answered these three. On 2026-12-24 the owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"), and M1 to M5 were
-built on the recommended answers, against the sentence above that none is built before the owner has answered. By CODING_STANDARDS.md that delegation starts the work and is not the answer, so the questions stay open. What was built says of them:
+Note, 2026-12-25, before the answers below. The owner had not answered these three. On 2026-12-24 the owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"), and M1 to M5 were
+built on the recommended answers, against the sentence above that none is built before the owner has answered. By CODING_STANDARDS.md that delegation starts the work and is not the answer, so the questions stayed open. What was built says of them:
 
 1. A result of 1,000,000 rows is frozen, paged, exported whole and summarised (ADR 0033, docs/CAPACITY.md "Large results"); a database the platform reads itself gives at most 100,000.
 2. A summary of 1,000,000 rows takes under 1 second at p95, four at once 1.5 seconds (ADR 0036, docs/CAPACITY.md).
 3. S16-C and S16-D waited. A schedule belongs to a report since S28-E, and each reader schedules a shared report for themselves, which is most of what S16-D was for.
+
+## The owner's answers (2026-12-25)
+
+The owner was shown each question with its recommended answer and agreed to all of them, as recommended.
+
+1. One result may be 1,000,000 rows. The owner was told that a database the platform reads itself gives at most 100,000 today.
+2. A summary of 1,000,000 rows answers within 5 seconds at p95.
+3. S16-C and S16-D may wait until after M5.

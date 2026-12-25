@@ -2,7 +2,7 @@
 
 2026-12-24. The second slice of milestone M2 (docs/ADR_0032_DIRECT_SOURCES.md decision 6, docs/ROADMAP.md). A directly read product no longer needs a file that
 only the operator can change: the people whose bindings name them `modeler` make its datasets over the API, another of them publishes, and readers have them at the
-next request. The page for it is S31-C. The ADR's question 2 is still the product owner's; this slice builds on the recommended answer.
+next request. The page for it is S31-C. The ADR's question 2 was still the product owner's (answered on 2026-12-25, as recommended); this slice builds on the recommended answer.
 
 ## What
 
