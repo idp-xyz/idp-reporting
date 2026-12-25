@@ -504,12 +504,17 @@ func checkShape(v any, t reflect.Type, path string, fields func(string) bool) er
 	return nil
 }
 
-// scanFree refuses a secret-like key anywhere in a free-form value.
+// holdsNoSecret are the options of the shipped adapter `http` whose names read like a secret's and that hold none (ADR 0029, S27-A): the
+// name of an environment variable, a public address, two parameters of a request and the path of a CA file. Each is spelled out, so that
+// a key that merely resembles one is still refused.
+var holdsNoSecret = map[string]bool{"client_secret_env": true, "token_url": true, "token_scope": true, "token_audience": true, "token_ca_file": true}
+
+// scanFree refuses a secret-like key anywhere in a free-form value, but the options that are known to hold none.
 func scanFree(v any, path string, depth int) error {
 	switch x := v.(type) {
 	case map[string]any:
 		for key, child := range x {
-			if secretLike(key) {
+			if secretLike(key) && !holdsNoSecret[key] {
 				return configProblem("a key inside %s is named like a secret; secrets are never in the file", path)
 			}
 			if err := scanFree(child, path, depth+1); err != nil {

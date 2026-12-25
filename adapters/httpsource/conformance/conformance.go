@@ -105,7 +105,7 @@ func Run(ctx context.Context, t Target) []Result {
 	hash := r.QueryHash(q)
 
 	// The credential.
-	if cfg.Token != "" {
+	if cfg.Token != "" || cfg.Credentials != nil {
 		add("A1", "a request without the service credential is refused with 401", unauthenticated(ctx, t, cfg, sc))
 	} else {
 		skip("A1", "a request without the service credential is refused with 401", "no bearer credential is configured")

@@ -1,6 +1,6 @@
 # ADR 0029 · What the first real source's design asks of the protocol: the platform's credential by the client-credentials grant, and the answer for a read over the bounds
 
-Date: 2026-11-13. Status: **accepted** by the product owner on 2026-12-25; not built yet (S27-A). Both parts are contract-level (the source protocol, and how the platform proves to a source
+Date: 2026-11-13. Status: **accepted** by the product owner on 2026-12-25; built the same day (S27-A, docs/S27A_SCOPE.md). Both parts are contract-level (the source protocol, and how the platform proves to a source
 that it is the platform), so the ADR stayed proposed until the product owner answered the two questions at the end
 (CODING_STANDARDS.md). It was found while writing Parcel's own ADR, which ADR 0027 decision 2 asks for and whose draft is in the
 idp-parcel repository (branch `cursor/reporting-source-adr`, commit `793d9d7c6`,

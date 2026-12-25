@@ -136,3 +136,62 @@ func TestTheHTTPAdapterIsNotASimulator(t *testing.T) {
 		t.Fatal(a, err)
 	}
 }
+
+// A connection whose bearer comes from the product's authorization server (ADR 0029, S27-A), from the configuration file to the log.
+func TestTheShippedServerObtainsItsBearerAsAClient(t *testing.T) {
+	const client, secret = "reporting-Zq7-client", "CLIENT-SECRET-Zq7-never-shown"
+	tokens := &sourcetest.Tokens{ClientID: client, ClientSecret: secret, Audience: "product-api"}
+	endpoint := httptest.NewTLSServer(tokens)
+	defer endpoint.Close()
+	w := newWorld(t)
+	src := httptest.NewTLSServer(sourcetest.New(w.sim, sourcetest.Options{Accept: tokens.Valid}))
+	defer src.Close()
+	ca := func(name string, srv *httptest.Server) string {
+		f := filepath.Join(w.dir, name)
+		writeFile(t, f, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o644)
+		return f
+	}
+	options, _ := json.Marshal(map[string]any{"base_url": src.URL, "ca_file": ca("source-ca.pem", src), "timeout": 5,
+		"token_url": endpoint.URL + "/token", "client_id": client, "client_secret_env": "REPORTING_SOURCE_CLIENT_SECRET", "token_audience": "product-api", "token_ca_file": ca("token-ca.pem", endpoint)})
+	w.cfg.AllowSimulator = false
+	w.cfg.Connections[0].Adapter, w.cfg.Connections[0].Options = HTTPAdapter, options
+	w.env, w.reg = map[string]string{"REPORTING_SOURCE_CLIENT_SECRET": secret}, DefaultRegistry()
+	if _, err := Check(w.cfg, w.reg, w.getenv); err != nil {
+		t.Fatal(err)
+	}
+	// Neither the check nor the start asks for a token: a server starts while the authorization server is away.
+	s := startWorld(t, w)
+	if tokens.Asked() != 0 {
+		t.Fatal("a token was asked for before anybody needed one")
+	}
+	good := mint(t, w.keys[0], claims{})
+	query := func(want int) {
+		t.Helper()
+		status, _, body := s.do(t, "POST", api+"/queries", good, contractsim.FinancialQuery())
+		if status != want || strings.Contains(string(body), "127.0.0.1") || strings.Contains(string(body), "token") {
+			t.Fatalf("%d %s", status, body)
+		}
+	}
+	query(200)
+	query(200)
+	if tokens.Asked() != 1 {
+		t.Fatalf("asked %d times", tokens.Asked())
+	}
+	issued := tokens.Issued()
+	tokens.Revoke()
+	query(503) // the refused request is not repeated
+	query(200)
+	issued = append(issued, tokens.Issued()...)
+	if tokens.Asked() != 2 || len(issued) != 2 {
+		t.Fatalf("asked %d times, issued %d", tokens.Asked(), len(issued))
+	}
+	tokens.Revoke()
+	endpoint.Close()
+	query(503)
+	query(503)
+	for _, hidden := range append(issued, secret, client, endpoint.URL, strings.TrimPrefix(endpoint.URL, "https://"), src.URL) {
+		if strings.Contains(s.log.String(), hidden) {
+			t.Fatalf("the log shows %q", hidden)
+		}
+	}
+}
