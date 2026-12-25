@@ -450,9 +450,11 @@ window.createReportingLabelEditor = function (ports) {
     if (el) say(where(el));
     if (focus && id) items.get(id)?.focus({preventScroll: true});
   }
+  // A turned box may lie on half a tenth, which is less than a printer's dot: people read whole ones.
+  const tenths = half => Math.floor(half / 2) / 10;
   function where(el) {
     const s = model.seen(el);
-    return '左 ' + s.left / 20 + '，上 ' + s.top / 20 + '，宽 ' + el.width + '，高 ' + el.height + ' 毫米';
+    return '左 ' + tenths(s.left) + '，上 ' + tenths(s.top) + '，宽 ' + el.width + '，高 ' + el.height + ' 毫米';
   }
 
   function add(type, more) {
@@ -956,7 +958,7 @@ window.createReportingLabelEditor = function (ports) {
   const ARROWS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
   function keys(ev) {
     if (!d || !shown || root.hidden) return;
-    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName),
+    const typing = ev.target.matches('textarea, input:not([type="checkbox"])'),
       command = ev.ctrlKey || ev.metaKey,
       key = ev.key.toLowerCase();
     if (ev.key === 'Escape' && drag) {
@@ -1237,7 +1239,7 @@ window.createReportingLabelEditor = function (ports) {
       H = d.template.height;
     const seen = side => () => {
       const x = selected();
-      return x ? model.seen(x)[side] / 20 : '';
+      return x ? tenths(model.seen(x)[side]) : '';
     };
     const put = change =>
       editElement((x, t) => {
@@ -1747,12 +1749,16 @@ window.createReportingLabelEditor = function (ports) {
     $('le-field-new')?.focus();
   }
 
+  // In a frame of its own: what is drawn anew changes the page, and an observer that does that while it is told is reported as an error.
   const room = window.ResizeObserver
-    ? new ResizeObserver(() => {
-        if (!shown || !d) return;
-        fit();
-        if (!drag) paint();
-      })
+    ? new ResizeObserver(() =>
+        requestAnimationFrame(() => {
+          if (!shown || !d) return;
+          const before = d.scale;
+          fit();
+          if (d.scale !== before && !drag) paint();
+        })
+      )
     : null;
 
   // ---- the page -------------------------------------------------------------------------------------------------------------------------------------
@@ -1884,6 +1890,7 @@ window.createReportingLabelEditor = function (ports) {
     }
     v.busy = true;
     actions();
+    const sent = JSON.stringify(v.template);
     try {
       const kept = await ports.call('/labels', {
         method: 'POST',
@@ -1892,6 +1899,12 @@ window.createReportingLabelEditor = function (ports) {
       if (!kept || typeof kept.id !== 'string' || !Number.isSafeInteger(kept.version)) throw refused();
       ports.notify('已保存为版本 ' + kept.version + '。发布以后 PHI 才能打印它。', 'success');
       if (d !== v) return;
+      // What was changed while the server was saving is not in that version: it stays here, on top of it.
+      if (JSON.stringify(v.template) !== sent) {
+        Object.assign(v, {id: kept.id, latest: kept.version, base: kept.version, kept: sent, busy: false});
+        if (shown) render();
+        return;
+      }
       drop();
       ports.saved(kept.id);
     } catch (error) {

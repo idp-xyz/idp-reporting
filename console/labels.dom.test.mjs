@@ -666,6 +666,12 @@ test('L3: elements are moved with the pointer and with the keys', async () => {
     assert.equal(a.$('le-item-e3').getAttribute('aria-pressed'), 'true', 'what comes back is selected');
     press(a, 'y', {ctrlKey: true});
     assert.equal(a.page.querySelectorAll('[data-element]').length, 2);
+    // Also while a box to tick has the focus.
+    a.press('le-item-e1');
+    a.$('le-bold').click();
+    a.$('le-bold').focus();
+    press(a, 'z', {ctrlKey: true});
+    assert.equal(a.$('le-bold').checked, false);
     // In a box the keys are the box's.
     a.press('le-item-e1');
     a.$('le-text').focus();
@@ -675,6 +681,16 @@ test('L3: elements are moved with the pointer and with the keys', async () => {
     // Turned, it is seen upright; its own width stays.
     choose(a, 'le-turn', '90');
     assert.deepEqual(where(), [64, 0, 47, 5]);
+    // Of 47 by 5.1 mm the turned edges lie on half a tenth. What was typed is what stands there.
+    for (const [id, value] of [
+      ['le-height', '5.1'],
+      ['le-x', '10'],
+      ['le-y', '1'],
+    ]) {
+      a.fill(id, value);
+      a.fire(a.$(id), 'change');
+    }
+    assert.deepEqual(where(), [10, 1, 47, 5.1]);
     // The focus goes from one element to the next.
     a.page.querySelector('[data-element="e2"]').focus();
     assert.equal(a.$('le-item-e2').getAttribute('aria-pressed'), 'true');
@@ -794,6 +810,31 @@ test('L3: unsaved work stays while somebody looks around, and is not lost to a c
   }
 });
 
+test('L3: what is changed while a version is being saved is not lost', async () => {
+  let saving = false;
+  const a = await opened('maker', async (path, options) => {
+    if (!path.endsWith('/labels') || options?.method !== 'POST') return;
+    saving = true;
+    await sleep(300);
+  });
+  try {
+    await canvas(a, '边存边改');
+    a.press('le-add-text');
+    a.press('le-save');
+    await until(() => saving, 'the request');
+    a.fill('le-text', '后来写的');
+    await until(() => a.$('le-save').textContent === '保存为版本 2', 'version 1');
+    assert.equal(a.$('le-dirty').hidden, false);
+    assert.equal(a.page.querySelector('.le-words').textContent, '后来写的');
+    assert.equal((await kept(await idOf('边存边改'))).template.elements[0].text, '文字');
+    a.press('le-save');
+    await until(() => a.$('label-version'), 'version 2');
+    assert.equal((await kept(await idOf('边存边改'))).template.elements[0].text, '后来写的');
+  } finally {
+    a.close();
+  }
+});
+
 test('L3: a file can be changed on the canvas; a name that PHI has stays', async () => {
   const a = await opened('maker');
   try {
@@ -811,6 +852,29 @@ test('L3: a file can be changed on the canvas; a name that PHI has stays', async
     await until(() => a.$('le-canvas'), 'the canvas');
     assert.equal(a.$('le-name').readOnly, true);
     assert.match(a.text(), /PHI 已经有这个标签，名称不能再改/);
+
+    // A file from elsewhere, whose image is not here: it is put right on the canvas. One that is no sound label is not opened there.
+    a.press('label-back');
+    await until(() => a.$('labels-new'), 'the list');
+    const element = {id: 'e1', type: 'image', x: 2, y: 2, width: 20, height: 20};
+    a.give(
+      'labels-new',
+      label('外来的', {elements: [{...element, image: {id: 'a'.repeat(32), sha256: 'b'.repeat(64)}}]})
+    );
+    await until(() => a.$('label-trouble'), 'the missing image');
+    a.press('label-edit');
+    await until(() => a.$('le-trouble')?.textContent, 'the canvas');
+    assert.equal(a.$('le-trouble').textContent, '元素 e1：图片已经不在，或不是标签里写的那一张选中这个元素');
+    a.press('le-item-e1');
+    a.press('le-remove');
+    a.press('le-add-text');
+    await pictured(a);
+    a.press('label-back');
+    await until(() => a.$('labels-discard'), 'the list');
+    a.press('labels-discard');
+    a.give('labels-new', label('坏的', {elements: [{...element, type: 'text', x: 'left'}]}));
+    await until(() => a.$('label-trouble'), 'a file with a fault');
+    assert.equal(a.$('label-edit'), null);
   } finally {
     a.close();
   }

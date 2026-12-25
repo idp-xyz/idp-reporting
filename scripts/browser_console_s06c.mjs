@@ -1696,7 +1696,61 @@ async function main() {
       20000
     );
     await look('a label that PHI has', 'labels-published');
+
+    // ---- L3: the canvas: PHI's picture lies exactly on the paper, and an element comes to lie where the mouse lets it go ----
+    const drawn = () =>
+      waitFor(`/^PHI 画的/.test(document.getElementById('le-state')?.textContent||'')`, "PHI's picture on the canvas");
+    await click('#label-edit');
+    await drawn();
+    await click('#le-item-e2');
+    await look('a label on the canvas', 'labels-canvas');
+    check(
+      "the canvas: the whole label is in sight without scrolling, PHI's picture covers the paper and nothing else, and the frame of what is selected lies on its element",
+      await evalJs(
+        `(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),near=(a,b)=>['left','top','right','bottom'].every(k=>Math.abs(a[k]-b[k])<=1.5);const d=document.getElementById('le-desk'),paper=box('.le-paper rect'),h=[...document.querySelectorAll('.le-handle')].map(e=>e.getBoundingClientRect()),on=box('[data-element="e2"] rect');return d.scrollWidth<=d.clientWidth+1&&d.scrollHeight<=d.clientHeight+1&&near(paper,box('#le-picture'))&&h.length>=4&&Math.abs(Math.min(...h.map(r=>r.left+r.width/2))-on.left)<=1.5&&Math.abs(Math.max(...h.map(r=>r.bottom-r.height/2))-on.bottom)<=1.5;})()`
+      )
+    );
+    await evalJs(`document.getElementById('le-desk').scrollIntoView({block:'center',behavior:'instant'})`);
+    const seat = () =>
+      evalJs(
+        `(()=>{const r=document.querySelector('[data-element="e2"] rect').getBoundingClientRect(),p=document.querySelector('.le-paper rect').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,left:r.left-p.left,top:r.top-p.top,mm:p.width/60,values:['le-x','le-y'].map(id=>Number(document.getElementById(id).value))};})()`
+      );
+    const from = await seat(),
+      // Alt: without the snapping, so that the place is the mouse's.
+      hold = (type, x, y) =>
+        send('Input.dispatchMouseEvent', {
+          ...{type, x, y, button: 'left', clickCount: 1, modifiers: 1},
+          buttons: type === 'mouseReleased' ? 0 : 1,
+        });
+    await hold('mousePressed', from.x, from.y);
+    for (let i = 1; i <= 6; i++) await hold('mouseMoved', from.x - 10 * i, from.y + 3 * i);
+    check(
+      'while it is carried the page draws it in blue and says that this is a sketch',
+      await evalJs(
+        `document.querySelector('.le-sketch g')!==null&&/草图/.test(document.getElementById('le-state').textContent)`
+      )
+    );
+    await hold('mouseReleased', from.x - 60, from.y + 18);
+    await drawn();
+    const to = await seat();
+    check(
+      'the element lies where it was let go, and its place in millimetres says so',
+      Math.abs(to.left - (from.left - 60)) <= 1 &&
+        Math.abs(to.top - (from.top + 18)) <= 1 &&
+        Math.abs(to.values[0] - (from.values[0] - 60 / from.mm)) <= 0.15 &&
+        Math.abs(to.values[1] - (from.values[1] + 18 / from.mm)) <= 0.15,
+      {from, to}
+    );
+    await click('#le-field-new');
+    await look('the canvas with the form of a field', 'labels-field');
     await click('#label-back');
+    await waitFor(q('#labels-unsaved'), 'the unsaved work');
+    await look('the list with unsaved work', 'labels-unsaved');
+    await click('#labels-discard');
+    await click('#labels-create');
+    await waitFor(q('#le-new-go'), 'the questions about a new label');
+    await look('the questions about a new label', 'labels-create');
+    await click('#le-new-cancel');
     await waitFor(q('#labels-table'), 'the list');
     await look('the list of labels', 'labels-list');
   }

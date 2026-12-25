@@ -564,8 +564,11 @@ window.createReportingLabels = function (ports) {
         'label-save'
       );
       save.disabled = busy;
-      // What PHI drew is a label the canvas can open.
-      if (v.picture) box.append(button('在画布上改', () => edit(v), 'btn needs-designer', 'edit', 'label-edit'));
+      // The canvas opens a file whose template is sound: PHI drew it, or its fault is one that only PHI or its image can have. A file with
+      // another fault may lack what the canvas draws with.
+      const l = v.trouble && v.trouble.label;
+      if (v.picture || (l && (l.phi || ['IMAGE', 'NOT_PRINTED'].includes(l.code))))
+        box.append(button('在画布上改', () => edit(v), 'btn needs-designer', 'edit', 'label-edit'));
       box.append(
         save,
         button('不保存', () => (v.id ? show(v.id) : leave()), 'btn', undefined, 'label-drop')

@@ -5880,7 +5880,8 @@ body.no-administrator .needs-administrator {
   display: none;
 }
 .le-middle {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
@@ -6008,7 +6009,11 @@ body.no-administrator .needs-administrator {
 #le-trouble:empty {
   display: none;
 }
+/* What is wrong is in sight also when the label is taller than the window. */
 #le-trouble {
+  position: sticky;
+  bottom: 12px;
+  z-index: 1;
   display: grid;
   gap: 8px;
   padding: 12px 14px;
