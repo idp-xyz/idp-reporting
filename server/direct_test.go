@@ -242,14 +242,14 @@ func theShippedServerReads(t *testing.T, d *directWorld) {
 		t.Errorf("everything: %d %s", status, text)
 	}
 	// A source that no longer fits: the reader hears of an integrity failure, the operator's log says of which column and why.
-	d.exec(t, "INSERT INTO S.stock VALUES ('1000','坏',0.005)")
-	if status, _, text = ask("*"); status == 200 || !strings.Contains(text, "INTEGRITY_FAILURE") || strings.Contains(text, "0.005") || strings.Contains(text, direct.CodeValueMisfit) {
+	d.exec(t, "INSERT INTO S.stock VALUES ('1000','坏',5081726354.005)")
+	if status, _, text = ask("*"); status == 200 || !strings.Contains(text, "INTEGRITY_FAILURE") || strings.Contains(text, "5081726354") || strings.Contains(text, direct.CodeValueMisfit) {
 		t.Errorf("a value that does not fit: %d %s", status, text)
 	}
 	if ev := s.log.events(t, "direct_read_failed"); len(ev) != 1 || ev[0]["code"] != direct.CodeValueMisfit || ev[0]["column"] != "qty" || ev[0]["dataset"] != "stock" || ev[0]["integration"] != "wms" {
 		t.Errorf("the operator's line: %v", ev)
 	}
-	for _, secret := range []string{testReaderPass, d.role, d.schema, "0.005", "螺栓"} {
+	for _, secret := range []string{testReaderPass, d.role, d.schema, "5081726354", "螺栓"} {
 		if strings.Contains(s.log.String(), secret) {
 			t.Errorf("the log carries %q", secret)
 		}
