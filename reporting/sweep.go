@@ -103,10 +103,15 @@ func Terminal(state string) bool {
 }
 
 // ReduceJob is the payload a terminal job keeps once its results are gone: the query, the prepared source read and the columns are
-// cleared, the request hash and the rest (owner, kind, key, ids, format, template, row or group, an export's presentation) stay. Both
+// cleared, the request hash and the rest (owner, kind, key, ids, format, template, row or group, an export's presentation, and which report
+// was run, without the parameters, which are values of the query) stay. Both
 // stores reduce a job to this shape, and ValidateReduced is what reading one checks.
 func ReduceJob(j Job) Job {
 	j.Query, j.Prepared, j.Columns, j.Reduced = QuerySpec{}, PreparedRead{}, nil, true
+	if j.Report != nil {
+		j.Report = j.Report.Clone()
+		j.Report.Parameters = nil
+	}
 	return j
 }
 
@@ -137,6 +142,10 @@ func ValidateReduced(j Job) error {
 		return ErrInvalid
 	}
 	if j.Kind != "export" && j.Presentation != nil {
+		return ErrInvalid
+	}
+	// Which report was run stays; what it was run with is gone (S28-B).
+	if j.Report != nil && (j.Kind == "issue" || j.Report.Parameters != nil || !j.Report.valid()) {
 		return ErrInvalid
 	}
 	return nil

@@ -216,6 +216,10 @@ func presentedTable(s r.Snapshot, p r.Presentation) (*shown, error) {
 		return nil, fmt.Errorf("pdf: %d columns do not fit a page: %w", len(table.Columns), r.ErrUnsupported)
 	}
 	t := &shown{heading: printable(s.Query.Dataset.ID), footnote: printable(table.Footnote), meta: fmt.Sprintf(" · 布局 %s@%d", table.LayoutID, table.LayoutVersion)}
+	if table.LayoutID == "" && s.Report != nil {
+		// The table of the report the snapshot is a run of (S28-B): the file names the report's version, as it names a layout's.
+		t.meta = fmt.Sprintf(" · 报表 %s@%d", s.Report.ID, s.Report.Version)
+	}
 	if table.Title != "" {
 		t.heading = printable(table.Title)
 	}

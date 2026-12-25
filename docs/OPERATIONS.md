@@ -25,9 +25,10 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 010 | jobs_identity_kind_stats | extended statistics `jobs_identity_kind_stats` on `jobs (tenant, issuer, subject, kind)` and an `ANALYZE`, so that the issue listing of an identity with a long issue history reads `jobs_identity_created` ("Capacity", docs/CAPACITY.md "Migration 010") | nothing (statistics are derived from the rows) |
 | 015 | kept_results | what the store needs before a result may outlive its read (S25-B1, ADR 0026): the index `assets_identity_results` of the stored-results count, without the issued files ("Quotas"); and on the `sweeps` ledger `reconciled`, `objects_left`, `settled_from` and the index `sweeps_reconciliation` ("The sweep and the reconciliation") | the ledger's word on which sweeps reconciled the object store, on the objects each left and on since when the bucket is settled (refused while a row says that a sweep reconciled or left objects, unless accepted); no row of a job or an asset |
 | 016 | stored_results_index_cleanup | drops `assets_identity_kind_expires` of 009, which the stored-results count read until 015 ("Quotas") | nothing (its down builds the index again as 009 made it, and fails while something else stands under that name) |
+| 017 | reports | `reports`, `report_versions`, `report_releases` with row-level security, and the audit's kind `report` (S28-A, "Reports") | every report with its versions and releases, and the audit's events of reports (refused while there is a report that is not deleted, unless accepted) |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`) and "Cancelled issues" (014 `issue_cancellations`).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`) and "Reports" (017).
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -245,7 +246,7 @@ trusted server configuration:
 - A product page that sandboxes the frame needs `allow-scripts allow-same-origin allow-downloads`. A reverse proxy in front of the platform must
   pass the `Content-Security-Policy` and `X-Frame-Options` headers of the answers unchanged: the embed page's has `frame-ancestors <origin>` and no
   `X-Frame-Options`, every other answer has `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
-- The browser evidence is local: `scripts/browser_embed_s03n.mjs` (header of the script: the demo with `-embed-origin`, two static servers of
+- The browser evidence is `scripts/browser_embed_s03n.mjs`, run by CI in the job Browser (header of the script: the demo with `-embed-origin`, two static servers of
   `console/embed-host/` on a listed and an unlisted loopback port, and a headless Chrome).
 
 ## Retention (S04-B)
@@ -833,9 +834,36 @@ deliverers configured one attempt tries both and a failure of either is retried 
 webhook, and a person may get the same mail twice. The `delivery` log line names the deliverer (`webhook`, `email`) and never an address.
 Changing a person's address is a change of the bindings file and a reload.
 
+A schedule may name a report in place of a query (S28-E, docs/S28E_SCOPE.md). It needs no migration, since a schedule is one JSON document in its row, and it does
+add a rolling constraint. A binary older than S28-E does not know the field: it reads such a schedule as one that has no query and refuses the row
+(`INTEGRITY_FAILURE`). Its pass over the due schedules stops at that row, and a run of it that it claims ends `INTEGRITY_FAILURE`. While old and new servers run side by
+side the new ones do the passes the old ones fail, and a run may be lost to an old one; with old servers alone every schedule due after that row waits. So roll all the
+servers without a long pause. Going back to an older binary, first take the schedules of reports out of its way, as the migrator:
+`UPDATE reporting_s01.schedules SET state = 'deleted', next_run_at = NULL WHERE data ? 'Report' AND state <> 'deleted'` (their owners make them again later). A run that ends `refused` with a `REPORT_…` code is not a fault of the
+server: the report changed under the schedule, and its owner decides (docs/API.md "Scheduled reports").
+
 Deleted schedules stay as rows (the application role never deletes) and runs accumulate, a few hundred bytes each; until a later slice adds them
 to the retention, remove old ones with the migrator if they grow (`DELETE FROM reporting_s01.schedule_runs WHERE finished_at < now() - interval '400 days'`).
 Migration 013 down drops both tables and the audit's schedule events.
+
+## Reports (S28-A, ADR 0031)
+
+Migration 017 adds the reports people save, their own and the tenant's shared ones: `reports` (one row each: whose, which product and dataset, how many
+versions, which one is published), `report_versions` (each version once, with its digest and, in the shared space, a digest of who saved it) and
+`report_releases` (each publication and withdrawal once). They hold no data of a product. Back them up with the rest of the database. The step creates
+tables, so run `reporting-migrate roles` after `up`; until then the server refuses to start at step store. The application role inserts into the last two
+and never updates them, and deletes from none of the three: `reporting-migrate status` reports a role that can.
+
+Row-level security keeps each space to its owner. The shared space of a tenant is the owner `~team`, as in `designs`; no worker reads a report across
+identities. A space holds at most 1000 reports that are not deleted, of 50 versions each, 128 KiB a version.
+
+A deleted report stays as a row with `state = 'deleted'`. To remove such rows for good, as the migrator and in one transaction: delete from
+`report_releases` and `report_versions` where `report_id` is one of them, then from `reports`.
+
+`down --to 16` drops the three tables and the audit's events of kind `report`. It is refused while there is a report, unless `--accept-data-loss`.
+
+The jobs of a report's runs carry the values it was run with (S28-B), and the sweep removes them with the query. Run the sweep of the same version as the
+server: an older `reporting-migrate sweep` leaves the values, and the job is then an integrity failure when its owner lists it.
 
 ## Cancelled issues (S24-A, ADR 0025)
 
@@ -1050,6 +1078,7 @@ single token (docs/S04H_SCOPE.md).
 | Source credential of an `http` connection (S19-A: the variable `options.auth_env` names, and/or the key of `options.client_cert_file`) | the platform's identity at that source product (never a person's: the person is the request's context) | the process environment and a key file (0600), from the host's secret store | the operator with the product team | call the product's reporting routes as the platform for any context the product accepts from it: read what the product would let any of the platform's subjects read, and reserve and void numbers when the connection issues | a rolling restart while the product accepts the old and the new credential; **a window, no downtime claim is made** | 90 days |
 | Demo token `REPORTING_DEMO_TOKEN` (**demo only; never a production credential**) | the demo's bearer authentication and its cursor key | the demo's environment | whoever starts the demo | use the demo; the demo serves contract-simulator data only | change it and restart; `REPORTING_DEMO_PREVIOUS_TOKENS` keeps the cursors of the old ones | not applicable |
 | Demo colleague token `REPORTING_DEMO_COLLEAGUE_TOKEN` (**demo only, optional**, S12-D) | a second person of the demo's tenant (subject `user_b`, the same source grants), so that the team space's approval can be shown and measured | the demo's environment | whoever starts the demo | act as that second person in the demo | change it and restart; at least 32 characters and different from the demo token, or the start stops | not applicable |
+| Demo reader token `REPORTING_DEMO_READER_TOKEN` (**demo only, optional**, S28-C) | a third person of the demo's tenant (subject `user_c`, the same source grants, the `viewer` role alone), so that what a reader of reports sees and can do can be shown and measured | the demo's environment | whoever starts the demo | read in the demo what that person may read | change it and restart; at least 32 characters and different from the demo's other tokens, or the start stops | not applicable |
 
 Everything below this line is the procedure and the proof for each row.
 

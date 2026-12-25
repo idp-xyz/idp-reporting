@@ -131,6 +131,14 @@ window.createReportingFilters = function (ports) {
     const length = Array.from(v).length;
     return length < 1 ? 'empty' : length > MAX_CHARS ? 'long' : '';
   }
+  // A decimal typed with fewer places than its column writes is the same number with the zeros put on (S28-C): 40 is 40.0 where the scale
+  // is one. It is done on the digits, so the value stays exact; more places than the column has are the person's to settle.
+  function padded(v, column) {
+    if (column.type !== 'decimal' || !column.scale) return v;
+    const [whole, places, ...more] = v.split('.');
+    if (more.length || !INTEGER.test(whole) || (places !== undefined && !/^[0-9]+$/.test(places))) return v;
+    return (places || '').length < column.scale ? whole + '.' + (places || '').padEnd(column.scale, '0') : v;
+  }
   // The order of two well-formed values of a column, as the server's CompareValues: an integer or a decimal by its exact value
   // (the digits without the point, never through a float), anything else as text by code point (the order of the UTF-8 bytes).
   function compare(column, a, b) {
@@ -296,8 +304,10 @@ window.createReportingFilters = function (ports) {
     input.disabled = disabled;
     return input;
   }
-  function filterRow(f) {
-    const row = {spec: f, el: node('div', undefined, 'narrow-row narrow-filter')};
+  // told: who hears of a change; bare: the row is its value control alone, for one operator (a report's parameter, S28-C, whose page gives
+  // the label and says whether it is required).
+  function filterRow(f, told = ports.changed, bare = false) {
+    const row = {spec: f, el: node('div', undefined, bare ? 'narrow-bare' : 'narrow-row narrow-filter')};
     const zoned = f.column.type === 'datetime' ? clock(f.zone) : null;
     row.el.dataset.field = f.field;
     let operator = f.operators[0],
@@ -322,7 +332,7 @@ window.createReportingFilters = function (ports) {
             ' 出现两次，按较早的一次计：' +
             zoned.show(zoned.read(at).value) +
             '。';
-      ports.changed();
+      told();
     }
     // The value control of the operator on show. An operator that takes the same control keeps what was typed; another control starts
     // from the one value there was (等于 → 介于 keeps it as the first of the two).
@@ -344,7 +354,7 @@ window.createReportingFilters = function (ports) {
           box.type = 'checkbox';
           box.value = value;
           box.disabled = disabled;
-          box.addEventListener('change', () => ports.changed());
+          box.addEventListener('change', () => told());
           option.append(box, document.createTextNode(said(value, f.column, f.zone)));
           set.append(option);
         }
@@ -396,7 +406,7 @@ window.createReportingFilters = function (ports) {
           select.append(option);
         }
         select.disabled = disabled;
-        select.addEventListener('change', () => ports.changed());
+        select.addEventListener('change', () => told());
         cell.append(select);
         read = () => [select.value];
       } else {
@@ -409,16 +419,18 @@ window.createReportingFilters = function (ports) {
       cell.append(note);
     }
     valueFor();
-    row.el.append(
-      fieldOf(f, f.required),
-      choice('query-filter-op:' + f.field, f.label + ' 的运算符', f.operators, operatorWords, operator, op => {
-        operator = op;
-        valueFor();
-        typed();
-      }),
-      cell
-    );
-    if (!f.required) {
+    if (bare) row.el.append(cell);
+    else
+      row.el.append(
+        fieldOf(f, f.required),
+        choice('query-filter-op:' + f.field, f.label + ' 的运算符', f.operators, operatorWords, operator, op => {
+          operator = op;
+          valueFor();
+          typed();
+        }),
+        cell
+      );
+    if (!f.required && !bare) {
       row.remove = quiet('close', '移除筛选：' + f.label, () => {
         filterRows = filterRows.filter(r => r !== row);
         row.el.remove();
@@ -433,7 +445,7 @@ window.createReportingFilters = function (ports) {
     }
     row.operator = () => operator;
     // The values as they are sent: a local time as the instant it is.
-    row.values = () => (local() ? read().map(v => zoned.read(v).value || v) : read());
+    row.values = () => (local() ? read().map(v => zoned.read(v).value || v) : read().map(v => padded(v, f.column)));
     // The control to fill: the first of the value's, or the operator's when the value has none to focus.
     row.focus = () => cell.querySelector('input,select,textarea') || row.el.querySelector('input');
     // What the console can see is wrong with the row, in the server's own terms; '' when it sees nothing.
@@ -462,7 +474,13 @@ window.createReportingFilters = function (ports) {
         if (wrong === 'integer') return '筛选“' + name + '”的值须是整数，例如 100。';
         if (wrong === 'decimal')
           return (
-            '筛选“' + name + '”的值须写成 ' + f.column.scale + ' 位小数，例如 100.' + '0'.repeat(f.column.scale) + '。'
+            '筛选“' +
+            name +
+            '”的值须是数字，最多 ' +
+            f.column.scale +
+            ' 位小数，例如 100.' +
+            '0'.repeat(f.column.scale) +
+            '。'
           );
         if (wrong === 'date') return '筛选“' + name + '”的值须是日期（年-月-日）。';
         if (wrong === 'control') return '筛选“' + name + '”的值含有控制字符，不能使用。';
@@ -650,6 +668,39 @@ window.createReportingFilters = function (ports) {
     }
     return label + ' ' + String(f.operator) + ' ' + value;
   }
+  // The value control of one declared field for one operator, outside the query panel (S28-C: a report's parameter): the same controls, the
+  // same reading and the same checks as a row of the panel. entry is a filter of check(dataset); names replaces its label and says whether
+  // a value is required. {el, values() → as they are sent, empty() → nothing was given, why() → what is wrong, focus() → the control, set(values)}.
+  function field(entry, operator, names, changed) {
+    const f = Object.assign({}, entry, {
+      operators: [operator],
+      label: names.label,
+      shown: titled(names.label, entry.column, entry.zone),
+      required: names.required === true,
+    });
+    const row = filterRow(f, changed, true),
+      inputs = () => Array.from(row.el.querySelectorAll('input,select,textarea'));
+    for (const e of inputs()) e.disabled = false;
+    const kind = kindOf(f, operator),
+      zoned = entry.column.type === 'datetime' ? clock(entry.zone) : null;
+    if (kind === 'choice' && !f.required) row.el.querySelector('select').options[0].textContent = '不限';
+    // A given instant as the field's local time: the clock's text, without the offset that tells apart a time the clocks show twice.
+    const local = v =>
+      zoned && kind !== 'choice' && kind !== 'set' ? zoned.show(v).slice(0, 19).replace(' ', 'T') : v;
+    return {
+      el: row.el,
+      values: () => row.values().filter(v => v !== ''),
+      empty: () => row.values().every(v => v === ''),
+      why: row.why,
+      focus: row.focus,
+      set: values => {
+        const all = inputs();
+        if (kind === 'set') for (const box of all) box.checked = values.includes(box.value);
+        else if (kind === 'list') all[0].value = values.map(local).join('\n');
+        else all.forEach((input, i) => (input.value = values[i] === undefined ? '' : local(values[i])));
+      },
+    };
+  }
   // A query's narrowing in words (the chip, the result's lines, a schedule's line): the fields by the labels of the given columns,
   // by id where there is none. A query without the two lists (a snapshot restored without its query) is not known: nothing is said
   // of it here, and the host says so.
@@ -695,6 +746,7 @@ window.createReportingFilters = function (ports) {
   }
   show(null);
   return {
+    operators: operatorWords,
     limits: {filters: MAX_FILTERS, sortKeys: MAX_SORT_KEYS, values: MAX_IN, characters: MAX_CHARS},
     check,
     show,
@@ -703,6 +755,8 @@ window.createReportingFilters = function (ports) {
     reason,
     invalid,
     words,
+    field,
+    sentence,
     disable,
     clear,
   };

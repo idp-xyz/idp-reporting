@@ -14,14 +14,15 @@ it does not change the simulator data classification or qualify a real issuer.
 | Method and path | Request / response |
 |---|---|
 | GET /session | Trusted authenticated platform identity and integration IDs; no token, business data or service credentials. The integrations are the principal's that the server has a connection for (ADR 0016); a bound product without a connection is not listed `roles` (S12-A) are the binding's effective roles. |
-| (every route) | S12-A (ADR 0018): a route needs a role, from its pattern: a `.../release` a `publisher`, `POST /issues` and (S24-A) `POST /issues/{id}/cancellation` an `issuer`, any other change of a layout, dashboard, template, background or image (and its catalog, a sample's copy) a `designer`; reading, querying, freezing, exporting, previews and checks a `viewer`. A principal without it gets 403 `{"error":"AUTH_ROLE_DENIED"}` before the route does anything. |
+| (every route) | S12-A (ADR 0018): a route needs a role, from its pattern: a `.../release` a `publisher`, `POST /issues` and (S24-A) `POST /issues/{id}/cancellation` an `issuer`, any other change of a layout, dashboard, template, background, image or report (and its catalog, a sample's copy) a `designer`; reading, querying, freezing, exporting, previews and checks a `viewer`. A principal without it gets 403 `{"error":"AUTH_ROLE_DENIED"}` before the route does anything. |
 | GET /audit?limit=N&before=ID&scope=tenant | S12-B (ADR 0018): people's actions, newest first (N 1..200, default 50): the caller's own `{id, at, action, object_kind, object_id?, outcome, code?}`; with `scope=tenant` (the `administrator` role, else 403 `AUTH_ROLE_DENIED`) the tenant's and issuer's, each with its `subject`. Recorded: `design.change`, `design.release`, `issue.submit`, `export.submit`, `artifact.download`, `role.refused`, (S16-A) `schedule.change` and `schedule.run`, and (S24-A) `issue.cancel`, each with its outcome (`succeeded`, `refused`, `failed`); a publication, a withdrawal, an official issue and the cancellation of one are first recorded as `requested` and refused with 503 `{"error":"AUDIT_UNAVAILABLE"}` when that cannot be written. The `succeeded` event of `issue.cancel` is written with the cancellation itself, in one step ("Cancelling an issued document" below). 404 when the server keeps no audit. |
 | /team/document-templates…, POST /team/issues | S12-C (ADR 0018): the template routes over the tenant's shared design space instead of the caller's own (same bodies, roles and audit). Every version records who saved it; `GET /team/document-templates/{id}?version=N` answers `saved_by_me`; publishing a version by the person who saved it is 409 `{"error":"APPROVAL_REQUIRED"}` (another publisher approves by publishing it); a withdrawal is any publisher's. An issue of a team template reads its publication in the shared space. The samples copy into the caller's own space. |
-| POST /schedules | S16-A (ADR 0020, "Scheduled reports" below): `{name, query, export_format?, as_of?, recurrence}` + one Idempotency-Key → 201 the schedule and `Location`. A `viewer`'s. 400 for a request outside the forms, 422 for a dataset or format the server does not have, 403 for a product the caller does not hold, 429 `QUOTA_EXCEEDED` with `quota: "schedules"` over the limit. |
+| /reports…, /team/reports… | S28-A (ADR 0031, "Reports" below): the reports of one's own space and of the tenant's shared one: list, open, save, publish, withdraw, delete. Reading is a `viewer`'s, saving and deleting a `designer`'s, publishing and withdrawing a `publisher`'s. Always mounted. |
+| POST /schedules | S16-A (ADR 0020, "Scheduled reports" below): `{name, query, export_format?, as_of?, recurrence}`, or (S28-E) `{name, report, export_format?, recurrence}`, + one Idempotency-Key → 201 the schedule and `Location`. A `viewer`'s. 400 for a request outside the forms, 422 for a dataset or format the server does not have, 403 for a product the caller does not hold, 429 `QUOTA_EXCEEDED` with `quota: "schedules"` over the limit. |
 | GET /schedules?limit=N&before=ID | The caller's schedules under the products the caller holds, newest first (N 1..100, default 50); `before` is the last `schedule_id` of the previous page. |
-| GET /schedules/{id} | One of the caller's schedules: `{schedule_id, name, integration_id, state, recurrence, as_of, export_format?, query, next_run_at?, created_at}`. Another identity's or a deleted one is 404. |
+| GET /schedules/{id} | One of the caller's schedules: `{schedule_id, name, integration_id, state, recurrence, as_of?, export_format?, query?, report?, next_run_at?, created_at}`: `query` and `as_of`, or `report`. Another identity's or a deleted one is 404. |
 | POST /schedules/{id}/pause, POST /schedules/{id}/resume, DELETE /schedules/{id} | No body. The schedule after the change (`paused` without `next_run_at`; `active` from the next occurrence after now, the catalog checked again; `deleted`, then 404). Each is `schedule.change` in the audit. |
-| GET /schedules/{id}/runs?limit=N&before=ID | The schedule's runs, newest occurrence first: `{run_id, schedule_id, due_at, state, as_of, snapshot_job_id?, export_job_id?, snapshot_id?, artifact_id?, export_format?, error_code?, delivery, finished_at?}`. The jobs and results are read through their own routes, as the owner. |
+| GET /schedules/{id}/runs?limit=N&before=ID | The schedule's runs, newest occurrence first: `{run_id, schedule_id, due_at, state, as_of, report?, snapshot_job_id?, export_job_id?, snapshot_id?, artifact_id?, export_format?, error_code?, delivery, finished_at?}`. The jobs and results are read through their own routes, as the owner. |
 | GET /capabilities | Exact simulator capability profile; production_approved=false. `quotas` (S04-D) is `{jobs_in_flight, stored_results, admissions_per_hour, queries_in_flight}`, the numbers in force for every identity; see "Quotas" below. `embedding` (S03-N) is true when embedding is configured for at least one of the caller's integrations, else false (never the origins); see "Embedding" below. `issue_cancellation` (S24-A, ADR 0025) is an object with one boolean per product the server serves for the caller (the session's `integrations`): whether a cancellation of an issued document can be asked of that product; see "Cancelling an issued document" below |
 | GET /catalog?integration_id=… | Only a product explicitly allowed for the authenticated principal. Each dataset version carries, when it declares any, `filters: [{field, operators, values?, required?}]` and `sorts: [{field, directions}]` (S20-A, ADR 0023): the columns a query may narrow by and order by, with their operators, an optional closed list of values and whether a filter on the field is required. Each entry also carries `data_class` (S08-A, ADR 0012 decision 6, "Data class" below): where the data of that connection comes from, `contract-simulator`, `manual-entry` or `business-data` |
 | GET /companies?integration_id=… | S19-B (ADR 0015): the companies the principal may choose in that product, under the catalog's authority and refusals (`integration_id` exactly once, else 400; a product the principal does not hold 403). Exactly `{"supported": true, "partial": false, "companies": [{"id", "name"}, …]}`: at most 1000 entries in the product's order, each id and name 1–128 characters, no id twice; for an adapter without the capability `{"supported": false, "partial": false, "companies": []}` (200, not an error); `partial` true when the product cut the list, and the person may still type an id. The list is advisory: a read still names company ids and the source authorizes it as before; nothing of it is stored, cached across requests or logged, and the answer carries the API's `Cache-Control: no-store`. The source's failure is the catalogue's 503; a list outside the bounds is 409 `INTEGRITY_FAILURE` and none of it is shown. A `viewer`'s |
@@ -888,6 +889,87 @@ and an administrator sees only its host (`GET /admin/configuration`). With `sche
 mailed to the owner, at the `email` of the owner's binding in the bindings file (no route reads or writes it): the schedule's name, the
 outcome, the ids and a link to the console's 定时报表 page, never a row, a query, an attachment or the file; `delivery` is the attempt as a
 whole. An official issue is never scheduled. The console's 定时报表 page (S18-A) makes a schedule from the current query and lists the runs.
+
+**A schedule of a report** (S28-E, ADR 0031 decision 5, docs/S28E_SCOPE.md) has `report` in place of `query`, and no `as_of`:
+
+```json
+{"name": "每日应收", "export_format": "xlsx", "recurrence": {…},
+ "report": {"id": "…", "space": "team", "parameters": [{"id": "company", "values": ["company_demo"]}, {"id": "as_of", "relative": "yesterday"}]}}
+```
+
+`space` is `team` for the tenant's shared space and absent for a report of one's own. The parameters are a run's ("Reports" below): one that is left out takes
+the report's default at every run, one with neither `values` nor `relative` is left out of the query. The report is resolved when the schedule is made and when it
+is resumed, and refused as a run of it would be: 404 for one that is not published, 400 or 422 with `detail`. Answers add the report's `name` and the parameters'
+`label`s as they were then. `export_format` is one of the report's `export_formats`; the file is the report's table.
+
+At each occurrence the server takes the version published at that time (of one's own reports the latest), resolves the relative dates for the occurrence's day in
+the dataset's timezone, and submits the run as the owner. The run's `report` says the version and the resolved values, as a job's does. A report that cannot be run as
+the schedule asks ends the run `refused`, submits nothing, and leaves the schedule as it is:
+
+| `error_code` | Why |
+|---|---|
+| `REPORT_WITHDRAWN` | it is not published any more, or was deleted |
+| `REPORT_PARAMETERS_CHANGED` | the published version needs a parameter the schedule lacks, or no longer takes a parameter or a value it has |
+| `REPORT_FORMAT_REMOVED` | the published version is not offered as the schedule's file any more |
+| `REPORT_DOES_NOT_FIT` | the version no longer fits its dataset, which changed under it |
+
+A dataset version that is not in the owner's catalog is `AUTH_SCOPE_DENIED`, as for a query. The webhook and the mail carry the same code.
+
+## Reports (S28-A, docs/ADR_0031_THE_REPORT.md, docs/S28A_SCOPE.md)
+
+A report is a versioned document: which dataset it reads, which values of the query the reader chooses, what is fixed, and how the answer is shown. It holds
+no row and gives no right. The routes are the same in both spaces; `/reports` is the caller's own and `/team/reports` the tenant's shared one.
+
+| Route | Answer |
+|---|---|
+| GET /reports?view=V | `{reports: [{id, version, latest_version, published_version, name, description, folder, binding, saved_at, available}], unavailable: [integration_id]}`, by folder (those without one last) and name. `published` lists the published versions, `all` the latest version of every report. The default is `all` in one's own space and `published` in the shared one, where `all` is a designer's or a publisher's. |
+| GET /reports/{id}?version=N | A version (the latest without `version`): `{id, version, config, saved_at, available, saved_by_me?, defaults?}`. In the shared space a designer's or a publisher's. |
+| GET /reports/{id}/published | The published version, as a reader opens it. 404 when there is none. |
+| POST /reports | `{id, expected_version, config}` → 201 the version. As for the other designs: `""` and 0 for a new one, else the latest version read (stale is 409). At most 256 KiB. |
+| GET, POST /reports/{id}/release | The history; `{action, version, expected_revision}` publishes or withdraws. In the shared space whoever saved the version, or a template version it pins, cannot publish it (409 `APPROVAL_REQUIRED`). |
+| DELETE /reports/{id} | No body → `{id, state: "deleted"}`. A published report is 409: withdraw it first. |
+| POST /reports/{id}/runs | S28-B. `{version?, parameters?: [{id, values} or {id, relative}]}` with an `Idempotency-Key` → 202 a snapshot job, `Location`. A `viewer`'s. |
+| POST /reports/{id}/exports | S28-B. `{snapshot_id, format?}` with an `Idempotency-Key` → 202 an export job of a run through the report's table. A `viewer`'s. |
+
+**Who sees a report.** Whoever could run it now: the caller is bound to its product, and the product's catalogue, as it answers this caller at this moment,
+holds the report's dataset version. A listing asks every product once, all at the same time, for at most 5 seconds each. A product that does not answer is in
+`unavailable` and its reports are left out; one the caller is not bound to, or that refuses the caller, is not mentioned. Opening a report whose dataset
+version the caller's catalogue lacks is 403 `AUTH_SCOPE_DENIED` with `detail` `DATASET_ABSENT`. For those who work on a report `available: false` marks it in
+the listing, and it opens while the catalogue holds another version of the dataset.
+
+**The document.** `schema_version` `"1.0"`, `name`, `description?`, `folder?`, `binding`, `parameters?`, `fixed`, `sort?`, `presentations`, `export_formats?`; at
+most 128 KiB.
+
+- A parameter is `{id, label, help?, required?, target, default?}`. Its `target` is `{kind: "companies"}`, `{kind: "as_of"}` or `{kind: "filter", field, operator}`,
+  a filter the dataset publishes. `fixed` is `{company_ids?, as_of?, filters?}`. The companies and the as-of date are each a parameter (always `required`) or
+  fixed; so is every filter the dataset requires. Nothing is decided twice. **A fixed value is no restriction**: a reader who may query the dataset can ask for
+  the rest.
+- A value is `{values: [text…]}` or `{relative: name}`. A relative date is a day (`today`, `yesterday`, `month_start`, `last_month_end`) for the as-of date and an
+  operator with one value, or a period (`this_month`, `last_month`, `last_7_days`, `last_30_days`, `this_year`) for `between`. It is resolved when the report
+  runs, on the calendar of the dataset's timezone. On a `datetime` column `ge` and `lt` take the day's first second and `gt` and `le` its last. `defaults` of an
+  opened report are the parameters' defaults as a run at that moment would take them.
+- A presentation is `{kind: "table", label?, table}`, at most one, whose `table` is what a layout 1.1 says of its columns, subtotals and marks ("Layouts and
+  presented exports"), or `{kind: "document", label, template: {id, version}}`, a template version of the same space bound to the same dataset version.
+
+**A refusal says where.** `detail` is `{reason, entry}`, the entry as a path of the document (`parameters.period`, `fixed.filters.1`, `presentations.0`) and never a
+value. Reasons: `SHAPE`, `NOT_PUBLISHED` (the dataset does not publish the field, operator, direction), `NOT_COVERED` (something a query needs is not decided),
+`TWICE`, `VALUE`, `TEMPLATE`, `FORMAT` (the deployment does not make it, or the report does not offer it; 422), `TABLE`, `DATASET_ABSENT` (403), and for a run
+`REQUIRED`, `UNKNOWN` and `SUPERSEDED` (409).
+
+**A run** (S28-B, docs/S28B_SCOPE.md) is the caller's own snapshot: the parameters are resolved into a query, which the source authorizes for the caller as it does
+any other. A parameter that is left out takes its default; one given with neither `values` nor `relative` is cleared; a `required` one without a value is 400
+`REQUIRED`. `version` is the version the caller was shown. A reader's is the published one, and 409 `SUPERSEDED` says that another was published since; a designer
+or a publisher may name any version. Without it the published version is run in the shared space and the latest in one's own. 422 with `detail` says that the
+dataset changed under its version and no longer fits the report.
+
+The job view of a run, and of its export, has `report`: `{id, version, space?, name, parameters?: [{id, label, values}]}`, the values as they were resolved. Once
+retention has cleared the job's query the parameters are gone and the rest stays. The rows are read from `/snapshots/{id}/rows`, a document from the template's
+`previews`.
+
+**An export of a run** shows the table of the version that was run, over the same frozen rows, with the report's name as title when the table has none. It is 422
+for a snapshot that is not a run of this report, and 422 `FORMAT` for a format the report does not offer. The workbook's `Metadata` ends, after the query's scope,
+with `report_name | <name>`, `report_id | <id>`, `report_version | <n>` and a row `report_parameter | <id> | <label> | <value>…` per parameter; every workbook of a
+run's snapshot has them. The PDF's meta line ends with `报表 <id>@<n>`.
 
 ## The configuration in force (S18-B, docs/S18_SCOPE.md)
 

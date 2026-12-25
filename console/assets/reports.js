@@ -1,0 +1,1376 @@
+'use strict';
+// The reports (S28-C, docs/ADR_0031_THE_REPORT.md, docs/S28C_SCOPE.md): the first page after sign-in lists the reports a person may run,
+// and the page of one report asks its parameters, runs it and shows the answer: the table, the documents, the files. Nobody who reads
+// reports has to choose a dataset or open a design tool for it. The page decides nothing about access: the listing is the server's, a run
+// is the person's own snapshot, which the source authorizes, and the rows shown are the rows the files hold, in the same presentation
+// (present.js is the server's presentation step). A report is reached by its address, #reports/team/<id> or #reports/my/<id>. Nothing is
+// stored in the browser.
+//
+// Ports (app.js): call(path, options) → the server's answer; it throws the failure as it is, and stale(error) says that the session is no
+// longer the one that asked; message(error) → its words; notify(text, type); catalog(integration) → the product's verified datasets;
+// directory(integration) → its verified company directory or null; field(…), check(…), sentence(…) → filters.js; remember(job) → checks a
+// job's view and keeps it in the task list; jobs() → what the list holds; rows(page) → checks a page of rows; table(element, built) and
+// totals(element, result, timezone, narrowed) → app.js's rendering; download(id, format, name) → a file, its digest checked;
+// preview(body, template, space) → the PDF preview of a document template; formats → the export formats by name; makes() → the ones this
+// deployment makes; can(role) → the session holds the role; embedded → null, or in the embed page the integration the frame is of;
+// refused(error) tells the product page of a failure; schedules() → the deployment runs schedules; schedule(report, from) → the dialog for one; operators() → the operators in words; design(request) → the workbench with a
+// report's table in its layout designer; open(page, detail). The host gives dialogs({versions, publish}) once its shell has them.
+//
+// S28-D (docs/S28D_SCOPE.md): whoever works on reports (a designer or a publisher; everybody on their own) sees drafts too, and on the
+// page of a report its versions, 编辑 (report-editor.js), 发布 and 历史 (versions.js, the flow of the three designers). #reports/new and
+// #reports/<space>/<id>/edit are the editor.
+window.reportingReportRefusal = (() => {
+  const reasons = [
+    'SHAPE',
+    'NOT_PUBLISHED',
+    'NOT_COVERED',
+    'TWICE',
+    'VALUE',
+    'REQUIRED',
+    'UNKNOWN',
+    'TEMPLATE',
+    'FORMAT',
+    'TABLE',
+    'DATASET_ABSENT',
+    'SUPERSEDED',
+  ];
+  return {
+    valid: v =>
+      !!v &&
+      typeof v === 'object' &&
+      !Array.isArray(v) &&
+      Object.keys(v).every(k => ['reason', 'entry'].includes(k)) &&
+      reasons.includes(v.reason) &&
+      (v.entry === undefined || (typeof v.entry === 'string' && v.entry.length <= 200)),
+  };
+})();
+window.createReportingReports = function (ports) {
+  const root = document.getElementById('page-reports');
+  if (!root) return null;
+  const present = window.reportingPresent;
+  // S28-E: the embed page shows one report, which the product page chose: no list, no way back to one, nobody's drafts.
+  const framed = !!ports.embedded;
+  const node = (tag, text, className) => {
+    const n = document.createElement(tag);
+    if (text !== undefined) n.textContent = text;
+    if (className) n.className = className;
+    return n;
+  };
+  const icon = name => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('class', 'ic');
+    s.setAttribute('aria-hidden', 'true');
+    s.setAttribute('focusable', 'false');
+    const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    u.setAttribute('href', '#s-' + name);
+    s.append(u);
+    return s;
+  };
+  const button = (text, fn, className, iconName, id) => {
+    const b = node('button', undefined, className || 'btn');
+    b.type = 'button';
+    if (iconName) b.append(icon(iconName));
+    b.append(document.createTextNode(text));
+    if (id) b.id = id;
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const isID = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
+  const words = (v, max) => typeof v === 'string' && v.length <= max;
+  const whole = (v, least) => Number.isSafeInteger(v) && v >= least;
+  const pathOf = space => (space === 'team' ? '/team' : '') + '/reports';
+  const hashOf = (space, id) => '#reports/' + (space === 'team' ? 'team' : 'my') + '/' + id;
+  // The rows one run may have (the snapshot's bound, S29 raises it) and the rows of one page of them.
+  const MAX_ROWS = 1000,
+    PAGE = 100;
+  const refused = () => Object.assign(new Error('INVALID_RESPONSE'), {status: 0, code: 'INVALID_RESPONSE'});
+
+  // ---- the page of the list ---------------------------------------------------------------------------------------------------------
+  const listing = node('div');
+  listing.id = 'reports-list-view';
+  const heading = node('div', undefined, 'page-heading'),
+    headingText = node('div');
+  headingText.append(node('h1', '报表'), node('p', '打开一张报表，填好条件，运行后查看或下载结果。'));
+  const refresh = button('刷新', () => load(), 'btn ghost', 'refresh', 'reports-refresh');
+  heading.append(headingText, refresh);
+  const search = node('input');
+  search.id = 'reports-search';
+  search.type = 'search';
+  search.autocomplete = 'off';
+  search.placeholder = '按名称、说明或文件夹查找';
+  search.setAttribute('aria-label', '查找报表');
+  const searchLine = node('div', undefined, 'report-search');
+  searchLine.append(search);
+  const silent = node('p', '', 'report-silent');
+  silent.id = 'reports-unavailable';
+  silent.setAttribute('role', 'status');
+  silent.hidden = true;
+  const shelves = node('div', undefined, 'report-shelves');
+  shelves.id = 'reports-shelves';
+  shelves.setAttribute('aria-live', 'polite');
+  // What the editor holds that is not saved (S28-D), so that a page left in the middle is found again.
+  const unsaved = node('div', undefined, 'report-silent report-line');
+  unsaved.id = 'reports-unsaved';
+  unsaved.hidden = true;
+  listing.append(heading, searchLine, silent, unsaved, shelves);
+
+  // ---- the page of one report -------------------------------------------------------------------------------------------------------
+  const single = node('div');
+  single.id = 'reports-one-view';
+  single.hidden = true;
+  const editing = node('div');
+  editing.id = 'reports-edit-view';
+  editing.hidden = true;
+  root.replaceChildren(listing, single, editing);
+  const works = () => ports.can('designer') || ports.can('publisher');
+
+  let reads = 0, // the latest read of the list
+    opened = 0, // the latest report opened
+    all = null, // {team: [...], my: [...], unavailable: [...]} or null before the first answer
+    shown = null; // the report on show: {space, id, view, dataset, ...}
+
+  function validItem(v) {
+    return (
+      !!v &&
+      isID(v.id) &&
+      whole(v.version, 1) &&
+      whole(v.latest_version, 1) &&
+      whole(v.published_version, 0) &&
+      words(v.name, 200) &&
+      !!v.name &&
+      words(v.description, 1000) &&
+      words(v.folder, 200) &&
+      !!v.binding &&
+      words(v.binding.integration_id, 128) &&
+      !!v.binding.dataset &&
+      words(v.binding.dataset.id, 128) &&
+      words(v.binding.dataset.version, 128) &&
+      typeof v.available === 'boolean'
+    );
+  }
+  function validListing(v) {
+    return (
+      !!v &&
+      Array.isArray(v.reports) &&
+      v.reports.length <= 1000 &&
+      v.reports.every(validItem) &&
+      Array.isArray(v.unavailable) &&
+      v.unavailable.every(p => words(p, 128))
+    );
+  }
+  async function load() {
+    const read = ++reads;
+    refresh.disabled = true;
+    if (!all) shelves.replaceChildren(node('p', '正在读取报表…', 'help'));
+    const ask = async (key, path) => {
+      const v = await ports.call(path);
+      if (!validListing(v)) throw refused();
+      return [key, v];
+    };
+    try {
+      const answers = Object.fromEntries(
+        await Promise.all([
+          ask('team', '/team/reports?view=' + (works() ? 'all' : 'published')),
+          ask('my', '/reports?view=all'),
+        ])
+      );
+      if (read !== reads) return;
+      all = {
+        team: answers.team.reports,
+        my: answers.my.reports,
+        unavailable: [...new Set([...answers.team.unavailable, ...answers.my.unavailable])],
+      };
+      renderList();
+    } catch (error) {
+      if (ports.stale(error) || read !== reads) return;
+      all = null;
+      const note = node('div', undefined, 'empty');
+      note.append(
+        node('b', '报表列表没有读到'),
+        node('p', ports.message(error)),
+        button('重试', () => load())
+      );
+      shelves.replaceChildren(note);
+    } finally {
+      if (read === reads) refresh.disabled = false;
+    }
+  }
+  function card(space, v) {
+    const item = node('li', undefined, 'report-item'),
+      link = node('a', undefined, 'report-link');
+    link.href = hashOf(space, v.id);
+    link.append(node('b', v.name));
+    if (v.description) link.append(node('span', v.description, 'report-about'));
+    const marks = node('span', undefined, 'report-marks');
+    if (!v.published_version) marks.append(node('span', '未发布', 'pill neutral'));
+    else if (v.latest_version > v.published_version)
+      marks.append(node('span', '有未发布的版本 ' + v.latest_version, 'pill neutral'));
+    if (!v.available) marks.append(node('span', '数据集已更换版本', 'pill amber'));
+    link.append(marks);
+    link.title = v.binding.integration_id + ' · ' + v.binding.dataset.id + '@' + v.binding.dataset.version;
+    item.append(link);
+    return item;
+  }
+  function renderList() {
+    if (!all) return;
+    const needle = search.value.trim().toLowerCase();
+    const hit = v => !needle || [v.name, v.description, v.folder].some(t => t.toLowerCase().includes(needle));
+    silent.hidden = !all.unavailable.length;
+    silent.textContent = all.unavailable.length
+      ? '产品 ' + all.unavailable.join('、') + ' 现在没有应答，它们的报表暂时不在列表里。请稍后刷新。'
+      : '';
+    shelves.replaceChildren();
+    const total = all.team.length + all.my.length;
+    let count = 0;
+    for (const [space, title] of [
+      ['team', '团队报表'],
+      ['my', '我的报表'],
+    ]) {
+      const found = all[space].filter(hit);
+      if (!found.length) continue;
+      count += found.length;
+      const section = node('section', undefined, 'report-shelf'),
+        head = node('h2', title);
+      head.id = 'reports-' + space + '-title';
+      section.setAttribute('aria-labelledby', head.id);
+      section.append(head);
+      // The server's order: by folder (those without one last), then by name.
+      let folder = null,
+        list = null;
+      for (const v of found) {
+        if (!list || v.folder !== folder) {
+          folder = v.folder;
+          if (folder) section.append(node('h3', folder, 'report-folder'));
+          else if (list) section.append(node('h3', '未归入文件夹', 'report-folder'));
+          list = node('ul', undefined, 'report-list');
+          section.append(list);
+        }
+        list.append(card(space, v));
+      }
+      shelves.append(section);
+    }
+    if (count) return;
+    const empty = node('div', undefined, 'empty');
+    const picture = node('span', undefined, 'empty-icon');
+    picture.append(icon(total ? 'search' : 'table'));
+    empty.append(picture);
+    if (total) empty.append(node('b', '没有符合的报表'), node('p', '换一个词，或清空查找框。'));
+    else
+      empty.append(
+        node('b', '还没有你能运行的报表'),
+        node(
+          'p',
+          ports.can('designer')
+            ? '在工作台查询一次，再按“存为报表”，就有了第一张。'
+            : '同事发布到团队的报表会出现在这里。现在可以在工作台直接查询已发布的数据集。'
+        ),
+        button('打开工作台', () => ports.open('workspace'), 'btn', 'table', 'reports-to-workspace')
+      );
+    shelves.append(empty);
+  }
+  search.addEventListener('input', renderList);
+
+  // ---- opening one ------------------------------------------------------------------------------------------------------------------
+  const validArgument = a =>
+    !!a && words(a.id, 32) && Array.isArray(a.values) && a.values.every(v => typeof v === 'string');
+  // The answer is the server's, which holds a report to its rules; what the page reads of it is checked here.
+  function validView(v, id) {
+    const c = v && v.config;
+    return (
+      !!c &&
+      v.id === id &&
+      whole(v.version, 1) &&
+      typeof v.available === 'boolean' &&
+      c.schema_version === '1.0' &&
+      words(c.name, 200) &&
+      !!c.binding &&
+      words(c.binding.integration_id, 128) &&
+      !!c.binding.dataset &&
+      (c.parameters === undefined ||
+        (Array.isArray(c.parameters) &&
+          c.parameters.length <= 32 &&
+          c.parameters.every(
+            p =>
+              !!p &&
+              words(p.id, 32) &&
+              words(p.label, 200) &&
+              !!p.target &&
+              ['companies', 'as_of', 'filter'].includes(p.target.kind)
+          ))) &&
+      !!c.fixed &&
+      Array.isArray(c.presentations) &&
+      c.presentations.length > 0 &&
+      c.presentations.every(
+        p =>
+          !!p &&
+          (p.kind === 'table'
+            ? !!p.table && Array.isArray(p.table.columns) && p.table.columns.length > 0
+            : p.kind === 'document' && !!p.template && isID(p.template.id) && whole(p.template.version, 1))
+      ) &&
+      (c.export_formats === undefined || Array.isArray(c.export_formats)) &&
+      (v.defaults === undefined || (Array.isArray(v.defaults) && v.defaults.every(validArgument)))
+    );
+  }
+  // A reader reads what is published. Whoever works on the report reads its latest version and its release state too, and is shown the
+  // published version in the shared space and the latest of their own, or the version asked for.
+  async function read(space, id, version) {
+    const path = pathOf(space) + '/' + id;
+    if (space === 'team' && !works()) {
+      const view = await ports.call(path + '/published');
+      return {view, latest: view.version, release: null, draft: false};
+    }
+    const [latest, release] = await Promise.all([ports.call(path), ports.call(path + '/release')]);
+    if (!latest || !whole(latest.version, 1) || !validRelease(release)) throw refused();
+    const wanted = version || (space === 'team' && release.published_version) || latest.version;
+    return {
+      view: wanted === latest.version ? latest : await ports.call(path + '?version=' + wanted),
+      latest: latest.version,
+      release,
+      draft: wanted !== release.published_version,
+    };
+  }
+  const validRelease = v => !!v && whole(v.revision, 0) && whole(v.published_version, 0);
+  const datasetOf = (datasets, ref) =>
+    datasets.find(d => d.dataset.id === ref.id && d.dataset.version === ref.version) || null;
+  function back() {
+    if (framed) return [];
+    const a = node('a', undefined, 'report-back');
+    a.href = '#reports';
+    a.append(icon('left'), document.createTextNode('全部报表'));
+    return [a];
+  }
+  // again: read it anew though it is on show; version: which one, for whoever works on it.
+  async function open(space, id, again, version) {
+    const mine = ++opened;
+    listing.hidden = editing.hidden = true;
+    single.hidden = false;
+    if (shown && shown.space === space && shown.id === id && !again) return;
+    halt();
+    shown = null;
+    single.replaceChildren(...back(), node('p', '正在打开报表…', 'help'));
+    let view = null;
+    try {
+      const got = await read(space, id, version);
+      view = got.view;
+      if (!validView(view, id)) throw refused();
+      const integration = view.config.binding.integration_id;
+      // The frame is one product's: a report of another is as unknown there as one that does not exist.
+      if (framed && integration !== ports.embedded())
+        throw Object.assign(refused(), {status: 404, code: 'RESOURCE_UNAVAILABLE'});
+      const [datasets, directory] = await Promise.all([ports.catalog(integration), ports.directory(integration)]);
+      if (mine !== opened) return;
+      const dataset = datasetOf(datasets, view.config.binding.dataset);
+      if (!dataset) throw Object.assign(refused(), {status: 403, detail: {reason: 'DATASET_ABSENT'}});
+      shown = Object.assign(got, {
+        space,
+        id,
+        dataset,
+        directory,
+        spec: ports.check(dataset),
+        result: null,
+        job: null,
+      });
+      render();
+    } catch (error) {
+      if (ports.stale(error) || mine !== opened) return;
+      ports.refused(error);
+      const note = node('div', undefined, 'empty');
+      // A designer whose catalogue has another version of the dataset can move the report to it.
+      const movable = !!view && view.available === false && ports.can('designer');
+      note.append(
+        node('b', '这张报表打不开'),
+        node('p', movable ? '数据集已更换版本：编辑这张报表，改用新的版本，再发布。' : refusal(error, null))
+      );
+      if (movable) note.append(button('编辑', () => ports.open(addressOf(space, id) + '/edit'), 'btn primary', 'edit'));
+      note.append(button('重试', () => open(space, id, true, version)));
+      single.replaceChildren(...back(), note);
+    }
+  }
+  const addressOf = (space, id) => hashOf(space, id).slice(1);
+  // The words of a refusal of a report or a run: what the server named, with the parameter by its label.
+  function refusal(error, report) {
+    const detail = error && error.detail;
+    if (detail && window.reportingReportRefusal.valid(detail)) {
+      const at = /^parameters\.(.+)$/.exec(detail.entry || ''),
+        p = at && report && (report.view.config.parameters || []).find(p => p.id === at[1]),
+        name = p ? '“' + p.label + '”' : '';
+      switch (detail.reason) {
+        case 'REQUIRED':
+          return '还没有填 ' + (name || '必填的条件') + '。';
+        case 'VALUE':
+          return (name || '一个条件') + ' 的值不被接受：请核对格式与可选范围。';
+        case 'DATASET_ABSENT':
+          return '你的数据目录里没有这张报表要用的数据集版本。请联系报表的发布者或平台运营方。';
+        case 'FORMAT':
+          return '这张报表不提供这种文件格式。';
+        default:
+          return '报表与现在的数据集不再相符，需要设计者更新后重新发布。';
+      }
+    }
+    if (error && error.status === 404) return '没有这张报表，或它已经撤回。';
+    return ports.message(error);
+  }
+
+  // ---- the parameters ---------------------------------------------------------------------------------------------------------------
+  const DAYS = [
+    ['today', '今天'],
+    ['yesterday', '昨天'],
+    ['month_start', '本月第一天'],
+    ['last_month_end', '上月最后一天'],
+  ];
+  const PERIODS = [
+    ['this_month', '本月'],
+    ['last_month', '上月'],
+    ['last_7_days', '最近 7 天（含今天）'],
+    ['last_30_days', '最近 30 天（含今天）'],
+    ['this_year', '今年'],
+  ];
+  // The relative dates a target takes (reports/resolve.go takes, reports.Check): a day for the as-of date and an operator with one value, a
+  // period for 介于; on an instant only an operator that compares, since no instant equals a day.
+  function relativesOf(target, column) {
+    if (target.kind === 'as_of') return DAYS;
+    if (!column || !['date', 'datetime'].includes(column.type)) return [];
+    if (target.operator === 'between') return PERIODS;
+    const single = column.type === 'date' ? ['eq', 'ne', 'lt', 'le', 'gt', 'ge'] : ['lt', 'le', 'gt', 'ge'];
+    return single.includes(target.operator) ? DAYS : [];
+  }
+  // A literal date of the as-of parameter: the same shape as filters.js's controls.
+  function dateField(label) {
+    const input = node('input');
+    input.type = 'date';
+    input.setAttribute('aria-label', label);
+    return {
+      el: input,
+      values: () => (input.value ? [input.value] : []),
+      empty: () => !input.value,
+      why: () => '',
+      focus: () => input,
+      set: values => (input.value = values[0] || ''),
+      heard: fn => input.addEventListener('input', fn),
+    };
+  }
+  // The control of one value of a target, whoever gives it: a reader for a parameter, or the author in the editor (report-editor.js) for what
+  // is fixed and for a default. of: {target, entry (the declared filter of a filter target), id and name (of the control and of the value),
+  // label (its element), required, given (a Value of the document: {values} or {relative}, or null), now (what a relative one is today, when
+  // the server said), zone, integration, directory, next (what to focus after a company), names (what the companies are called, told)}.
+  // {el, value() → the Value or null, empty(), why() → what is wrong with what was given, focus()}.
+  function valueControl(of, changed) {
+    const {target, entry, name, label, given} = of,
+      literal = given && given.values ? given.values : null;
+    if (target.kind === 'companies') {
+      const el = node('div', undefined, 'report-param-value'),
+        input = node('input');
+      input.id = of.id;
+      input.autocomplete = 'off';
+      input.placeholder = '输入公司 ID，多个以逗号分隔';
+      label.htmlFor = input.id;
+      if (!label.id) label.id = input.id + '-label';
+      el.append(input);
+      const picker = window.createReportingCompanyPicker({changed, input, next: of.next});
+      const group = el.querySelector('.company-picker');
+      if (group) group.setAttribute('aria-labelledby', label.id);
+      picker.show(of.integration, of.directory);
+      // The author's page starts without a choice and keeps companies that this person's directory does not name until the choice changes.
+      if (literal || of.author) picker.choose(literal || []);
+      let kept = of.author ? literal : null;
+      const listed = picker.ids(),
+        unknown = kept ? kept.filter(id => !listed.includes(id)) : [];
+      if (unknown.length)
+        el.append(
+          node('p', '不在你的公司名单里：' + unknown.join('、') + '。改动选择会去掉它们。', 'help report-unlisted')
+        );
+      const ids = () => kept || picker.ids();
+      el.addEventListener('change', () => (kept = null), true);
+      el.addEventListener('input', () => (kept = null), true);
+      input.addEventListener('input', changed);
+      if (of.names) of.names(ids => ids.map(id => picker.name(id) || id));
+      return {
+        el,
+        value: () => (ids().length ? {values: ids()} : null),
+        empty: () => !ids().length,
+        why: () => {
+          const all = ids();
+          if (!kept && all.length > picker.limit) return '“' + name + '”最多 ' + picker.limit + ' 家公司。';
+          if (new Set(all).size !== all.length) return '“' + name + '”里有重复的公司。';
+          return '';
+        },
+        focus: () => (picker.picking() ? el.querySelector('input:not([hidden])') : input),
+      };
+    }
+    // What the server said of a value is sent back as it was until somebody changes it: a control cannot show all that a source may take.
+    let pristine = literal;
+    const touched = () => {
+      pristine = null;
+      changed();
+    };
+    let inner;
+    if (target.kind === 'as_of') {
+      inner = dateField(name);
+      inner.heard(touched);
+    } else inner = ports.field(entry, target.operator, {label: name, required: of.required === true}, touched);
+    const resolved = literal || of.now;
+    if (resolved) inner.set(resolved);
+    const line = node('div', undefined, 'report-param-value'),
+      relatives = relativesOf(target, entry && entry.column);
+    let select = null;
+    if (relatives.length) {
+      select = node('select');
+      select.id = of.id;
+      label.htmlFor = select.id;
+      const own = node('option', target.operator === 'between' ? '指定起止' : '指定日期');
+      own.value = '';
+      select.append(own);
+      for (const [value, text] of relatives) {
+        const option = node('option', text);
+        option.value = value;
+        select.append(option);
+      }
+      const asked = given && relatives.some(([v]) => v === given.relative) ? given.relative : '';
+      select.value = asked;
+      const now = node('span', '', 'help report-param-now');
+      const sync = () => {
+        inner.el.hidden = !!select.value;
+        now.hidden = !select.value;
+        // What the relative value is now, as the server resolved it when the report was opened; another one is resolved when it runs.
+        now.textContent = !select.value
+          ? ''
+          : select.value === asked && of.now
+            ? '现在是 ' + shownValues(target, of.now, entry, null).join(' – ')
+            : '运行时按 ' + of.zone + ' 的日历计算';
+      };
+      select.addEventListener('change', () => {
+        sync();
+        changed();
+      });
+      sync();
+      line.append(select, inner.el, now);
+    } else line.append(inner.el);
+    const first = inner.el.matches('input,select,textarea')
+      ? inner.el
+      : inner.el.querySelector('input,select,textarea');
+    if (!select && first && !['checkbox', 'radio'].includes(first.type)) {
+      first.id = of.id;
+      label.htmlFor = first.id;
+    }
+    const relative = () => (select ? select.value : '');
+    return {
+      el: line,
+      value: () => (relative() ? {relative: relative()} : inner.empty() ? null : {values: pristine || inner.values()}),
+      empty: () => !relative() && inner.empty(),
+      why: () => (relative() ? '' : inner.why()),
+      focus: () => (relative() ? select : inner.focus()),
+    };
+  }
+  // One parameter: its label, what the author says of it, and its control. {el, argument(), why(), focus(), narrows, label}.
+  function control(p, report, changed) {
+    const el = node('div', undefined, 'report-param'),
+      head = node('div', undefined, 'report-param-head'),
+      wanted = p.required === true;
+    el.dataset.parameter = p.id;
+    const label = node('label', p.label);
+    head.append(label);
+    if (wanted) head.append(node('span', '必填', 'pill neutral'));
+    el.append(head);
+    const entry =
+      p.target.kind === 'filter' && report.spec ? report.spec.filters.find(f => f.field === p.target.field) : null;
+    if (p.target.kind === 'filter' && (!entry || !entry.operators.includes(p.target.operator))) throw refused();
+    const now = (report.view.defaults || []).find(a => a.id === p.id);
+    const inner = valueControl(
+      {
+        target: p.target,
+        entry,
+        id: 'report-param-' + p.id,
+        name: p.label,
+        label,
+        required: wanted,
+        given: p.default && p.default.relative ? p.default : now ? {values: now.values} : null,
+        now: now ? now.values : null,
+        zone: report.dataset.timezone,
+        integration: report.view.config.binding.integration_id,
+        directory: report.directory,
+        next: runButton,
+        names: told => (report.companyNames = told),
+      },
+      changed
+    );
+    el.append(inner.el);
+    if (p.help) el.append(node('p', p.help, 'help'));
+    return {
+      el,
+      label: p.label,
+      narrows: p.target.kind !== 'as_of',
+      empty: inner.empty,
+      focus: inner.focus,
+      why: () => {
+        if (inner.empty()) return wanted ? '还没有填“' + p.label + '”。' : '';
+        return inner.why();
+      },
+      argument: () => Object.assign({id: p.id}, inner.value()),
+      // What a schedule will use, in words, and whether that is one date where the field could have followed the calendar.
+      words: () => {
+        const v = inner.value();
+        if (!v || !v.values) return p.label + ' ' + (v ? valueWords(v) : '不限');
+        const between = p.target.operator === 'between';
+        return p.label + ' ' + shownValues(p.target, v.values, entry, report).join(between ? ' – ' : '、');
+      },
+      pinned: () => {
+        const v = inner.value();
+        return !!v && !!v.values && relativesOf(p.target, entry && entry.column).length > 0;
+      },
+    };
+  }
+  // Values as a person reads them: companies by name, an instant in the dataset's timezone.
+  function shownValues(target, values, entry, report) {
+    if (target.kind === 'companies') return report && report.companyNames ? report.companyNames(values) : values;
+    if (target.kind === 'filter' && entry) return values.map(v => present.said(v, entry.column, entry.zone));
+    return values;
+  }
+  // What the author fixed, in words: a reader must know what the figures leave out.
+  function fixedWords(report) {
+    const {fixed} = report.view.config,
+      out = [];
+    if (Array.isArray(fixed.company_ids)) {
+      const named = report.directory && report.directory.supported ? report.directory.companies : [];
+      out.push('公司 ' + fixed.company_ids.map(id => (named.find(c => c.id === id) || {name: id}).name).join('、'));
+    }
+    if (fixed.as_of) out.push('数据时点 ' + valueWords(fixed.as_of, null));
+    for (const f of fixed.filters || []) {
+      const column = report.dataset.columns.find(c => c.id === f.field),
+        name = column ? column.label : f.field;
+      if (f.value && f.value.relative) out.push(name + ' ' + valueWords(f.value, null));
+      else {
+        const values = f.value ? f.value.values : [];
+        const value = f.operator === 'in' || f.operator === 'between' ? JSON.stringify(values) : values[0] || '';
+        out.push(ports.sentence(name, {field: f.field, operator: f.operator, value}, column, report.dataset.timezone));
+      }
+    }
+    return out;
+  }
+  function valueWords(v) {
+    const known = [...DAYS, ...PERIODS].find(([word]) => word === v.relative);
+    return known ? known[1] : (v.values || []).join('、');
+  }
+
+  // ---- the page's nodes that a run works on, made anew for every report ----------------------------------------------------------------
+  let runButton = null,
+    cancelButton = null,
+    runNote = null,
+    outcome = null,
+    controls = [],
+    exportButtons = [];
+  function render() {
+    const report = shown,
+      c = report.view.config;
+    single.replaceChildren(...back());
+    const top = node('div', undefined, 'page-heading'),
+      text = node('div'),
+      title = node('h1', c.name);
+    title.id = 'report-name';
+    title.tabIndex = -1;
+    text.append(title);
+    if (c.description) text.append(node('p', c.description));
+    top.append(text);
+    top.append(report.release ? manage(report) : node('span', '版本 ' + report.view.version, 'badge neutral'));
+
+    const form = node('form', undefined, 'panel report-form');
+    form.id = 'report-form';
+    form.noValidate = true;
+    form.setAttribute('aria-label', '运行条件');
+    const grid = node('div', undefined, 'report-params');
+    runButton = node('button', undefined, 'btn primary');
+    runButton.type = 'button';
+    runButton.addEventListener('click', () => run());
+    runButton.id = 'report-run';
+    runButton.append(icon('play'), document.createTextNode('运行'));
+    controls = (c.parameters || []).map(p => control(p, report, () => says('')));
+    for (const k of controls) grid.append(k.el);
+    if (controls.length) form.append(grid);
+    const fixed = fixedWords(report);
+    if (fixed.length) {
+      const line = node('p', '报表已定的条件：' + fixed.join('；'), 'help report-fixed');
+      line.id = 'report-fixed';
+      form.append(line);
+    }
+    const actions = node('div', undefined, 'query-actions'),
+      buttons = node('div');
+    runNote = node('span', '', 'help');
+    runNote.id = 'report-note';
+    runNote.setAttribute('role', 'status');
+    cancelButton = button('取消', () => cancel(), 'btn', undefined, 'report-cancel');
+    cancelButton.hidden = true;
+    buttons.append(cancelButton);
+    if (schedulable(report)) buttons.append(button('设为定时', () => schedule(), 'btn', 'clock', 'report-schedule'));
+    buttons.append(runButton);
+    actions.append(runNote, buttons);
+    form.append(actions);
+    // Not a submission: a product's page frames this one without allow-forms (docs/EMBEDDING.md), and a browser stops a submission there before
+    // the page hears of it. Enter in a field runs the report, as a form's would.
+    form.addEventListener('submit', e => e.preventDefault());
+    form.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented || !e.target.matches('input')) return;
+      e.preventDefault();
+      run();
+    });
+    outcome = node('div', undefined, 'report-outcome');
+    outcome.id = 'report-outcome';
+    single.append(top, form, outcome);
+    before();
+    // In a frame the focus is the product page's.
+    if (!framed) title.focus({preventScroll: true});
+  }
+  // A schedule runs what is published of the shared space, and the latest of one's own: it is offered on that version only (S28-E).
+  function schedulable(report) {
+    if (!ports.schedules()) return false;
+    return (
+      !report.release ||
+      report.view.version === (report.space === 'team' ? report.release.published_version : report.latest)
+    );
+  }
+  function schedule() {
+    if (running || !shown || !complete()) return;
+    const c = shown.view.config,
+      makes = ports.makes();
+    ports.schedule(
+      {
+        id: shown.id,
+        space: shown.space,
+        name: c.name,
+        parameters: controls.map(k => k.argument()),
+        words: controls.map(k => k.words()),
+        dates: controls.filter(k => k.pinned()).map(k => k.label),
+        zone: shown.dataset.timezone,
+        formats: c.presentations.some(p => p.kind === 'table')
+          ? (c.export_formats || []).filter(f => makes.includes(f))
+          : [],
+      },
+      document.getElementById('report-schedule')
+    );
+  }
+  // What whoever works on the report has beside its name: which version is on show, the other one that matters, and what can be done.
+  function manage(report) {
+    const box = node('div', undefined, 'report-manage'),
+      {view, latest, release} = report,
+      published = release.published_version;
+    const badge = node(
+      'span',
+      view.version === published
+        ? '版本 ' + view.version + ' · 已发布'
+        : published
+          ? '版本 ' + view.version + ' · 未发布'
+          : '版本 ' + view.version + ' · 草稿',
+      'badge neutral'
+    );
+    badge.id = 'report-version';
+    box.append(badge);
+    const other = view.version !== latest ? latest : published && published !== view.version ? published : 0;
+    if (other)
+      box.append(
+        button(
+          other === published ? '看已发布的版本 ' + other : '看最新的版本 ' + other,
+          () => open(report.space, report.id, true, other),
+          'btn small',
+          'eye',
+          'report-other-version'
+        )
+      );
+    if (ports.can('designer'))
+      box.append(
+        button(
+          '编辑',
+          () => ports.open(addressOf(report.space, report.id) + '/edit', {version: view.version}),
+          'btn small',
+          'edit',
+          'report-edit'
+        )
+      );
+    box.append(button('历史', () => versions.openVersions(), 'btn small', 'history', 'report-versions'));
+    if (view.version !== published && ports.can('publisher')) {
+      const go = button('发布', () => versions.openPublish(), 'btn small primary', 'publish', 'report-publish');
+      box.append(go);
+      if (report.space === 'team' && view.saved_by_me === true) {
+        go.disabled = true;
+        const why = node('p', '这一版由你保存，要另一位发布者来发布。', 'help report-approval');
+        why.id = 'report-approval';
+        box.append(why);
+      }
+    }
+    return box;
+  }
+  // 历史 and 发布前确认: the flow of the three designers (versions.js), over the version on show. Opening a version shows it here; what
+  // is published is a version that was saved, so nothing is ever unsaved on this page.
+  let versions = null;
+  function dialogs(given) {
+    versions = window.createReportingVersions({
+      prefix: 'rp',
+      ids: {withdraw: 'rp-release-withdraw'},
+      dialogs: given,
+      texts: {thing: '报表', content: '内容', dirty: '', count: ['读者填写的条件', '个']},
+      state: () => ({
+        saved: shown && {id: shown.id, version: shown.view.version},
+        latest: shown ? shown.latest : 0,
+        dirty: false,
+        release: shown && shown.release,
+        name: shown ? shown.view.config.name : '',
+        dataset: shown ? shown.dataset.dataset.id + '@' + shown.dataset.dataset.version : '—',
+        count: shown ? (shown.view.config.parameters || []).length : 0,
+      }),
+      readVersions: then => reread(then),
+      readRelease: then => reread(then),
+      restore: v => open(shown.space, shown.id, true, v),
+      publish: plan => release('publish', plan.version || shown.view.version),
+    });
+    document.getElementById('rp-release-withdraw').addEventListener('click', () => {
+      given.versions.close();
+      release('withdraw', 0);
+    });
+  }
+  async function reread(then) {
+    const report = shown,
+      path = pathOf(report.space) + '/' + report.id;
+    try {
+      const [latest, state] = await Promise.all([ports.call(path), ports.call(path + '/release')]);
+      if (shown !== report) return;
+      if (!latest || !whole(latest.version, 1) || !validRelease(state)) throw refused();
+      report.latest = latest.version;
+      report.release = state;
+      then();
+    } catch (error) {
+      if (!ports.stale(error) && shown === report) ports.notify('报表版本：' + refusal(error, report), 'error');
+    }
+  }
+  async function release(action, version) {
+    const report = shown;
+    try {
+      const state = await ports.call(pathOf(report.space) + '/' + report.id + '/release', {
+        method: 'POST',
+        body: {action, version, expected_revision: report.release.revision},
+      });
+      if (!validRelease(state)) throw refused();
+      if (shown !== report) return;
+      ports.notify(
+        action === 'publish'
+          ? report.space === 'team'
+            ? '版本 ' + version + ' 已发布：能读这些数据的同事现在看得到它。'
+            : '版本 ' + version + ' 已发布。'
+          : '已撤回发布：读者不再看到这张报表。',
+        'success'
+      );
+      open(report.space, report.id, true, action === 'publish' ? version : report.view.version);
+    } catch (error) {
+      if (ports.stale(error) || shown !== report) return;
+      if (error.status === 409 && error.code === 'IDEMPOTENCY_CONFLICT' && action === 'publish')
+        return versions.conflict();
+      ports.notify(
+        error.code === 'APPROVAL_REQUIRED'
+          ? error.detail && error.detail.reason === 'TEMPLATE'
+            ? '这一版所用的一张单据模板由你保存，要另一位发布者来发布这张报表。'
+            : '这一版由你保存，要另一位发布者来发布。'
+          : refusal(error, report),
+        'error'
+      );
+    }
+  }
+  function says(text, bad) {
+    if (!runNote) return;
+    runNote.textContent = text;
+    runNote.classList.toggle('report-wrong', !!bad);
+  }
+  // What was run before and can still be read (the person's own runs of this version, from the task list): opened without a new run.
+  function before() {
+    const earlier = ports
+      .jobs()
+      .filter(
+        j =>
+          j.kind === 'snapshot' &&
+          j.state === 'succeeded' &&
+          j.snapshot_id &&
+          !j.expired &&
+          j.report &&
+          j.report.id === shown.id &&
+          (j.report.space === 'team') === (shown.space === 'team') &&
+          j.report.version === shown.view.version
+      )
+      .slice(0, 5);
+    outcome.replaceChildren();
+    if (!earlier.length) return;
+    const box = node('section', undefined, 'panel report-earlier'),
+      list = node('ul');
+    box.append(node('h2', '我最近的运行'));
+    for (const j of earlier) {
+      const line = node('li');
+      line.append(
+        button(runWords(j.report).join('；') || '没有条件', () => follow(j), 'btn ghost small report-earlier-open')
+      );
+      const until = window.reportingServedUntil.note(j, false);
+      if (until) line.append(until);
+      list.append(line);
+    }
+    box.append(list);
+    outcome.append(box);
+  }
+  // The conditions a run had, by the report's own labels.
+  function runWords(run) {
+    return (run.parameters || []).map(p => {
+      const known = (shown.view.config.parameters || []).find(k => k.id === p.id),
+        entry =
+          known && known.target.kind === 'filter' && shown.spec
+            ? shown.spec.filters.find(f => f.field === known.target.field)
+            : null;
+      const values = known ? shownValues(known.target, p.values, entry, shown) : p.values;
+      return p.label + ' ' + values.join(known && known.target.operator === 'between' ? ' – ' : '、');
+    });
+  }
+
+  // ---- a run ------------------------------------------------------------------------------------------------------------------------
+  let running = 0, // the run on its way, or 0
+    runs = 0,
+    waiting = '', // its job, once it has one
+    pending = null; // a submission whose answer never came: {fingerprint, key}
+  const alive = mine => mine === running && !!shown;
+  function working(on, text) {
+    if (!runButton) return;
+    runButton.disabled = on;
+    cancelButton.hidden = !on || !waiting;
+    for (const b of exportButtons) b.disabled = on;
+    if (text !== undefined) says(text);
+  }
+  function halt() {
+    running = 0;
+    waiting = '';
+    exportButtons = [];
+  }
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // One submission: a key per set of conditions, kept while its answer is not known, so that asking again does not run it twice.
+  async function submit(path, body) {
+    const fingerprint = path + JSON.stringify(body);
+    if (!pending || pending.fingerprint !== fingerprint) pending = {fingerprint, key: crypto.randomUUID()};
+    try {
+      const job = await ports.call(path, {method: 'POST', body, key: pending.key});
+      pending = null;
+      return ports.remember(job);
+    } catch (error) {
+      if (error.status >= 400 && error.status < 500) pending = null;
+      throw error;
+    }
+  }
+  // Waits for a job as long as the page's run is this one: often at first, then every two seconds; after five minutes it asks no more.
+  async function done(id, mine) {
+    const end = Date.now() + 300000;
+    for (let wait = 250; Date.now() < end; wait = Math.min(2000, wait * 1.4)) {
+      const job = ports.remember(await ports.call('/jobs/' + id));
+      if (!alive(mine)) return null;
+      if (!['queued', 'running'].includes(job.state)) return job;
+      says(job.state === 'queued' ? '已提交，正在排队…' : '正在读取数据…');
+      await pause(wait);
+      if (!alive(mine)) return null;
+    }
+    working(false, '还在服务器上执行。可以稍后在“任务”里查看，或再次打开这张报表。');
+    halt();
+    return null;
+  }
+  // Whether every condition can be sent; the first that cannot is said and focused.
+  function complete() {
+    const wrong = controls.find(k => k.why());
+    if (!wrong) return true;
+    says(wrong.why(), true);
+    const target = wrong.focus();
+    if (target) target.focus();
+    return false;
+  }
+  async function run() {
+    if (running || !shown || !complete()) return;
+    const report = shown,
+      mine = (running = ++runs);
+    waiting = '';
+    working(true, '正在提交…');
+    try {
+      const job = await submit(pathOf(report.space) + '/' + report.id + '/runs', {
+        version: report.view.version,
+        parameters: controls.map(k => k.argument()),
+      });
+      if (!alive(mine)) return;
+      if (
+        job.kind !== 'snapshot' ||
+        !job.report ||
+        job.report.id !== report.id ||
+        job.report.version !== report.view.version
+      )
+        throw refused();
+      waiting = job.job_id;
+      working(true, '已提交，正在排队…');
+      const ended = await done(job.job_id, mine);
+      if (ended) await finish(ended, mine);
+    } catch (error) {
+      if (ports.stale(error) || !alive(mine)) return;
+      halt();
+      if (error.detail && error.detail.reason === 'SUPERSEDED') {
+        ports.notify('这张报表刚发布了新版本，已重新打开。请核对条件后再运行。', '');
+        open(report.space, report.id, true);
+        return;
+      }
+      working(false);
+      failed(error);
+    }
+  }
+  // Shows a run that was made before.
+  async function follow(job) {
+    if (running || !shown) return;
+    const mine = (running = ++runs);
+    working(true, '正在打开这次运行…');
+    try {
+      await finish(job, mine);
+    } catch (error) {
+      if (ports.stale(error) || !alive(mine)) return;
+      halt();
+      working(false);
+      failed(error);
+    }
+  }
+  async function finish(job, mine) {
+    if (job.state === 'succeeded' && job.snapshot_id) {
+      const result = await rows(job.snapshot_id, mine);
+      if (!result || !alive(mine)) return;
+      halt();
+      shown.job = job;
+      shown.result = result;
+      renderResult();
+      working(false, '');
+      return;
+    }
+    halt();
+    if (job.state === 'cancelled') return working(false, '已取消，没有生成结果。');
+    working(false);
+    // The bound of a result is the usual reason; the way out is a narrower question.
+    if (['BUDGET_EXCEEDED', 'LIMIT_EXCEEDED'].includes(job.error_code)) return tooMany();
+    failed(
+      Object.assign(new Error(job.error_code), {
+        status: {AUTH_SCOPE_DENIED: 403, SOURCE_UNAVAILABLE: 503, RESOURCE_UNAVAILABLE: 404}[job.error_code] || 409,
+        code: job.error_code || 'EXECUTION_FAILED',
+      })
+    );
+  }
+  function failed(error) {
+    ports.refused(error);
+    if (error.status === 413 || error.code === 'BUDGET_EXCEEDED') return tooMany();
+    const text = refusal(error, shown);
+    says(text, true);
+    const at = error.detail && /^parameters\.(.+)$/.exec(error.detail.entry || '');
+    const k = at && controls.find(k => k.el.dataset.parameter === at[1]);
+    if (k && k.focus()) k.focus().focus();
+  }
+  function tooMany() {
+    const names = controls.filter(k => k.narrows).map(k => '“' + k.label + '”');
+    says(
+      '结果超过一次运行的上限（' +
+        MAX_ROWS +
+        ' 行）。' +
+        (names.length
+          ? '请用 ' + names.join('、') + ' 把范围缩小后再运行。'
+          : '这张报表没有可以缩小范围的条件，请联系它的发布者。'),
+      true
+    );
+  }
+  async function cancel() {
+    const id = waiting,
+      mine = running;
+    if (!id) return;
+    cancelButton.disabled = true;
+    try {
+      const job = ports.remember(await ports.call('/jobs/' + id + '/cancel', {method: 'POST'}));
+      if (alive(mine) && job.state === 'cancelled') {
+        halt();
+        working(false, '已取消，没有生成结果。');
+      }
+    } catch (error) {
+      if (!ports.stale(error) && alive(mine)) ports.notify('取消运行：' + ports.message(error), 'error');
+    } finally {
+      cancelButton.disabled = false;
+    }
+  }
+  // The whole snapshot, page by page: the table on show and its subtotals are of all its rows, as in the files.
+  async function rows(id, mine) {
+    let cursor = '',
+      result = null;
+    do {
+      const page = await ports.call(
+        '/snapshots/' + id + '/rows?limit=' + PAGE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
+      );
+      if (!alive(mine)) return null;
+      ports.rows(page);
+      const total = page.total_row_count;
+      if (page.snapshot_id !== id || !whole(total, 0) || total > MAX_ROWS) throw refused();
+      if (!result) result = {columns: page.columns, totals: page.totals, evidence: page.evidence, rows: [], total};
+      else if (total !== result.total || JSON.stringify(page.columns) !== JSON.stringify(result.columns))
+        throw refused();
+      result.rows.push(...page.rows);
+      cursor = page.next_cursor || '';
+      if (result.rows.length > total || (cursor && !page.rows.length)) throw refused();
+      if (cursor) says('正在读取结果：' + result.rows.length + ' / ' + total + ' 行…');
+    } while (cursor);
+    if (result.rows.length !== result.total) throw refused();
+    return result;
+  }
+
+  // ---- the answer -------------------------------------------------------------------------------------------------------------------
+  function renderResult() {
+    const report = shown,
+      {result, job, dataset} = report,
+      c = report.view.config;
+    outcome.replaceChildren();
+    exportButtons = [];
+    const box = node('article', undefined, 'panel report-result'),
+      head = node('div', undefined, 'panel-heading'),
+      text = node('div'),
+      tools = node('div', undefined, 'result-actions');
+    const table = c.presentations.find(p => p.kind === 'table'),
+      documents = c.presentations.filter(p => p.kind === 'document');
+    const title = node('h2', (table && table.table.title) || c.name);
+    title.id = 'report-result-title';
+    const scope = [...runWords(job.report), result.total + ' 行'];
+    text.append(title, node('p', scope.join(' · ')));
+    for (const format of c.export_formats || []) {
+      const kind = ports.formats[format];
+      if (!kind || !table) continue;
+      const b = button('下载 ' + kind.label, () => save(format), 'btn', 'download', 'report-export-' + format);
+      exportButtons.push(b);
+      tools.append(b);
+    }
+    head.append(text, tools);
+    box.append(head);
+    const totals = node('div', undefined, 'result-summary');
+    totals.id = 'report-totals';
+    const narrowed =
+      (job.report.parameters || []).some(p => {
+        const known = (c.parameters || []).find(k => k.id === p.id);
+        return known && known.target.kind === 'filter';
+      }) || (c.fixed.filters || []).length > 0;
+    ports.totals(totals, result, dataset.timezone, narrowed);
+    totals.hidden = !totals.children.length;
+    box.append(totals);
+    if (!result.rows.length) {
+      const empty = node('div', undefined, 'empty');
+      empty.append(node('b', '没有符合条件的数据'), node('p', '请核对条件；也可能是你的数据范围里没有。'));
+      box.append(empty);
+    } else if (table) {
+      const wrap = node('div', undefined, 'table-wrap'),
+        view = node('table');
+      view.id = 'report-table';
+      view.setAttribute('aria-labelledby', title.id);
+      view.append(node('thead'), node('tbody'));
+      wrap.append(view);
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-labelledby', title.id);
+      const query = {metrics: dataset.metrics, dimensions: dataset.dimensions, timezone: dataset.timezone};
+      const built = present.build(result, query, Object.assign({schema_version: '1.1'}, table.table));
+      ports.table(view, built);
+      box.append(wrap);
+      if (built.footnote) box.append(node('p', built.footnote, 'layout-footnote'));
+    }
+    if (documents.length && result.rows.length) box.append(documentBox(documents));
+    const until = window.reportingServedUntil.note(job, false);
+    const evidence = node('div', undefined, 'evidence');
+    evidence.append(node('span', '结果已冻结：下载的文件与屏幕是同样的行'));
+    if (until) evidence.append(until);
+    if (result.evidence && typeof result.evidence.source_watermark === 'string')
+      evidence.append(node('span', '来源水位 ' + result.evidence.source_watermark));
+    evidence.title = '任务 ' + job.job_id;
+    box.append(evidence);
+    outcome.append(box);
+  }
+  // The documents of the report: a preview of the pinned template version over one row of the run (a banded template takes the row's group).
+  function documentBox(documents) {
+    const box = node('section', undefined, 'report-documents');
+    box.append(node('h3', '单据预览'));
+    const line = node('div', undefined, 'issue-row'),
+      label = node('label', '第几行（分组的单据按这一行所在的组）'),
+      input = node('input');
+    input.id = 'report-document-row';
+    label.htmlFor = input.id;
+    input.type = 'number';
+    input.min = '1';
+    input.max = String(shown.result.rows.length);
+    input.value = '1';
+    line.append(label, input);
+    box.append(line);
+    const list = node('div', undefined, 'result-actions');
+    for (const d of documents) {
+      const b = button(
+        d.label || '单据',
+        () => {
+          const row = Number(input.value);
+          if (!Number.isSafeInteger(row) || row < 1 || row > shown.result.rows.length) {
+            says('行号须在 1 到 ' + shown.result.rows.length + ' 之间。', true);
+            input.focus();
+            return;
+          }
+          says('');
+          ports.preview(
+            {version: d.template.version, snapshot_id: shown.job.snapshot_id, row_index: row - 1},
+            '/document-templates/' + d.template.id + '/previews',
+            shown.space === 'team' ? 'team' : ''
+          );
+        },
+        'btn',
+        'eye'
+      );
+      b.disabled = !ports.previews();
+      if (b.disabled) b.title = '这台服务器没有启用 PDF';
+      list.append(b);
+    }
+    box.append(list, node('p', '预览带有标记，不是正式出具的单据。', 'help'));
+    return box;
+  }
+  const fileName = report =>
+    report.view.config.name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').slice(0, 80) || 'report';
+  // A file of the run on show, through the table of the version that was run.
+  async function save(format) {
+    if (running || !shown || !shown.job) return;
+    const report = shown,
+      mine = (running = ++runs),
+      kind = ports.formats[format];
+    waiting = '';
+    working(true, '正在生成 ' + kind.label + '…');
+    try {
+      const job = await submit(pathOf(report.space) + '/' + report.id + '/exports', {
+        snapshot_id: report.job.snapshot_id,
+        format,
+      });
+      if (!alive(mine)) return;
+      if (job.kind !== 'export' || (job.format || 'xlsx') !== format || !job.report || job.report.id !== report.id)
+        throw refused();
+      const ended = await done(job.job_id, mine);
+      if (!ended) return;
+      if (ended.state !== 'succeeded' || !ended.artifact_id)
+        throw Object.assign(new Error(ended.error_code), {status: 409, code: ended.error_code || 'EXECUTION_FAILED'});
+      await ports.download(ended.artifact_id, format, fileName(report) + '.' + kind.extension);
+      if (!alive(mine)) return;
+      halt();
+      renderButtons(false, '');
+    } catch (error) {
+      if (ports.stale(error) || !alive(mine)) return;
+      halt();
+      renderButtons(false);
+      says(
+        error.code === 'EXECUTION_FAILED' || error.code === 'UNSUPPORTED_COMBINATION'
+          ? kind.label + ' 没有生成：报表的内容放不进这种文件。可以换一种格式。'
+          : kind.label + ' 没有生成。' + refusal(error, report),
+        true
+      );
+    }
+  }
+  // halt() forgets the export buttons of a page that goes; after an export the page stays, and they are its own again.
+  function renderButtons(on, text) {
+    exportButtons = Array.from(outcome.querySelectorAll('[id^="report-export-"]'));
+    working(on, text);
+  }
+
+  // ---- the host's ports ---------------------------------------------------------------------------------------------------------------
+  // The editor (report-editor.js), where the deployment's page has it.
+  const editor = window.createReportingReportEditor
+    ? window.createReportingReportEditor({
+        root: editing,
+        node,
+        button,
+        call: ports.call,
+        stale: ports.stale,
+        message: ports.message,
+        notify: ports.notify,
+        catalog: ports.catalog,
+        directory: ports.directory,
+        check: ports.check,
+        valid: validView,
+        valueControl,
+        operators: ports.operators,
+        get formats() {
+          return ports.formats;
+        },
+        makes: ports.makes,
+        folders: () => [...new Set((all ? [...all.team, ...all.my] : []).map(v => v.folder).filter(Boolean))],
+        design: ports.design,
+        saved: (space, id, version) => {
+          ports.notify('已保存为版本 ' + version + '。', 'success');
+          shown = null;
+          wanted = version;
+          ports.open(addressOf(space, id));
+        },
+        leave: (space, id) => ports.open(id ? addressOf(space, id) : 'reports'),
+        deleted: () => {
+          ports.notify('报表已删除。', 'success');
+          shown = null;
+          ports.open('reports');
+        },
+      })
+    : null;
+  let wanted = 0; // the version to show next, after a save
+  function edit(space, id, version) {
+    opened++;
+    halt();
+    shown = null;
+    listing.hidden = single.hidden = true;
+    editing.hidden = false;
+    if (id) editor.open(space, id, version);
+  }
+  // The page as its address says: 'reports' the list, 'reports/team/<id>' or 'reports/my/<id>' one report, with '/edit' its editor,
+  // 'reports/new' a new one, which only 存为报表 starts.
+  // detail.job is a run to show once the report is open (the task list's 打开报表).
+  const addresses = /^reports(\/new|\/(team|my)\/([a-f0-9]{32})(\/edit)?)?$/;
+  function show(address, detail) {
+    const at = addresses.exec(address || '') || [];
+    if (editor && ports.can('designer')) {
+      if (at[1] === '/new' && editor.resume()) return edit();
+      if (at[4]) return edit(at[2], at[3], detail && detail.version);
+    }
+    if (at[1] === '/new') return ports.open('reports');
+    if (at[3]) {
+      const job = detail && detail.job,
+        version = wanted;
+      wanted = 0;
+      open(at[2], at[3], !!version, version || (job && works() ? job.report.version : 0)).then(() => {
+        if (!job || !shown || shown.id !== at[3] || shown.space !== at[2]) return;
+        if (job.report.version === shown.view.version) follow(job);
+        else
+          says(
+            '那次运行用的是版本 ' + job.report.version + '，现在是版本 ' + shown.view.version + '：请重新运行。',
+            true
+          );
+      });
+      return;
+    }
+    single.hidden = editing.hidden = true;
+    listing.hidden = false;
+    renderUnsaved();
+    load();
+  }
+  function renderUnsaved() {
+    const held = editor ? editor.unsaved() : [];
+    unsaved.hidden = !held.length;
+    unsaved.replaceChildren(node('span', '还没有保存的修改：'));
+    for (const d of held) unsaved.append(button(d.name || '新报表', () => ports.open(d.address), 'btn small', 'edit'));
+  }
+  function clear() {
+    reads++;
+    opened++;
+    halt();
+    all = null;
+    shown = null;
+    controls = [];
+    pending = null;
+    runButton = cancelButton = runNote = outcome = null;
+    search.value = '';
+    unsaved.hidden = true;
+    unsaved.replaceChildren();
+    silent.hidden = true;
+    shelves.replaceChildren();
+    single.replaceChildren();
+    single.hidden = editing.hidden = true;
+    listing.hidden = false;
+    wanted = 0;
+    if (versions) versions.clear();
+    if (editor) editor.clear();
+  }
+  const title = () => (shown && !single.hidden ? shown.view.config.name : '');
+  // One condition of a schedule as it was given, by the label the report had then (S28-E).
+  const given = p => (p.label || p.id) + ' ' + (p.relative || (p.values || []).length ? valueWords(p) : '不限');
+  return {show, clear, title, editor, dialogs, given, address: a => addresses.test(a)};
+};

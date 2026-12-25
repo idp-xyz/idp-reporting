@@ -163,6 +163,17 @@ func TestBuildPresentsTheSnapshotThroughALayout(t *testing.T) {
 	if meta := d.Meta.(string); !strings.Contains(meta, "· 布局 0123456789abcdef0123456789abcdef@2") || !strings.Contains(meta, "finance.ledger@2026.10") || !strings.Contains(meta, "3 行") {
 		t.Errorf("meta %q", meta)
 	}
+	// S28-B: the table of the report the snapshot is a run of names no layout, and the file names the report's version instead.
+	of, run := p, s
+	of.LayoutID, of.LayoutVersion = "", 0
+	run.Report = &r.ReportRun{ID: "fedcba9876543210fedcba9876543210", Version: 4, Name: "分区账龄"}
+	named, e := buildTable(run, &of, fakeMetrics(), created)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if meta := named.Meta.(string); !strings.Contains(meta, "· 报表 fedcba9876543210fedcba9876543210@4") || strings.Contains(meta, "布局") {
+		t.Errorf("meta %q", meta)
+	}
 	// The subtotal rows are measured in bold: the first column's widest text is the subtotal of 华东 (18 characters, as wide as the row
 	// above it), so with subtotals the column is wider than without them (the fake font sets a bold character wider than a plain one).
 	plain, _ := buildTable(s, &r.Presentation{Columns: p.Columns}, fakeMetrics(), created)

@@ -76,7 +76,7 @@ SELECT j.id FROM reporting_s01.jobs j, c WHERE ` + jobReducible + `
 AND (j.snapshot_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets s WHERE s.id = j.snapshot_id))
 AND (j.artifact_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets a WHERE a.id = j.artifact_id))
 ORDER BY j.created_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT $2),
-reduced AS (SELECT j.id, (j.data - 'Query' - 'Prepared' - 'Columns') || '{"Reduced": true}'::jsonb AS d FROM reporting_s01.jobs j JOIN picked ON picked.id = j.id)
+reduced AS (SELECT j.id, ((j.data - 'Query' - 'Prepared' - 'Columns') #- '{Report,parameters}') || '{"Reduced": true}'::jsonb AS d FROM reporting_s01.jobs j JOIN picked ON picked.id = j.id)
 UPDATE reporting_s01.jobs u SET data = reduced.d, data_sha256 = encode(sha256(convert_to(reduced.d::text,'UTF8')),'hex') FROM reduced WHERE u.id = reduced.id`
 
 	// A dry run counts what the three steps would do in turn: the jobs whose assets are still stored count as reduced when those assets

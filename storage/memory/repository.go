@@ -31,6 +31,7 @@ type Store struct {
 	// cancellations are the cancellations of issued documents (S24-A), by the id of the issue record: kept once, never changed, never
 	// swept. auditDown, when set, is what every write of an audit event fails with (SetAuditFailure).
 	cancellations map[string]r.IssueCancellationRecord
+	reports       map[string]*storedReport // S28-A, by id; made by the first report
 	auditDown     error
 }
 

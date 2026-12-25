@@ -28,6 +28,7 @@ import (
 	"idp.local/reporting/layouts"
 	"idp.local/reporting/privatedocs"
 	r "idp.local/reporting/reporting"
+	"idp.local/reporting/reports"
 	"idp.local/reporting/storage/objects"
 	"idp.local/reporting/storage/postgres"
 	"idp.local/reporting/transport/httpapi"
@@ -44,6 +45,8 @@ type Store interface {
 	r.AuditLog
 	// The scheduled reports and their runs (S16-A, migration 013).
 	r.ScheduleStore
+	// The reports of every space (S28-A, migration 017).
+	reports.Store
 	// Designs answers the backend of one of the private stores in this store (S11-B: design_store database).
 	Designs(store string) (privatedocs.Backend, error)
 	Close()
@@ -504,8 +507,12 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 			return err
 		}
 	}
+	// S28-A: the reports, of every deployment: they need nothing but the store.
+	if err := compose(httpapi.WithReports(handler, svc, authenticate, s.store, templates)); err != nil {
+		return err
+	}
 	if sc := cfg.Schedules; sc != nil {
-		o := r.ScheduleOptions{Store: s.store, Resolve: verifier.Bound, Limit: sc.PerIdentity, Audit: s.store}
+		o := r.ScheduleOptions{Store: s.store, Resolve: verifier.Bound, Limit: sc.PerIdentity, Audit: s.store, Reports: reports.Scheduled{Store: s.store, Catalog: svc.Catalog}}
 		// The deliverers the deployment configured, behind one fan-out (S16-B): the scheduler's one retry covers each, and each attempt is
 		// reported for the log under the deliverer's word.
 		var deliverers []delivery.Named

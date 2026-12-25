@@ -10,13 +10,22 @@
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
+import {demoReports, publishDemoReports} from './demo_reports.mjs';
 
 const {values: args} = parseArgs({
-  options: {out: {type: 'string'}, 'token-file': {type: 'string'}, base: {type: 'string'}, cdp: {type: 'string'}},
+  options: {
+    out: {type: 'string'},
+    'token-file': {type: 'string'},
+    'colleague-token-file': {type: 'string'},
+    base: {type: 'string'},
+    cdp: {type: 'string'},
+  },
   strict: true,
 });
 if (!args.out || !args['token-file']) {
-  console.error('usage: --out DIR --token-file FILE [--base http://127.0.0.1:PORT] [--cdp PORT]');
+  console.error(
+    'usage: --out DIR --token-file FILE [--base http://127.0.0.1:PORT] [--cdp PORT] [--colleague-token-file FILE]'
+  );
   process.exit(2);
 }
 const base = args.base || 'http://127.0.0.1:7860',
@@ -259,8 +268,93 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await shot('en-' + p + '-1440');
     await measure(p + ' 1440');
   }
+  // S28-C: the reports, empty and with the demo's two, and one of them run. Their own words are the author's and stay as written.
+  await nav('reports');
+  await waitFor(`!!document.getElementById('reports-to-workspace')`, 'the empty list');
+  await shot('en-reports-empty-1440');
+  await measure('reports, none yet 1440');
+  if (args['colleague-token-file']) {
+    await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    const words = [];
+    const collect = v => {
+      if (typeof v === 'string') {
+        if (/[\u3400-\u9fff]/.test(v)) words.push(v);
+      } else if (v && typeof v === 'object') Object.values(v).forEach(collect);
+    };
+    collect(demoReports);
+    data = [...new Set([...data, ...words])].sort((a, b) => b.length - a.length);
+    await click('#reports-refresh');
+    await waitFor(`document.querySelectorAll('#reports-shelves .report-link').length===2`, 'the reports');
+    await shot('en-reports-1440');
+    await measure('reports 1440');
+    for (const [i, report] of demoReports.entries()) {
+      await nav('reports');
+      await waitFor(`document.querySelectorAll('#reports-shelves .report-link').length===2`, 'the reports');
+      await evalJs(
+        `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(report.name)}).click()`
+      );
+      await waitFor(`!!document.getElementById('report-run')`, 'the report');
+      await click('#report-run');
+      await waitFor(`!!document.getElementById('report-table')`, 'the run', 40000);
+      await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 40000);
+      await sleep(200);
+      await shot('en-report-' + (i + 1) + '-1440');
+      await measure('report ' + (i + 1) + ' 1440');
+      await viewport(390, 844, true);
+      await sleep(300);
+      await shot('en-report-' + (i + 1) + '-390');
+      await measure('report ' + (i + 1) + ' 390');
+      await viewport(1440, 900);
+    }
+    // S28-E: the dialog that schedules the report, and the list that names it.
+    await click('#report-schedule');
+    await waitFor(`!document.getElementById('sc-d-new').hidden`, 'the schedule dialog');
+    await sleep(300);
+    await shot('en-report-schedule-1440');
+    await measure('the schedule of a report 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-report-schedule-390');
+    await measure('the schedule of a report 390');
+    await viewport(1440, 900);
+    await click('#sc-create');
+    await waitFor(`!!document.querySelector('#schedules-body a')`, 'the schedule in the list', 30000);
+    await shot('en-schedules-report-1440');
+    await measure('schedules with one of a report 1440');
+    await evalJs(`document.querySelector('#schedules-body a').click()`);
+    await waitFor(
+      `!document.getElementById('page-reports').hidden&&!!document.getElementById('report-versions')`,
+      'the report again'
+    );
+    // S28-D: the report's page for its designer, its history, the editor, and the workbench with the report's table.
+    await click('#report-versions');
+    await waitFor(`!document.getElementById('rp-d-versions').hidden`, 'the history');
+    await shot('en-report-versions-1440');
+    await measure('the history of a report 1440');
+    await click('#rp-d-versions .dialog-footer button');
+    await click('#report-edit');
+    await waitFor(`!!document.getElementById('report-documents-read')`, 'the editor');
+    await click('#report-documents-read');
+    await waitFor(`!document.getElementById('report-documents-read')`, 'the templates asked');
+    await evalJs(`document.getElementById('report-conditions').scrollIntoView()`);
+    await shot('en-report-editor-1440');
+    await measure('the editor of a report 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-report-editor-390');
+    await measure('the editor of a report 390');
+    await viewport(1440, 900);
+    await click('#report-design-table');
+    await waitFor(`!document.getElementById('report-table-bar').hidden`, 'the workbench');
+    await sleep(300);
+    await shot('en-report-table-1440');
+    await measure("the workbench with a report's table 1440");
+    await click('#report-table-drop');
+    await waitFor(`!document.getElementById('reports-edit-view').hidden`, 'the editor again');
+    await click('#report-leave');
+  }
   await viewport(390, 844, true);
-  for (const p of ['workspace', 'dashboard', 'documents', 'library', 'system']) {
+  for (const p of ['reports', 'workspace', 'dashboard', 'documents', 'library', 'system']) {
     await nav(p);
     await shot('en-' + p + '-390');
     await measure(p + ' 390');

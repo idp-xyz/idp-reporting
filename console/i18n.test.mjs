@@ -260,6 +260,8 @@ function english(intercept, search = '?lang=en') {
     'board.js',
     'companies.js',
     'filters.js',
+    'report-editor.js',
+    'reports.js',
     'present.js',
     'app.js',
   ])

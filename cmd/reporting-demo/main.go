@@ -19,6 +19,7 @@ import (
 	"idp.local/reporting/issuance"
 	"idp.local/reporting/layouts"
 	r "idp.local/reporting/reporting"
+	"idp.local/reporting/reports"
 	"idp.local/reporting/storage/memory"
 	"idp.local/reporting/storage/objects"
 	"idp.local/reporting/storage/postgres"
@@ -166,24 +167,43 @@ const colleagueTokenEnv = "REPORTING_DEMO_COLLEAGUE_TOKEN"
 // colleagueSubject is the colleague's subject.
 const colleagueSubject = "user_b"
 
-// demoAuthenticate answers the demo's authenticator: the demo token's person, and the colleague's when a colleague token is set.
-func demoAuthenticate(secret, colleague string, p r.Principal) (httpapi.Authenticate, error) {
+// readerTokenEnv names the optional token of a third person of the demo's tenant (S28-C): subject user_c, who holds the viewer role and no
+// other, with the same source grants. It exists so that what a reader of reports sees and can do can be shown and measured.
+const readerTokenEnv = "REPORTING_DEMO_READER_TOKEN"
+
+// readerSubject is the reader's subject.
+const readerSubject = "user_c"
+
+// demoAuthenticate answers the demo's authenticator: the demo token's person, and the colleague's and the reader's when their tokens are set.
+func demoAuthenticate(secret, colleague, reader string, p r.Principal) (httpapi.Authenticate, error) {
 	first, e := httpapi.DemoBearer(secret, p)
-	if e != nil || colleague == "" {
-		return first, e
-	}
-	if colleague == secret || len(colleague) < 32 {
-		return nil, fmt.Errorf("%s must be at least 32 characters and differ from the demo token", colleagueTokenEnv)
-	}
-	second, e := httpapi.DemoBearer(colleague, colleaguePrincipal(p))
 	if e != nil {
 		return nil, e
 	}
-	return func(req *http.Request) (r.Principal, error) {
-		if got, err := first(req); err == nil {
-			return got, nil
+	known, people := []string{secret}, []httpapi.Authenticate{first}
+	for _, v := range []struct {
+		env, token string
+		person     r.Principal
+	}{{colleagueTokenEnv, colleague, colleaguePrincipal(p)}, {readerTokenEnv, reader, readerPrincipal(p)}} {
+		if v.token == "" {
+			continue
 		}
-		return second(req)
+		if slices.Contains(known, v.token) || len(v.token) < 32 {
+			return nil, fmt.Errorf("%s must be at least 32 characters and differ from the demo's other tokens", v.env)
+		}
+		next, e := httpapi.DemoBearer(v.token, v.person)
+		if e != nil {
+			return nil, e
+		}
+		known, people = append(known, v.token), append(people, next)
+	}
+	return func(req *http.Request) (got r.Principal, err error) {
+		for _, person := range people {
+			if got, err = person(req); err == nil {
+				return got, nil
+			}
+		}
+		return got, err
 	}, nil
 }
 
@@ -193,6 +213,14 @@ func colleaguePrincipal(p r.Principal) r.Principal {
 	c.Identity.Subject = colleagueSubject
 	c.Integrations = slices.Clone(p.Integrations)
 	c.Roles = nil // the default roles, whatever -administrator gives user_a
+	return c
+}
+
+// readerPrincipal is the demo's person with the reader's subject and the viewer role alone.
+func readerPrincipal(p r.Principal) r.Principal {
+	c := colleaguePrincipal(p)
+	c.Identity.Subject = readerSubject
+	c.Roles = []string{r.RoleViewer}
 	return c
 }
 
@@ -361,7 +389,7 @@ func run() error {
 		return e
 	}
 	secret := os.Getenv("REPORTING_DEMO_TOKEN")
-	colleague := os.Getenv(colleagueTokenEnv)
+	colleague, reader := os.Getenv(colleagueTokenEnv), os.Getenv(readerTokenEnv)
 	cursorKeys, e := demoCursorKeys(secret, os.Getenv(previousTokensEnv))
 	if e != nil {
 		return e
@@ -382,6 +410,9 @@ func run() error {
 	people := []r.Principal{p}
 	if colleague != "" {
 		people = append(people, colleaguePrincipal(p))
+	}
+	if reader != "" {
+		people = append(people, readerPrincipal(p))
 	}
 	embed, e := embedConfig(embedOrigins, p.Integrations)
 	if e != nil {
@@ -480,7 +511,7 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	auth, e := demoAuthenticate(secret, colleague, p)
+	auth, e := demoAuthenticate(secret, colleague, reader, p)
 	if e != nil {
 		return e
 	}
@@ -525,6 +556,12 @@ func run() error {
 			return e
 		}
 	}
+	// S28-A: the reports, in the demo's store.
+	if store, ok := repo.(reports.Store); ok {
+		if handler, e = httpapi.WithReports(handler, s, auth, store, templates); e != nil {
+			return e
+		}
+	}
 	if len(embed.Integrations()) > 0 {
 		if handler, e = httpapi.WithEmbedding(handler, s, auth, embed); e != nil {
 			return e
@@ -537,6 +574,9 @@ func run() error {
 		o := r.ScheduleOptions{Store: store, Resolve: func(i r.Identity) (r.Principal, bool) { return resolvePerson(people, i) }}
 		if log, ok := repo.(r.AuditLog); ok {
 			o.Audit = log
+		}
+		if kept, ok := repo.(reports.Store); ok {
+			o.Reports = reports.Scheduled{Store: kept, Catalog: s.Catalog}
 		}
 		if schedules, e = r.NewSchedules(s, o); e != nil {
 			return e

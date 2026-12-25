@@ -183,6 +183,47 @@ func TestMemoryRetentionContract(t *testing.T) { runRetentionContract(t, newRete
 func runRetentionContract(t *testing.T, newHarness func(*testing.T) *retention) {
 	ctx := context.Background()
 	grace := time.Hour
+	t.Run("which_report_was_run_outlives_what_it_was_run_with", func(t *testing.T) {
+		// S28-B: the job of a run and the job of its export keep the report's identity as long as they are kept; the parameters are values of
+		// the query and go with it.
+		h := newHarness(t)
+		run := r.ReportRun{ID: strings.Repeat("ab", 16), Version: 2, Space: "team", Name: "应收账龄", Parameters: []r.ReportParameter{{ID: "company", Label: "公司", Values: []string{"company_demo"}}}}
+		j, e := h.s.SubmitReportRun(ctx, h.p, contractsim.FinancialQuery(), run, "run")
+		if e != nil {
+			t.Fatal(e)
+		}
+		h.run()
+		if j, e = h.s.Job(ctx, h.p, j.ID); e != nil || j.State != "succeeded" || !reflect.DeepEqual(*j.Report, run) {
+			t.Fatalf("%+v %v", j, e)
+		}
+		snap, e := h.s.AuthorizedSnapshot(ctx, h.p, j.SnapshotID)
+		if e != nil || !reflect.DeepEqual(*snap.Report, run) {
+			t.Fatalf("%+v %v", snap.Report, e)
+		}
+		table := r.Presentation{Title: "应收账龄", Columns: []r.PresentedColumn{{ID: "customer.id", Align: "left"}}}
+		x, e := h.s.SubmitExportWith(ctx, h.p, j.SnapshotID, r.ExportOptions{Presentation: &table, OfReport: true}, "export")
+		if e != nil {
+			t.Fatal(e)
+		}
+		h.run()
+		if x, e = h.s.Job(ctx, h.p, x.ID); e != nil || x.State != "succeeded" || !reflect.DeepEqual(*x.Report, run) {
+			t.Fatalf("%+v %v", x, e)
+		}
+		h.age(readLife + 2*grace)
+		if res := h.sweep(r.SweepOptions{Grace: grace}); !sameCounts(res, counts(1, 1, 2)) {
+			t.Fatal(res)
+		}
+		left := run
+		left.Parameters = nil
+		for _, id := range []string{j.ID, x.ID} {
+			if v, e := h.s.Job(ctx, h.p, id); e != nil || !v.Expired || !reflect.DeepEqual(*v.Report, left) {
+				t.Fatalf("%+v %v", v, e)
+			}
+		}
+		if all, e := h.s.Jobs(ctx, h.p, r.JobListing{Limit: 10}); e != nil || len(all) != 2 || !reflect.DeepEqual(*all[0].Report, left) {
+			t.Fatalf("%+v %v", all, e)
+		}
+	})
 	t.Run("every_kind_at_before_and_after_its_expiry_plus_grace", func(t *testing.T) {
 		h := newHarness(t)
 		snap := h.freeze("snap")

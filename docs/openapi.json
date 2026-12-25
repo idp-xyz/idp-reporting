@@ -66,6 +66,10 @@
     {
       "name": "administration",
       "description": "The administrator's read-only view of the configuration in force (S18-B)."
+    },
+    {
+      "name": "reports",
+      "description": "Reports (S28-A, ADR 0031, WithReports): what to ask of one dataset, what of it the reader chooses, and how the answer is shown. One's own under /reports and the tenant's shared ones under /team/reports."
     }
   ],
   "paths": {
@@ -3630,7 +3634,7 @@
           "schedules"
         ],
         "summary": "Make a schedule (S16-A)",
-        "description": "The query is checked against the published catalog as the caller (no row is read); each run freezes it as its owner at its occurrence, through the same admission as POST /snapshot-jobs, then exports it when `export_format` is set. At most `schedules.per_identity` schedules that are not deleted (429 QUOTA_EXCEEDED, quota `schedules`). The same Idempotency-Key and request give the same schedule.",
+        "description": "The query, or the report resolved with the given parameters, is checked against the published catalog as the caller (no row is read); each run freezes it as its owner at its occurrence, through the same admission as POST /snapshot-jobs, then exports it when `export_format` is set. At most `schedules.per_identity` schedules that are not deleted (429 QUOTA_EXCEEDED, quota `schedules`). The same Idempotency-Key and request give the same schedule. A schedule of a report (S28-E) is a viewer's; a report that is not published, or not there, is 404, and a refusal of its parameters names the reason and the place as a run of the report does.",
         "x-reporting-mount": "schedules",
         "parameters": [
           {
@@ -3672,6 +3676,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3839,7 +3846,7 @@
           "schedules"
         ],
         "summary": "Resume a schedule",
-        "description": "No body. The query is checked against the catalog again; the next run is the first occurrence after now (what was missed while paused is not run).",
+        "description": "No body. The query, or the report with the schedule's parameters, is checked against the catalog again; the next run is the first occurrence after now (what was missed while paused is not run).",
         "x-reporting-mount": "schedules",
         "parameters": [
           {
@@ -3976,6 +3983,1108 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/reports": {
+      "get": {
+        "operationId": "listReports",
+        "tags": [
+          "reports"
+        ],
+        "summary": "The reports the caller could run now",
+        "description": "A report is listed when the caller is bound to its product and the product's catalogue, as it answers the caller now, holds its dataset version; with view=all one whose version has left the catalogue is listed too, with `available` false. Every product is asked once.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published",
+                "all"
+              ]
+            },
+            "description": "`published`: what is offered to readers. `all`: the latest version of every report; in the shared space a designer's or a publisher's, else 403 AUTH_ROLE_DENIED. The default is `all` in one's own space and `published` in the shared one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The listing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveReport",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Save a new immutable version of a report",
+        "description": "A new report with an empty `id` and `expected_version` 0; else the next version of the given one, against the latest version read (stale is 409). Held to the dataset as the caller's catalogue describes it, to the formats the deployment makes and to the templates it pins; a refusal's `detail` says why and where. A report stays with its product and its dataset; the dataset's version may change. At most 1000 reports in a space and 50 versions of each (413 BUDGET_EXCEEDED).",
+        "x-reporting-mount": "reports",
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The saved version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/reports/{id}": {
+      "get": {
+        "operationId": "getReport",
+        "tags": [
+          "reports"
+        ],
+        "summary": "A version of a report, for those who work on it",
+        "description": "Opens also when only another version of the dataset is in the catalogue (`available` false), so that the report can be moved to it.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "The latest when absent."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteReport",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Delete a report that is not published",
+        "description": "No body. The report is no longer found or listed and no longer counts against the limit; its versions stay in the database. One that is published is 409: withdraw it first.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report, deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/reports/{id}/published": {
+      "get": {
+        "operationId": "getPublishedReport",
+        "tags": [
+          "reports"
+        ],
+        "summary": "The published version, as a reader opens it",
+        "description": "404 when nothing is published; 403 AUTH_SCOPE_DENIED when the caller is not bound to the product, or with `detail` DATASET_ABSENT when the caller's catalogue does not hold the dataset version.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The published version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/reports/{id}/release": {
+      "get": {
+        "operationId": "getReportRelease",
+        "tags": [
+          "reports"
+        ],
+        "summary": "The release history",
+        "description": "For those who work on the report.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "releaseReport",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Publish a version or withdraw the published one",
+        "description": "A publication is held to what a save is held to now. A withdrawal does not ask the product. At most 200 releases of one report.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The release state after the action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/reports": {
+      "get": {
+        "operationId": "listReportsTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "The reports the caller could run now",
+        "description": "A report is listed when the caller is bound to its product and the product's catalogue, as it answers the caller now, holds its dataset version; with view=all one whose version has left the catalogue is listed too, with `available` false. Every product is asked once. The tenant's shared space: what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others).",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published",
+                "all"
+              ]
+            },
+            "description": "`published`: what is offered to readers. `all`: the latest version of every report; in the shared space a designer's or a publisher's, else 403 AUTH_ROLE_DENIED. The default is `all` in one's own space and `published` in the shared one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The listing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveReportTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Save a new immutable version of a report",
+        "description": "A new report with an empty `id` and `expected_version` 0; else the next version of the given one, against the latest version read (stale is 409). Held to the dataset as the caller's catalogue describes it, to the formats the deployment makes and to the templates it pins; a refusal's `detail` says why and where. A report stays with its product and its dataset; the dataset's version may change. At most 1000 reports in a space and 50 versions of each (413 BUDGET_EXCEEDED). The tenant's shared space: what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others).",
+        "x-reporting-mount": "reports",
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The saved version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/reports/{id}": {
+      "get": {
+        "operationId": "getReportTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "A version of a report, for those who work on it",
+        "description": "Opens also when only another version of the dataset is in the catalogue (`available` false), so that the report can be moved to it. The tenant's shared space: what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others).",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "The latest when absent."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteReportTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Delete a report that is not published",
+        "description": "No body. The report is no longer found or listed and no longer counts against the limit; its versions stay in the database. One that is published is 409: withdraw it first.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report, deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/reports/{id}/published": {
+      "get": {
+        "operationId": "getPublishedReportTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "The published version, as a reader opens it",
+        "description": "404 when nothing is published; 403 AUTH_SCOPE_DENIED when the caller is not bound to the product, or with `detail` DATASET_ABSENT when the caller's catalogue does not hold the dataset version.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The published version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/reports/{id}/release": {
+      "get": {
+        "operationId": "getReportReleaseTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "The release history",
+        "description": "For those who work on the report. The tenant's shared space: what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others).",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "releaseReportTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Publish a version or withdraw the published one",
+        "description": "A publication is held to what a save is held to now. It is another person's approval: 409 APPROVAL_REQUIRED for whoever saved the version, or, with `detail` TEMPLATE, a template version it pins. A withdrawal does not ask the product. At most 200 releases of one report.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The release state after the action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/reports/{id}/runs": {
+      "post": {
+        "operationId": "runReport",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Run a report: the caller's own frozen snapshot",
+        "description": "The parameters are resolved into the query a request of the caller's own would be, relative dates on the calendar of the dataset's timezone, and admitted as a snapshot job under the caller's rights and quotas: poll `/jobs/{id}`, read `/snapshots/{id}/rows`. 400 with `detail` names the parameter (REQUIRED, UNKNOWN, VALUE); 422 with `detail` says that the dataset no longer fits the report.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 64 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The snapshot job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The job.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "429": {
+            "$ref": "#/components/responses/QuotaExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/reports/{id}/exports": {
+      "post": {
+        "operationId": "exportReportRun",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Export a run through the report's table",
+        "description": "The version that was run, whatever is published now, over the same frozen rows. 422 for a snapshot that is not a run of this report, and with `detail` FORMAT for a format it does not offer.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The export job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The job.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "429": {
+            "$ref": "#/components/responses/QuotaExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/reports/{id}/runs": {
+      "post": {
+        "operationId": "runReportTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Run a report: the caller's own frozen snapshot",
+        "description": "The parameters are resolved into the query a request of the caller's own would be, relative dates on the calendar of the dataset's timezone, and admitted as a snapshot job under the caller's rights and quotas: poll `/jobs/{id}`, read `/snapshots/{id}/rows`. 400 with `detail` names the parameter (REQUIRED, UNKNOWN, VALUE); 422 with `detail` says that the dataset no longer fits the report.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 64 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The snapshot job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The job.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "429": {
+            "$ref": "#/components/responses/QuotaExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/reports/{id}/exports": {
+      "post": {
+        "operationId": "exportReportRunTeam",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Export a run through the report's table",
+        "description": "The version that was run, whatever is published now, over the same frozen rows. 422 for a snapshot that is not a run of this report, and with `detail` FORMAT for a format it does not offer.",
+        "x-reporting-mount": "reports",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The export job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The job.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "429": {
+            "$ref": "#/components/responses/QuotaExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -4232,7 +5341,14 @@
             "$ref": "#/components/schemas/ErrorCode"
           },
           "detail": {
-            "$ref": "#/components/schemas/Detail"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Detail"
+              },
+              {
+                "$ref": "#/components/schemas/ReportDetail"
+              }
+            ]
           },
           "quota": {
             "type": "string",
@@ -5183,6 +6299,9 @@
           "layout": {
             "$ref": "#/components/schemas/LayoutRef",
             "description": "Present for an export job that carries a layout (S23-A, ADR 0024): the layout version the file is rendered through. Absent for an export of the whole snapshot and for every other kind."
+          },
+          "report": {
+            "$ref": "#/components/schemas/ReportRun"
           }
         },
         "required": [
@@ -6660,7 +7779,8 @@
               "export",
               "artifact",
               "route",
-              "schedule"
+              "schedule",
+              "report"
             ]
           },
           "object_id": {
@@ -6822,7 +7942,6 @@
         "additionalProperties": false,
         "required": [
           "name",
-          "query",
           "recurrence"
         ],
         "properties": {
@@ -6835,9 +7954,17 @@
           "query": {
             "$ref": "#/components/schemas/QuerySpec"
           },
+          "report": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScheduledReport"
+              }
+            ],
+            "description": "A report in place of a query, without `name` and without labels, which the server adds. No `as_of` with it: the report's own date is one of its parameters."
+          },
           "export_format": {
             "type": "string",
-            "description": "Absent: the run freezes the snapshot only. `xlsx` or a format of GET /capabilities: the run exports it too (422 for one the server does not write)."
+            "description": "Absent: the run freezes the snapshot only. `xlsx` or a format of GET /capabilities: the run exports it too (422 for one the server does not write). Of a report: one of its `export_formats`, made through its table."
           },
           "as_of": {
             "type": "string",
@@ -6847,12 +7974,13 @@
               "fixed"
             ],
             "default": "run_date",
-            "description": "The as_of of each run's query: the occurrence's date in the recurrence's zone, the day before it, or the query's own."
+            "description": "The as_of of each run's query: the occurrence's date in the recurrence's zone, the day before it, or the query's own. Only with a query."
           },
           "recurrence": {
             "$ref": "#/components/schemas/Recurrence"
           }
-        }
+        },
+        "description": "A query and its `as_of` rule, or a report (S28-E): exactly one of `query` and `report`."
       },
       "Schedule": {
         "type": "object",
@@ -6862,8 +7990,6 @@
           "integration_id",
           "state",
           "recurrence",
-          "as_of",
-          "query",
           "created_at"
         ],
         "properties": {
@@ -6901,6 +8027,9 @@
           "query": {
             "$ref": "#/components/schemas/QuerySpec"
           },
+          "report": {
+            "$ref": "#/components/schemas/ScheduledReport"
+          },
           "next_run_at": {
             "type": "string",
             "format": "date-time",
@@ -6910,7 +8039,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "description": "A schedule has `query` and `as_of`, or `report`."
       },
       "ScheduleRun": {
         "type": "object",
@@ -6945,11 +8075,11 @@
               "refused",
               "cancelled"
             ],
-            "description": "refused: the owner is no longer bound, lacks the viewer role, or the source product refused the read. cancelled: the schedule was paused or deleted before the run started, or the owner cancelled its job."
+            "description": "refused: the owner is no longer bound, lacks the viewer role, the source product refused the read, or the report cannot be run as the schedule asks (`error_code` says why; the schedule stays). cancelled: the schedule was paused or deleted before the run started, or the owner cancelled its job."
           },
           "as_of": {
             "type": "string",
-            "format": "date"
+            "description": "The date the run read as of (`YYYY-MM-DD`). Empty for a run of a report that submitted no job, and once retention cleared its query."
           },
           "snapshot_job_id": {
             "$ref": "#/components/schemas/Id"
@@ -6968,7 +8098,7 @@
           },
           "error_code": {
             "type": "string",
-            "description": "A job's code, AUTH_SCOPE_DENIED, AUTH_ROLE_DENIED, QUOTA_EXCEEDED, RUN_TIMEOUT, JOB_CANCELLED, SCHEDULE_PAUSED or SCHEDULE_DELETED."
+            "description": "A job's code, AUTH_SCOPE_DENIED, AUTH_ROLE_DENIED, QUOTA_EXCEEDED, RUN_TIMEOUT, JOB_CANCELLED, SCHEDULE_PAUSED or SCHEDULE_DELETED; of a scheduled report also REPORT_WITHDRAWN, REPORT_PARAMETERS_CHANGED, REPORT_FORMAT_REMOVED or REPORT_DOES_NOT_FIT."
           },
           "delivery": {
             "type": "string",
@@ -6992,6 +8122,14 @@
             "type": "string",
             "format": "date-time",
             "description": "Until when the run's snapshot and file are served, as in `JobView` (S25-C): present for a succeeded run that is not `expired`."
+          },
+          "report": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportRun"
+              }
+            ],
+            "description": "Of a scheduled report: the version this run asked and the values it had. Absent until its snapshot job is submitted."
           }
         }
       },
@@ -7133,6 +8271,729 @@
           "roles"
         ],
         "additionalProperties": false
+      },
+      "ReportValue": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Literal texts, as a filter's: one for a scalar operator and the as-of date (`YYYY-MM-DD`), 1..32 for `in`, two in ascending order for `between`, 1..100 for the companies."
+          },
+          "relative": {
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday",
+              "month_start",
+              "last_month_end",
+              "this_month",
+              "last_month",
+              "last_7_days",
+              "last_30_days",
+              "this_year"
+            ],
+            "description": "A date said relative to the day of the run on the calendar of the dataset's timezone. The first four are a day, for the as-of date and an operator with one value; the others a period, for `between`. On a datetime column a day is its first second for `ge` and `lt`, its last for `gt` and `le`; `eq`, `ne` and `in` take no relative date there."
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "description": "Exactly one of the two (reports.Value)."
+      },
+      "ReportTarget": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "companies",
+              "as_of",
+              "filter"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Of a filter: a field the dataset publishes a filter on."
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "ne",
+              "lt",
+              "le",
+              "gt",
+              "ge",
+              "in",
+              "between",
+              "prefix",
+              "contains"
+            ],
+            "description": "Of a filter: an operator the dataset publishes for the field."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "What a parameter names of the query (reports.Target)."
+      },
+      "ReportParameter": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "help": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "required": {
+            "type": "boolean",
+            "default": false,
+            "description": "A run must have a value, the reader's or the default. The companies and the as-of date are always required."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ReportTarget"
+          },
+          "default": {
+            "$ref": "#/components/schemas/ReportValue"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "target"
+        ],
+        "additionalProperties": false,
+        "description": "One value of the query that the reader chooses (reports.Parameter)."
+      },
+      "ReportFixed": {
+        "type": "object",
+        "properties": {
+          "company_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "description": "Absent when a parameter chooses them."
+          },
+          "as_of": {
+            "$ref": "#/components/schemas/ReportValue"
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "lt",
+                    "le",
+                    "gt",
+                    "ge",
+                    "in",
+                    "between",
+                    "prefix",
+                    "contains",
+                    "null",
+                    "not_null"
+                  ]
+                },
+                "value": {
+                  "$ref": "#/components/schemas/ReportValue"
+                }
+              },
+              "required": [
+                "field",
+                "operator"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "description": "What the author decided. It is a convenience and no restriction: a reader who may query the dataset can ask for the rest."
+      },
+      "ReportPresentation": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "table",
+              "document"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Required of a document."
+          },
+          "table": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "1.1. Printed above the table by the exports; a literal, never a value."
+              },
+              "footnote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400,
+                "description": "1.1. Printed under the total row by the exports."
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "align": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right",
+                        "center"
+                      ],
+                      "description": "center is 1.1."
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "description": "1.1. Replaces the dataset's label (and its currency and unit) in the header."
+                    },
+                    "format": {
+                      "$ref": "#/components/schemas/LayoutFormat"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "align"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 100
+              },
+              "subtotals": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "The id of a column of the layout that is a dimension of the dataset. The rows are partitioned by its exact strings, the groups ordered by their first row; after each group a 小计 row carries the exact sum of each shown metric. The source's 合计 row is not recomputed."
+                  }
+                },
+                "required": [
+                  "by"
+                ],
+                "additionalProperties": false,
+                "description": "1.1. One level of subtotals."
+              },
+              "marks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LayoutMark"
+                },
+                "minItems": 1,
+                "maxItems": 8,
+                "description": "1.1. Conditional marks: the first rule that holds colours the cell."
+              }
+            },
+            "required": [
+              "columns"
+            ],
+            "additionalProperties": false,
+            "description": "The table, as a layout 1.1 says it (ADR 0024). At most one per report."
+          },
+          "template": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ],
+            "additionalProperties": false,
+            "description": "A version of a document template of the same space, bound to the same dataset version."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "One way a run is shown (reports.Presentation): `table` with `kind` table, `template` with `kind` document."
+      },
+      "ReportDocument": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "1.0"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "At most 120 bytes, one printed line."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "At most 120 bytes. What the listings sort by; no right follows from it."
+          },
+          "binding": {
+            "$ref": "#/components/schemas/Binding"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportParameter"
+            },
+            "maxItems": 18
+          },
+          "fixed": {
+            "$ref": "#/components/schemas/ReportFixed"
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "A field the dataset version declares a sort on (`sorts` of the catalog entry)."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "direction"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 3,
+            "description": "S20-A (ADR 0023): at most 3 sort keys in the order they apply, each on a declared field in a declared direction, no field twice; anything else is 422 UNSUPPORTED_COMBINATION. The source orders the rows, stable across its pages. Empty is the source's own order, as before."
+          },
+          "presentations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportPresentation"
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "export_formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "uniqueItems": true,
+            "description": "The formats offered for the table, each one the deployment makes (`export_formats` of the capabilities)."
+          }
+        },
+        "required": [
+          "schema_version",
+          "name",
+          "binding",
+          "fixed",
+          "presentations"
+        ],
+        "additionalProperties": false,
+        "description": "One version of a report (reports.Document), at most 128 KiB. Every filter the dataset requires, the companies and the as-of date are each decided once, by a parameter or a fixed value."
+      },
+      "ReportArgument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "relative": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "description": "A value for one parameter (reports.Argument)."
+      },
+      "ReportEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "config": {
+            "$ref": "#/components/schemas/ReportDocument"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "saved_by_me": {
+            "type": "boolean",
+            "description": "In the shared space, for those who work on it. Who saved it is never answered."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether the caller's catalogue holds the dataset version now. false only for those who work on the report."
+          },
+          "defaults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportArgument"
+            },
+            "description": "The defaults of the parameters as a run now would take them, relative dates resolved. Absent when there is none or the dataset version is gone."
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config",
+          "saved_at",
+          "available"
+        ],
+        "additionalProperties": false,
+        "description": "A version of a report."
+      },
+      "ReportSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version the texts are of: the published one, or the latest with view=all."
+          },
+          "latest_version": {
+            "type": "integer"
+          },
+          "published_version": {
+            "type": "integer",
+            "description": "0 when nothing is published."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/Binding"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "latest_version",
+          "published_version",
+          "name",
+          "description",
+          "folder",
+          "binding",
+          "saved_at",
+          "available"
+        ],
+        "additionalProperties": false
+      },
+      "ReportListing": {
+        "type": "object",
+        "properties": {
+          "reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportSummary"
+            },
+            "maxItems": 1000,
+            "description": "By folder, those without one last, then by name."
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The products that did not answer for their catalogue: their reports are left out."
+          }
+        },
+        "required": [
+          "reports",
+          "unavailable"
+        ],
+        "additionalProperties": false
+      },
+      "ReportSave": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expected_version": {
+            "type": "integer"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ReportDocument"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      "ReportDetail": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SHAPE",
+              "NOT_PUBLISHED",
+              "NOT_COVERED",
+              "TWICE",
+              "VALUE",
+              "REQUIRED",
+              "UNKNOWN",
+              "TEMPLATE",
+              "FORMAT",
+              "TABLE",
+              "DATASET_ABSENT",
+              "SUPERSEDED"
+            ]
+          },
+          "entry": {
+            "type": "string",
+            "description": "The entry of the report, as a path: `parameters.period`, `fixed.filters.1`, `presentations.0`."
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false,
+        "description": "Why and where a report was refused (reports.Detail): names and indices, never a value."
+      },
+      "ReportRunRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The version the caller was shown. A reader's is the published one: when another has been published since, 409 with `detail` SUPERSEDED. Those who work on the report may name any version. Absent: the published version in the shared space, the latest in one's own."
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportArgument"
+            },
+            "maxItems": 18,
+            "description": "A parameter that is left out takes its default; one given with neither values nor a relative date is cleared."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "ReportExportRequest": {
+        "type": "object",
+        "properties": {
+          "snapshot_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "format": {
+            "type": "string",
+            "description": "One of the report's `export_formats`; `xlsx` when absent."
+          }
+        },
+        "required": [
+          "snapshot_id"
+        ],
+        "additionalProperties": false
+      },
+      "ReportRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "space": {
+            "type": "string",
+            "const": "team",
+            "description": "Absent for a report of one's own space."
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "values"
+              ],
+              "additionalProperties": false
+            },
+            "description": "As they were resolved, dates literal. Absent when there were none, and once retention cleared the job's query."
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name"
+        ],
+        "additionalProperties": false,
+        "description": "Which report a job is a run of, or an export of (reporting.ReportRun)."
+      },
+      "ScheduledReport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "space": {
+            "type": "string",
+            "const": "team",
+            "description": "The tenant's shared space; absent for a report of one's own."
+          },
+          "name": {
+            "type": "string",
+            "description": "What the report was called when the schedule was made. Only in answers."
+          },
+          "parameters": {
+            "type": "array",
+            "maxItems": 18,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Only in answers."
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Literal, the same for every run."
+                },
+                "relative": {
+                  "type": "string",
+                  "description": "A relative date (`today`, `last_month`, ...), resolved for each occurrence in the dataset's timezone."
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "description": "A parameter that is not here takes the report's default at every run; one with neither `values` nor `relative` is left out."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "description": "The report a schedule names (S28-E, reporting.ScheduledReport). Each run takes the version published at that time; of one's own space, the latest."
       }
     }
   }

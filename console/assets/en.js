@@ -129,6 +129,7 @@ window.reportingEnglish = {
   保存设计: 'Save design',
   发布或撤回: 'Publish or withdraw',
   提交正式出具: 'Submit official issue',
+  作废正式出具: 'Cancel official issue',
   提交导出: 'Submit export',
   下载文件: 'Download file',
   被角色拒绝: 'Refused by role',
@@ -1704,7 +1705,6 @@ window.reportingEnglish = {
   '此控制台需要 JavaScript；请启用后重新打开。访问令牌不会通过表单发送。':
     'This console requires JavaScript; enable it and reopen the page. The access token is not sent through a form.',
   主导航: 'Main navigation',
-  'IDP Reporting 报表工作台': 'IDP Reporting Report workbench',
   '用户手册（新窗口）': 'User manual (new window)',
   '输入公司 ID，多个以逗号分隔': 'Enter company IDs, separated by commas',
   保存为新的布局版本: 'Save as new layout version',
@@ -1801,8 +1801,6 @@ window.reportingEnglish = {
   产品: 'Product',
   '使用当前查询的数据集、公司范围与字段；每次运行以您的身份重新读取来源产品':
     "Uses the current query's dataset, companies and fields; each run reads the source product again as you",
-  '先在报表工作台查询一次：定时报表使用当前查询的数据集、公司范围与字段。':
-    "Run a query in the report workbench first: a schedule uses the current query's dataset, companies and fields.",
   创建: 'Create',
   删除定时报表: 'Delete schedule',
   '删除定时报表「{0}」？已有的运行记录与结果保留到各自过期。':
@@ -1815,8 +1813,6 @@ window.reportingEnglish = {
   周期: 'Recurrence',
   固定为当前查询的数据时点: "Fixed: the current query's as-of date",
   固定数据时点: 'Fixed as-of date',
-  '在报表工作台查询后，按结果上方的“设为定时”，或在这里新建。':
-    'After a query in the report workbench, choose “Schedule” above the result, or create one here.',
   定时: 'Schedules',
   定时报表: 'Scheduled reports',
   定时报表与推送: 'Scheduled reports and delivery',
@@ -2205,8 +2201,8 @@ window.reportingEnglish = {
   '筛选“{0}”的“属于”最多 {1} 个值，现在是 {2} 个。':
     'The filter “{0}” takes at most {1} values for “is one of”; it has {2}.',
   '筛选“{0}”的值须是整数，例如 100。': 'The value of the filter “{0}” must be a whole number, for example 100.',
-  '筛选“{0}”的值须写成 {1} 位小数，例如 100.{2}。':
-    'The value of the filter “{0}” must be written with {1} decimal places, for example 100.{2}.',
+  '筛选“{0}”的值须是数字，最多 {1} 位小数，例如 100.{2}。':
+    'The value of filter “{0}” must be a number with at most {1} decimal places, such as 100.{2}.',
   '筛选“{0}”的值须是日期（年-月-日）。': 'The value of the filter “{0}” must be a date (year-month-day).',
   '筛选“{0}”的值含有控制字符，不能使用。':
     'The value of the filter “{0}” contains a control character and cannot be used.',
@@ -2279,7 +2275,6 @@ window.reportingEnglish = {
   '{0} 标记': '{0} mark',
   '布局有未保存的修改：请先保存，或用“发布”的保存并发布。':
     'The layout has unsaved changes: save first, or use “Publish” → Save and publish.',
-  '{0} 导出{1}': '{0} export{1}',
   '· 布局版本 {0}': '· layout version {0}',
   '布局 {0} · 版本 {1}': 'Layout {0} · version {1}',
   '{0} 导出任务已提交{1}。': '{0} export task submitted{1}.',
@@ -2373,4 +2368,273 @@ window.reportingEnglish = {
     'The value of filter “{0}” must be a date and time (year-month-day hour:minute:second).',
   '日期时间列的格式只有 到秒、到分、只到日期 三种。':
     'A date and time column has three formats: to the second, to the minute, date only.',
+  // ---- reports.js (S28-C)
+  '{0} 导出{1}{2}': '{0} export{1}{2}',
+  '· “{0}”版本 {1}': '· “{0}” version {1}',
+  '报表“{0}”版本 {1}': 'Report “{0}” version {1}',
+  打开报表: 'Open report',
+  原始数据: 'Raw data',
+  不限: 'Any',
+  '打开一张报表，填好条件，运行后查看或下载结果。':
+    'Open a report, fill in its conditions, run it, then view or download the result.',
+  '按名称、说明或文件夹查找': 'Find by name, description or folder',
+  查找报表: 'Find a report',
+  '正在读取报表…': 'Loading reports…',
+  报表列表没有读到: 'The list of reports could not be read',
+  数据集已更换版本: 'Dataset version changed',
+  '产品 {0} 现在没有应答，它们的报表暂时不在列表里。请稍后刷新。':
+    'No answer from {0} right now; the reports of these products are missing from the list. Refresh later.',
+  团队报表: 'Team reports',
+  我的报表: 'My reports',
+  未归入文件夹: 'Not in a folder',
+  没有符合的报表: 'No matching report',
+  '换一个词，或清空查找框。': 'Try another word, or clear the search.',
+  还没有你能运行的报表: 'There is no report you can run yet',
+  '同事发布到团队的报表会出现在这里。现在可以在工作台直接查询已发布的数据集。':
+    'Reports your colleagues publish to the team appear here. For now you can query the published datasets in the workbench.',
+  打开工作台: 'Open the workbench',
+  全部报表: 'All reports',
+  '正在打开报表…': 'Opening the report…',
+  这张报表打不开: 'This report cannot be opened',
+  '还没有填 {0}。': '{0} has no value yet.',
+  必填的条件: 'A required condition',
+  '{0} 的值不被接受：请核对格式与可选范围。':
+    'The value of {0} is not accepted: check its form and what may be chosen.',
+  一个条件: 'a condition',
+  '你的数据目录里没有这张报表要用的数据集版本。请联系报表的发布者或平台运营方。':
+    'Your data catalogue does not have the dataset version this report needs. Contact whoever published the report, or the platform operator.',
+  '这张报表不提供这种文件格式。': 'This report does not offer that file format.',
+  '报表与现在的数据集不再相符，需要设计者更新后重新发布。':
+    'The report no longer fits the dataset; a designer has to update it and publish it again.',
+  '没有这张报表，或它已经撤回。': 'There is no such report, or it has been withdrawn.',
+  今天: 'Today',
+  昨天: 'Yesterday',
+  本月第一天: 'First day of this month',
+  上月最后一天: 'Last day of last month',
+  本月: 'This month',
+  上月: 'Last month',
+  '最近 7 天（含今天）': 'Last 7 days (with today)',
+  '最近 30 天（含今天）': 'Last 30 days (with today)',
+  今年: 'This year',
+  '“{0}”最多 {1} 家公司。': '“{0}” takes at most {1} companies.',
+  '“{0}”里有重复的公司。': '“{0}” names a company twice.',
+  指定起止: 'Choose from and to',
+  指定日期: 'Choose a date',
+  '现在是 {0}': 'Now: {0}',
+  '运行时按 {0} 的日历计算': 'Worked out on the calendar of {0} when the report runs',
+  '还没有填“{0}”。': '“{0}” has no value yet.',
+  '公司 {0}': 'Company {0}',
+  '数据时点 {0}': 'As of {0}',
+  运行条件: 'Conditions of the run',
+  运行: 'Run',
+  '报表已定的条件：{0}': 'Set by the report: {0}',
+  我最近的运行: 'My recent runs',
+  没有条件: 'No conditions',
+  '已提交，正在排队…': 'Submitted, waiting in the queue…',
+  '正在读取数据…': 'Reading the data…',
+  '还在服务器上执行。可以稍后在“任务”里查看，或再次打开这张报表。':
+    'Still running on the server. Look in Tasks later, or open this report again.',
+  '正在提交…': 'Submitting…',
+  '这张报表刚发布了新版本，已重新打开。请核对条件后再运行。':
+    'A new version of this report has just been published and is now open. Check the conditions, then run it.',
+  '正在打开这次运行…': 'Opening that run…',
+  '已取消，没有生成结果。': 'Cancelled; there is no result.',
+  '结果超过一次运行的上限（{0} 行）。{1}': 'The result is over the limit of one run ({0} rows). {1}',
+  '请用 {0} 把范围缩小后再运行。': 'Narrow it with {0}, then run again.',
+  '这张报表没有可以缩小范围的条件，请联系它的发布者。':
+    'This report has no condition that narrows it; contact whoever published it.',
+  '取消运行：{0}': 'Cancel the run: {0}',
+  '正在读取结果：{0} / {1} 行…': 'Loading the result: {0} of {1} rows…',
+  '{0} 行': '{0} rows',
+  '下载 {0}': 'Download {0}',
+  没有符合条件的数据: 'No data meets the conditions',
+  '请核对条件；也可能是你的数据范围里没有。': 'Check the conditions; it may also be outside the data you may read.',
+  '结果已冻结：下载的文件与屏幕是同样的行': 'Frozen result: the files have the same rows as the screen',
+  '来源水位 {0}': 'Source watermark {0}',
+  '任务 {0}': 'Task {0}',
+  单据预览: 'Document preview',
+  '第几行（分组的单据按这一行所在的组）': 'Which row (a grouped document takes the group of that row)',
+  '行号须在 1 到 {0} 之间。': 'The row must be between 1 and {0}.',
+  '这台服务器没有启用 PDF': 'PDF is not enabled on this server',
+  '预览带有标记，不是正式出具的单据。': 'A preview is marked as one; it is not an issued document.',
+  '正在生成 {0}…': 'Making the {0} file…',
+  '{0} 没有生成：报表的内容放不进这种文件。可以换一种格式。':
+    '{0} was not made: the report does not fit this kind of file. Try another format.',
+  '{0} 没有生成。{1}': '{0} was not made. {1}',
+  '那次运行用的是版本 {0}，现在是版本 {1}：请重新运行。':
+    'That run was of version {0} and the report is now at version {1}: run it again.',
+  工作台: 'Workbench',
+  'IDP Reporting 报表': 'IDP Reporting reports',
+  // ---- report-editor.js, reports.js and the workbench (S28-D)
+  '正在调整“{0}”的表格': 'Adjusting the table of “{0}”',
+  '表格与这次的数据不相符：{0}': 'The table does not fit this data: {0}',
+  '在下面的布局设计器里改列、名称、格式与小计，改好后按“用到报表”。':
+    'Change the columns, names, formats and subtotals in the layout designer below, then press “Use in the report”.',
+  '选好公司，按“查询预览”：报表的表格会显示在真实数据上。':
+    "Choose a company and press “Preview query”: the report's table is shown on real data.",
+  '这张报表的编辑已经结束，表格没有用上。': 'The editing of this report has ended; the table was not used.',
+  公司: 'Company',
+  返回: 'Back',
+  '已改用数据集版本 {0}。': 'Moved to dataset version {0}.',
+  '已改用数据集版本 {0}。新版本没有的列已去掉：{1}。':
+    'Moved to dataset version {0}. Columns the new version does not have were removed: {1}.',
+  编辑报表: 'Edit report',
+  新报表: 'New report',
+  '保存后是版本 {0}。读者看到的是已发布的版本，发布以后才变。':
+    'Saving makes version {0}. Readers see the published version, which changes only when you publish.',
+  '从版本 {0} 的内容改起。保存后是版本 {1}。读者看到的是已发布的版本，发布以后才变。':
+    'Starting from version {0}. Saving makes version {1}. Readers see the published version, which changes only when you publish.',
+  '保存以后只有设计者和发布者看得到，发布以后读者才能打开。':
+    'Once saved, only designers and publishers see it; readers can open it once it is published.',
+  '这张新报表还没有保存。保存或放弃以后，才能把刚才的查询存为另一张。':
+    'This new report is not saved yet. Save it or give it up before saving the latest query as another one.',
+  '放弃这张，改用刚才的查询': 'Give this one up and use the latest query',
+  名称与位置: 'Name and place',
+  '说明（可不填）': 'Description (optional)',
+  '文件夹（可不填）': 'Folder (optional)',
+  保存到: 'Save to',
+  '团队报表：发布以后，能读这些数据的同事都看得到':
+    'Team reports: once published, every colleague who may read this data sees it',
+  '我的报表：只有我自己': 'My reports: only me',
+  条件: 'Conditions',
+  '每个条件要么由读者填写，要么由报表固定。':
+    'Each condition is either filled in by the reader or fixed by the report.',
+  添加条件: 'Add a condition',
+  '添加条件：{0}': 'Add a condition: {0}',
+  '固定的条件不是权限：能查询这个数据集的人，可以在工作台看到其余的数据。要限制谁能看什么，由来源产品的授权决定。':
+    "A fixed condition is not a permission: anyone who may query this dataset can see the rest of the data on the workbench. Who may see what is decided by the source product's authorization.",
+  '{0} 的关系': 'Relation of {0}',
+  '{0}：由谁决定': '{0}: who decides',
+  读者填写: 'The reader fills it in',
+  报表固定: 'Fixed by the report',
+  '上移：{0}': 'Move up: {0}',
+  '下移：{0}': 'Move down: {0}',
+  '移除条件：{0}': 'Remove the condition: {0}',
+  '这个版本的数据集没有公布这个条件，请移除它。':
+    'This version of the dataset does not publish this condition; remove it.',
+  读者看到的名字: 'Name the reader sees',
+  '默认值（可不填）': 'Default (optional)',
+  固定为: 'Fixed to',
+  行的次序: 'Order of the rows',
+  '最多三个键，按次序起作用。': 'Up to three keys, applied in order.',
+  '这个数据集没有公布可以排序的字段。': 'This dataset publishes no field to sort by.',
+  '{0} 的方向': 'Direction of {0}',
+  表格与文件: 'Table and files',
+  '屏幕上的表格与下载的文件是同一张表。': 'The table on screen and the downloaded file are the same table.',
+  '标题“{0}”': 'Title “{0}”',
+  '按 {0} 小计': 'Subtotals by {0}',
+  '{0} 条标记规则': '{0} marking rules',
+  有脚注: 'Has a footnote',
+  在工作台调整表格: 'Adjust the table on the workbench',
+  '列、次序、名称、数字格式、小计与标记在工作台的布局设计器里改，看着真实数据改。':
+    "Columns, order, names, number formats, subtotals and marks are changed in the workbench's layout designer, over real data.",
+  读者可以下载: 'The reader may download',
+  '这张报表没有表格，只有单据，所以也没有文件可以下载。':
+    'This report has documents and no table, so there is no file to download.',
+  加上表格: 'Add a table',
+  '读者可以用这些模板预览某一行的单据，带预览标记。模板的版本固定在报表里。':
+    'The reader can preview the document of a row with these templates, marked as a preview. The report fixes the version of the template.',
+  '改用已发布的版本 {0}': 'Use the published version {0}',
+  '移除单据：{0}': 'Remove the document: {0}',
+  添加单据: 'Add a document',
+  '团队模板里没有更多用这个数据集版本、已经发布的模板。':
+    'The team has no other published template on this dataset version.',
+  '我的模板里没有更多用这个数据集版本、已经发布的模板。':
+    'You have no other published template on this dataset version.',
+  '单据模板：{0}': 'Document templates: {0}',
+  删除报表: 'Delete the report',
+  确认删除: 'Confirm deletion',
+  放弃修改: 'Discard changes',
+  确认放弃: 'Confirm discarding',
+  '请写报表的名称。': 'Give the report a name.',
+  '名称太长：最多 40 个汉字或 120 个字母。': 'The name is too long: at most 40 Chinese characters or 120 letters.',
+  '文件夹太长：最多 40 个汉字或 120 个字母。': 'The folder is too long: at most 40 Chinese characters or 120 letters.',
+  '“{0}”在这个版本的数据集里没有公布，请移除它。': 'This version of the dataset does not publish “{0}”; remove it.',
+  '请写“{0}”给读者看的名字。': 'Give “{0}” the name the reader sees.',
+  '“{0}”由报表固定，请给出它的值。': '“{0}” is fixed by the report: give its value.',
+  '固定的条件最多 {0} 个。': 'At most {0} fixed conditions.',
+  '报表至少要有一张表格或一张单据。': 'A report needs at least a table or a document.',
+  '请写单据给读者看的名字。': 'Give the document the name the reader sees.',
+  '你的数据目录里没有这张报表要用的数据集。': 'Your data catalogue does not have the dataset this report uses.',
+  '数据集要求“{0}”必须有值：请加上它，设为必填或由报表固定。':
+    'The dataset requires a value for “{0}”: add it, as a required condition or fixed by the report.',
+  '公司与数据时点必须由读者填写或由报表固定。':
+    'The company and the as-of date must be filled in by the reader or fixed by the report.',
+  '{0} 不在数据集公布的范围里。': '{0} is outside what the dataset publishes.',
+  一个条件或排序: 'A condition or a sort key',
+  '{0} 出现了两次。': '{0} appears twice.',
+  '一张单据的模板版本不在了，或不属于这个数据集版本：请重新选择。':
+    'The template version of a document is gone or belongs to another dataset version; choose again.',
+  '这台服务器不生成其中一种文件。': 'This server does not produce one of the files.',
+  '表格与数据集不相符：请在工作台调整表格。': 'The table does not fit the dataset: adjust it on the workbench.',
+  '名称不被接受：只能是一行文字，最多 40 个汉字或 120 个字母。':
+    'The name is not accepted: one line of text, at most 40 Chinese characters or 120 letters.',
+  '文件夹不被接受：只能是一行文字，最多 40 个汉字或 120 个字母。':
+    'The folder is not accepted: one line of text, at most 40 Chinese characters or 120 letters.',
+  '说明不被接受：最多 400 个字。': 'The description is not accepted: at most 400 characters.',
+  '{0} 的名字或说明不被接受：名字最多 64 个字，说明最多 200 个字。':
+    'The name or the help text of {0} is not accepted: at most 64 characters for the name and 200 for the help text.',
+  '报表不被接受：请核对各项。': 'The report is not accepted: check its parts.',
+  '没有这张报表，或它已经删除。': 'There is no such report, or it has been deleted.',
+  '正在保存…': 'Saving…',
+  '别处已经保存了更新的版本，你的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动；要在别处的版本上改，请放弃修改后重新编辑。':
+    'A newer version was saved elsewhere; your changes are not saved and still on this page. Pressing “Save” again stores them as a newer version without the changes made elsewhere; to build on the other version, discard your changes and edit again.',
+  '这张报表已经发布：先撤回发布，才能删除。': 'This report is published: withdraw it before deleting it.',
+  '有未发布的版本 {0}': 'Version {0} is not published',
+  '在工作台查询一次，再按“存为报表”，就有了第一张。':
+    'Run a query on the workbench, then press “Save as report”: that is the first one.',
+  '数据集已更换版本：编辑这张报表，改用新的版本，再发布。':
+    'The dataset has a new version: edit this report, move it to the new version and publish it.',
+  '不在你的公司名单里：{0}。改动选择会去掉它们。':
+    'Not in your list of companies: {0}. Changing the choice removes them.',
+  '版本 {0} · 已发布': 'Version {0} · published',
+  '版本 {0} · 未发布': 'Version {0} · not published',
+  '版本 {0} · 草稿': 'Version {0} · draft',
+  '看已发布的版本 {0}': 'See the published version {0}',
+  '看最新的版本 {0}': 'See the latest version {0}',
+  '这一版由你保存，要另一位发布者来发布。': 'You saved this version; another publisher has to publish it.',
+  读者填写的条件: 'Conditions the reader fills in',
+  '报表版本：{0}': 'Report versions: {0}',
+  '版本 {0} 已发布：能读这些数据的同事现在看得到它。':
+    'Version {0} is published: colleagues who may read this data now see it.',
+  '版本 {0} 已发布。': 'Version {0} is published.',
+  '已撤回发布：读者不再看到这张报表。': 'Withdrawn: readers no longer see this report.',
+  '这一版所用的一张单据模板由你保存，要另一位发布者来发布这张报表。':
+    'You saved a document template this version uses; another publisher has to publish this report.',
+  '已保存为版本 {0}。': 'Saved as version {0}.',
+  '报表已删除。': 'The report is deleted.',
+  '还没有保存的修改：': 'Changes not saved yet:',
+  放弃: 'Give up',
+  用到报表: 'Use in the report',
+  存为报表: 'Save as report',
+  报表的历史: 'Report history',
+  '每次保存是一个版本：打开一个查看或编辑，或发布一个':
+    'Each save is a version: open one to view or edit it, or publish one',
+  发布报表: 'Publish report',
+  让一个保存过的版本成为读者打开的版本: 'Make a saved version the one readers open',
+  '发布不授予数据权限：每个人运行时只得到来源允许他看的数据。':
+    'Publishing grants no access to data: a run gives each person only what the source lets them see.',
+  报表的表格: "The report's table",
+  把这次查询的条件与列存为一张报表: 'Save the conditions and columns of this query as a report',
+  // ---- S28-E: a schedule of a report
+  不生成文件: 'No file',
+  每次运行当时已发布的版本: 'Each run takes the version published at that time',
+  每次运行你保存的最新版本: 'Each run takes the latest version you saved',
+  '报表已撤回发布或已删除。': 'The report was withdrawn or deleted.',
+  '报表的条件变了：请打开报表，按现在的条件重新设一个定时，再删除这一个。':
+    "The report's conditions changed: open it, schedule it again with the conditions it has now, then delete this schedule.",
+  '报表不再提供这种文件：请打开报表重新设一个定时，再删除这一个。':
+    'The report no longer offers this file: open it, schedule it again, then delete this schedule.',
+  '报表与现在的数据集不再相符，等设计者更新并发布后会继续运行。':
+    'The report no longer fits its dataset; it runs again once a designer has updated and published it.',
+  '报表“{0}”': 'Report “{0}”',
+  '报表版本 {0}': 'Report version {0}',
+  '打开一张报表，填好条件后按“设为定时”；没有合适的报表时，在工作台查询一次，再按结果上方的“设为定时”。':
+    'Open a report, fill in its conditions and choose “Schedule”; without a report that fits, run a query in the workbench and choose “Schedule” above the result.',
+  '按这张报表和现在填的条件定时运行；每次运行以您的身份重新读取来源产品':
+    'Runs this report with the conditions as they are now; each run reads the source product again as you',
+  '{0} 填的是固定日期，每次运行都一样。要随运行日变化，请先在报表里改选“今天”“上月”这样的相对日期。':
+    '{0} has a fixed date, the same for every run. To follow the day of the run, first choose a relative date such as “Today” or “Last month” in the report.',
+  '打开一张报表，填好条件后按“设为定时”；或在报表工作台查询后，按结果上方的“设为定时”。':
+    'Open a report, fill in its conditions and choose “Schedule”; or run a query in the report workbench and choose “Schedule” above the result.',
 };

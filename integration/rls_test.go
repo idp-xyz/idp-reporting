@@ -261,6 +261,7 @@ func rowLevelSecurity(t *testing.T, admin *pgxpool.Pool) {
 	t.Run("the_audit_is_read_by_its_identity_or_an_administrator_and_never_rewritten", func(t *testing.T) { w.audit(t) })
 	t.Run("a_cancellation_is_its_issues_owners_and_is_never_rewritten", func(t *testing.T) { w.cancellations(t) })
 	t.Run("schedules_and_runs_are_their_identitys_and_the_schedulers", func(t *testing.T) { w.schedules(t) })
+	t.Run("reports_are_their_spaces_and_their_versions_and_releases_are_never_rewritten", func(t *testing.T) { w.reports(t) })
 	t.Run("a_restore_leaves_the_roles_the_policies_and_the_isolation_in_place", func(t *testing.T) { w.afterARestore(t) })
 	t.Run("migration_007_round_trip_and_upgrade_from_version_6", func(t *testing.T) { migration007(t, admin) })
 }

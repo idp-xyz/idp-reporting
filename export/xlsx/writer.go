@@ -382,6 +382,13 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 	}
 	// The scope of the query, after every row the sheet had before S20-C, so that no cell of those moves.
 	metadata = append(metadata, scopeRows...)
+	// Which report the snapshot is a run of, and with what (S28-B): last, for the same reason.
+	if run := s.Report; run != nil {
+		metadata = append(metadata, []string{"report_name", run.Name}, []string{"report_id", run.ID}, []string{"report_version", strconv.Itoa(run.Version)})
+		for _, p := range run.Parameters {
+			metadata = append(metadata, append([]string{"report_parameter", p.ID, p.Label}, p.Values...))
+		}
+	}
 	for i, row := range metadata {
 		if e := putText("Metadata", i+1, row); e != nil {
 			return nil, e

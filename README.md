@@ -5,14 +5,14 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 ## 现状（2026-11-06）
 
 - 2026-12-23（ADR 0030）：平台给谁用、先做什么、不做什么，见 docs/PRODUCT.md；做到哪了，见 docs/ROADMAP.md。下面几条是 2026-11-06 的状态，此后的进度以路线图为准。
-- 最近一轮是 ADR 0011：三个设计器统一版本与发布（S07-G），报表工作台成为首页、数据中心并入数据抽屉（S07-H）。数据库迁移到 010。历次切片见 docs/HISTORY.md。
+- 最近一轮是 ADR 0011：三个设计器统一版本与发布（S07-G），报表工作台成为首页（S28-C 起首页是报表列表）、数据中心并入数据抽屉（S07-H）。数据库迁移到 010。历次切片见 docs/HISTORY.md。
 - 数据只来自合同模拟器 `adapters/contractsim`：应收账龄、运单与运单时效三套合成数据，数据与授权规则写死在代码里（docs/TEST_SCENARIOS.md）。仓库里没有任何真实来源产品的适配器。
 - 生产服务端 `reporting-server` 已有配置、密钥、健康与就绪、日志、重载、优雅停机与可选的 `/metrics`，但这不是上线准入：`GET /capabilities` 的 `production_approved` 恒为 false。真实发行方（IdP）、真实适配器、数据对账与准入决定仍未完成，见 docs/DEPLOYMENT.md 上线清单第 16–19 项。
 - 当前不承诺自动重试、心跳、跨产品关联或跨系统撤权/提交原子性；出具改为保证每个结果都能与来源产品对账（ADR 0003）。本机的重启、kill -9 与备份恢复演练是一台机器上一次运行的证据，不是资格。
 
 ## 控制台
 
-服务端在 `/console/` 提供控制台，不需要前端构建（docs/CONSOLE.md）。应用栏的入口：报表工作台（首页：查询、预览、快照、导出与报表布局；公司范围是来源列出的公司按名字勾选的选择器，来源没有名单时仍填 ID，ADR 0015，S09-D；数据集在目录里发布了筛选与排序时，查询面板按声明给出它们，结果处处写明筛选后的范围，ADR 0023，S20-B）、看板工作室、模板中心（自己的模板与 37 个只读样例）、文档工作室（文档模板的画布与预览）、出具（用已发布模板按冻结快照的一行正式出具，以及出具记录；ADR 0014 决定 12）、任务面板、能力与环境；“帮助”打开随服务提供的用户手册 `/console/manual/`。三个设计器共用一个版本与发布模型（ADR 0011）。产品页面可以用框架嵌入同一组视图（ADR 0006，docs/EMBEDDING.md）。
+服务端在 `/console/` 提供控制台，不需要前端构建（docs/CONSOLE.md）。应用栏的入口：报表（首页：按名字打开一张已发布的报表，填条件，运行，看表格，下载，设为定时；设计者从工作台“存为报表”、编辑，同事发布；ADR 0031，S28）、报表工作台（查询、预览、快照、导出与报表布局；公司范围是来源列出的公司按名字勾选的选择器，来源没有名单时仍填 ID，ADR 0015，S09-D；数据集在目录里发布了筛选与排序时，查询面板按声明给出它们，结果处处写明筛选后的范围，ADR 0023，S20-B）、看板工作室、模板中心（自己的模板与 37 个只读样例）、文档工作室（文档模板的画布与预览）、出具（用已发布模板按冻结快照的一行正式出具，以及出具记录；ADR 0014 决定 12）、任务面板、能力与环境；“帮助”打开随服务提供的用户手册 `/console/manual/`。三个设计器共用一个版本与发布模型（ADR 0011）。产品页面可以用框架嵌入同一组视图，或只嵌入一张报表（ADR 0006、ADR 0031，docs/EMBEDDING.md）。
 
 ## 代码结构
 
@@ -24,13 +24,14 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 | `server/`、`cmd/reporting-server/` | 生产组合：配置文件、密钥、健康与就绪、日志、重载、停机、指标（docs/DEPLOYMENT.md） |
 | `cmd/reporting-demo/` | 本机演示：合同模拟器、回环地址、随机令牌 |
 | `cmd/reporting-migrate/` | 运维的存储工具：迁移、角色、profile、保留期清理、`verify-objects`（docs/OPERATIONS.md） |
-| `storage/` | 平台存储：内存、PostgreSQL（迁移 001–010）、对象存储 |
+| `storage/` | 平台存储：内存、PostgreSQL（迁移见 docs/OPERATIONS.md）、对象存储 |
 | `transport/httpapi/` | HTTP API（docs/API.md） |
 | `identity/accessjwt/` | RS256 访问令牌（docs/ACCESS_JWT.md） |
 | `tracecontext/` | W3C Trace Context：`traceparent` 的严格解析、请求的 span、适配器发给来源产品的头（docs/S14A_SCOPE.md）；只依赖标准库 |
 | `export/` | XLSX、PDF（固定版本的 Typst，PDF/A-2b）与条码；`present` 是两种导出共用的表现层（布局的列、标签、格式、小计与标记，ADR 0024） |
 | `doctemplates/`、`issuance/`、`privatedocs/` | 文档模板与样例包、出具的渲染、私有版本目录 |
 | `layouts/`、`dashboards/` | 报表列布局、看板 |
+| `reports/` | 报表：问什么、读者选什么、怎样呈现（ADR 0031，S28） |
 | `embedding/` | 谁可以在框架里显示平台的页面（ADR 0006） |
 | `console/` | 控制台与嵌入页的静态文件，DOM 测试 |
 | `integration/`、`internal/` | 跨包测试，测试夹具与工具 |
@@ -64,7 +65,7 @@ export REPORTING_DEMO_TOKEN="$(openssl rand -hex 32)"
 | PostgreSQL | 合同与持久化测试（普通与 race），对一次性的 PostgreSQL 16 与 S3 兼容服务 |
 | Console | `node --check`、ESLint、DOM 测试（jsdom，经真实 Go 服务） |
 | PDF | 固定的 Typst 与字体：Go 的 Typst 测试、整套 DOM 测试、PDF 检查器（含反例与 37 个样例）、veraPDF（PDF/A-2b）。PR 只在改动触及 PDF 路径（渲染、出具、预览、控制台、检查器及其钉定）时全量运行，否则直接通过；推送到 main 与每日 03:30 的定时运行永远全量（race 版 Typst 测试也只在这两处跑） |
-| Browser | 真实 Chrome：控制台各页、模板中心，以及钉在 docs/UX_BASELINE_S07.md 的任务基线 |
+| Browser | 真实 Chrome：控制台各页、模板中心、嵌入页，以及钉在 docs/UX_BASELINE_S07.md 的任务基线 |
 
 本机（Node 24.22.0，与 CI 相同）：
 

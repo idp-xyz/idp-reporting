@@ -145,13 +145,14 @@ func OpenProduction(ctx context.Context, cfg ProductionConfig, opts ...Option) (
 // exist, as issue_numbers); the ledger, the profile and the sweeps ledger (S04-B) it only reads.
 // issue_numbers, S03-G's counters, exists at version 3 only (004 drops it): where it exists it is a data table, and the schemas older than
 // the latest stay serviceable by roles. sweeps exists from version 6.
-var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs"}
+var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports"}
 var readTables = []string{"profile", "schema_migrations", "sweeps"}
 
 // appendTables are the tables the application role inserts into and reads, and never updates or deletes: the audit (012 audit_events,
 // S12-B: an audit is not rewritten by the server that records it) and the cancellations of issued documents (014 issue_cancellations,
-// S24-A: a cancellation is the source product's decision, kept once beside the issue record).
-var appendTables = []string{"audit_events", "issue_cancellations"}
+// S24-A: a cancellation is the source product's decision, kept once beside the issue record), and the versions and releases of the reports
+// (017, S28-A: what was saved and what was published are not rewritten).
+var appendTables = []string{"audit_events", "issue_cancellations", "report_versions", "report_releases"}
 
 // requiredTables are the tables a store at the latest version has for the application role; issue_numbers is not one, and sweeps is the
 // sweep role's (the application role never writes it and a store older than 006 still serves the rest).
@@ -357,6 +358,21 @@ const cancellationIssueQual = identityQual + ` AND EXISTS (SELECT 1 FROM reporti
 
 var cancellationPolicies = map[string]policyRule{"identity": {"SELECT", identityQual, ""}, "issue_owner": {"INSERT", "", cancellationIssueQual}}
 
+// reportsVersion is the schema version that has the reports (017, S28-A), held to their own policies (reportPolicies).
+const reportsVersion = 17
+
+// The policies of 017: a space's reports are its own for every command; a version and a release are read by their own space, and inserted
+// only as it and only for a report it can see. None is a worker's, and none admits the update or the deletion of a version or a release.
+func reportChildQual(table string) string {
+	return identityQual + ` AND EXISTS (SELECT 1 FROM reporting_s01.reports p WHERE p.id = ` + table + `.report_id AND p.tenant = ` + table + `.tenant AND p.issuer = ` + table + `.issuer AND p.subject = ` + table + `.subject)`
+}
+
+var reportPolicies = map[string]map[string]policyRule{
+	"reports":         {"identity": {"ALL", identityQual, identityQual}},
+	"report_versions": {"identity": {"SELECT", identityQual, ""}, "report_owner": {"INSERT", "", reportChildQual("report_versions")}},
+	"report_releases": {"identity": {"SELECT", identityQual, ""}, "report_owner": {"INSERT", "", reportChildQual("report_releases")}},
+}
+
 // rlsTablesAt is the tables with business rows at a schema version.
 func rlsTablesAt(version int) []string {
 	out := slices.Clone(rlsTables)
@@ -389,7 +405,7 @@ func rlsProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 		return nil, err
 	}
 	// The policies each table with business rows must have at this version: 007's two on jobs, assets and (011) designs; 012's two on the
-	// audit; 014's two on the cancellations of issued documents.
+	// audit; 014's two on the cancellations of issued documents; 017's on the reports, their versions and their releases.
 	expected := map[string]map[string]policyRule{}
 	for _, table := range rlsTablesAt(version) {
 		expected[table] = map[string]policyRule{}
@@ -402,6 +418,11 @@ func rlsProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	}
 	if version >= cancellationsVersion {
 		expected["issue_cancellations"] = cancellationPolicies
+	}
+	if version >= reportsVersion {
+		for table, rules := range reportPolicies {
+			expected[table] = rules
+		}
 	}
 	var problems []string
 	enabled := map[string]bool{}

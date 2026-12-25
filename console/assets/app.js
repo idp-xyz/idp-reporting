@@ -9,6 +9,7 @@
     embedRequest = null;
   const $ = id => document.getElementById(id);
   const pages = {
+    reports: '报表',
     workspace: '报表工作台',
     dashboard: '看板工作室',
     library: '模板中心',
@@ -21,6 +22,7 @@
     system: '能力与环境',
   };
   let issuePage = null; // the issue page (issue.js, S09-G): the console only
+  let reports = null; // the reports (reports.js, S28-C): the console's first page
   // The shell's wordmark names the page (S06-C) in the page's own words (S09-C, ADR 0014 decision 7); the studios and the centre carry
   // their own wordmarks, hidden inside the console.
   let board = null;
@@ -373,6 +375,82 @@
           open: page => openPage(page),
         })
       : null;
+  // The reports (reports.js, S28-C, ADR 0031): the list a person starts from and the page of one report. It has its own state and does not
+  // take part in the workbench's: what it asks is stale only when the session has changed, never because a query of the workbench did.
+  const always = () => ({
+    epoch: state.epoch,
+    get view() {
+      return state.view;
+    },
+  });
+  // In the embed page (S28-E) it is one published report of the shared space, for whoever may run it, and nothing around it.
+  reports =
+    window.createReportingReports && $('page-reports')
+      ? window.createReportingReports({
+          embedded: embedded ? () => embedRequest.integration : null,
+          refused: error => {
+            if (!embed || error.code === 'QUOTA_EXCEEDED') return;
+            const absent = error.status === 404 || (error.detail && error.detail.reason === 'DATASET_ABSENT');
+            embed.error(absent ? 'RESOURCE_UNAVAILABLE' : embedCode(error));
+          },
+          // S28-E: whether the deployment runs schedules, as far as the console knows, and the dialog for one of the report on show.
+          schedules: () => !embedded && !state.schedules.off,
+          schedule: (report, from) => openScheduleDialog(from, report),
+          call: async (path, options) => {
+            const m = always();
+            const value = await request(path, options);
+            if (!current(m)) throw new Stale();
+            return value;
+          },
+          stale: error => error instanceof Stale,
+          message: error => errorMessage(error),
+          notify,
+          catalog: async id => {
+            const epoch = state.epoch;
+            let datasets = state.catalogs.get(id);
+            if (!datasets) {
+              datasets = await request('/catalog?integration_id=' + encodeURIComponent(id));
+              if (epoch !== state.epoch) throw new Stale();
+              if (!Array.isArray(datasets) || datasets.length > 100 || !datasets.every(validDataset))
+                throw new Failure(0, 'INVALID_RESPONSE');
+              state.catalogs.set(id, datasets);
+            }
+            return datasets;
+          },
+          directory: async id => {
+            const epoch = state.epoch;
+            if (!state.companies.has(id)) {
+              const directory = await askCompanies(id);
+              if (epoch !== state.epoch) throw new Stale();
+              state.companies.set(id, directory);
+            }
+            return state.companies.get(id);
+          },
+          check: dataset => narrowing.check(dataset),
+          field: (...of) => narrowing.field(...of),
+          sentence: (...of) => narrowing.sentence(...of),
+          remember: job => rememberJob(job),
+          jobs: () => Array.from(state.jobs.values()).reverse(),
+          rows: page => checkResult(page),
+          table: (element, table) => tableInto(element, table),
+          totals: (element, result, timezone, narrowed) => totalCards(element, result, timezone, narrowed),
+          download: (id, format, name) => download(id, always(), format === 'xlsx' ? undefined : format, name),
+          preview: (body, path, space) =>
+            documentsPorts.download(body, window.reportingTemplateSpace.path(path, space)),
+          previews: () =>
+            !!state.capabilities &&
+            Array.isArray(state.capabilities.formats) &&
+            state.capabilities.formats.includes('pdf'),
+          get formats() {
+            return exportFormats;
+          },
+          makes: () => (state.capabilities ? state.capabilities.formats.filter(f => exportFormats[f]) : []),
+          can: role => !embedded && Array.isArray(state.roles) && state.roles.includes(role),
+          operators: () => narrowing.operators,
+          design: request => designReportTable(request).catch(error => fail(error)),
+          open: (page, detail) => openPage(page, detail),
+        })
+      : null;
   // The roles of ADR 0018 in the console's words (S12-A2).
   const roleNames = {
     viewer: '查看',
@@ -555,6 +633,12 @@
     publish: makeDrawer('ly-d-publish', [], () => null),
     export: makeDrawer('ly-d-export', [], () => $('ly-export-save')),
   };
+  // The reports' own (S28-D).
+  if (reports && $('rp-d-versions'))
+    reports.dialogs({
+      versions: makeDrawer('rp-d-versions', [], () => null),
+      publish: makeDrawer('rp-d-publish', [], () => null),
+    });
   // The issue page's 出具前确认 (S09-G) is a dialog of the shell like the layout designer's; the page gets it once the drawers exist.
   if (issuePage) issuePage.dialog(makeDrawer('sh-d-issue', [], () => $('issue-confirm')));
   // The name of the dataset a query names, in the user's words (S09-C): the catalogue entry's title where the console has it, the id otherwise.
@@ -706,6 +790,7 @@
     $('export').disabled = blocked || !state.snapshot;
     $('export-pdf').disabled = blocked || !state.snapshot;
     if ($('schedule-from-result')) $('schedule-from-result').disabled = blocked || !state.query || !state.lastResult;
+    if ($('report-from-result')) $('report-from-result').disabled = blocked || !reportable();
     exportHint();
     $('next-page').disabled = blocked || !state.cursor;
     $('first-page').disabled = blocked || state.page <= 1;
@@ -718,6 +803,7 @@
     if (change < 0 && !state.busy && library && library.data && !$('page-library').hidden) library.data();
   }
   function clearResult() {
+    holdReportTable();
     dashboard.clear();
     documents.clear();
     $('designer-columns').replaceChildren();
@@ -759,6 +845,7 @@
     $('result-title').textContent = '查询结果';
     updateChip();
     $('result-subtitle').textContent = '选择数据集并填写公司范围后开始查询。';
+    if ($('report-from-result')) $('report-from-result').disabled = true;
     $('refresh-result').disabled = true;
     $('export').disabled = true;
     $('export-pdf').disabled = true;
@@ -769,6 +856,7 @@
     dashboard.clear(true);
     documents.clear(true);
     if (library) library.clear();
+    if (reports) reports.clear();
     if (board) board.clear();
     if (issuePage) issuePage.clear();
     state.epoch++;
@@ -785,6 +873,8 @@
     $('layout-server-listing').replaceChildren();
     $('layout-server-status').textContent = '尚未关联服务器布局。';
     state.layout = null;
+    state.reportTable = null;
+    renderReportTable();
     $('layout-json').value = '';
     $('designer-columns').replaceChildren();
     $('layout-status').textContent = '查询数据后可设计布局。';
@@ -1024,6 +1114,8 @@
           problem = JSON.parse(new TextDecoder().decode(bytes));
           if (typeof problem.error === 'string') code = problem.error;
           if (window.reportingRefusal.valid(problem.detail)) detail = problem.detail;
+          else if (window.reportingReportRefusal && window.reportingReportRefusal.valid(problem.detail))
+            detail = problem.detail;
         } catch (_) {}
         if (response.status === 401) throw new Unauthorized();
         // A quota refusal (S04-D) is exactly {error:'QUOTA_EXCEEDED',quota:<one of the three>} with status 429; the code in any other shape, or a
@@ -1170,12 +1262,15 @@
       embed.event('published', {template_id: release[1], version: value.published_version});
   }
   let drawerAsked = false;
-  // detail: what the page is opened with (S09-G: the issue page takes the template to preselect, {id, space}).
+  // detail: what the page is opened with (S09-G: the issue page takes the template to preselect, {id, space}; S28-C: a report takes the
+  // job of a run to show). The first page is the reports' (S28-C, ADR 0031 decision 6), and each report has its own address under it.
   function openPage(page, detail) {
     if (embedded) return;
     for (const d of drawers) d.close();
-    const asked = page;
-    if (!pages[page] || !$('page-' + page)) page = 'workspace';
+    const asked = page,
+      address = reports && reports.address(page) ? page : '';
+    if (address) page = 'reports';
+    if (!pages[page] || !$('page-' + page)) page = asked === 'catalog' || !reports ? 'workspace' : 'reports';
     for (const name of Object.keys(pages)) $('page-' + name).hidden = name !== page;
     document.querySelectorAll('.nav-item').forEach(b => {
       const active = b.dataset.page === page;
@@ -1185,11 +1280,12 @@
     });
     $('shell-label').textContent = pages[page] || '报表工作区';
     document.title = 'IDP Reporting · ' + pages[page];
-    history.replaceState(null, '', '#' + page);
+    history.replaceState(null, '', '#' + (address || page));
     document.body.classList.toggle('studio-on', page === 'documents');
     document.body.classList.toggle('library-on', page === 'library');
     document.body.classList.toggle('board-on', page === 'dashboard');
     placeNotice(page);
+    if (page === 'reports' && reports && state.session) reports.show(address, detail);
     if (page === 'library' && library && state.session) library.show();
     if (page === 'dashboard' && board) board.show();
     if (page === 'audit' && state.session) loadAudit(false).catch(error => fail(error, mark(), {label: '操作记录'}));
@@ -1387,6 +1483,7 @@
     'design.change': '保存设计',
     'design.release': '发布或撤回',
     'issue.submit': '提交正式出具',
+    'issue.cancel': '作废正式出具',
     'export.submit': '提交导出',
     'artifact.download': '下载文件',
     'role.refused': '被角色拒绝',
@@ -1404,6 +1501,7 @@
     artifact: '文件',
     route: '操作',
     schedule: '定时报表',
+    report: '报表',
   };
   const auditOutcomes = {requested: '已申请', succeeded: '成功', refused: '被拒绝', failed: '失败'};
   function checkAudit(list) {
@@ -1505,11 +1603,41 @@
       typeof v.recurrence.at === 'string' &&
       typeof v.recurrence.timezone === 'string' &&
       ['daily', 'weekly', 'monthly'].includes(v.recurrence.frequency) &&
-      !!asOfRules[v.as_of] &&
-      !!v.query &&
-      !!v.query.dataset
+      (v.report === undefined
+        ? !!asOfRules[v.as_of] && !!v.query && !!v.query.dataset
+        : v.query === undefined && v.as_of === undefined && validScheduledReport(v.report))
     );
   }
+  // S28-E: a schedule names a report in place of a query: which one, and the values its owner gave.
+  function validScheduledReport(v) {
+    return (
+      !!v &&
+      isID(v.id) &&
+      (v.space === undefined || v.space === 'team') &&
+      typeof v.name === 'string' &&
+      !!v.name &&
+      (v.parameters === undefined ||
+        (Array.isArray(v.parameters) &&
+          v.parameters.length <= 32 &&
+          v.parameters.every(
+            p =>
+              !!p &&
+              typeof p.id === 'string' &&
+              (p.label === undefined || typeof p.label === 'string') &&
+              (p.relative === undefined || typeof p.relative === 'string') &&
+              (p.values === undefined || (Array.isArray(p.values) && p.values.every(x => typeof x === 'string')))
+          )))
+    );
+  }
+  const reportAddress = v => 'reports/' + (v.space === 'team' ? 'team' : 'my') + '/' + v.id;
+  const reportVersionRule = team => (team ? '每次运行当时已发布的版本' : '每次运行你保存的最新版本');
+  // What stopped a run of a report, in words, where a person can do something about it.
+  const reportRunWords = {
+    REPORT_WITHDRAWN: '报表已撤回发布或已删除。',
+    REPORT_PARAMETERS_CHANGED: '报表的条件变了：请打开报表，按现在的条件重新设一个定时，再删除这一个。',
+    REPORT_FORMAT_REMOVED: '报表不再提供这种文件：请打开报表重新设一个定时，再删除这一个。',
+    REPORT_DOES_NOT_FIT: '报表与现在的数据集不再相符，等设计者更新并发布后会继续运行。',
+  };
   function validRun(v) {
     return (
       !!v &&
@@ -1519,6 +1647,7 @@
       (v.snapshot_id === undefined || isID(v.snapshot_id)) &&
       (v.artifact_id === undefined || isID(v.artifact_id)) &&
       (v.expired === undefined || (v.expired === true && v.state === 'succeeded')) &&
+      (v.report === undefined || (validReportRun(v.report) && isID(v.snapshot_job_id))) &&
       window.reportingServedUntil.valid(v)
     );
   }
@@ -1537,18 +1666,27 @@
       const name = node('td');
       name.append(node('b', v.name), node('small', ' ' + v.schedule_id.slice(0, 8), 'task-id'));
       // S20-B: a schedule of a narrowed query says so, the fields by the labels of the product's catalogue where the console has it.
-      const data = node(
-        'td',
-        [
-          datasetName(v.query.dataset),
-          (v.query.company_ids || []).join('、'),
-          ...narrowing.words(v.query, knownColumns(v.query)).parts,
-        ].join(' · ')
-      );
+      const data = v.report
+        ? node('td')
+        : node(
+            'td',
+            [
+              datasetName(v.query.dataset),
+              (v.query.company_ids || []).join('、'),
+              ...narrowing.words(v.query, knownColumns(v.query)).parts,
+            ].join(' · ')
+          );
+      if (v.report) {
+        const link = node('a', '报表“' + v.report.name + '”');
+        link.href = '#' + reportAddress(v.report);
+        data.append(link);
+        const given = (v.report.parameters || []).map(p => reports.given(p)).join('；');
+        if (given) data.append(node('span', given, 'sc-note'));
+      }
       data.append(
         node(
           'small',
-          asOfRules[v.as_of] +
+          (v.report ? reportVersionRule(v.report.space === 'team') : asOfRules[v.as_of]) +
             (v.export_format ? ' · ' + (exportFormats[v.export_format] || {label: v.export_format}).label : ''),
           'sc-note'
         )
@@ -1613,6 +1751,8 @@
         )
       );
       if (run.error_code) result.append(node('small', ' ' + run.error_code, 'task-id'));
+      if (reportRunWords[run.error_code]) result.append(node('small', reportRunWords[run.error_code], 'sc-note'));
+      if (run.report) result.append(node('small', '报表版本 ' + run.report.version, 'sc-note'));
       const delivery = node('td');
       delivery.append(
         node(
@@ -1630,6 +1770,12 @@
           button('查看结果', () =>
             perform(
               async m => {
+                if (run.report) {
+                  const job = await refreshJob(run.snapshot_job_id);
+                  if (!current(m)) throw new Stale();
+                  openPage(reportAddress(run.report), {job});
+                  return;
+                }
                 const query = copy(owner.query);
                 if (run.as_of) query.as_of = run.as_of;
                 await loadSnapshot(run.snapshot_id, query, m, true);
@@ -1698,14 +1844,19 @@
     if (action === 'delete' && state.schedules.runsOf === id) state.schedules.runsOf = '';
     await loadSchedules();
   }
-  // The dialog takes the current query (the workbench's dataset, companies, fields and as_of): the person never retypes a query.
+  // The dialog takes the current query (the workbench's dataset, companies, fields and as_of), or the report on show with the conditions its
+  // reader gave (S28-E): the person never retypes a query.
   const scheduleDialog = makeDrawer('sc-d-new', [], () => $('sc-name'));
-  let scheduleKey = '';
+  let scheduleKey = '',
+    scheduledReport = null; // {id, space, name, version, parameters, words, dates, zone, formats} or null: the current query
   function scheduleFormats() {
     const select = $('sc-format');
-    const formats =
-      state.capabilities && Array.isArray(state.capabilities.formats) ? state.capabilities.formats : ['xlsx'];
-    select.replaceChildren(node('option', '只冻结快照'));
+    const formats = scheduledReport
+      ? scheduledReport.formats
+      : state.capabilities && Array.isArray(state.capabilities.formats)
+        ? state.capabilities.formats
+        : ['xlsx'];
+    select.replaceChildren(node('option', scheduledReport ? '不生成文件' : '只冻结快照'));
     select.options[0].value = '';
     for (const f of formats)
       if (exportFormats[f]) {
@@ -1719,10 +1870,38 @@
     $('sc-weekday-field').hidden = f !== 'weekly';
     $('sc-day-field').hidden = f !== 'monthly';
   }
-  function openScheduleDialog(from) {
-    if (!state.query || !state.lastResult) {
-      notify('先在报表工作台查询一次：定时报表使用当前查询的数据集、公司范围与字段。', 'error');
-      openPage('workspace');
+  function openScheduleDialog(from, report) {
+    if (!report && (!state.query || !state.lastResult)) {
+      notify(
+        '打开一张报表，填好条件后按“设为定时”；没有合适的报表时，在工作台查询一次，再按结果上方的“设为定时”。',
+        ''
+      );
+      openPage('reports');
+      return;
+    }
+    scheduledReport = report || null;
+    $('sc-lead').textContent = report
+      ? '按这张报表和现在填的条件定时运行；每次运行以您的身份重新读取来源产品'
+      : '使用当前查询的数据集、公司范围与字段；每次运行以您的身份重新读取来源产品';
+    // A report's date is one of its conditions; the rule of a query's as-of date is not asked.
+    $('sc-asof-field').hidden = !!report;
+    $('sc-dates').hidden = !report || !report.dates.length;
+    $('sc-dates').textContent =
+      report && report.dates.length
+        ? report.dates.map(label => '“' + label + '”').join('、') +
+          ' 填的是固定日期，每次运行都一样。要随运行日变化，请先在报表里改选“今天”“上月”这样的相对日期。'
+        : '';
+    if (report) {
+      $('sc-query').textContent = [
+        '报表“' + report.name + '”',
+        reportVersionRule(report.space === 'team'),
+        ...report.words,
+      ].join(' · ');
+      $('sc-name').value = report.name.slice(0, 80);
+      $('sc-timezone').value = report.zone;
+      showScheduleDialog(from);
+      // Whoever schedules a report wants its file: the first one the report offers.
+      if (report.formats.length) $('sc-format').value = report.formats[0];
       return;
     }
     const q = state.query;
@@ -1737,6 +1916,9 @@
     $('sc-query').textContent = [data, ...narrowing.words(q, state.lastResult.columns).parts].join(' · ');
     $('sc-name').value = datasetName(q.dataset);
     $('sc-timezone').value = q.timezone || 'Asia/Shanghai';
+    showScheduleDialog(from);
+  }
+  function showScheduleDialog(from) {
     $('sc-error').hidden = true;
     scheduleFormats();
     scheduleFields();
@@ -1749,6 +1931,8 @@
       at = $('sc-at').value,
       timezone = $('sc-timezone').value.trim();
     if (!name || name.length > 80) return '名称须为 1–80 个字符。';
+    // The server counts bytes; forty Chinese characters are its bound.
+    if (new TextEncoder().encode(name).length > 120) return '名称太长：最多 40 个汉字或 120 个字母。';
     if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(at)) return '时间须为 HH:MM。';
     if (!/^(UTC|[A-Z][A-Za-z]+(\/[A-Za-z0-9_+-]+){1,2})$/.test(timezone))
       return '时区须为 IANA 名称，例如 Asia/Shanghai 或 UTC。';
@@ -1759,7 +1943,10 @@
       if (!Number.isInteger(day) || day < 1 || day > 28) return '日期须为 1–28。';
       recurrence.day = day;
     }
-    const input = {name, query: copy(state.query), as_of: $('sc-asof').value, recurrence};
+    const input = scheduledReport
+      ? {name, report: {id: scheduledReport.id, parameters: scheduledReport.parameters}, recurrence}
+      : {name, query: copy(state.query), as_of: $('sc-asof').value, recurrence};
+    if (scheduledReport && scheduledReport.space === 'team') input.report.space = 'team';
     if ($('sc-format').value) input.export_format = $('sc-format').value;
     return input;
   }
@@ -1775,11 +1962,18 @@
       made = await request('/schedules', {method: 'POST', body: input, key: scheduleKey});
     } catch (error) {
       if (error instanceof Stale) throw error;
-      if (error && error.status === 404) {
+      // 404 is a deployment without schedules or, of a report, a report that is not there any more: the list tells them apart.
+      const absent = error && error.status === 404;
+      if (absent && scheduledReport) await loadSchedules();
+      else if (absent) {
         state.schedules.off = true;
         renderSchedules();
       }
-      $('sc-error').textContent = error && error.status === 404 ? '当前部署没有开启定时报表。' : errorMessage(error);
+      $('sc-error').textContent = !absent
+        ? errorMessage(error)
+        : !state.schedules.off
+          ? reportRunWords.REPORT_WITHDRAWN
+          : '当前部署没有开启定时报表。';
       $('sc-error').hidden = false;
       return;
     }
@@ -1972,6 +2166,8 @@
   const signInKey = 'reporting-sign-in',
     signInLifetime = 10 * 60 * 1000;
   let signIn = null;
+  // The addresses a sign-in comes back to: a page, or one report (S28-C).
+  const pageAddress = /^(#([a-z-]{0,32}|reports\/(new|(team|my)\/[a-f0-9]{32}(\/edit)?)))?$/;
   const signInMessages = {
     state: '登录结果与本页发起的登录不符或已过期，请重新登录。',
     provider: '身份提供方未完成登录（已取消或被拒绝），请重新登录。',
@@ -2006,7 +2202,7 @@
     forgetSignIn();
     const params = new URLSearchParams(location.search);
     if (!['code', 'state', 'error'].some(k => params.has(k))) return null;
-    const hash = saved && typeof saved.hash === 'string' && /^#[a-z-]{0,32}$/.test(saved.hash) ? saved.hash : '';
+    const hash = saved && typeof saved.hash === 'string' && pageAddress.test(saved.hash) ? saved.hash : '';
     history.replaceState(null, '', location.pathname + hash);
     const one = k => (params.getAll(k).length === 1 ? params.get(k) : '');
     const age = saved && Number.isSafeInteger(saved.at) ? Date.now() - saved.at : -1;
@@ -2161,7 +2357,7 @@
       ['code_challenge_method', 'S256'],
     ])
       target.searchParams.set(k, v);
-    const hash = /^#[a-z-]{0,32}$/.test(location.hash) ? location.hash : '';
+    const hash = pageAddress.test(location.hash) ? location.hash : '';
     try {
       sessionStorage.setItem(signInKey, JSON.stringify({state: stateValue, verifier, nonce, at: Date.now(), hash}));
     } catch (_) {
@@ -2229,6 +2425,8 @@
       state.capabilities = caps;
       $('export-pdf').hidden = !caps.formats.includes('pdf');
       if ($('schedule-from-result')) $('schedule-from-result').hidden = state.schedules.off || embedded;
+      // The embed shows a report but makes none: the editor is the console's (S28-D).
+      if ($('report-from-result')) $('report-from-result').hidden = embedded;
       for (const integration of offered) {
         const option = node('option', integration);
         option.value = integration;
@@ -2320,11 +2518,14 @@
   }
   // Embed: only the view the address names is shown; the query panel (company scope and date) comes with a view that is not the report viewer.
   function showEmbedView() {
-    for (const name of ['workspace', 'dashboard', 'documents']) $('page-' + name).hidden = name !== embedRequest.page;
+    for (const name of ['workspace', 'dashboard', 'documents', 'reports'])
+      $('page-' + name).hidden = name !== embedRequest.page;
     document.body.classList.toggle('studio-on', embedRequest.page === 'documents');
     document.body.classList.toggle('board-on', embedRequest.page === 'dashboard');
     placeNotice(embedRequest.page);
     if (embedRequest.page === 'dashboard' && board) board.show();
+    // A report asks its own conditions (S28-E).
+    if (embedRequest.page === 'reports') return;
     const panel = document.querySelector('.query-panel'),
       target = $('page-' + embedRequest.page);
     if (panel.closest('.page') !== target) target.querySelector('.page-heading').after(panel);
@@ -2342,6 +2543,10 @@
   async function prepareResource() {
     const wanted = embedRequest.resource,
       missing = () => new Failure(404, 'RESOURCE_UNAVAILABLE');
+    if (wanted.kind === 'report') {
+      reports.show('reports/team/' + wanted.id);
+      return;
+    }
     const only = (id, version) => {
       const found = state.datasets.filter(
         d => d.dataset.id === id && (version === undefined || d.dataset.version === version)
@@ -2535,6 +2740,18 @@
       return;
     }
     const table = present.build(result, state.query, layout);
+    tableInto($('result-table'), table);
+    title.textContent = table.title;
+    title.hidden = !table.title;
+    footnote.textContent = table.footnote;
+    footnote.hidden = !table.footnote;
+    note.hidden = !table.subtotalBy;
+  }
+  // A presented table (present.build) into a table element: the workbench's and a report's (S28-C).
+  function tableInto(element, table) {
+    const header = node('tr'),
+      body = element.tBodies[0];
+    body.replaceChildren();
     for (const c of table.columns) {
       const th = node('th', c.header, 'layout-' + c.align);
       // A label replaces the dataset's label and its currency or unit (S23-A); the dataset's stays as the title.
@@ -2544,7 +2761,7 @@
           (c.source.currency ? ' (' + c.source.currency + ')' : c.source.unit ? ' (' + c.source.unit + ')' : '');
       header.append(th);
     }
-    $('result-table').tHead.replaceChildren(header);
+    element.tHead.replaceChildren(header);
     for (const r of table.rows) {
       const row = node('tr', undefined, r.subtotal ? 'layout-subtotal' : undefined);
       r.cells.forEach((cell, k) => {
@@ -2556,11 +2773,6 @@
       });
       body.append(row);
     }
-    title.textContent = table.title;
-    title.hidden = !table.title;
-    footnote.textContent = table.footnote;
-    footnote.hidden = !table.footnote;
-    note.hidden = !table.subtotalBy;
   }
   // The console's copy of the server's presentation step and layout rules (present.js, S23-B).
   const present = window.reportingPresent;
@@ -3393,10 +3605,126 @@
     restore: restoreLayoutVersion,
     publish: publishLayout,
   });
+  // The totals of a result as cards: the workbench's and a report's (S28-C). narrowed: the query had filters.
+  function totalCards(summary, result, timezone, narrowed) {
+    summary.replaceChildren();
+    for (const [id, value] of Object.entries(result.totals).slice(0, 20)) {
+      const column = result.columns.find(c => c.id === id);
+      const unit = column?.currency ? ' / ' + column.currency : column?.unit ? ' / ' + column.unit : '';
+      const card = node('div', undefined, 'summary-card');
+      // S26-C (ADR 0028 decision 3): the figure is the source's own. It is called a total only where the source declares the metric a sum;
+      // of any other (the overall rate, the longest time) the rows on show do not add up to it, and the card says so.
+      const sum = !!column && column.aggregation === 'sum';
+      const name = column ? present.titled(column.label, column, timezone) : id;
+      card.append(
+        node(
+          'small',
+          sum
+            ? narrowed
+              ? name + ' · 筛选后范围合计' + unit
+              : name + ' · 原范围合计' + unit
+            : narrowed
+              ? name + ' · 筛选后范围的整体值' + unit
+              : name + ' · 原范围的整体值' + unit
+        ),
+        node('strong', value === null ? '没有值' : present.said(value, column, timezone))
+      );
+      if (!sum) card.title = '来源给出的整体值，不是各行之和';
+      summary.append(card);
+    }
+  }
+  // ---- S28-D (docs/ADR_0031_THE_REPORT.md): the workbench as the place where a report's table is made ----
+  // A report carries its own table. Its editor (report-editor.js) sends the person here, where the data is: the report's columns become the
+  // layout of the results of its dataset until 用到报表 takes them back or 放弃 leaves them; the person's own layout stands aside meanwhile.
+  // state.reportTable: {key, name, binding, address, layout, before, placed, refused}.
+  const bound = (binding, to) =>
+    !!binding &&
+    !!binding.dataset &&
+    binding.integration_id === to.integration_id &&
+    binding.dataset.id === to.dataset.id &&
+    binding.dataset.version === to.dataset.version;
+  // A result whose query is known can become a report: a snapshot restored without its query does not say what was asked.
+  const reportable = () =>
+    !!state.lastResult && !!state.query && !!state.query.integration_id && narrowing.words(state.query).known;
+  function renderReportTable() {
+    const t = state.reportTable;
+    if (!$('report-table-bar')) return;
+    document.body.classList.toggle('report-table-on', !!t);
+    $('report-table-bar').hidden = !t;
+    if (!t) return;
+    $('report-table-name').textContent = '正在调整“' + t.name + '”的表格';
+    $('report-table-note').textContent = t.refused
+      ? '表格与这次的数据不相符：' + t.refused
+      : t.placed
+        ? '在下面的布局设计器里改列、名称、格式与小计，改好后按“用到报表”。'
+        : '选好公司，按“查询预览”：报表的表格会显示在真实数据上。';
+    $('report-table-use').disabled = !t.placed;
+  }
+  // The layout on show is the report's while the result is of its dataset: kept before anything replaces it.
+  function holdReportTable() {
+    const t = state.reportTable;
+    if (t && t.placed && state.layout && bound(state.layout.binding, t.binding)) t.layout = copy(state.layout);
+  }
+  function placeReportTable() {
+    const t = state.reportTable;
+    if (!t || !bound(state.query, t.binding)) return;
+    holdReportTable();
+    try {
+      applyLayout(t.layout, true);
+      t.placed = true;
+      t.refused = '';
+      $('report-designer').open = true;
+    } catch (error) {
+      t.refused = error instanceof LayoutRefusal ? error.message : errorMessage(error);
+    }
+    renderReportTable();
+  }
+  async function designReportTable(request) {
+    const old = state.reportTable;
+    state.reportTable = {
+      key: request.key,
+      name: request.name,
+      binding: request.binding,
+      address: request.address,
+      layout: normalizeLayout(Object.assign({schema_version: '1.1', binding: request.binding}, request.table), true),
+      before: old ? old.before : state.layout,
+      placed: false,
+      refused: '',
+    };
+    openPage('workspace');
+    renderReportTable();
+    if (state.lastResult && bound(state.query, request.binding)) return placeReportTable();
+    if (state.product !== request.binding.integration_id) await loadProduct(request.binding.integration_id);
+    const wanted = request.binding.dataset.id + '@' + request.binding.dataset.version;
+    if ($('query-dataset').value !== wanted) {
+      $('query-dataset').value = wanted;
+      $('query-dataset').dispatchEvent(new Event('change'));
+    }
+  }
+  function endReportTable(use) {
+    const t = state.reportTable;
+    if (!t) return;
+    holdReportTable();
+    state.reportTable = null;
+    state.layout = t.before;
+    if (state.lastResult) {
+      renderDesigner();
+      renderTable(state.lastResult);
+      renderLayoutState();
+    }
+    renderReportTable();
+    if (use && !reports.editor.table(t.key, t.layout)) {
+      notify('这张报表的编辑已经结束，表格没有用上。', 'error');
+      return openPage('reports');
+    }
+    openPage(t.address);
+  }
   function renderResult(result, query, meta) {
     checkResult(result);
+    holdReportTable();
     state.lastResult = result;
     state.query = copy(query);
+    placeReportTable();
     renderDesigner();
     renderTable(result);
     dashboard.refresh(result, query, !!meta);
@@ -3407,31 +3735,7 @@
     // later session) says that its filters and sort are the snapshot's own, not known here.
     const narrowed = narrowing.words(query, result.columns);
     const summary = $('result-summary');
-    summary.replaceChildren();
-    for (const [id, value] of Object.entries(result.totals).slice(0, 20)) {
-      const column = result.columns.find(c => c.id === id);
-      const unit = column?.currency ? ' / ' + column.currency : column?.unit ? ' / ' + column.unit : '';
-      const card = node('div', undefined, 'summary-card');
-      // S26-C (ADR 0028 decision 3): the figure is the source's own. It is called a total only where the source declares the metric a sum;
-      // of any other (the overall rate, the longest time) the rows on show do not add up to it, and the card says so.
-      const sum = !!column && column.aggregation === 'sum';
-      const name = column ? present.titled(column.label, column, query.timezone) : id;
-      card.append(
-        node(
-          'small',
-          sum
-            ? narrowed.count
-              ? name + ' · 筛选后范围合计' + unit
-              : name + ' · 原范围合计' + unit
-            : narrowed.count
-              ? name + ' · 筛选后范围的整体值' + unit
-              : name + ' · 原范围的整体值' + unit
-        ),
-        node('strong', value === null ? '没有值' : present.said(value, column, query.timezone))
-      );
-      if (!sum) card.title = '来源给出的整体值，不是各行之和';
-      summary.append(card);
-    }
+    totalCards(summary, result, query.timezone, narrowed.count > 0);
     summary.hidden = !summary.children.length;
     $('start-steps').hidden = true;
     $('result-table-wrap').hidden = !result.rows.length;
@@ -3520,9 +3824,14 @@
         node(
           'b',
           j.kind === 'export'
-            ? exportFormats[j.format || 'xlsx'].label + ' 导出' + (j.layout ? ' · 布局版本 ' + j.layout.version : '')
+            ? exportFormats[j.format || 'xlsx'].label +
+                ' 导出' +
+                (j.layout ? ' · 布局版本 ' + j.layout.version : '') +
+                (j.report ? ' · “' + j.report.name + '”版本 ' + j.report.version : '')
             : j.kind === 'snapshot'
-              ? '报表快照'
+              ? j.report
+                ? '报表“' + j.report.name + '”版本 ' + j.report.version
+                : '报表快照'
               : j.kind === 'issue'
                 ? issueTitle(j)
                 : '私有任务'
@@ -3530,6 +3839,11 @@
       );
       // S23-B: the layout an export printed, by id in the title (the version is in the words).
       if (j.layout) title.title = '布局 ' + j.layout.id + ' · 版本 ' + j.layout.version;
+      // S28-C: what a report was run with, under its name.
+      if (j.report && j.kind === 'snapshot' && j.report.parameters)
+        title.append(
+          node('small', j.report.parameters.map(p => p.label + ' ' + p.values.join('、')).join('；'), 'task-of')
+        );
       const id = node('td', j.job_id, 'task-id');
       id.title = j.job_id;
       const status = node('td');
@@ -3545,9 +3859,17 @@
       actions.append(button('刷新', () => refreshTask(j.job_id)));
       // A job whose read has expired no longer has a result to view or a file to download (S04-B): what the server says is kept for good is the job, its ids and, for an issue, its record.
       if (j.expired && j.state === 'succeeded') actions.append(node('span', '已过期并清除', 'badge neutral expired'));
-      if (j.snapshot_id && j.state === 'succeeded' && !j.expired)
+      const served = j.snapshot_id && j.state === 'succeeded' && !j.expired;
+      // A run is shown by its report; its frozen rows, all their columns, are the workbench's to show as ever.
+      if (served && j.report && j.kind === 'snapshot' && reports)
         actions.append(
-          button('查看结果', () =>
+          button('打开报表', () =>
+            openPage('reports/' + (j.report.space === 'team' ? 'team' : 'my') + '/' + j.report.id, {job: j})
+          )
+        );
+      if (served)
+        actions.append(
+          button(j.report ? '原始数据' : '查看结果', () =>
             perform(
               async m => {
                 await loadSnapshot(j.snapshot_id, j.query || null, m, true);
@@ -3629,9 +3951,36 @@
           Object.keys(j.layout).sort().join(',') !== 'id,version' ||
           !isID(j.layout.id) ||
           !Number.isSafeInteger(j.layout.version) ||
-          j.layout.version < 1))
+          j.layout.version < 1)) ||
+      (j.report !== undefined && (j.kind === 'issue' || j.layout !== undefined || !validReportRun(j.report)))
     )
       throw new Failure(0, 'INVALID_RESPONSE');
+  }
+  // S28-B: which report a job is a run of, or an export of; the parameters go when retention clears the job's query.
+  function validReportRun(v) {
+    return (
+      !!v &&
+      typeof v === 'object' &&
+      Object.keys(v).every(k => ['id', 'version', 'space', 'name', 'parameters'].includes(k)) &&
+      isID(v.id) &&
+      Number.isSafeInteger(v.version) &&
+      v.version >= 1 &&
+      (v.space === undefined || v.space === 'team') &&
+      typeof v.name === 'string' &&
+      v.name.length >= 1 &&
+      v.name.length <= 200 &&
+      (v.parameters === undefined ||
+        (Array.isArray(v.parameters) &&
+          v.parameters.length <= 32 &&
+          v.parameters.every(
+            p =>
+              !!p &&
+              typeof p.id === 'string' &&
+              typeof p.label === 'string' &&
+              Array.isArray(p.values) &&
+              p.values.every(x => typeof x === 'string')
+          )))
+    );
   }
   // The server's listing of the identity's jobs (S07-C): a list of at most 100 job views, each checked as a poll's answer is, no id twice.
   function checkJobs(list) {
@@ -4071,6 +4420,20 @@
         .then(() => notify('数据目录已刷新。', 'success'))
         .catch(error => fail(error));
   });
+  if ($('report-from-result')) {
+    $('report-from-result').addEventListener('click', () =>
+      perform(async () => {
+        if (await reports.editor.compose(state.query, matchingLayout() ? state.layout : defaultLayout()))
+          openPage('reports/new');
+      })
+    );
+    $('report-table-use').addEventListener('click', () => {
+      if (state.layoutInvalid)
+        $('layout-status').textContent = $('report-table-note').textContent = state.layoutInvalid;
+      else endReportTable(true);
+    });
+    $('report-table-drop').addEventListener('click', () => endReportTable(false));
+  }
   $('preview').addEventListener('click', () => perform(preview));
   $('snapshot').addEventListener('click', () => perform(createSnapshot));
   // S23-B: an export carries the saved layout of the current dataset (its latest saved version). When the designer holds unsaved edits,

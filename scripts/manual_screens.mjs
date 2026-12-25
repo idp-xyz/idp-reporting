@@ -1,4 +1,4 @@
-// Takes the user manual's figures (docs/manual/img/01-signin.png … 38-phone-studio.png; the captions of docs/manual/index.html say what each
+// Takes the user manual's figures (docs/manual/img/01-signin.png … 42-report-schedule.png; the captions of docs/manual/index.html say what each
 // must show) from the running console by real mouse and keyboard input over the Chrome DevTools Protocol, so that the manual follows the
 // console (ADR 0014, S09-A/B: the type scale, the 56 px header, the studios' chrome) without anyone taking screenshots by hand.
 // The run is one session of an identity with nothing saved yet (a fresh memory-store demo, as the CI scripts assume): the sign-in card,
@@ -16,14 +16,20 @@
 // It exits 1 when a figure could not be taken or the run aborts, and 2 on bad arguments.
 // Safety: --base must be loopback because the bearer token is typed into the page. The script writes only the figures into --out (and, when it
 // aborts, one screenshot of the failure state into the OS temp directory, whose path it prints); it removes nothing.
-// Usage: node scripts/manual_screens.mjs --token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]
+// S28-E: the published reports, one of them run, its editor and its schedule (39–42). --colleague-token-file is the person who approves them
+// (REPORTING_DEMO_COLLEAGUE_TOKEN).
+// Usage: node scripts/manual_screens.mjs --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
+import {demoReports, publishDemoReports} from './demo_reports.mjs';
 
 const usage = why => {
-  console.error(why + '\nusage: --token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]');
+  console.error(
+    why +
+      '\nusage: --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]'
+  );
   process.exit(2);
 };
 let args;
@@ -31,6 +37,7 @@ try {
   ({values: args} = parseArgs({
     options: {
       'token-file': {type: 'string'},
+      'colleague-token-file': {type: 'string'},
       base: {type: 'string'},
       cdp: {type: 'string'},
       out: {type: 'string'},
@@ -40,7 +47,7 @@ try {
 } catch (e) {
   usage(e.message);
 }
-if (!args['token-file']) usage('--token-file is required');
+if (!args['token-file'] || !args['colleague-token-file']) usage('--token-file and --colleague-token-file are required');
 const base = args.base || 'http://127.0.0.1:7880',
   cdp = args.cdp || '9370',
   outDir = args.out || 'docs/manual/img';
@@ -57,7 +64,7 @@ const token = readFileSync(args['token-file'], 'utf8').trim();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 mkdirSync(outDir, {recursive: true});
 
-// The figures and their sizes (docs/manual/index.html; the phone figures are the last three).
+// The figures and their sizes (docs/manual/index.html; the phone figures are 36 to 38).
 const DESKTOP = [1440, 900],
   PHONE = [390, 844];
 const FIGURES = {
@@ -91,7 +98,7 @@ const FIGURES = {
   '28-studio-versions': DESKTOP,
   '29-studio-publish': DESKTOP,
   '30-studio-preview': DESKTOP,
-  '31-studio-issue-dialog': DESKTOP,
+  '31-issue-page': DESKTOP,
   '32-issued': DESKTOP,
   '33-system': DESKTOP,
   '34-dark-workbench': DESKTOP,
@@ -99,6 +106,10 @@ const FIGURES = {
   '36-phone-workbench': PHONE,
   '37-phone-library': PHONE,
   '38-phone-studio': PHONE,
+  '39-reports': DESKTOP,
+  '40-report-run': DESKTOP,
+  '41-report-editor': DESKTOP,
+  '42-report-schedule': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -228,6 +239,15 @@ const setSelect = (sel, value) =>
   evalJs(
     `(()=>{const e=${q(sel)};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));return e.value;})()`
   );
+// 公司范围: one listed company is chosen already; otherwise the demo's is ticked by its name.
+const chooseCompany = async () => {
+  await waitFor(`document.querySelectorAll('#query-companies-picker input[type=checkbox]').length>0`, 'the companies');
+  if (await evalJs(`!document.querySelector('#query-companies-picker input[type=checkbox]:checked')`))
+    await clickExpr(
+      `[...document.querySelectorAll('#query-companies-picker .company-option label')].find(l=>l.textContent.includes('company_demo'))`,
+      '演示公司'
+    );
+};
 const idle = () => waitFor(`!document.getElementById('preview').disabled`, 'the console is idle', 60000);
 const noticeHas = (text, limit = 30000) =>
   waitFor(`document.getElementById('notice').textContent.includes(${JSON.stringify(text)})`, 'notice ' + text, limit);
@@ -395,6 +415,7 @@ async function main() {
   await sleep(500);
   await shot('01-signin');
   const caps = await seed();
+  await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
   if (!caps.pdf)
     note('the demo has no PDF renderer: the PDF preview, the check and the issue show the console without one');
 
@@ -408,6 +429,38 @@ async function main() {
   );
   await idle();
   await sleep(400);
+  // ---- 39–42 the first page: the published reports, one of them run, its schedule and its editor -------------------------------------------
+  const [receivables] = demoReports;
+  const report = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(receivables.name)})`;
+  await waitFor(report, 'the published reports', 30000);
+  await shot('39-reports');
+  await clickExpr(report, receivables.name);
+  await waitFor(
+    `!!document.getElementById('report-run')&&!!document.querySelector('[data-parameter="company"] input:checked')`,
+    'the report'
+  );
+  await sleep(300);
+  await click('#report-run');
+  await waitFor(
+    `!!document.getElementById('report-table')&&!document.getElementById('report-run').disabled`,
+    'the run of the report',
+    40000
+  );
+  await top();
+  await shot('40-report-run');
+  await click('#report-schedule');
+  await waitFor(`!document.getElementById('sc-d-new').hidden`, 'the schedule dialog');
+  await shot('42-report-schedule');
+  await key('Escape');
+  await sleep(200);
+  await click('#report-edit');
+  await waitFor(`!!document.getElementById('report-editor-title')`, 'the editor');
+  await sleep(300);
+  await top();
+  await shot('41-report-editor');
+  await click('#report-leave');
+  await nav('workspace');
+  await top();
   await shot('02-home');
   await click('#sh-data-chip');
   await waitFor(
@@ -428,13 +481,7 @@ async function main() {
   await nav('workspace');
   await shot('06-workbench-empty');
 
-  // ---- 10 a company the source refuses; 11 the second product connection; 07 the preview; 08 the snapshot ---------------------------------
-  await typeInto('#query-companies', 'company_other');
-  await click('#preview');
-  await noticeHas('无权');
-  await idle();
-  await top();
-  await shot('10-refused-company');
+  // ---- 11 the second product connection; 07 the preview; 08 the snapshot ----------------------------------------------------------------------
   const finance = await evalJs(`document.getElementById('query-product').value`);
   const shipping = (await evalJs(`[...document.getElementById('query-product').options].map(o=>o.value)`)).find(
     p => p !== finance
@@ -449,7 +496,7 @@ async function main() {
       `[...document.getElementById('query-dataset').options].map(o=>o.value).find(v=>v.startsWith('shipments.'))`
     );
     if (shipments) await setSelect('#query-dataset', shipments);
-    await typeInto('#query-companies', 'company_demo');
+    await chooseCompany();
     await click('#preview');
     await waitFor(`!document.getElementById('result-table-wrap').hidden`, 'the shipments preview', 30000);
     await idle();
@@ -462,7 +509,7 @@ async function main() {
     );
     await setSelect('#query-dataset', 'receivables.aging@1.0.0');
   } else note('the demo has one product connection: 11-shipment-preview shows the first one');
-  await typeInto('#query-companies', 'company_demo');
+  await chooseCompany();
   await click('#preview');
   await waitFor(
     `!document.getElementById('result-table-wrap').hidden&&document.getElementById('result-kind').textContent==='查询预览'`,
@@ -667,26 +714,20 @@ async function main() {
   await key('Escape');
   await sleep(200);
 
-  // ---- 31/32 the official issue: the published 1.x template (its latest version is the published one), issued for the snapshot's first row ----
-  await nav('library');
-  await waitFor(
-    `${q(`#page-library .catalog-card[aria-label="${ISSUED_TEMPLATE}"]`)}`,
-    'the published template is listed'
-  );
-  await clickBtn(`#page-library .catalog-card[aria-label="${ISSUED_TEMPLATE}"]`, '编辑');
-  await waitFor(
-    `!document.getElementById('page-documents').hidden&&document.getElementById('st-name').textContent===${JSON.stringify(ISSUED_TEMPLATE)}&&document.getElementById('doc-server-status').textContent.includes('正在编辑模板')`,
-    'the published template opens in the studio',
-    40000
+  // ---- 31/32 the official issue on its page (S09-G): the published 1.x template, for the snapshot's first row ------------------------------------
+  await nav('issue');
+  await waitFor(q('#issue-templates input[type=radio]'), 'the published templates', 30000);
+  await clickExpr(
+    `[...document.querySelectorAll('#issue-templates label')].find(l=>l.textContent.includes(${JSON.stringify(ISSUED_TEMPLATE)}))`,
+    ISSUED_TEMPLATE
   );
   await idle();
-  // S09-F: there is no 打开已发布模板; the editor holds the published version, and the issue reads the release state itself.
-  await click('#st-tab-check');
-  await click('#st-tool-issue');
-  await waitFor(studioDialog('st-d-issue'), 'the issue dialog');
-  await shot('31-studio-issue-dialog');
-  if (await evalJs(`!document.getElementById('doc-issue').hidden`)) {
-    await click('#doc-issue');
+  await top();
+  await shot('31-issue-page');
+  if (await evalJs(`!document.getElementById('issue-go').disabled`)) {
+    await click('#issue-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await clickBtn('#sh-d-issue', '确认出具');
     await waitFor(
       `/下载已发起|出具失败|正式出具：/.test(document.getElementById('notice').textContent)`,
       'the issue finished',
@@ -696,19 +737,9 @@ async function main() {
     const said = await evalJs(`document.getElementById('notice').textContent`);
     if (!/No\. [A-Za-z0-9._-]+/.test(said) || !said.includes('下载已发起'))
       note('32-issued: the issue did not finish with a number: ' + said);
-    // The figure shows the finished issue: the record with its number in the dialog's list, beside the notice that names it.
-    await click('#doc-issues-refresh');
-    await waitFor(
-      `document.getElementById('doc-issues-body').querySelectorAll('tr').length>0`,
-      'the issue record is listed',
-      30000
-    );
-    await idle();
-  } else
-    note('32-issued: the demo offers no official issue (no PDF renderer or issuance); the figure shows the dialog');
+    await top();
+  } else note('32-issued: the demo offers no official issue (no PDF renderer or issuance); the figure shows the page');
   await shot('32-issued');
-  await key('Escape');
-  await sleep(200);
 
   // ---- 33 the system page; 34/35 the dark scheme; 36–38 the phone width ------------------------------------------------------------------
   await nav('system');
@@ -732,6 +763,31 @@ async function main() {
   await sleep(400);
   await shot('38-phone-studio');
   await viewport(...DESKTOP, 'light');
+
+  // ---- 10 a company the source refuses, last because it needs a session of its own: the demo lists its one company whole, so nothing else can
+  // be typed. The figure is of a product whose list is not whole (the answer of /companies says so here); the refusal is the server's. ---------
+  await nav('workspace');
+  await clickBtn('.console-header', '退出工作区');
+  await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out');
+  await evalJs(
+    `(()=>{const real=window.fetch;window.fetch=async(url,o)=>{const r=await real(url,o);if(!String(url).includes('/companies?')||!r.ok)return r;return new Response(JSON.stringify({...(await r.json()),partial:true}),{status:200,headers:{'Content-Type':'application/json'}});};})()`
+  );
+  await typeInto('#access-token', token);
+  await clickBtn('.connection-card', '连接工作区');
+  await waitFor(
+    `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
+    'signed in to the list that is not whole',
+    30000
+  );
+  await idle();
+  await nav('workspace');
+  await waitFor(`!!document.getElementById('query-companies').offsetParent`, 'the line for another id');
+  await typeInto('#query-companies', 'company_other');
+  await click('#preview');
+  await noticeHas('无权');
+  await idle();
+  await top();
+  await shot('10-refused-company');
 
   const missing = Object.keys(FIGURES).filter(n => !taken.has(n));
   if (missing.length) throw new Error('figures not taken: ' + missing.join(', '));

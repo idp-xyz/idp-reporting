@@ -9,20 +9,25 @@
 // S12-D: --tasks team runs instead the three tasks of ADR 0018's team space, which need two people of one tenant: the demo started with
 // REPORTING_DEMO_COLLEAGUE_TOKEN, whose token --colleague-token-file names (docs/UX_BASELINE_S07.md, "团队任务"). Its totals are held apart.
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
-//   [--tasks core|team --colleague-token-file FILE]
+//   [--tasks core|team|reader --colleague-token-file FILE [--reader-token-file FILE]]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
 // S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
 // demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
 // scripts/ci_browser_evidence.sh starts it: T12 fails when the run's file says no time or one within the ten minutes its read lasts.
 // S26-C adds T13 (按数据集的时区找出某个时刻之后的行), on the demo's transit-contract-demo.
+// S28-C: --tasks reader runs the acceptance task of M1 (ADR 0031): somebody who holds the viewer role alone (REPORTING_DEMO_READER_TOKEN,
+// --reader-token-file) signs in, opens a published report by its name, changes a condition, runs it and takes the workbook. The reports are
+// made over the API before the task (scripts/demo_reports.mjs). Its totals are held apart, like the team's.
+// S28-E adds R2 to it: the same person has the report run by itself and opens what the run left. The demo must run its schedules (-schedule-interval 1s).
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
+import {demoReports, publishDemoReports} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team --colleague-token-file FILE]'
+      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader --colleague-token-file FILE [--reader-token-file FILE]]'
   );
   process.exit(2);
 };
@@ -37,6 +42,7 @@ try {
       cdp: {type: 'string'},
       tasks: {type: 'string'},
       'colleague-token-file': {type: 'string'},
+      'reader-token-file': {type: 'string'},
     },
     strict: true,
   }));
@@ -55,11 +61,14 @@ try {
 if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(baseUrl.hostname))
   usage('--base must be an http loopback address');
 const set = args.tasks || 'core';
-if (!['core', 'team'].includes(set)) usage('--tasks is core or team');
-if ((set === 'team') !== !!args['colleague-token-file'])
-  usage('--colleague-token-file goes with --tasks team, and only with it');
+if (!['core', 'team', 'reader'].includes(set)) usage('--tasks is core, team or reader');
+if ((set !== 'core') !== !!args['colleague-token-file'])
+  usage('--colleague-token-file goes with --tasks team and --tasks reader, and only with them');
+if ((set === 'reader') !== !!args['reader-token-file'])
+  usage('--reader-token-file goes with --tasks reader, and only with it');
 const token = readFileSync(args['token-file'], 'utf8').trim();
-const colleagueToken = set === 'team' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
+const colleagueToken = set !== 'core' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
+const readerToken = set === 'reader' ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function connect(url) {
@@ -270,11 +279,11 @@ async function openPage(name) {
 
 // The schedule T12 opens: the receivables' report as a daily workbook, due at the next whole minute that is at least five seconds away.
 const reportName = '应收日报';
-const api = async (method, path, body) => {
+const api = async (method, path, body, as = token) => {
   const response = await fetch(base + '/api/reporting/v1' + path, {
     method,
     headers: {
-      Authorization: 'Bearer ' + token,
+      Authorization: 'Bearer ' + as,
       ...(body ? {'Content-Type': 'application/json', 'Idempotency-Key': 'baseline-schedule'} : {}),
     },
     body: body && JSON.stringify(body),
@@ -307,9 +316,9 @@ const makeSchedule = () =>
       page: {limit: 50},
     },
   });
-async function finishedRun(id) {
+async function finishedRun(id, as = token) {
   for (const started = Date.now(); Date.now() - started < 150000; await sleep(1000)) {
-    const [run] = await api('GET', '/schedules/' + id + '/runs?limit=1');
+    const [run] = await api('GET', '/schedules/' + id + '/runs?limit=1', undefined, as);
     if (run?.state === 'succeeded') return run;
     if (run && !['due', 'snapshot', 'export'].includes(run.state))
       throw new Error('the scheduled run ended ' + run.state + ' ' + (run.error_code || ''));
@@ -915,6 +924,109 @@ async function teamTasks() {
     );
     await sleep(300);
   });
+
+  // T14 · 把查询存为报表，由同事发布 (S28-D, ADR 0031): the designer's half and the approver's half of what a reader opens in R1.
+  const name = '应收一览';
+  await task('T14 工作台：查询 → 存为报表 → 保存；同事：打开 → 发布', async () => {
+    await openPage('workspace');
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+    await signIn();
+    await previewData();
+    await click('#report-from-result');
+    await waitFor(q('#report-edit-name'), 'the editor', 30000);
+    await typeInto('#report-edit-name', name);
+    await click('#report-save');
+    await waitFor(
+      `document.getElementById('report-version')?.textContent==='版本 1 · 草稿'`,
+      'the saved report',
+      30000
+    );
+    if (!(await evalJs(`document.getElementById('report-publish').disabled`)))
+      throw new Error('the one who saved it may publish it');
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+    // The address is the report's still: whoever signs in here opens it, as a link sent by the designer would.
+    await signIn(colleagueToken);
+    await waitFor(`${q('#report-publish')}&&!${q('#report-publish')}.disabled`, 'the report for its approver', 30000);
+    await click('#report-publish');
+    await waitFor(`!document.getElementById('rp-d-publish').hidden`, 'the confirmation', 30000);
+    await click('#rp-publish-confirm');
+    await waitFor(`document.getElementById('report-version')?.textContent==='版本 1 · 已发布'`, 'published', 30000);
+    await idle();
+  });
+}
+
+// ---- S28-C: what M1 is for (ADR 0031): somebody who may only read, and a published report ------------------------------------------------
+async function readerTasks() {
+  const [report] = demoReports;
+  await publishDemoReports(base, token, colleagueToken);
+  const session = await (
+    await fetch(base + '/api/reporting/v1/session', {headers: {Authorization: 'Bearer ' + readerToken}})
+  ).json();
+  if (JSON.stringify(session.roles) !== '["viewer"]')
+    throw new Error('the reader holds ' + JSON.stringify(session.roles));
+  await task('R1 只读者：登录 → 打开已发布报表 → 改条件 → 运行 → 下载 Excel', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(report.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, report.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    // One bucket instead of all of them; the company is chosen and the date has its default.
+    const box = `[...document.querySelectorAll('[data-parameter="bucket"] label')].find(l=>l.textContent.trim()==='current')`;
+    await clickExpr(box, '账龄段 current');
+    await click('#report-run');
+    await waitFor(q('#report-table'), 'the table of the run', 60000);
+    const found = await evalJs(
+      `[...document.querySelectorAll('#report-table tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' ')).join(', ')`
+    );
+    if (found !== 'current customer_a 100.25, 小计  100.25') throw new Error('the table reads ' + found);
+    await evalJs(
+      `(()=>{const n=document.getElementById('notice');window.__reportDownloaded=false;new MutationObserver(()=>{if(n.textContent.includes('下载已发起'))window.__reportDownloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
+    );
+    await click('#report-export-xlsx');
+    await waitFor(`window.__reportDownloaded`, "the report's workbook", 60000);
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+  // R2 · 让这张报表每天自己运行，再看它运行的结果 (S28-E, ADR 0031 decision 5): on the report as R1 left it, with the bucket chosen there. The page
+  // proposes everything but the time. The run is the server's own, at the next whole minute that is at least five seconds away; the wait is not
+  // the person's cost. What opens is the report with the rows of that run, for the day the run was due.
+  await task('R2 只读者：设为定时 → 运行记录 → 打开那次结果', async () => {
+    await click('#report-schedule');
+    await waitFor(`!document.getElementById('sc-d-new').hidden`, 'the schedule dialog');
+    const at = await evalJs(
+      `(()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:document.getElementById('sc-timezone').value,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(Date.now()+65000));const g=t=>p.find(x=>x.type===t).value;return g('hour')+':'+g('minute');})()`
+    );
+    // The browser's own time field takes keys in the order of its locale: the script sets its text and pays one typed text for it.
+    texts++;
+    await evalJs(
+      `(()=>{const i=document.getElementById('sc-at');i.value=${JSON.stringify(at)};i.dispatchEvent(new Event('input',{bubbles:true}));})()`
+    );
+    await click('#sc-create');
+    const row = `[...document.querySelectorAll('#schedules-body tr')].find(r=>r.textContent.includes(${JSON.stringify('报表“' + report.name + '”')}))`;
+    await waitFor(`!document.getElementById('page-schedules').hidden&&${row}`, 'the schedule in the list', 30000);
+    const said = await evalJs(`${row}.cells[1].textContent`);
+    if (!said.includes('账龄段 current') || !said.includes('每次运行当时已发布的版本'))
+      throw new Error('the list says ' + said);
+    const id = (await api('GET', '/schedules?limit=1', undefined, readerToken))[0].schedule_id;
+    const run = await finishedRun(id, readerToken);
+    if (!run.artifact_id || run.report?.version !== 1) throw new Error('the run is ' + JSON.stringify(run));
+    await clickExpr(`[...${row}.querySelectorAll('button')].find(b=>b.textContent==='运行记录')`, '运行记录');
+    const open = `[...document.querySelectorAll('#schedule-runs-body button')].find(b=>b.textContent==='查看结果')`;
+    await waitFor(open, 'the run', 30000);
+    await clickExpr(open, '查看结果');
+    await waitFor(
+      `!document.getElementById('page-reports').hidden&&${q('#report-table')}`,
+      'the run in its report',
+      60000
+    );
+    const found = await evalJs(
+      `[...document.querySelectorAll('#report-table tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' ')).join(', ')`
+    );
+    if (found !== 'current customer_a 100.25, 小计  100.25') throw new Error('the run reads ' + found);
+  });
 }
 
 async function main() {
@@ -934,6 +1046,7 @@ async function main() {
   await meter();
 
   if (set === 'team') await teamTasks();
+  else if (set === 'reader') await readerTasks();
   else await coreTasks();
 
   const meterState = await read();

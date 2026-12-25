@@ -5,23 +5,25 @@
 //    that is itself on an unlisted origin, nor the console page, nor an embed address with a wrong resource): the page never loads;
 //  - the token appears in no request URL, no cookie, no storage, no DOM text and no message, and in the Authorization header of requests to the
 //    platform's origin only (the CDP network log of every frame, with the extra-info headers the wire carried);
-//  - tokens from another window or another origin are ignored; the size and the events reach the host, and nothing else does.
-// Not part of `npm test` and not CI. It needs, started by the caller:
+//  - tokens from another window or another origin are ignored; the size and the events reach the host, and nothing else does;
+//  - with --colleague-token-file, one published report of the shared space in the frame (S28-E): run and taken as a workbook, nothing around it.
+// Not part of `npm test`; CI runs it through scripts/ci_browser_evidence.sh (job "browser", since S28-E). It needs, started by the caller:
 //   a reporting-demo (PDF flags, template and dashboard directories) with -embed-origin <integration>=<--host> for brant-contract-demo and shipment-contract-demo,
 //   two static servers of console/embed-host/ on --host and --stranger (different loopback ports, neither the platform's),
 //   and a Chrome:  --headless=new --remote-debugging-port=<cdp> --user-data-dir=<empty temp dir> --no-proxy-server
 // It exits 1 when any check fails or the run aborts, and 2 on bad arguments; report.json and the screenshots are written to --out either way.
 // Safety: all three origins must be loopback because the bearer token is typed into a page. The script writes only its own files in --out and in
 // --download-dir, and leaves the browser and the servers running (the caller stops them).
-// Usage: node scripts/browser_embed_s03n.mjs --out DIR --token-file FILE --platform URL --host URL --stranger URL --download-dir WINDOWS_PATH --download-dir-wsl PATH [--cdp PORT]
+// Usage: node scripts/browser_embed_s03n.mjs --out DIR --token-file FILE --platform URL --host URL --stranger URL --download-dir WINDOWS_PATH --download-dir-wsl PATH [--colleague-token-file FILE] [--cdp PORT]
 import {readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, existsSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
+import {demoReports, publishDemoReports} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out DIR --token-file FILE --platform URL --host URL --stranger URL --download-dir WINDOWS_PATH --download-dir-wsl PATH [--cdp PORT]'
+      '\nusage: --out DIR --token-file FILE --platform URL --host URL --stranger URL --download-dir WINDOWS_PATH --download-dir-wsl PATH [--colleague-token-file FILE] [--cdp PORT]'
   );
   process.exit(2);
 };
@@ -37,6 +39,7 @@ try {
       cdp: {type: 'string'},
       'download-dir': {type: 'string'},
       'download-dir-wsl': {type: 'string'},
+      'colleague-token-file': {type: 'string'},
     },
     strict: true,
   }));
@@ -329,6 +332,20 @@ const query = async () => {
     30000
   );
 };
+// A snapshot from the document studio: its query panel is behind 参数与筛选 once there is data (S07-A).
+const freezeInStudio = async () => {
+  await clickFrame('#st-ctx-params');
+  await inFrame(`!!document.getElementById('snapshot').offsetParent`, 'the query panel of the studio');
+  await sleep(300);
+  await clickFrame('#snapshot');
+  await inFrame(
+    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
+    'frozen',
+    30000
+  );
+  if (await evalFrame(`document.getElementById('st-d-query').classList.contains('open')`))
+    await clickFrame('#st-d-query [data-act="close"]');
+};
 const frameState = () =>
   evalFrame(
     `(()=>({shown:[...document.querySelectorAll('main > .page, main .page')].filter(p=>!p.hidden).map(p=>p.id),title:document.title}))()`
@@ -546,7 +563,7 @@ try {
   check(
     'the frame offers one integration and no navigation, token form or logout',
     await evalFrame(
-      `[...document.getElementById('query-product').options].map(o=>o.value).join()==='brant-contract-demo'&&!document.querySelector('nav,aside,.sidebar,.topbar,#logout,#access-token,#connect-form')`
+      `[...document.getElementById('query-product').options].map(o=>o.value).join()==='brant-contract-demo'&&!document.querySelector('.app-rail,.console-header,#logout,#access-token,#connect-form')&&[...document.querySelectorAll('nav,aside')].every(e=>!e.offsetParent)`
     )
   );
   await query();
@@ -586,6 +603,61 @@ try {
     {resized, contentHeight}
   );
   await shot('02-report-viewer');
+
+  // 2b. One published report of the shared space in the product's page (S28-E, ADR 0031 decision 6).
+  if (args['colleague-token-file']) {
+    const published = await publishDemoReports(B, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    const [receivables, transit] = demoReports.map(d => published.find(p => p.name === d.name).id);
+    await openHost(A, hostQuery({integration: 'brant-contract-demo', view: 'report', report: receivables}));
+    await waitFor(() => frameContext(), 'the platform page loaded in the frame');
+    await giveToken();
+    await inFrame(
+      `!!document.getElementById('report-run')&&!document.getElementById('report-run').disabled&&!!document.querySelector('[data-parameter="company"] input:checked')`,
+      'the report with its company',
+      30000
+    );
+    await sleep(500); // the host follows the last size
+    check(
+      'the frame shows the report of its address and nothing around it: no list, no editing, no schedule, no other page',
+      JSON.stringify((await frameState()).shown) === '["page-reports"]' &&
+        (await evalFrame(
+          `document.getElementById('report-name').textContent.includes(${JSON.stringify(demoReports[0].name)})&&!['report-schedule','report-edit','report-versions','report-publish','report-from-result'].some(id=>document.getElementById(id)?.offsetParent)&&!document.querySelector('#reports-shelves .report-link')`
+        )),
+      await frameState()
+    );
+    check(
+      "the frame leaves the focus with the product's page",
+      await evalFrame(`document.activeElement===document.body`),
+      await evalFrame(`document.activeElement?.id||document.activeElement?.tagName`)
+    );
+    await clickFrame('#report-run');
+    await inFrame(
+      `!!document.getElementById('report-table')&&!document.getElementById('report-run').disabled`,
+      'the run of the report',
+      40000
+    );
+    check(
+      'the run shows the exact rows with their subtotals',
+      await evalFrame(`document.getElementById('report-table').textContent.includes('9,007,199,254,740,893.00')`)
+    );
+    const earlier = downloads.length;
+    await clickFrame('#report-export-xlsx');
+    await waitFor(() => downloads.slice(earlier).some(d => d.state === 'completed'), "the report's workbook", 40000);
+    await shot('02b-one-report');
+    // A report of another product than the frame's is as absent as one that does not exist.
+    await openHost(A, hostQuery({integration: 'brant-contract-demo', view: 'report', report: transit}));
+    await waitFor(() => frameContext(), 'the platform page loaded in the frame');
+    await giveToken();
+    await waitFor(
+      async () => (await heard()).some(m => m.type === 'reporting:error' && m.code === 'RESOURCE_UNAVAILABLE'),
+      "the refusal of another product's report",
+      30000
+    );
+    check(
+      "a report of another product than the frame's is RESOURCE_UNAVAILABLE and shows nothing",
+      await evalFrame(`!document.getElementById('report-run')`)
+    );
+  }
 
   // 3. The dashboard.
   await openHost(A, hostQuery({integration: 'brant-contract-demo', view: 'dashboard', dashboard: dashboardId}));
@@ -663,14 +735,14 @@ try {
     h4
   );
   if (caps.formats.includes('pdf') && caps.issuance === true) {
-    await clickFrame('#snapshot');
-    await inFrame(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
-      'frozen',
-      30000
-    );
+    await freezeInStudio();
     // S09-F: the editor holds the published v2 (just published); the issue reads the release state itself.
     const d0 = downloads.length;
+    await clickFrame('#st-tab-check');
+    await sleep(200);
+    await clickFrame('#st-tools-check [data-act="issue"]');
+    await inFrame(`!!document.getElementById('doc-issue').offsetParent`, 'the issue dialog');
+    await sleep(300);
     await clickFrame('#doc-issue');
     await waitFor(
       async () => (await heard()).some(m => m.type === 'reporting:event' && m.name === 'issued'),
@@ -770,18 +842,20 @@ try {
   );
 
   // 7. Where it must not load: the log of the frames that were refused, and the contexts that were never created.
-  // Adds the frame with create(), waits for the browser to give up on it (a frame whose address is unreachable) and says whether the platform's page ever ran in it.
+  // Adds the frame with create(), waits until the browser says that the answer blocked the frame's document, and says whether the platform's page
+  // ever ran in it. The network log says it in every Chrome; an error page's own frame events go to another session since Chrome moved it there.
+  const blocked = () =>
+    net
+      .filter(r => r.failed && r.type === 'Document' && r.errorText === 'net::ERR_BLOCKED_BY_RESPONSE')
+      .map(r => net.find(q => q.requestId === r.requestId && q.s === r.s && q.url))
+      .filter(Boolean);
   async function refusal(name, create) {
-    const marker = Date.now();
+    const before = blocked().length;
     await create();
-    await waitFor(
-      () => [...frames.values()].some(f => f.unreachableUrl && f.seen >= marker),
-      'the browser refuses the frame: ' + name,
-      15000
-    ).catch(() => {});
+    await waitFor(() => blocked().length > before, 'the browser refuses the frame: ' + name, 15000).catch(() => {});
     await sleep(300);
-    const f = [...frames.values()].filter(f => f.seen >= marker && f.unreachableUrl).at(-1);
-    return {frame: f, loaded: f ? [...contexts.values()].some(c => c.frameId === f.id && c.origin === B) : null};
+    const f = blocked().slice(before).at(-1);
+    return {frame: f, loaded: f ? [...contexts.values()].some(c => c.frameId === f.frameId && c.origin === B) : null};
   }
   const embedUrl = (parent, extra = {}) =>
     `${B}/embed/dashboard?` +
@@ -789,7 +863,7 @@ try {
   // 7a. The unlisted host, honest about itself (the platform answers 403).
   await openHost(C, hostQuery({integration: 'brant-contract-demo', view: 'dashboard', dashboard: dashboardId}));
   await sleep(1500);
-  const embedNav = [...frames.values()].filter(f => f.unreachableUrl && f.unreachableUrl.startsWith(B + '/embed/'));
+  const embedNav = blocked().filter(f => f.url.startsWith(B + '/embed/'));
   const embedResponses = net.filter(r => r.response && r.url.startsWith(B + '/embed/'));
   check(
     'a host on an unlisted origin cannot frame the embed page: the platform answers 403 and the frame never loads it',
@@ -802,7 +876,7 @@ try {
       )),
     {
       embedResponses: embedResponses.map(r => r.status),
-      embedNav: embedNav.map(f => f.unreachableUrl),
+      embedNav: embedNav.map(f => f.url),
       contexts: [...contexts.values()].filter(c => c.origin === B).length,
     }
   );
@@ -838,7 +912,7 @@ try {
       (lc(spoofResponses[0].headers)['content-security-policy'] || '').includes(`frame-ancestors ${A};`) &&
       spoof.frame &&
       spoof.loaded === false,
-    {spoof: {url: spoof.frame?.unreachableUrl, loaded: spoof.loaded}, status: spoofResponses[0]?.status}
+    {spoof: {url: spoof.frame?.url, loaded: spoof.loaded}, status: spoofResponses[0]?.status}
   );
   // 7c. A frame on an unlisted origin under the listed host: every ancestor must be listed, not only the nearest... the nearest here is the unlisted one.
   await openHost(A, hostQuery({integration: 'brant-contract-demo', view: 'dashboard', dashboard: dashboardId}));
@@ -860,7 +934,7 @@ try {
   check(
     'a frame of an unlisted origin under the listed host cannot frame the embed page either (every ancestor is checked)',
     nested.frame && nested.loaded === false,
-    {nested: nested.frame?.unreachableUrl}
+    {nested: nested.frame?.url}
   );
   // 7d. The console page and an embed address with a wrong resource are not frameable by the listed host.
   const consoleFrame = await refusal('the console page', () =>
@@ -871,7 +945,7 @@ try {
   check(
     'the console page cannot be framed, not even by the listed host',
     consoleFrame.frame && consoleFrame.loaded === false,
-    {consoleFrame: consoleFrame.frame?.unreachableUrl}
+    {consoleFrame: consoleFrame.frame?.url}
   );
   const badResource = await refusal('an embed address with a malformed resource', () =>
     evalHost(
@@ -883,7 +957,7 @@ try {
     badResource.frame &&
       badResource.loaded === false &&
       net.some(r => r.response && r.url.includes('dashboard=not-an-id') && r.status === 400),
-    {bad: badResource.frame?.unreachableUrl}
+    {bad: badResource.frame?.url}
   );
   await shot('09-refused-frames');
 
@@ -928,12 +1002,7 @@ try {
       'template opened for the audit',
       20000
     );
-    await clickFrame('#snapshot');
-    await inFrame(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
-      'frozen',
-      30000
-    );
+    await freezeInStudio();
     const toPlatform = net.filter(r => r.url && !r.response && !r.failed && origin(r.url) === B);
     const toOthers = net.filter(r => r.url && !r.response && !r.failed && origin(r.url) !== B);
     const carriers = net.filter(

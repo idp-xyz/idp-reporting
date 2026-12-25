@@ -19,6 +19,10 @@ func validFormat(f string) bool {
 	return true
 }
 
+// ValidExportFormat says whether f is the name an export format may have: "xlsx" or another short lowercase name. Whether a deployment
+// makes it is Service.Formats.
+func ValidExportFormat(f string) bool { return f == "xlsx" || f != "" && validFormat(f) }
+
 // ExportRequestHash binds an export job to its snapshot and format. The workbook keeps the
 // original digest of the snapshot ID, so export jobs admitted before formats existed stay valid.
 func ExportRequestHash(snapshotID, format string) string {
@@ -42,8 +46,13 @@ func ExportRequestHashWithLayout(snapshotID, format, layoutID string, layoutVers
 }
 
 // exportFields checks what an export job freezes apart from its snapshot and format: its request hash binds the layout version its
-// presentation names, the presentation (when there is one) is whole and names its layout, and nothing of an issue job is set.
+// presentation names, the presentation (when there is one) is whole and names its layout, and nothing of an issue job is set. An export of
+// a report's run (S28-B) has a presentation that names no layout, and its hash binds the report's version instead.
 func exportFields(j Job) bool {
+	if j.Report != nil {
+		return j.Presentation != nil && j.Presentation.LayoutID == "" && j.Presentation.LayoutVersion == 0 && j.Presentation.Validate() == nil &&
+			j.RequestHash == ExportRequestHashOfReport(j.SnapshotID, j.Format, *j.Report) && j.TemplateID == "" && j.Template == ""
+	}
 	layoutID, layoutVersion := layoutOf(j.Presentation)
 	if j.RequestHash != ExportRequestHashWithLayout(j.SnapshotID, j.Format, layoutID, layoutVersion) || j.TemplateID != "" || j.Template != "" {
 		return false
@@ -125,7 +134,7 @@ func ValidateAdmission(j Job) error {
 	}
 	switch j.Kind {
 	case "snapshot":
-		if j.SnapshotID != "" || j.Format != "" || j.RequestHash != Digest(Normalize(j.Query)) {
+		if j.SnapshotID != "" || j.Format != "" || j.RequestHash != SnapshotRequestHash(j.Query, j.Report) {
 			return ErrInvalid
 		}
 	case "export":
@@ -144,6 +153,10 @@ func ValidateAdmission(j Job) error {
 	}
 	// Only an export job presents its snapshot (S23-A).
 	if j.Kind != "export" && j.Presentation != nil {
+		return ErrInvalid
+	}
+	// An issue job names no report, and what a run says of its report is whole (S28-B).
+	if j.Kind == "issue" && j.Report != nil || !j.Report.valid() {
 		return ErrInvalid
 	}
 	return nil
@@ -183,7 +196,7 @@ func ValidatePublication(j Job, p Publication) error {
 	switch j.Kind {
 	case "snapshot":
 		v := p.Snapshot
-		if v == nil || p.Artifact != nil || !validID(v.ID) || v.Owner != j.Owner || !reflect.DeepEqual(v.Query, j.Query) || !reflect.DeepEqual(v.Prepared, j.Prepared) || !reflect.DeepEqual(v.Result.Columns, j.Columns) || !v.ExpiresAt.Equal(j.ResultEnd()) || v.SHA256 != Digest(v.Result) || v.Result.Completeness != "complete" || v.Result.Evidence.QueryHash != j.Prepared.QueryHash || v.Result.Evidence.SourceRef != j.Prepared.Ref || v.Result.Evidence.Watermark != j.Prepared.Watermark {
+		if v == nil || p.Artifact != nil || !validID(v.ID) || v.Owner != j.Owner || !reflect.DeepEqual(v.Query, j.Query) || !reflect.DeepEqual(v.Prepared, j.Prepared) || !reflect.DeepEqual(v.Result.Columns, j.Columns) || !v.ExpiresAt.Equal(j.ResultEnd()) || v.SHA256 != Digest(v.Result) || v.Result.Completeness != "complete" || v.Result.Evidence.QueryHash != j.Prepared.QueryHash || v.Result.Evidence.SourceRef != j.Prepared.Ref || v.Result.Evidence.Watermark != j.Prepared.Watermark || !sameRun(v.Report, j.Report) {
 			return ErrIntegrity
 		}
 		// The evidence says where the data comes from in one of the three words (S08-A, ADR 0012 decision 6): a snapshot is never

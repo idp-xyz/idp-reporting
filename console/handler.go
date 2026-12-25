@@ -16,7 +16,7 @@ import (
 	r "idp.local/reporting/reporting"
 )
 
-//go:embed assets/index.html assets/embed.html assets/en.js assets/lang.js assets/app.js assets/dashboard.js assets/documents.js assets/canvas.js assets/versions.js assets/studio.js assets/library.js assets/issue.js assets/board.js assets/companies.js assets/present.js assets/filters.js assets/embed.js assets/styles.css assets/studio.css assets/library.css assets/embed.css
+//go:embed assets/index.html assets/embed.html assets/en.js assets/lang.js assets/app.js assets/dashboard.js assets/documents.js assets/canvas.js assets/versions.js assets/studio.js assets/library.js assets/issue.js assets/board.js assets/companies.js assets/present.js assets/filters.js assets/report-editor.js assets/reports.js assets/embed.js assets/styles.css assets/studio.css assets/library.css assets/embed.css
 var assets embed.FS
 
 // manualPath is what of the manual is served: the page (as the directory, so that its relative links resolve), the stylesheet, a
@@ -64,7 +64,7 @@ func HandlerWithEmbedding(api http.Handler, embed *embedding.Config) (http.Handl
 	})
 	mux.HandleFunc("GET /console/", func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
-		case "/console/", "/console/index.html", "/console/en.js", "/console/lang.js", "/console/app.js", "/console/dashboard.js", "/console/documents.js", "/console/canvas.js", "/console/versions.js", "/console/studio.js", "/console/library.js", "/console/issue.js", "/console/board.js", "/console/companies.js", "/console/present.js", "/console/filters.js", "/console/embed.js", "/console/styles.css", "/console/studio.css", "/console/library.css", "/console/embed.css":
+		case "/console/", "/console/index.html", "/console/en.js", "/console/lang.js", "/console/app.js", "/console/dashboard.js", "/console/documents.js", "/console/canvas.js", "/console/versions.js", "/console/studio.js", "/console/library.js", "/console/issue.js", "/console/board.js", "/console/companies.js", "/console/present.js", "/console/filters.js", "/console/report-editor.js", "/console/reports.js", "/console/embed.js", "/console/styles.css", "/console/studio.css", "/console/library.css", "/console/embed.css":
 			w.Header().Set("Content-Security-Policy", policy("'none'"))
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -98,17 +98,17 @@ func HandlerWithEmbedding(api http.Handler, embed *embedding.Config) (http.Handl
 	}), nil
 }
 
-// embedView is what an embed entry point asks of its query besides the integration and the parent origin: the keys that must be
-// present, the keys that may be, and the form of each value. Anything else is a 400.
+// embedView is what an embed entry point asks of its query besides the integration and the parent origin: the keys of which exactly one
+// must be present, the keys that may be, and the form of each value. Anything else is a 400.
 type embedView struct {
-	required []string
+	oneOf    []string
 	optional []string
 }
 
 var (
-	reportView    = embedView{required: []string{"dataset"}}
-	dashboardView = embedView{required: []string{"dashboard"}}
-	designerView  = embedView{required: []string{"template"}, optional: []string{"version"}}
+	reportView    = embedView{oneOf: []string{"dataset", "report"}} // S28-E: a dataset to query, or a published report
+	dashboardView = embedView{oneOf: []string{"dashboard"}}
+	designerView  = embedView{oneOf: []string{"template"}, optional: []string{"version"}}
 
 	// An identifier of the platform: 32 lower-case hexadecimal digits.
 	embedID = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -132,17 +132,20 @@ func (v embedView) valid(values url.Values) bool {
 		switch key {
 		case "dataset":
 			return embedDataset.MatchString(list[0])
-		case "dashboard", "template":
+		case "dashboard", "report", "template":
 			return embedID.MatchString(list[0])
 		case "version":
 			return embedVersion.MatchString(list[0])
 		}
 		return false
 	}
-	for _, key := range v.required {
-		if !check(key) {
+	for _, key := range v.oneOf {
+		if _, present := values[key]; present && !check(key) {
 			return false
 		}
+	}
+	if count != 1 {
+		return false
 	}
 	for _, key := range v.optional {
 		if _, present := values[key]; present && !check(key) {

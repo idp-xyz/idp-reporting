@@ -12,6 +12,7 @@ import (
 	"idp.local/reporting/layouts"
 	"idp.local/reporting/privatedocs"
 	r "idp.local/reporting/reporting"
+	"idp.local/reporting/reports"
 	"io"
 	"mime"
 	"net/http"
@@ -695,6 +696,10 @@ func problem(w http.ResponseWriter, e error, status int) {
 	if detail, found := doctemplates.DetailOf(e); found && ok {
 		body["detail"] = detail
 	}
+	// A report's refusal says why and at which entry (S28-A), under the same rule.
+	if detail, found := reports.DetailOf(e); found && ok {
+		body["detail"] = detail
+	}
 	_ = send(w, status, body)
 }
 
@@ -732,7 +737,7 @@ func auditLogOf(ctx context.Context) r.AuditLog {
 func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 	path := routePath(pattern)
 	designKind := func() string {
-		for prefix, k := range map[string]string{"/layouts": "layout", "/dashboards": "dashboard", "/document-templates": "template", "/document-backgrounds": "background", "/document-images": "image"} {
+		for prefix, k := range map[string]string{"/layouts": "layout", "/dashboards": "dashboard", "/document-templates": "template", "/document-backgrounds": "background", "/document-images": "image", "/reports": "report"} {
 			if strings.Contains(path, "/api/reporting/v1"+prefix) {
 				return k
 			}
@@ -750,7 +755,7 @@ func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 		return "issue.submit", "issue", true
 	case strings.HasSuffix(path, cancellationPath):
 		return r.AuditIssueCancel, "issue", true
-	case strings.HasSuffix(path, "/api/reporting/v1/exports"):
+	case strings.HasSuffix(path, "/api/reporting/v1/exports"), strings.HasSuffix(path, reportExportsPath):
 		return "export.submit", "export", false
 	case strings.Contains(path, "/api/reporting/v1/schedules"):
 		// S16-A: a schedule's creation, pause, resumption and deletion; its runs are recorded by the scheduler (schedule.run).
@@ -806,9 +811,15 @@ func routePath(pattern string) string {
 	return strings.Replace(path, "/api/reporting/v1/team/", "/api/reporting/v1/", 1)
 }
 
-// designPaths are the routes of the private design stores (layouts, dashboards, templates, page backgrounds, images): a change of any of them
-// is a designer's (S12-A).
-var designPaths = []string{"/layouts", "/dashboards", "/document-templates", "/document-backgrounds", "/document-images"}
+// designPaths are the routes of the private design stores (layouts, dashboards, templates, page backgrounds, images) and of the reports
+// (S28-A): a change of any of them is a designer's (S12-A).
+var designPaths = []string{"/layouts", "/dashboards", "/document-templates", "/document-backgrounds", "/document-images", "/reports"}
+
+// The two paths of a report that are a reader's (S28-B).
+const (
+	reportRunsPath    = "/api/reporting/v1/reports/{id}/runs"
+	reportExportsPath = "/api/reporting/v1/reports/{id}/exports"
+)
 
 // cancellationPath is the path of the cancellation of an issued document (S24-A), as the role and the audit of a route read it.
 const cancellationPath = "/api/reporting/v1/issues/{id}/cancellation"
@@ -834,6 +845,9 @@ func RequiredRole(method, pattern string) string {
 		return r.RoleIssuer
 	case strings.HasSuffix(path, "/previews"):
 		return r.RoleViewer
+	case strings.HasSuffix(path, reportRunsPath), strings.HasSuffix(path, reportExportsPath):
+		// S28-B: running a report and exporting its run is reading.
+		return r.RoleViewer
 	}
 	for _, d := range designPaths {
 		if strings.Contains(path, "/api/reporting/v1"+d) {
@@ -841,6 +855,14 @@ func RequiredRole(method, pattern string) string {
 		}
 	}
 	return r.RoleViewer
+}
+
+// refuseRole is the refusal of a caller who lacks the role of what was asked, recorded as every one is.
+func refuseRole(req *http.Request, p r.Principal) error {
+	if audit := auditLogOf(req.Context()); audit != nil {
+		_ = audit.Record(req.Context(), r.AuditEvent{ID: r.NewID(), Identity: p.Identity, Action: "role.refused", ObjectKind: "route", Outcome: "refused", Code: r.ErrRoleDenied.Error()})
+	}
+	return r.ErrRoleDenied
 }
 
 func authenticated(authenticate Authenticate, fn func(http.ResponseWriter, *http.Request, r.Principal) error) http.HandlerFunc {
@@ -864,10 +886,7 @@ func authenticated(authenticate Authenticate, fn func(http.ResponseWriter, *http
 		// S12-A (ADR 0018): the route's role, from the pattern the mux matched; a refusal names the code only.
 		audit := auditLogOf(req.Context())
 		if role := RequiredRole(req.Method, req.Pattern); !p.Has(role) {
-			if audit != nil {
-				_ = audit.Record(req.Context(), r.AuditEvent{ID: r.NewID(), Identity: p.Identity, Action: "role.refused", ObjectKind: "route", Outcome: "refused", Code: r.ErrRoleDenied.Error()})
-			}
-			problem(w, r.ErrRoleDenied, 403)
+			problem(w, refuseRole(req, p), 403)
 			return
 		}
 		ctx, cancel := context.WithTimeout(req.Context(), r.WorkTimeout)

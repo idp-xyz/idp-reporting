@@ -361,17 +361,35 @@ func (s *Service) Query(ctx context.Context, p Principal, q QuerySpec) (Result, 
 
 // SubmitSnapshot admits a person's freeze of a query: a working snapshot, which lives as long as its read (ADR 0026 decision 3).
 func (s *Service) SubmitSnapshot(ctx context.Context, p Principal, q QuerySpec, key string) (JobView, error) {
-	return s.submitSnapshot(ctx, p, q, key, 0)
+	return s.submitSnapshot(ctx, p, q, nil, key, 0)
 }
 
 // SubmitKeptSnapshot admits a freeze whose snapshot is itself a result someone asked to have later, a scheduled run's (ADR 0020): it is
 // kept as an export file is (Retention.Results), within the read's scope. With a source that vouches for no scope it is SubmitSnapshot.
 // It is the scheduler's; no route of the API reaches it.
 func (s *Service) SubmitKeptSnapshot(ctx context.Context, p Principal, q QuerySpec, key string) (JobView, error) {
-	return s.submitSnapshot(ctx, p, q, key, s.retention.Results)
+	return s.submitSnapshot(ctx, p, q, nil, key, s.retention.Results)
 }
 
-func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, key string, class time.Duration) (JobView, error) {
+// SubmitReportRun admits the freeze of a report's run (S28-B): SubmitSnapshot of the query the report's parameters were resolved into, with
+// the word of which report it is a run of. The run changes nothing of what is asked or authorized. The caller (the HTTP layer, which
+// owns the reports) has resolved the query from a version the principal may run.
+func (s *Service) SubmitReportRun(ctx context.Context, p Principal, q QuerySpec, run ReportRun, key string) (JobView, error) {
+	if !(&run).valid() {
+		return JobView{}, ErrInvalid
+	}
+	return s.submitSnapshot(ctx, p, q, run.Clone(), key, 0)
+}
+
+// SubmitKeptReportRun is SubmitReportRun for a scheduled run: its snapshot is kept as SubmitKeptSnapshot's is.
+func (s *Service) SubmitKeptReportRun(ctx context.Context, p Principal, q QuerySpec, run ReportRun, key string) (JobView, error) {
+	if !(&run).valid() {
+		return JobView{}, ErrInvalid
+	}
+	return s.submitSnapshot(ctx, p, q, run.Clone(), key, s.retention.Results)
+}
+
+func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, run *ReportRun, key string, class time.Duration) (JobView, error) {
 	if !validKey(key) {
 		return JobView{}, ErrInvalid
 	}
@@ -379,7 +397,7 @@ func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, 
 	if e != nil {
 		return JobView{}, e
 	}
-	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: prepared.Context.Owner, Kind: "snapshot", State: "queued", Key: key, RequestHash: Digest(q), Query: q, Prepared: prepared, Columns: d.Columns, KeepUntil: kept(prepared, class)}, s.quotas)
+	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: prepared.Context.Owner, Kind: "snapshot", State: "queued", Key: key, RequestHash: SnapshotRequestHash(q, run), Query: q, Prepared: prepared, Columns: d.Columns, KeepUntil: kept(prepared, class), Report: run}, s.quotas)
 	if e != nil {
 		return JobView{}, e
 	}
@@ -485,6 +503,9 @@ func (s *Service) SubmitExportFormat(ctx context.Context, p Principal, id, forma
 type ExportOptions struct {
 	Format       string
 	Presentation *Presentation
+	// OfReport says that the presentation is the table of the report the snapshot is a run of (S28-B): it names no layout, and the job
+	// names the report's version, taken from the snapshot. ErrUnsupported for a snapshot that is no report's run.
+	OfReport bool
 }
 
 // SubmitExportWith admits an export of the caller's current, unexpired snapshot with the given options. A presentation must be whole
@@ -505,12 +526,15 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		return JobView{}, ErrInvalid
 	}
 	var presentation *Presentation
+	if o.OfReport && o.Presentation == nil {
+		return JobView{}, ErrInvalid
+	}
 	if o.Presentation != nil {
 		if e := o.Presentation.Validate(); e != nil {
 			return JobView{}, e
 		}
-		if o.Presentation.LayoutID == "" {
-			return JobView{}, fmt.Errorf("a presentation of an export must name its layout version: %w", ErrInvalid)
+		if (o.Presentation.LayoutID == "") != o.OfReport {
+			return JobView{}, fmt.Errorf("a presentation of an export must name its layout version, or be the table of the snapshot's report: %w", ErrInvalid)
 		}
 		if _, ok := w.(PresentedWriter); !ok {
 			return JobView{}, fmt.Errorf("the %q writer cannot render a presentation: %w", o.Format, ErrUnsupported)
@@ -528,6 +552,14 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		}
 	}
 	layoutID, layoutVersion := layoutOf(presentation)
+	hash := ExportRequestHashWithLayout(id, format, layoutID, layoutVersion)
+	var run *ReportRun
+	if o.OfReport {
+		if run = snap.Report.Clone(); run == nil {
+			return JobView{}, fmt.Errorf("the snapshot is not the run of a report: %w", ErrUnsupported)
+		}
+		hash = ExportRequestHashOfReport(id, format, *run)
+	}
 	// An export file is a kept result (ADR 0026 decision 3): it lives the results' time after the read it came from, within the read's
 	// scope; with a source that vouches for no scope it lives as long as its read, as it always did.
 	keep := kept(snap.Prepared, s.retention.Results)
@@ -536,7 +568,7 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		// Refused here, rather than rendered and stored and then refused at its publication.
 		return JobView{}, ErrDenied
 	}
-	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: snap.Owner, Kind: "export", State: "queued", Key: key, RequestHash: ExportRequestHashWithLayout(id, format, layoutID, layoutVersion), Query: snap.Query, Prepared: snap.Prepared, SnapshotID: id, Format: format, Presentation: presentation, KeepUntil: keep}, s.quotas)
+	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: snap.Owner, Kind: "export", State: "queued", Key: key, RequestHash: hash, Query: snap.Query, Prepared: snap.Prepared, SnapshotID: id, Format: format, Presentation: presentation, KeepUntil: keep, Report: run}, s.quotas)
 	if e != nil {
 		return JobView{}, e
 	}
@@ -549,7 +581,8 @@ func view(j Job) JobView {
 		// from the record. An issue job itself carries none.
 		v.Issue = issueSummary(j)
 	}
-	if j.Presentation != nil {
+	v.Report = j.Report.Clone()
+	if j.Presentation != nil && j.Report == nil {
 		// Which layout version an export prints (S23-A): the identity, never the presentation itself.
 		v.Layout = &LayoutRef{ID: j.Presentation.LayoutID, Version: j.Presentation.LayoutVersion}
 	}
@@ -1272,7 +1305,7 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 		if e != nil {
 			return e
 		}
-		pub.Snapshot = &Snapshot{ID: NewID(), Owner: j.Owner, Query: j.Query, Prepared: j.Prepared, Result: result, ExpiresAt: j.ResultEnd(), SHA256: Digest(result)}
+		pub.Snapshot = &Snapshot{ID: NewID(), Owner: j.Owner, Query: j.Query, Prepared: j.Prepared, Result: result, ExpiresAt: j.ResultEnd(), SHA256: Digest(result), Report: j.Report.Clone()}
 	case "export":
 		w := s.writers[j.Format]
 		if w == nil {

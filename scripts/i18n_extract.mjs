@@ -23,6 +23,8 @@ export const SCRIPTS = [
   'board.js',
   'companies.js',
   'filters.js',
+  'report-editor.js',
+  'reports.js',
   'present.js',
 ];
 export const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];

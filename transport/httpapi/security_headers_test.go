@@ -10,13 +10,16 @@ import (
 	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/embedding"
 	"idp.local/reporting/layouts"
+	"idp.local/reporting/storage/memory"
 	"idp.local/reporting/transport/httpapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // headerRenderer previews and checks without Typst.
@@ -144,6 +147,15 @@ func TestEveryRouteAnswersWithTheSecurityHeaders(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	reportStore := memory.New(time.Now)
+	withReports, e := httpapi.WithReports(bare, service, auth, reportStore, v.store)
+	if e != nil {
+		t.Fatal(e)
+	}
+	report, e := reportStore.SaveReport(ctx, p.Identity, "", "", 0, financeReport("x"))
+	if e != nil {
+		t.Fatal(e)
+	}
 	const base = "/api/reporting/v1/"
 	// An identifier of the right shape that nothing holds.
 	const missing = "00000000000000000000000000000000"
@@ -202,6 +214,16 @@ func TestEveryRouteAnswersWithTheSecurityHeaders(t *testing.T) {
 			{"artifact of a cancelled issue", "GET", base + "artifacts/" + issued.ArtifactID + "/content", nil, 409, nil},
 		}, private(base+"layouts", layout.ID, layout.ID, map[string]any{"id": "", "expected_version": 0, "layout": layouts.Document{Schema: "1.0", Binding: layouts.Binding{Integration: binding.Integration, Dataset: binding.Dataset}, Columns: []layouts.Column{{ID: catalog[0].Columns[0].ID, Align: "left"}}}})...)},
 		{"dashboards", withDashboards, private(base+"dashboards", board.ID, board.ID, map[string]any{"id": "", "expected_version": 0, "config": dashboards.Document{Schema: "1.0", Kind: "dashboard", Binding: dashboards.Binding{Integration: binding.Integration, Dataset: binding.Dataset}, Widgets: []dashboards.Widget{{Type: "metric", Field: &numeric}}}})},
+		{"reports", withReports, append(slices.DeleteFunc(private(base+"reports", report.ID, report.ID, map[string]any{"id": "", "expected_version": 0, "config": financeReport("y")}), func(c headerCase) bool {
+			return c.name == "get refused" // a report without a version is its latest
+		}), []headerCase{
+			{"get refused", "GET", base + "reports/" + missing, nil, 404, nil},
+			{"team list", "GET", base + "team/reports", nil, 200, nil},
+			{"team list refused", "GET", base + "team/reports?view=x", nil, 400, nil},
+			{"withdraw", "POST", base + "reports/" + report.ID + "/release", map[string]any{"action": "withdraw", "version": 0, "expected_revision": 1}, 200, nil},
+			{"delete", "DELETE", base + "reports/" + report.ID, nil, 200, nil},
+			{"delete refused", "DELETE", base + "reports/" + report.ID, nil, 404, nil},
+		}...)},
 		{"embedding", withEmbedding, []headerCase{
 			{"capabilities", "GET", base + "capabilities", nil, 200, nil},
 		}},

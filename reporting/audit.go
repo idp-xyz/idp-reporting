@@ -20,10 +20,10 @@ type AuditEvent struct {
 }
 
 // The actions, object kinds and outcomes an event may have (migration 012 checks them too; 013 adds the schedules' two actions and kind,
-// S16-A; 014 the cancellation of an issued document, S24-A).
+// S16-A; 014 the cancellation of an issued document, S24-A; 017 the kind of a report, S28-A).
 var (
 	AuditActions     = []string{"design.change", "design.release", "issue.submit", "export.submit", "artifact.download", "role.refused", "schedule.change", "schedule.run", AuditIssueCancel}
-	AuditObjectKinds = []string{"layout", "dashboard", "template", "background", "image", "issue", "export", "artifact", "route", "schedule"}
+	AuditObjectKinds = []string{"layout", "dashboard", "template", "background", "image", "issue", "export", "artifact", "route", "schedule", "report"}
 	AuditOutcomes    = []string{"requested", "succeeded", "refused", "failed"}
 )
 

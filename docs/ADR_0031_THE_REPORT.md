@@ -5,6 +5,15 @@ nothing here is built before the two questions at the end are answered. The rest
 docs/ROADMAP.md (ADR 0030) and S28 of ADR 0027. It reopens the "report object" ADR 0024 rejected; ADR 0024's reason stands for an
 export, which names a snapshot and a layout.
 
+Note, 2026-12-24: on that day the product owner delegated the open decisions ("you decide, as the expert on enterprise reports, and complete the
+implementation"). The work has begun on the recommended answer to both questions. By CODING_STANDARDS.md a delegation starts the work and is not the answer,
+so the status stays `proposed` until the owner has answered them one by one. S28-A (docs/S28A_SCOPE.md) made decisions 1, 2, 4 and 7 precise: what each relative
+date means, that a report may move to another version of its dataset and not to another dataset, that drafts of the shared space are not a reader's, and that a
+deleted report stays as a row. S28-C (docs/S28C_SCOPE.md) built the page and made the reports the first page. S28-D (docs/S28D_SCOPE.md) built the editor and
+publication in the console; the table is made on the workbench. S28-E (docs/S28E_SCOPE.md) made decision 5 precise: the four codes a refused run ends with, and
+that a schedule of a report of one's own takes its latest version. S28-B (docs/S28B_SCOPE.md) made decision 3 precise: a reader runs the version they were shown, and an export of a run has a
+route of the report and not an option of `/exports`.
+
 ## Context
 
 A person who reads reports has nothing to open. To see the receivables of last month they choose a dataset in the workbench, type

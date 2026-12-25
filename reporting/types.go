@@ -361,6 +361,8 @@ type Snapshot struct {
 	Result    Result
 	ExpiresAt time.Time
 	SHA256    string
+	// Report says which report the snapshot is a run of (S28-B); nil for any other snapshot.
+	Report *ReportRun `json:",omitempty"`
 }
 
 // Format names an export format. The empty value is the original workbook format, so jobs and
@@ -423,6 +425,9 @@ type Job struct {
 	// issue job freezes its template, naming the layout version it came from. Nil for an export of the whole snapshot (the exports as they
 	// were before S23-A) and for every other kind. Retention keeps it: the view names the layout after the results are gone.
 	Presentation *Presentation `json:",omitempty"`
+	// Report says which report a snapshot job is a run of, and of which run an export job shows the table (S28-B): the presentation is then
+	// the report's and names no layout. Nil for every other job.
+	Report *ReportRun `json:",omitempty"`
 	// Reduced marks a terminal job whose frozen read was cleared by retention (S04-B): its query, its prepared source
 	// read and its columns are gone (no query value survives; the request hash does), and so are the snapshot and the artifact
 	// it named, which keep their ids in the job and its view. The job keeps what its view and the audit need: owner, kind,
@@ -488,6 +493,9 @@ type JobView struct {
 	// Layout names the layout version an export job carries (S23-A, ADR 0024); absent for an export of the whole snapshot and for every
 	// other kind.
 	Layout *LayoutRef `json:"layout,omitempty"`
+	// Report names the report a snapshot is a run of, with the parameters as they were resolved, and the report an export shows the table of
+	// (S28-B, ADR 0031); absent for every other job. Once retention cleared the job's query the parameters are gone with it.
+	Report *ReportRun `json:"report,omitempty"`
 }
 
 // IssueSummary is what an issue job says about itself before and after it ran. The number is

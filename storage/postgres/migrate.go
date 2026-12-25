@@ -386,6 +386,14 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("%d cancellations of issued documents (the register would show them as issued again and hand out their files while they last; the source products keep their own records of them) and the audit's events of cancellations", n), nil
 		}
+	case reportsVersion:
+		// The reports are people's work (S28-A), in both spaces, and the tables are dropped with them.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.reports WHERE state='active'").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d reports with their versions and releases, and the audit's events of reports", n), nil
+		}
 	case keptResultsVersion:
 		// The ledger's word on which sweeps reconciled the object store, on the objects each left behind and on since when the bucket is
 		// settled (S25-B1) goes with the step; the counts of what each sweep deleted stay. A row that says since when the bucket is

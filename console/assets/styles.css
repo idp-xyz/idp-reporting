@@ -99,7 +99,7 @@
     --line2: #2f3a4e;
     --field: #394560;
     --blue: #4261df;
-    --blue-dark: #5873e8;
+    --blue-dark: #4d6be4;
     --navy: #3a4a6e;
     --light: #232d4d;
     --sel-bg: #232d4d;
@@ -177,7 +177,7 @@
   --line2: #2f3a4e;
   --field: #394560;
   --blue: #4261df;
-  --blue-dark: #5873e8;
+  --blue-dark: #4d6be4;
   --navy: #3a4a6e;
   --light: #232d4d;
   --sel-bg: #232d4d;
@@ -2253,6 +2253,415 @@ tr.layout-subtotal td {
     flex-basis: 100%;
     padding-left: 28px;
   }
+}
+
+/* ---- the reports (S28-C, ADR 0031): the list a person starts from and the page of one report ---- */
+.report-search {
+  margin-bottom: 18px;
+}
+.report-search input {
+  width: min(420px, 100%);
+}
+.report-silent {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--tag-line);
+  border-radius: 6px;
+  background: var(--tag-bg);
+  color: var(--tag);
+  font-size: 12px;
+}
+.report-silent[hidden] {
+  display: none;
+}
+.report-shelf {
+  margin-bottom: 26px;
+}
+.report-shelf > h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 10px;
+}
+.report-folder {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 14px 0 8px;
+}
+.report-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+}
+.report-item {
+  display: flex;
+  min-width: 0;
+}
+.report-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.report-link:hover {
+  border-color: var(--blue);
+  background: var(--hover);
+}
+.report-link b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.report-about {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.report-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.report-marks:empty {
+  display: none;
+}
+.report-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.report-back:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+#report-name:focus {
+  outline: none;
+}
+.report-form {
+  margin-bottom: 20px;
+}
+.report-params {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 18px 24px;
+  padding: 20px;
+}
+.report-param {
+  min-width: 0;
+}
+.report-param-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+.report-param-head label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.report-param input[type="text"],
+.report-param input[type="date"],
+.report-param input[type="datetime-local"],
+.report-param > input,
+.report-param select,
+.report-param textarea {
+  width: 100%;
+  font-size: 13px;
+}
+.report-param .help {
+  margin: 6px 0 0;
+}
+.report-param-value {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.report-param-value [hidden] {
+  display: none;
+}
+.report-param .narrow-range {
+  flex-wrap: wrap;
+}
+.report-param .narrow-range input {
+  min-width: 130px;
+}
+.report-fixed {
+  margin: 0;
+  padding: 0 20px 16px;
+  overflow-wrap: anywhere;
+}
+.report-form > .report-fixed:first-child {
+  padding-top: 16px;
+}
+.query-actions .report-wrong {
+  color: var(--err);
+}
+.report-result .result-summary {
+  padding: 0 20px;
+}
+.report-result .table-wrap {
+  max-height: 70vh;
+}
+.report-result thead th {
+  position: sticky;
+  top: 0;
+  background: var(--soft);
+}
+.report-documents {
+  border-top: 1px solid var(--line);
+  padding: 14px 20px 16px;
+}
+.report-documents h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+.report-documents .issue-row {
+  padding: 10px 0;
+}
+.report-documents .result-actions {
+  justify-content: flex-start;
+}
+.report-documents > .help {
+  margin: 8px 0 0;
+}
+.report-earlier {
+  padding: 14px 20px 16px;
+}
+.report-earlier h2 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.report-earlier ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.report-earlier li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.report-earlier-open {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+/* S28-D: what whoever works on a report has beside its name, and the editor. */
+.report-manage {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.report-approval {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: right;
+}
+#report-editor-title:focus {
+  outline: none;
+}
+.report-part {
+  margin-bottom: 18px;
+}
+.report-part-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 18px;
+}
+.report-identity {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 16px 24px;
+}
+.report-part .field input[type="text"],
+.report-part .field input[type="date"],
+.report-part .field input[type="datetime-local"],
+.report-part .field input:not([type]),
+.report-part .field select,
+.report-part .field textarea {
+  width: 100%;
+  font-size: 13px;
+}
+.report-fact {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.report-part-note {
+  margin: 0;
+  padding: 0 20px 16px;
+}
+.report-conditions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.report-condition {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.report-condition-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.report-condition-head b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.report-condition-tools {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.report-condition-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 12px 24px;
+  align-items: start;
+  margin-top: 12px;
+}
+.report-condition > .report-wrong,
+#report-editor-note.report-wrong {
+  color: var(--err);
+}
+.report-condition > .report-wrong {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.report-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.report-add,
+.report-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.report-conditions + .report-add {
+  padding: 14px 20px;
+}
+.report-line .field {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+.report-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.report-columns li {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.report-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.report-files legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* 保存 and what it says stay in reach however long the page is. */
+.report-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+}
+/* The workbench while it is the place where a report's table is made: the person's own layout and its versions stand aside. */
+.report-table-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 20px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--blue);
+  border-radius: 8px;
+  background: var(--panel);
+  position: sticky;
+  top: calc(var(--app-rail-top) + 64px);
+  z-index: 20;
+}
+.report-table-bar[hidden] {
+  display: none;
+}
+.report-table-bar b {
+  font-size: 13px;
+  color: var(--ink);
+}
+.report-table-bar p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.report-table-bar > div:last-child {
+  display: flex;
+  gap: 8px;
+}
+body.report-table-on #report-from-result,
+body.report-table-on #layout-server-save,
+body.report-table-on #layout-publish,
+body.report-table-on #layout-versions,
+body.report-table-on #layout-server-status,
+body.report-table-on #layout-own-note,
+body.report-table-on #layout-advanced {
+  display: none;
+}
+.task-of {
+  display: block;
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* ---- sign-in: the connection card (no counterpart in the prototype: docs/STUDIO.md) ---- */
@@ -4438,6 +4847,8 @@ body.no-publisher #doc-release-withdraw,
 body.no-publisher #layout-publish,
 body.no-publisher #layout-release-withdraw,
 body.no-publisher #ly-ver-publish,
+body.no-publisher #rp-ver-publish,
+body.no-publisher #rp-release-withdraw,
 body.no-publisher #st-publish,
 body.no-publisher #st-tool-publish,
 body.no-publisher #st-ver-publish,

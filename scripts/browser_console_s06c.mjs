@@ -15,11 +15,12 @@ import {readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync} from 'node:
 import {createServer} from 'node:http';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
+import {demoReports, publishDemoReports} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out DIR --token-file FILE [--proto FILE] [--base http://127.0.0.1:PORT] [--cdp PORT] [--proto-port PORT]'
+      '\nusage: --out DIR --token-file FILE [--proto FILE] [--base http://127.0.0.1:PORT] [--cdp PORT] [--proto-port PORT] [--colleague-token-file FILE]'
   );
   process.exit(2);
 };
@@ -33,6 +34,7 @@ try {
       base: {type: 'string'},
       cdp: {type: 'string'},
       'proto-port': {type: 'string'},
+      'colleague-token-file': {type: 'string'},
     },
     strict: true,
   }));
@@ -317,7 +319,7 @@ async function pair(name, left, right) {
   console.log('shot', name);
 }
 
-const PAGES = ['workspace', 'dashboard', 'issue', 'tasks', 'system'];
+const PAGES = ['reports', 'workspace', 'dashboard', 'issue', 'tasks', 'system'];
 let protoServer;
 async function main() {
   if (proto) {
@@ -389,6 +391,20 @@ async function main() {
   );
   await sleep(400);
 
+  // ---- S28-C: the first page is the reports. Nothing is published yet: the page says what will be here and offers the workbench ---------
+  check(
+    "a sign-in lands on the reports (S28-C): the rail's first entry is active, the header names the page, the empty list offers the workbench",
+    await evalJs(
+      `!document.getElementById('page-reports').hidden&&document.querySelector('.app-rail [aria-current="page"]').dataset.page==='reports'&&document.getElementById('shell-label').textContent==='报表'&&!!document.getElementById('reports-to-workspace')`
+    ),
+    await evalJs(`document.getElementById('page-reports').innerText.slice(0,300)`)
+  );
+  await shot('console-01a-reports-empty');
+  await contrast('the empty list of reports 1440 light', 3);
+  await click('#reports-to-workspace');
+  await waitFor(`!document.getElementById('page-workspace').hidden`, 'the workbench');
+  await sleep(300);
+
   // ---- the shell at 1440, beside the prototype's library and data centre ----------------------------------------------------------------
   const geo = await evalJs(
     `(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.left,y:b.top,w:b.width,h:b.height};};return {header:r('.console-header'),rail:r('.app-rail'),heading:r('#page-workspace .page-heading'),wordmark:r('.console-header .wordmark'),logout:r('#logout'),chip:r('#sh-data-chip')};})()`
@@ -404,9 +420,9 @@ async function main() {
     {geo, protoGeo}
   );
   check(
-    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role), the workbench active after the sign-in, the task count",
+    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role; S28-C puts 报表 first), the workbench active, the task count",
     await evalJs(
-      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表工作台','看板工作室','模板中心','文档工作室','正式出具','任务工作区','定时报表','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
+      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','报表工作台','看板工作室','模板中心','文档工作室','正式出具','任务工作区','定时报表','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
     )
   );
   // S07-C: the task count is the server's listing of the identity's jobs (at most 50), not this session's; it rises by one with the snapshot below.
@@ -535,11 +551,11 @@ async function main() {
   await clickExpr(wordOf('query-filter-rows', 'aging.bucket', '31_60'), '31_60');
   await clickExpr(offerOf('query-filter-add', 'ar.open_balance'), '添加筛选：应收余额');
   await clickExpr(wordOf('query-filter-rows', 'ar.open_balance', 'le'), '不大于');
-  await typeInto('#query-filter-rows .narrow-row[data-field="ar.open_balance"] .narrow-value input', '100');
+  await typeInto('#query-filter-rows .narrow-row[data-field="ar.open_balance"] .narrow-value input', '100.005');
   const malformed = await evalJs(NARROW);
   check(
     "a number that is not in the column's form holds the query and says the form",
-    malformed.previewDisabled && malformed.hint === '筛选“应收余额”的值须写成 2 位小数，例如 100.00。',
+    malformed.previewDisabled && malformed.hint === '筛选“应收余额”的值须是数字，最多 2 位小数，例如 100.00。',
     malformed
   );
   await typeInto(
@@ -1273,6 +1289,154 @@ async function main() {
   await contrast('company picker with twenty companies 1440 light');
   check('no horizontal overflow with twenty companies at 1440', !(await overflow()).over, await overflow());
   await evalJs(`window.fetch=window.__realFetch`);
+
+  // ---- S28-C: two published reports, one of them run ---------------------------------------------------------------------------------------
+  if (args['colleague-token-file']) {
+    // In a session of its own: the one above holds the stubbed directory of twenty companies.
+    await clickBtn('.console-header', '退出工作区');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out of the stubbed directory');
+    await typeInto('#access-token', token);
+    await clickBtn('.connection-card', '连接工作区');
+    await waitFor(
+      `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
+      'signed in again',
+      30000
+    );
+    await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    await nav('reports');
+    await click('#reports-refresh');
+    const link = name =>
+      `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(name)})`;
+    await waitFor(link(demoReports[1].name), 'the published reports');
+    const look = async (what, shotName) => {
+      for (const [w, h, scheme, mobile] of [
+        [1440, 900, 'light', false],
+        [1440, 900, 'dark', false],
+        [768, 900, 'light', false],
+        [390, 844, 'light', true],
+        [390, 844, 'dark', true],
+      ]) {
+        await viewport(w, h, scheme, mobile);
+        await sleep(300);
+        const o = await overflow();
+        check(`no horizontal overflow at ${w} ${scheme} (${what})`, !o.over, o);
+        await contrast(`${what} ${w} ${scheme}`, 3);
+        await shot(`${shotName}-${w}-${scheme}`);
+      }
+      await viewport(1440, 900, 'light');
+      await sleep(200);
+    };
+    await look('the list of reports', 'reports-list');
+    for (const report of demoReports) {
+      await nav('reports');
+      await waitFor(link(report.name), report.name);
+      await clickExpr(link(report.name), report.name);
+      await waitFor(q('#report-run'), 'the report');
+      await sleep(200);
+      check(
+        `${report.name}: a condition of every parameter, inside the panel, each control at least 28 px high`,
+        await evalJs(
+          `(()=>{const f=document.getElementById('report-form').getBoundingClientRect();const all=[...document.querySelectorAll('.report-param')];return all.length===${report.parameters.length}&&all.every(p=>{const b=p.getBoundingClientRect();return b.left>=f.left-1&&b.right<=f.right+1&&[...p.querySelectorAll('input:not([type=checkbox]),select,textarea')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.right<=b.right+1;});});})()`
+        ),
+        await evalJs(
+          `[...document.querySelectorAll('.report-param')].map(p=>[p.dataset.parameter,Math.round(p.getBoundingClientRect().width),[...p.querySelectorAll('input,select,textarea')].filter(c=>c.offsetParent).map(c=>c.tagName+' '+Math.round(c.getBoundingClientRect().width)+'×'+Math.round(c.getBoundingClientRect().height))])`
+        )
+      );
+      await click('#report-run');
+      await waitFor(q('#report-table'), 'the table of the report', 40000);
+      await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 40000);
+      await look(report.name, 'report-' + (demoReports.indexOf(report) + 1));
+    }
+    check(
+      'a report has its address, which opens it again',
+      await evalJs(`/^#reports\\/team\\/[a-f0-9]{32}$/.test(location.hash)`),
+      await evalJs('location.hash')
+    );
+
+    // ---- S28-E: the report that runs by itself: the dialog with the conditions, and the list that names it ----------------------------------
+    await click('#report-schedule');
+    await waitFor(`!document.getElementById('sc-d-new').hidden`, 'the schedule dialog');
+    await sleep(300);
+    check(
+      'the schedule dialog says the report, its conditions and which date is fixed, and asks for no as-of rule',
+      await evalJs(
+        `document.getElementById('sc-query').textContent.includes(${JSON.stringify('报表“' + demoReports[1].name + '”')})&&!document.getElementById('sc-dates').hidden&&document.getElementById('sc-dates').textContent.includes('揽收时间')&&!document.getElementById('sc-asof').offsetParent&&document.getElementById('sc-format').value==='xlsx'`
+      ),
+      await evalJs(
+        `document.getElementById('sc-query').textContent+' | '+document.getElementById('sc-dates').textContent`
+      )
+    );
+    await look('the schedule dialog of a report', 'report-schedule');
+    await click('#sc-create');
+    const scheduled = `[...document.querySelectorAll('#schedules-body a')].find(a=>a.textContent===${JSON.stringify('报表“' + demoReports[1].name + '”')})`;
+    await waitFor(scheduled, 'the schedule in the list', 30000);
+    await look('the schedules with one of a report', 'schedules-report');
+    await clickExpr(scheduled, 'the link to the report');
+    await waitFor(`!document.getElementById('page-reports').hidden&&${q('#report-run')}`, 'the report of the schedule');
+
+    // ---- S28-D: the editor of a report, the table made on the workbench, the report's page for whoever works on it --------------------------
+    const parts = `[...document.querySelectorAll('#reports-edit-view .report-part')]`;
+    await click('#report-edit');
+    await waitFor(q('#report-editor-title'), 'the editor');
+    check(
+      'the editor (S28-D): every part inside the page, every control at least 28 px high and inside its part, the address its own',
+      await evalJs(
+        `/\\/edit$/.test(location.hash)&&${parts}.length===6&&${parts}.every(p=>{const f=p.getBoundingClientRect();return [...p.querySelectorAll('input:not([type=checkbox]),select,textarea,button')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.left>=f.left-1&&r.right<=f.right+1;});})`
+      ),
+      await evalJs(
+        `[location.hash,${parts}.length,${parts}.flatMap(p=>[...p.querySelectorAll('input:not([type=checkbox]),select,textarea,button')].filter(c=>c.offsetParent).map(c=>[c.id||c.textContent,Math.round(c.getBoundingClientRect().height)]).filter(c=>c[1]<28))]`
+      )
+    );
+    const inSight = id =>
+      `(()=>{const r=document.getElementById('${id}').getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&!!e&&!!e.closest('#${id}');})()`;
+    await evalJs(`window.scrollTo(0,document.body.scrollHeight/3)`);
+    await sleep(200);
+    check('保存 stays in sight in the middle of the editor', await evalJs(inSight('report-save')));
+    await shot('report-editor-middle');
+    await evalJs(`window.scrollTo(0,0)`);
+    await look('the editor of a report', 'report-editor');
+    await click('#report-design-table');
+    await waitFor(`!document.getElementById('report-table-bar').hidden`, 'the workbench for the table');
+    await chooseCompany();
+    await clickBtn('#page-workspace', '查询预览');
+    await waitFor(`!document.getElementById('report-table-use').disabled`, 'the table on the data', 40000);
+    check(
+      "the workbench as the place of a report's table: the bar names the report, the designer is open, the person's own layout has no buttons",
+      await evalJs(
+        `document.getElementById('report-table-name').textContent.includes(${JSON.stringify(demoReports[1].name)})&&document.getElementById('report-designer').open&&['layout-server-save','layout-publish','layout-versions','report-from-result'].every(id=>!document.getElementById(id).offsetParent)`
+      )
+    );
+    await evalJs(`document.getElementById('report-designer').scrollIntoView({block:'start'})`);
+    await sleep(200);
+    check('用到报表 stays in sight while the columns are changed', await evalJs(inSight('report-table-use')));
+    await shot('report-table-middle');
+    await evalJs(`window.scrollTo(0,0)`);
+    await look('the table of a report on the workbench', 'report-table');
+    await click('#report-table-use');
+    await waitFor(`!document.getElementById('reports-edit-view').hidden`, 'the editor again');
+    await click('#report-save');
+    await waitFor(
+      `document.getElementById('report-version')?.textContent==='版本 2 · 未发布'`,
+      'the saved version',
+      30000
+    );
+    check(
+      'the one who saved a version of the team cannot publish it, and the page says who can',
+      await evalJs(
+        `document.getElementById('report-publish').disabled&&document.getElementById('report-approval').textContent.includes('另一位发布者')`
+      )
+    );
+    await look('the page of a report for its designer', 'report-manage');
+    await click('#report-versions');
+    await waitFor(
+      `!document.getElementById('rp-d-versions').hidden&&document.querySelectorAll('#rp-version-list .version-card').length===2`,
+      'the history'
+    );
+    await sleep(300);
+    await contrast('the history of a report 1440 light', 3);
+    await shot('report-versions');
+    await clickBtn('#rp-d-versions', '关闭');
+  }
 
   // ---- sign out --------------------------------------------------------------------------------------------------------------------------
   await nav('workspace');
