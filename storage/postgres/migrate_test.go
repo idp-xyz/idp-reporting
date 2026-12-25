@@ -81,6 +81,9 @@ func TestMigrationSetRules(t *testing.T) {
 	if labelsVersion < 1 || labelsVersion > len(real) || real[labelsVersion-1].Name != "labels" {
 		t.Errorf("labelsVersion is %d, which is not the step labels", labelsVersion)
 	}
+	if labelImagesVersion < 1 || labelImagesVersion > len(real) || real[labelImagesVersion-1].Name != "label_images" {
+		t.Errorf("labelImagesVersion is %d, which is not the step label_images", labelImagesVersion)
+	}
 	// The step reads the labels the payloads kept before it adds the column: adding it takes the table's exclusive lock, which must not
 	// be held while every issue job's payload is read.
 	up := real[issueBatchesVersion-1].Up

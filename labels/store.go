@@ -96,7 +96,7 @@ type Release struct {
 // Store keeps the labels of every tenant's shared space (reporting.TeamOf); a call sees the rows of its space alone.
 //
 // SaveLabel adds a version: the first of a new label when id is empty and expected 0 (ErrBudget at MaxLabels), else the one after expected
-// (ErrConflict when that is not the latest, ErrBudget at MaxVersions).
+// (ErrConflict when that is not the latest, ErrBudget at MaxVersions). The images it names must be there (CheckImages).
 //
 // Label answers a version, the latest for 0.
 //
@@ -104,6 +104,10 @@ type Release struct {
 // the revision the caller saw (ErrConflict otherwise). CheckRelease has the rules.
 //
 // DeleteLabel removes a label of which PHI has nothing (ErrConflict otherwise) from every answer of the store.
+//
+// SaveLabelImage keeps an image (ErrBudget at MaxImages); one that is there already is answered and not kept twice. LabelImages answers them,
+// the latest first. DeleteLabelImage removes one that no version of a label names (ErrConflict otherwise): a version that was saved can always
+// be drawn and published again.
 type Store interface {
 	SaveLabel(ctx context.Context, team r.Identity, saver, id string, expected int, t Template) (Entry, error)
 	Label(ctx context.Context, team r.Identity, id string, version int) (Entry, error)
@@ -112,6 +116,10 @@ type Store interface {
 	PublishLabel(ctx context.Context, team r.Identity, by, id string, version, expected int, p Publication) (Release, error)
 	WithdrawLabel(ctx context.Context, team r.Identity, by, id string, version, expected int) (Release, error)
 	DeleteLabel(ctx context.Context, team r.Identity, id string) error
+	SaveLabelImage(ctx context.Context, team r.Identity, data []byte) (Image, error)
+	LabelImages(ctx context.Context, team r.Identity) ([]Image, error)
+	LabelImage(ctx context.Context, team r.Identity, id string) (Image, []byte, error)
+	DeleteLabelImage(ctx context.Context, team r.Identity, id string) error
 }
 
 // Claim is a message that one sender holds until its lease ends.

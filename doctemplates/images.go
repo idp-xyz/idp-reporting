@@ -115,11 +115,11 @@ func ImageInfo(data []byte) (format string, w, h int, err error) {
 
 var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 
-// normalizeImage decodes an upload completely and returns the bytes the platform keeps. A PNG is decoded and written again
+// NormalizeImage decodes an upload completely and returns the bytes the platform keeps. A PNG is decoded and written again
 // by the standard encoder, so that chunks the renderer has no use for (text, colour profiles, anything unexpected) are not
 // kept; a JPEG keeps its entropy-coded data untouched, so that no pixel changes, and loses every segment but those that
 // decide how it is read: the metadata (EXIF, XMP, ICC profiles, comments) is dropped, because an issued document would carry it.
-func normalizeImage(data []byte) (out []byte, format string, w, h int, err error) {
+func NormalizeImage(data []byte) (out []byte, format string, w, h int, err error) {
 	format, w, h, err = ImageInfo(data)
 	if err != nil {
 		return nil, "", 0, 0, err
@@ -245,7 +245,7 @@ func (i *Images) Put(ctx context.Context, owner r.Identity, binding Binding, dat
 	if !validBinding(binding) {
 		return ImageSummary{}, r.ErrInvalid
 	}
-	normalized, format, w, h, e := normalizeImage(data)
+	normalized, format, w, h, e := NormalizeImage(data)
 	if e != nil {
 		return ImageSummary{}, e
 	}

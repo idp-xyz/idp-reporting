@@ -1,9 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,17 +16,11 @@ import (
 
 const labelsPath = "/api/reporting/v1/labels"
 
-// labelBinding is what the images of labels are kept under in the store of the document images. A label has no dataset (ADR 0035
-// decision 3), and an image uploaded for a document of some dataset is not shown to everybody who opens a label.
-var labelBinding = doctemplates.Binding{Integration: "labels", Dataset: r.Ref{ID: "labels", Version: "1"}}
-
 // LabelParts is what the labels' routes are composed of.
 type LabelParts struct {
 	Store labels.Store
 	// PHI is nil in a deployment without one. What was saved is still shown there, and a version can still be withdrawn.
 	PHI labels.Gateway
-	// Images may be nil: then no label has one.
-	Images *doctemplates.Images
 	// Wake is called after a release, so that a sender does not wait for its next round. It may be nil.
 	Wake func()
 }
@@ -45,6 +39,10 @@ func WithLabels(fallback http.Handler, authenticate Authenticate, parts LabelPar
 	mux.HandleFunc("POST "+labelsPath, authenticated(authenticate, m.save))
 	mux.HandleFunc("GET "+labelsPath+"/capabilities", authenticated(authenticate, m.capabilities))
 	mux.HandleFunc("POST "+labelsPath+"/previews", authenticated(authenticate, m.preview))
+	mux.HandleFunc("GET "+labelsPath+"/images", authenticated(authenticate, m.listImages))
+	mux.HandleFunc("POST "+labelsPath+"/images", authenticated(authenticate, m.saveImage))
+	mux.HandleFunc("GET "+labelsPath+"/images/{id}/content", authenticated(authenticate, m.imageContent))
+	mux.HandleFunc("DELETE "+labelsPath+"/images/{id}", authenticated(authenticate, m.removeImage))
 	mux.HandleFunc("GET "+labelsPath+"/{id}", authenticated(authenticate, m.open))
 	mux.HandleFunc("DELETE "+labelsPath+"/{id}", authenticated(authenticate, m.remove))
 	mux.HandleFunc("GET "+labelsPath+"/{id}/release", authenticated(authenticate, m.history))
@@ -62,17 +60,11 @@ func (m labelRoutes) phi(p r.Principal) (labels.Gateway, error) {
 	return m.PHI, nil
 }
 
-// images are the tenant's label images. One of another binding is as good as none.
-func (m labelRoutes) images(p r.Principal) labels.ImageSource {
-	if m.Images == nil {
-		return nil
-	}
+// images are the tenant's label images. That the bytes are those the label names is Convert's to check.
+func (m labelRoutes) images(ctx context.Context, p r.Principal) labels.ImageSource {
 	return func(ref doctemplates.ImageRef) ([]byte, error) {
-		b, e := m.Images.Resolve(r.TeamOf(p.Identity), labelBinding, ref)
-		if errors.Is(e, r.ErrDenied) {
-			e = r.ErrNotFound
-		}
-		return b, e
+		_, data, e := m.Store.LabelImage(ctx, r.TeamOf(p.Identity), ref.ID)
+		return data, e
 	}
 }
 
@@ -224,7 +216,7 @@ func (m labelRoutes) preview(w http.ResponseWriter, req *http.Request, p r.Princ
 	if !slices.Contains(c.OutputFormats, input.Format) {
 		return r.ErrInvalid
 	}
-	out, e := labels.Convert(input.Template, c, m.images(p))
+	out, e := labels.Convert(input.Template, c, m.images(req.Context(), p))
 	if e != nil {
 		return e
 	}
@@ -304,7 +296,7 @@ func (m labelRoutes) release(w http.ResponseWriter, req *http.Request, p r.Princ
 		if missing != nil {
 			return missing
 		}
-		out, refused := labels.Ready(req.Context(), phi, p.Tenant, v.Template, m.images(p))
+		out, refused := labels.Ready(req.Context(), phi, p.Tenant, v.Template, m.images(req.Context(), p))
 		if refused != nil {
 			return refused
 		}

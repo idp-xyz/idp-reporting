@@ -635,7 +635,7 @@ func run() error {
 		}
 	}
 	// L2: the labels, in the demo's store. Without -phi the page says that there is no PHI.
-	sender, handler, e := withLabels(handler, auth, repo, assets, p.Tenant, *printing, *printingTenant)
+	sender, handler, e := withLabels(handler, auth, repo, p.Tenant, *printing, *printingTenant)
 	if e != nil {
 		return e
 	}

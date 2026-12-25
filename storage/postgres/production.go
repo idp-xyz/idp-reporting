@@ -146,7 +146,7 @@ func OpenProduction(ctx context.Context, cfg ProductionConfig, opts ...Option) (
 // The erasures (024) are the sweep role's too; their policy shows them to the worker scope alone, because they name people.
 // issue_numbers, S03-G's counters, exists at version 3 only (004 drops it): where it exists it is a data table, and the schemas older than
 // the latest stay serviceable by roles. sweeps exists from version 6.
-var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports", "direct_reads", "datasets", "files", "file_versions", "asset_parts", "labels", "label_messages"}
+var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports", "direct_reads", "datasets", "files", "file_versions", "asset_parts", "labels", "label_messages", "label_images"}
 var readTables = []string{"profile", "schema_migrations", "sweeps", "erasures"}
 
 // appendTables are the tables the application role inserts into and reads, and never updates or deletes: the audit (012 audit_events,
@@ -407,6 +407,9 @@ const erasuresVersion = 24
 // the senders work for every tenant.
 const labelsVersion = 25
 
+// labelImagesVersion is the schema version that has the images of the labels (026, L3), under the labels' policy.
+const labelImagesVersion = 26
+
 var labelPolicies = map[string]map[string]policyRule{
 	"labels":         {"identity": {"ALL", identityQual, identityQual}},
 	"label_versions": {"identity": {"SELECT", identityQual, ""}, "space": {"INSERT", "", identityQual}},
@@ -460,7 +463,7 @@ func rlsProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 		return nil, err
 	}
 	// The policies each table with business rows must have at this version: 007's two on jobs, assets and (011) designs; 012's two on the
-	// audit; 014's two on the cancellations of issued documents; 017's on the reports, their versions and their releases; 019's on the datasets'; 020's on the files'; 025's on the labels'.
+	// audit; 014's two on the cancellations of issued documents; 017's on the reports, their versions and their releases; 019's on the datasets'; 020's on the files'; 025's and 026's on the labels'.
 	expected := map[string]map[string]policyRule{}
 	for _, table := range rlsTablesAt(version) {
 		expected[table] = map[string]policyRule{}
@@ -493,6 +496,9 @@ func rlsProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 		for table, rules := range labelPolicies {
 			expected[table] = rules
 		}
+	}
+	if version >= labelImagesVersion {
+		expected["label_images"] = labelPolicies["labels"]
 	}
 	if version >= erasuresVersion {
 		expected["erasures"] = map[string]policyRule{"worker": {"ALL", workerQual, workerQual}}

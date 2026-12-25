@@ -7924,6 +7924,238 @@
         }
       }
     },
+    "/api/reporting/v1/labels/images": {
+      "get": {
+        "operationId": "listLabelImages",
+        "tags": [
+          "labels"
+        ],
+        "summary": "The pictures the tenant's labels may show",
+        "description": "The latest first. `limit` is how many a tenant may keep.",
+        "x-reporting-mount": "labels",
+        "responses": {
+          "200": {
+            "description": "The images.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelImages"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "uploadLabelImage",
+        "tags": [
+          "labels"
+        ],
+        "summary": "Keep a PNG or JPEG for labels",
+        "description": "A designer's. The picture is read and written again, without what a camera or a drawing program put beside it. One that is there already is answered as it is and not kept twice. 413 BUDGET_EXCEEDED when the tenant has as many as it may keep; 422 (`detail.reason` NO_PHI) in a deployment without PHI.",
+        "x-reporting-mount": "labels",
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelImageUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The image.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelImage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/images/{id}": {
+      "delete": {
+        "operationId": "deleteLabelImage",
+        "tags": [
+          "labels"
+        ],
+        "summary": "Delete an image that no label shows",
+        "description": "A designer's. 409 while a version of a label names it, whether or not it is the latest: a version that was saved can always be drawn again.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/images/{id}/content": {
+      "get": {
+        "operationId": "getLabelImageContent",
+        "tags": [
+          "labels"
+        ],
+        "summary": "The bytes of an image",
+        "description": "For everybody who may look at the tenant's labels.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`inline; filename=\"image.png\"` or `image.jpg`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "`default-src 'none'; sandbox; frame-ancestors 'none'`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-SHA256": {
+                "$ref": "#/components/headers/XContentSHA256"
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/api/reporting/v1/labels/{id}": {
       "get": {
         "operationId": "getLabel",
@@ -9000,6 +9232,84 @@
           "max_image_bytes",
           "node_types",
           "symbologies"
+        ],
+        "additionalProperties": false
+      },
+      "LabelImage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "jpeg"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000,
+            "description": "Pixels."
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000,
+            "description": "Pixels."
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "sha256",
+          "format",
+          "width",
+          "height",
+          "saved_at"
+        ],
+        "additionalProperties": false
+      },
+      "LabelImages": {
+        "type": "object",
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelImage"
+            },
+            "maxItems": 200
+          },
+          "limit": {
+            "type": "integer",
+            "const": 200
+          }
+        },
+        "required": [
+          "images",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "LabelImageUpload": {
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "A PNG or JPEG of at most 512 KiB and 2000 x 2000 pixels, in standard base64; the format is read from the content."
+          }
+        },
+        "required": [
+          "image"
         ],
         "additionalProperties": false
       },

@@ -880,6 +880,9 @@ func auditLogOf(ctx context.Context) r.AuditLog {
 func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 	path := routePath(pattern)
 	designKind := func() string {
+		if strings.Contains(path, labelsPath+"/images") {
+			return "image"
+		}
 		for prefix, k := range map[string]string{"/layouts": "layout", "/dashboards": "dashboard", "/document-templates": "template", "/document-backgrounds": "background", "/document-images": "image", "/reports": "report", "/labels": "label"} {
 			if strings.Contains(path, "/api/reporting/v1"+prefix) {
 				return k
