@@ -655,6 +655,7 @@ func TestPostgresMigrations(t *testing.T) {
 	t.Run("erasures_step_adds_the_record_the_worker_scope_alone_sees_and_refuses_to_lose_it", func(t *testing.T) { migrationErasures(t, admin) })
 	t.Run("labels_step_adds_the_tables_their_policies_and_the_audits_kind_and_refuses_to_lose_labels", func(t *testing.T) { migrationLabels(t, admin) })
 	t.Run("label_images_step_adds_the_table_and_its_policy_and_refuses_to_lose_images", func(t *testing.T) { migrationLabelImages(t, admin) })
+	t.Run("label_prints_step_lets_the_audit_record_a_print_and_refuses_to_lose_prints", func(t *testing.T) { migrationLabelPrints(t, admin) })
 	t.Run("run_retention_step_counts_the_runs_a_sweep_deletes_and_refuses_to_forget_them", func(t *testing.T) { migrationRunRetention(t, admin) })
 	t.Run("capacity_plans_use_the_new_indexes_under_row_level_security", func(t *testing.T) { capacityPlans(t, admin) })
 	t.Run("concurrent_migrators_serialize_on_the_lock", func(t *testing.T) {

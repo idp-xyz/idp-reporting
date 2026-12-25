@@ -20,12 +20,16 @@ type AuditEvent struct {
 }
 
 // The actions, object kinds and outcomes an event may have (migration 012 checks them too; 013 adds the schedules' two actions and kind,
-// S16-A; 014 the cancellation of an issued document, S24-A; 017 the kind of a report, S28-A; 023 the print of a report's documents, S32-A; 025 the kind of a label, L2).
+// S16-A; 014 the cancellation of an issued document, S24-A; 017 the kind of a report, S28-A; 023 the print of a report's documents, S32-A; 025 the kind of a label, L2; 028 the print of a
+// label, L4).
 var (
-	AuditActions     = []string{"design.change", "design.release", "issue.submit", "export.submit", "artifact.download", "role.refused", "schedule.change", "schedule.run", AuditIssueCancel, AuditReportPrint}
+	AuditActions     = []string{"design.change", "design.release", "issue.submit", "export.submit", "artifact.download", "role.refused", "schedule.change", "schedule.run", AuditIssueCancel, AuditReportPrint, AuditLabelPrint}
 	AuditObjectKinds = []string{"layout", "dashboard", "template", "background", "image", "issue", "export", "artifact", "route", "schedule", "report", "dataset", "file", "label"}
 	AuditOutcomes    = []string{"requested", "succeeded", "refused", "failed"}
 )
+
+// AuditLabelPrint is the audit action of the print of a label: its object is the job at the printing product.
+const AuditLabelPrint = "label.print"
 
 // MaxAuditListing bounds one page of the audit.
 const MaxAuditListing = 200

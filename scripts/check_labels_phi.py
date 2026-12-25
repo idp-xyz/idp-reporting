@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Hold the sample labels (labels/testdata/*.publication.json) to a running PHI Control.
 
-The Go tests hold the conversion to what it wrote before; only PHI can say whether it prints that. This publishes each sample, sends it
-again, draws it for both printer languages, with and without the optional values, and sends values the parameter schema must refuse.
-Nothing is printed. The published versions are withdrawn at the end; use a tenant that is for testing.
+The Go tests hold the conversion to what it wrote before; only PHI can say whether it prints that. This draws each sample for both
+printer languages, with and without the optional values, and sends values the parameter schema must refuse. PHI draws a label and prints
+it from the same design and values, sent with the request. Nothing is printed and PHI keeps nothing.
 
 Usage: PHI_API_KEY=... python3 -I scripts/check_labels_phi.py http://127.0.0.1:8492 [--tenant label-check] [--save DIR]
 """
@@ -12,7 +12,6 @@ import json
 import os
 import pathlib
 import sys
-import time
 import urllib.error
 import urllib.request
 
@@ -21,7 +20,7 @@ args.add_argument("url")
 args.add_argument("--tenant", default="label-check")
 args.add_argument("--save", type=pathlib.Path, help="keep the drawn labels here")
 opts = args.parse_args()
-headers = {"X-API-Key": os.environ["PHI_API_KEY"], "X-Tenant-ID": opts.tenant, "X-User-ID": "label-check", "X-Phi-Roles": "designer",
+headers = {"X-API-Key": os.environ["PHI_API_KEY"], "X-Tenant-ID": opts.tenant, "X-User-ID": "label-check",
            "Content-Type": "application/json"}
 failed = 0
 
@@ -42,16 +41,8 @@ def check(name, got, want, answer=b""):
     print(f"{'ok  ' if ok else 'FAIL'}  {name}: {got}" + ("" if ok else f", expected {want}: {answer[:400].decode(errors='replace')}"))
 
 
-run = str(int(time.time()))
 for file in sorted((pathlib.Path(__file__).parent.parent / "labels" / "testdata").glob("*.publication.json")):
     label, name = json.loads(file.read_text(encoding="utf-8")), file.name.split(".")[0]
-    version = f"/v1/templates/{name}-{run}/versions/1"
-    publication = {"name": f"{name} {run}", "source_format": "phi-node-ir", "source": label["source"], "source_checksum": label["source_checksum"],
-                   "compiler_version": label["compiler_version"], "profile": "L", "schema_json": label["schema_json"]}
-    status, answer = call("PUT", version, publication)
-    check(f"{name}: published", status, (201,), answer)
-    status, answer = call("PUT", version, publication)
-    check(f"{name}: sent again", status, (200,), answer)
 
     def draw(parameters, language):
         return call("POST", "/v1/previews", {"source": label["source"], "compiler_version": label["compiler_version"],
@@ -75,8 +66,6 @@ for file in sorted((pathlib.Path(__file__).parent.parent / "labels" / "testdata"
                              ("a number for a text", sample | {first: 12.0}), ("a null", sample | {first: None})):
         status, answer = draw(parameters, "zpl")
         check(f"{name}: refused, {what}", status, (400, 422), answer)
-    status, answer = call("POST", version + "/withdraw")
-    check(f"{name}: withdrawn", status, (200,), answer)
 
 print("FAILED" if failed else "all as expected")
 sys.exit(bool(failed))

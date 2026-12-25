@@ -4,15 +4,13 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/labels"
 	r "idp.local/reporting/reporting"
 )
 
-// The labels and what PHI is to be told of them (L2), under the store's mutex and by its clock, by the rules PostgreSQL keeps under its
-// locks (025).
+// The labels (L2), under the store's mutex and by its clock, by the rules PostgreSQL keeps under its locks (025).
 
 type labelKey struct {
 	team r.Identity
@@ -20,25 +18,19 @@ type labelKey struct {
 }
 
 type storedLabel struct {
-	versions []labels.Entry
-	history  []labels.Event
-	messages []*labelMessage // by version, ascending
-	deleted  bool
+	versions  []labels.Entry
+	history   []labels.Event
+	published []*publishedLabel // by version, ascending
+	deleted   bool
 }
 
-// labelMessage is a version's standing with what is to be sent and who holds it.
-type labelMessage struct {
+// publishedLabel is a version's standing with what every print of it hands over.
+type publishedLabel struct {
 	labels.Standing
 	publication labels.Publication
-	checkAt     time.Time
-	generation  int64
-	leaseUntil  time.Time
 }
 
-var (
-	_ labels.Store  = (*Store)(nil)
-	_ labels.Outbox = (*Store)(nil)
-)
+var _ labels.Store = (*Store)(nil)
 
 func copyLabel(v labels.Entry) (labels.Entry, error) {
 	t, e := clone(v.Template)
@@ -63,7 +55,7 @@ func (s *Store) label(ctx context.Context, team r.Identity, id string) (*storedL
 
 func (v *storedLabel) standings() []labels.Standing {
 	out := []labels.Standing{}
-	for _, m := range v.messages {
+	for _, m := range v.published {
 		out = append(out, m.Standing)
 	}
 	return out
@@ -112,9 +104,6 @@ func (s *Store) SaveLabel(ctx context.Context, team r.Identity, saver, id string
 		}
 		if expected >= labels.MaxVersions {
 			return labels.Entry{}, r.ErrBudget
-		}
-		if e = labels.CheckName(t.Name, v.standings()); e != nil {
-			return labels.Entry{}, e
 		}
 	}
 	if e = labels.CheckImages(kept, func(ref doctemplates.ImageRef) (bool, error) {
@@ -192,18 +181,13 @@ func (s *Store) PublishLabel(ctx context.Context, team r.Identity, by, id string
 	if e != nil {
 		return labels.Release{}, e
 	}
-	state, e := labels.CheckRelease(by, labels.Publish, version, expected, len(v.history), len(v.versions), v.standings())
-	if e != nil {
-		return labels.Release{}, e
-	}
-	name := v.versions[version-1].Template.Name
-	if e = labels.CheckName(name, v.standings()); e != nil {
+	if e = labels.CheckRelease(by, labels.Publish, version, expected, len(v.history), len(v.versions), v.standings()); e != nil {
 		return labels.Release{}, e
 	}
 	held := len(p.Source)
 	for k, o := range s.labels {
-		for _, m := range o.messages {
-			if k.team == team && !(o == v && m.Version == version) {
+		for _, m := range o.published {
+			if k.team == team {
 				held += len(m.publication.Source)
 			}
 		}
@@ -213,25 +197,37 @@ func (s *Store) PublishLabel(ctx context.Context, team r.Identity, by, id string
 	}
 	p.Schema = slices.Clone(p.Schema)
 	now := s.now().UTC()
-	m := v.message(version)
-	if m == nil {
-		m = &labelMessage{Standing: labels.Standing{Version: version}}
-		v.messages = append(v.messages, m)
-		slices.SortFunc(v.messages, func(a, b *labelMessage) int { return a.Version - b.Version })
-	}
-	m.Standing = labels.Standing{Version: version, Name: name, Action: labels.Publish, State: state, Checksum: p.Checksum, Reached: m.Reached, AskedAt: now}
-	m.publication, m.checkAt, m.generation = p, now, m.generation+1
+	v.published = append(v.published, &publishedLabel{labels.Standing{Version: version, Action: labels.Publish, Checksum: p.Checksum, At: now}, p})
+	slices.SortFunc(v.published, func(a, b *publishedLabel) int { return a.Version - b.Version })
 	v.history = append(v.history, labels.Event{Revision: expected + 1, Action: labels.Publish, Version: version, By: by, At: now})
 	return v.release(), nil
 }
 
-func (v *storedLabel) message(version int) *labelMessage {
-	for _, m := range v.messages {
+// of finds what was published of a version.
+func (v *storedLabel) of(version int) *publishedLabel {
+	for _, m := range v.published {
 		if m.Version == version {
 			return m
 		}
 	}
 	return nil
+}
+
+// LabelPublication implements labels.Store.
+func (s *Store) LabelPublication(ctx context.Context, team r.Identity, id string, version int) (labels.Publication, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, e := s.label(ctx, team, id)
+	if e != nil {
+		return labels.Publication{}, e
+	}
+	m := v.of(version)
+	if m == nil || m.Status() != labels.StatusPublished {
+		return labels.Publication{}, r.ErrUnpublished
+	}
+	p := m.publication
+	p.Schema = slices.Clone(p.Schema)
+	return p, labels.CheckPublication(p)
 }
 
 // WithdrawLabel implements labels.Store.
@@ -242,20 +238,12 @@ func (s *Store) WithdrawLabel(ctx context.Context, team r.Identity, by, id strin
 	if e != nil {
 		return labels.Release{}, e
 	}
-	state, e := labels.CheckRelease(by, labels.Withdraw, version, expected, len(v.history), len(v.versions), v.standings())
-	if e != nil {
+	if e = labels.CheckRelease(by, labels.Withdraw, version, expected, len(v.history), len(v.versions), v.standings()); e != nil {
 		return labels.Release{}, e
 	}
 	now := s.now().UTC()
-	m := v.message(version)
-	m.Action, m.State, m.Code, m.Reason, m.Attempts, m.AskedAt, m.SettledAt = labels.Withdraw, state, "", "", 0, now, time.Time{}
-	m.publication = labels.Publication{}
-	if state == labels.StateDone {
-		m.SettledAt = now
-	}
-	// The lease stays: whoever is sending the publication right now has finished before the withdrawal goes out, and what they find out no
-	// longer counts.
-	m.checkAt, m.generation = now, m.generation+1
+	m := v.of(version)
+	m.Action, m.At, m.publication = labels.Withdraw, now, labels.Publication{}
 	v.history = append(v.history, labels.Event{Revision: expected + 1, Action: labels.Withdraw, Version: version, By: by, At: now})
 	return v.release(), nil
 }
@@ -272,83 +260,6 @@ func (s *Store) DeleteLabel(ctx context.Context, team r.Identity, id string) err
 		return e
 	}
 	v.deleted = true
-	for _, m := range v.messages {
-		m.publication = labels.Publication{}
-	}
-	return nil
-}
-
-// ClaimLabels implements labels.Outbox.
-func (s *Store) ClaimLabels(ctx context.Context, lease time.Duration, limit int) ([]labels.Claim, error) {
-	if e := labels.CheckClaim(lease, limit); e != nil {
-		return nil, e
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e := ctx.Err(); e != nil {
-		return nil, e
-	}
-	now := s.now()
-	type due struct {
-		key labelKey
-		m   *labelMessage
-	}
-	var found []due
-	for k, v := range s.labels {
-		for _, m := range v.messages {
-			if m.State == labels.StateWaiting && !m.checkAt.After(now) && !m.leaseUntil.After(now) {
-				found = append(found, due{k, m})
-			}
-		}
-	}
-	slices.SortFunc(found, func(a, b due) int {
-		if c := a.m.checkAt.Compare(b.m.checkAt); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.key.id, b.key.id); c != 0 {
-			return c
-		}
-		return a.m.Version - b.m.Version
-	})
-	out := []labels.Claim{}
-	for _, d := range found[:min(limit, len(found))] {
-		m := d.m
-		m.generation++
-		m.Attempts++
-		m.leaseUntil = now.Add(lease)
-		p := m.publication
-		p.Schema = slices.Clone(p.Schema)
-		out = append(out, labels.Claim{Team: d.key.team, Label: d.key.id, Version: m.Version, Name: m.Name, Action: m.Action, Attempt: m.Attempts, Generation: m.generation, Publication: p})
-	}
-	return out, nil
-}
-
-// SettleLabel implements labels.Outbox.
-func (s *Store) SettleLabel(ctx context.Context, c labels.Claim, o labels.Outcome) error {
-	if e := labels.CheckOutcome(c, o); e != nil {
-		return e
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e := ctx.Err(); e != nil {
-		return e
-	}
-	v := s.labels[labelKey{c.Team, c.Label}]
-	if v == nil {
-		return r.ErrLease
-	}
-	m, now := v.message(c.Version), s.now()
-	if m == nil || m.generation != c.Generation || m.State != labels.StateWaiting || !m.leaseUntil.After(now) {
-		return r.ErrLease
-	}
-	m.State, m.Code, m.Reason, m.Reached = o.State, o.Code, o.Reason, m.Reached || o.Reached
-	m.checkAt, m.leaseUntil = now.Add(o.Again), time.Time{}
-	if o.State != labels.StateWaiting {
-		m.SettledAt = now.UTC()
-	}
-	if o.State == labels.StateRefused {
-		m.publication = labels.Publication{}
-	}
 	return nil
 }
 

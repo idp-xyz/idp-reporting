@@ -921,6 +921,9 @@ func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 	case strings.HasSuffix(path, reportPrintsPath):
 		// S32-A: the event names the print job, which stands on every page of the paper (recordObject).
 		return r.AuditReportPrint, "export", false
+	case strings.HasSuffix(path, labelPrintsPath):
+		// L4: the event names PHI's job, which is on PHI's own record of the paper (recordObject).
+		return r.AuditLabelPrint, "label", false
 	case strings.HasSuffix(path, reportPlansPath):
 		return "", "", false
 	case strings.Contains(path, "/api/reporting/v1/schedules"):
@@ -1027,8 +1030,9 @@ func RequiredRole(method, pattern string) string {
 		return r.RoleIssuer
 	case strings.HasSuffix(path, "/previews"):
 		return r.RoleViewer
-	case strings.HasSuffix(path, reportRunsPath), strings.HasSuffix(path, reportExportsPath), strings.HasSuffix(path, reportPlansPath), strings.HasSuffix(path, reportPrintsPath):
-		// S28-B, S32-A: running a report, exporting its run and printing what the report allows is reading.
+	case strings.HasSuffix(path, reportRunsPath), strings.HasSuffix(path, reportExportsPath), strings.HasSuffix(path, reportPlansPath), strings.HasSuffix(path, reportPrintsPath), strings.HasSuffix(path, labelPrintsPath):
+		// S28-B, S32-A: running a report, exporting its run and printing what the report allows is reading. L4: so is printing a label that
+		// was published; one that was not needs more, which its route looks at.
 		return r.RoleViewer
 	}
 	for _, d := range designPaths {
@@ -1077,7 +1081,7 @@ func authenticated(authenticate Authenticate, fn func(http.ResponseWriter, *http
 		// S12-B: the action is recorded; a publication and an issue are recorded before they run and refused when that fails (ADR 0018 Q4).
 		if action, kind, mandatory := AuditAction(req.Method, req.Pattern); audit != nil && action != "" {
 			event := r.AuditEvent{ID: r.NewID(), Identity: p.Identity, Action: action, ObjectKind: kind, ObjectID: req.PathValue("id"), Outcome: "requested"}
-			if len(event.ObjectID) > 64 || action == r.AuditReportPrint {
+			if len(event.ObjectID) > 64 || action == r.AuditReportPrint || action == r.AuditLabelPrint {
 				event.ObjectID = ""
 			}
 			if mandatory && audit.Record(ctx, event) != nil {
