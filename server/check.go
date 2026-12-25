@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"idp.local/reporting/adapters/direct"
+	"idp.local/reporting/delivery/webhook"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/storage/objects"
 	"idp.local/reporting/storage/postgres"
@@ -44,6 +45,10 @@ type Report struct {
 	// L2: the tenants whose labels go to PHI, and whether its key is in the environment.
 	PHITenants int
 	PHIKeySet  bool
+	// S16-A, S16-C: whether the deployment has a webhook endpoint, how many tenants have their own, and how many of the variables with their
+	// signing secrets are in the environment.
+	Webhook                           bool
+	WebhookTenants, WebhookSecretsSet int
 }
 
 // Print writes the report as lines of `name: value`.
@@ -61,6 +66,9 @@ func (p Report) Print(w io.Writer) {
 	}
 	if p.PHITenants > 0 {
 		fmt.Fprintf(w, "phi: labels of %d tenants; check-connections asks PHI itself\n", p.PHITenants)
+	}
+	if p.Webhook || p.WebhookTenants > 0 {
+		fmt.Fprintf(w, "webhook: the deployment's endpoint %t, tenants with an endpoint of their own: %d\n", p.Webhook, p.WebhookTenants)
 	}
 	fmt.Fprintf(w, "cursor keys: %d\n", p.CursorKeys)
 	fmt.Fprintf(w, "trusted kids: %d\n", len(p.TrustedKIDs))
@@ -93,7 +101,18 @@ func (p Report) Print(w io.Writer) {
 	if p.PHITenants > 0 {
 		fmt.Fprintf(w, ", PHI's key %s", set(p.PHIKeySet))
 	}
+	if n := p.webhookSecrets(); n > 0 {
+		fmt.Fprintf(w, ", webhook signing secrets %d of %d set", p.WebhookSecretsSet, n)
+	}
 	fmt.Fprintln(w)
+}
+
+// webhookSecrets is how many signing secrets the webhook section needs.
+func (p Report) webhookSecrets() int {
+	if p.Webhook {
+		return p.WebhookTenants + 1
+	}
+	return p.WebhookTenants
 }
 
 // Check validates the configuration and the files it names without opening anything: the files' presence, kind, owner, mode and size, the
@@ -149,6 +168,21 @@ func Check(cfg Config, reg Registry, getenv func(string) string) (Report, error)
 		rep.SignInSecretSet = secret != ""
 		if _, err := signin.New(si.Client(secret)); err != nil {
 			return rep, fmt.Errorf("sign_in is refused with %s or its ca_file (the value is not shown)", signin.ClientSecretEnv)
+		}
+	}
+	if sc := cfg.Schedules; sc != nil && sc.Webhook != nil {
+		rep.Webhook, rep.WebhookTenants = sc.Webhook.URL != "", len(sc.Webhook.Tenants)
+		names := []string{}
+		if rep.Webhook {
+			names = append(names, webhook.SecretEnv)
+		}
+		for _, t := range sc.Webhook.Tenants {
+			names = append(names, t.SecretEnv)
+		}
+		for _, name := range names {
+			if getenv(name) != "" {
+				rep.WebhookSecretsSet++
+			}
 		}
 	}
 	if p := cfg.PHI; p != nil {

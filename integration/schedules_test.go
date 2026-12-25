@@ -14,12 +14,13 @@ import (
 	"idp.local/reporting/storage/postgres"
 )
 
-// scheduleHarness is a schedule store with the two moves of time its contract needs: every active schedule due now (each call a distinct
+// scheduleHarness is a schedule store with the moves of time its contract needs: every active schedule due now (each call a distinct
 // occurrence in the past), and every lease run out.
 type scheduleHarness struct {
 	store        r.ScheduleStore
 	makeDue      func(t *testing.T)
 	expireLeases func(t *testing.T)
+	age          func(t *testing.T, d time.Duration) // every end of a run and every deletion of a schedule d longer ago
 }
 
 func scheduleOf(i r.Identity, key string) r.Schedule {
@@ -368,11 +369,14 @@ func TestMemoryScheduleContract(t *testing.T) {
 	harness := func() scheduleHarness {
 		// The clock moves a millisecond at each reading, as the database's does between statements, so that two creations are ordered.
 		store := memory.New(func() time.Time { clock.Advance(time.Millisecond); return clock.Now() })
-		return scheduleHarness{store: store, makeDue: func(*testing.T) { clock.Advance(25 * time.Hour) }, expireLeases: func(*testing.T) { clock.Advance(r.RunLease + time.Second) }}
+		return scheduleHarness{store: store, makeDue: func(*testing.T) { clock.Advance(25 * time.Hour) }, expireLeases: func(*testing.T) { clock.Advance(r.RunLease + time.Second) },
+			age: func(_ *testing.T, d time.Duration) { clock.Advance(d) }}
 	}
 	t.Run("contract", func(t *testing.T) { runScheduleContract(t, harness()) })
 	t.Run("report", func(t *testing.T) { runReportScheduleContract(t, harness()) })
 	t.Run("concurrent_schedulers", func(t *testing.T) { concurrentStarts(t, harness(), 6) })
+	t.Run("the_sweep_deletes_the_runs_past_their_retention", func(t *testing.T) { runRetentionOfRuns(t, harness()) })
+	t.Run("concurrent_sweeps_delete_every_run_once", func(t *testing.T) { concurrentRunSweeps(t, harness()) })
 }
 
 func TestPostgresScheduleContract(t *testing.T) {
@@ -405,6 +409,13 @@ func TestPostgresScheduleContract(t *testing.T) {
 				t.Fatal(e)
 			}
 		},
+		age: func(t *testing.T, d time.Duration) {
+			for _, sql := range []string{"UPDATE reporting_s01.schedule_runs SET finished_at = finished_at - $1 * interval '1 second'", "UPDATE reporting_s01.schedules SET updated_at = updated_at - $1 * interval '1 second'"} {
+				if _, e := admin.Exec(ctx, sql, int(d.Seconds())); e != nil {
+					t.Fatal(e)
+				}
+			}
+		},
 	}
 	reset := func(t *testing.T) {
 		if err := store.ResetFixture(ctx); err != nil {
@@ -414,6 +425,8 @@ func TestPostgresScheduleContract(t *testing.T) {
 	t.Run("contract", func(t *testing.T) { reset(t); runScheduleContract(t, harness) })
 	t.Run("report", func(t *testing.T) { reset(t); runReportScheduleContract(t, harness) })
 	t.Run("concurrent_schedulers", func(t *testing.T) { reset(t); concurrentStarts(t, harness, 6) })
+	t.Run("the_sweep_deletes_the_runs_past_their_retention", func(t *testing.T) { reset(t); runRetentionOfRuns(t, harness) })
+	t.Run("concurrent_sweeps_delete_every_run_once", func(t *testing.T) { reset(t); concurrentRunSweeps(t, harness) })
 	t.Run("an_occurrence_that_has_its_run_gets_no_second_one", func(t *testing.T) {
 		reset(t)
 		i := r.Identity{Tenant: "t", Issuer: "i", Subject: "a"}

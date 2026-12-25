@@ -1847,6 +1847,7 @@ window.reportingEnglish = {
     'You have reached the limit of schedules per person; delete schedules you no longer need and try again',
   已配置: 'Configured',
   '已配置 · 接收方 {0}': 'Configured · receiver {0}',
+  '已配置 · 本租户自己的接收方 {0}': 'Configured · this tenant’s own receiver {0}',
   '当前生效的产品连接、身份绑定与推送配置（只读）。它们由平台运营方在配置文件中维护，按变更流程修改，重启或重新加载后生效。':
     'The product connections, identity bindings and delivery in force (read-only). The platform operator maintains them in configuration files, changes them through the change process, and they take effect on restart or reload.',
   '当前身份的定时报表，最新在前。': 'Your scheduled reports, newest first.',

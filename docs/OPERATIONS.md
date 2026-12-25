@@ -35,9 +35,10 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 024 | erasures | `erasures` with row-level security (S33-A, "Erasing before the time") | the record of what was erased, when and by whom (refused while there is any, unless accepted) |
 | 025 | labels | `labels`, `label_versions`, `label_releases`, `label_messages` with row-level security, and the audit's kind `label` (L2, "Labels") | every label with its versions and releases, what PHI was still to be told, and the audit's events of labels (refused while there is a label that is not deleted, unless accepted); **PHI keeps and prints what it has** |
 | 026 | label_images | `label_images` with row-level security (L3, "Labels") | the images of labels: a version that shows one can then neither be drawn nor published again (refused while there is an image, unless accepted); **PHI keeps and prints what it has** |
+| 027 | run_retention | the counts `runs` and `schedules` of the `sweeps` ledger, and two partial indexes for the sweep (S16-C, "Scheduled reports") | how many runs and deleted schedules each sweep deleted (refused while a sweep has counted any, unless accepted); what a sweep deleted does not come back |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024) and "Labels" (025, 026).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024) and "Labels" (025, 026). 027 adds to "Scheduled reports" and to "Retention".
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -102,7 +103,7 @@ Two roles, created by the DBA with their own login and password policy, and an o
   the identity a transaction says it works on, and of every identity only in a worker's transaction.
 
 - the sweep role (optional, `roles --sweep-role NAME`) is what the scheduled retention sweep connects as: USAGE on
-  the schema, SELECT on every table, UPDATE and DELETE on `assets`, (018) `direct_reads` and (021) `asset_parts` (UPDATE because PostgreSQL requires it for the row
+  the schema, SELECT on every table, UPDATE and DELETE on `assets`, (018) `direct_reads`, (021) `asset_parts` and (027) `schedule_runs` and `schedules` (UPDATE because PostgreSQL requires it for the row
   locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, INSERT and UPDATE on (024) `erasures`, and every
   other rule of the application role (no TRUNCATE, no DDL, no ownership, no attributes, no memberships). It is the
   one role that deletes. Without it the migrator runs the sweep; the server's role never can. `status` reports the
@@ -291,6 +292,8 @@ its time. The rules, each one in the SQL of the batch that acts on it and each o
   companies, the as-of date, the filter values) and its read for as long as the file is kept, because the source is asked by them.
 - The private stores on disk (layouts, dashboards, templates, backgrounds, images) are configuration, not results,
   and are not swept.
+- A run of a scheduled report is deleted 90 days after it ended, and a deleted schedule with its last run ("Scheduled reports", S16-C). That
+  is its row, not its results, which have their own, shorter life above. The grace plays no part in it.
 
 The sweep (`postgres.Sweep`, `Service.Sweep`) runs artifacts, then snapshots, then job payloads, in batches of at
 most `--batch` rows (default 500, at most 10000), each batch one transaction with `FOR UPDATE SKIP LOCKED` and a lock
@@ -305,9 +308,9 @@ With an object store configured (S04-E, "Object storage" below) the artifact ste
 named, and a fourth step reconciles the bucket; the counts above gain `objects` and `orphans`. Since S25-B1 the fourth step does not run
 at every sweep: the ledger says whether the bucket is due ("The sweep and the reconciliation").
 
-Running it: `reporting-migrate sweep [--grace D] [--batch N] [--dry-run]` on `REPORTING_STORE_DSN`, as the sweep
+Running it: `reporting-migrate sweep [--grace D] [--batch N] [--run-retention-days N] [--dry-run]` on `REPORTING_STORE_DSN`, as the sweep
 role or the migrator (the application role has no DELETE and is refused), prints `swept: A artifacts, S snapshots,
-J job payloads reduced (grace, batch, T transactions)` (or `dry run, would sweep: ...`) and exits 0, or prints how far
+J job payloads reduced (grace, batch, T transactions)`, and a line more for the direct reads, the parts of large results and the runs of scheduled reports when there were any (or `dry run, would sweep: ...`) and exits 0, or prints how far
 it got and exits non-zero. Schedule it (cron, a timer) from a host that holds the sweep role's credentials and never
 the migrator's. The demo runs one in its worker loop every `-sweep-interval` (default 10 minutes, `0` disables it,
 not run with `-pause-workers`) with the default grace and batch, through the fixture's own connection, and logs
@@ -869,7 +872,7 @@ from it, stops that person's schedules: the next run ends `refused` (`AUTH_SCOPE
 without `viewer` ends them `AUTH_ROLE_DENIED`. The jobs count against the owner's quotas. To see what ran: `GET /schedules/{id}/runs` as the owner,
 the `schedule.run` events of the audit (an administrator's tenant listing shows everyone's), and the log's `schedule` and `delivery` lines.
 
-The webhook gets each run's end, signed with HMAC-SHA256 over the body under `REPORTING_WEBHOOK_SECRET`; the receiver checks
+The webhook gets each run's end, signed with HMAC-SHA256 over the body under `REPORTING_WEBHOOK_SECRET` (a tenant's own endpoint: under its own secret); the receiver checks
 `X-Reporting-Signature` against the raw body before it parses it (`webhook.Verify` is the reference), treats `X-Reporting-Delivery` (the run's id)
 as an idempotency key (a delivery may come twice), answers 2xx quickly and fetches nothing it does not need. A 5xx, 408, 429 or no answer is retried
 after 30 s, 1, 2, 4 and 8 minutes; a 3xx or another 4xx is not (the run's `delivery` says `failed`, the log `rejected` or `redirected`). Alert on
@@ -893,8 +896,21 @@ servers without a long pause. Going back to an older binary, first take the sche
 `UPDATE reporting_s01.schedules SET state = 'deleted', next_run_at = NULL WHERE data ? 'Report' AND state <> 'deleted'` (their owners make them again later). A run that ends `refused` with a `REPORT_…` code is not a fault of the
 server: the report changed under the schedule, and its owner decides (docs/API.md "Scheduled reports").
 
-Deleted schedules stay as rows (the application role never deletes) and runs accumulate, a few hundred bytes each; until a later slice adds them
-to the retention, remove old ones with the migrator if they grow (`DELETE FROM reporting_s01.schedule_runs WHERE finished_at < now() - interval '400 days'`).
+**A tenant with an endpoint of its own** (S16-C, docs/S16C_SCOPE.md) has an entry in `schedules.webhook.tenants` and its secret in the variable the entry names.
+Its runs go there and nowhere else; the `delivery` line says `endpoint: "tenant"`, and the administrator of that tenant sees its host in the console, no other
+administrator does. To give one to a tenant: agree the secret with its receiver, set the variable, add the entry, `reporting-server check-config` (it says how many
+of the secrets are set), restart, rolled. **Until the last old server has stopped, that server still sends the tenant's runs to the deployment's endpoint**: where that
+matters, have the tenant pause its schedules, or stop all the servers before the first new one starts. The same holds the other way: with the entry removed, the
+tenant's runs go to the deployment's endpoint again, if there is one, and so does a
+delivery that was still owed. When nothing is left that takes the tenant's runs, no endpoint and no email, an owed delivery is settled `failed` without an attempt.
+
+**How long a run is kept** (S16-C, migration 027). The sweep deletes a run once it has ended, its delivery is settled, and it ended more than 90 days ago; never the
+newest run of a schedule that is not deleted, so that a schedule always shows when it last ran. A deleted schedule stays as a row until its last run goes, or, when it has
+none, until it was deleted that long ago. The audit keeps its `schedule.run` event of every run. To keep them for another time: `reporting-migrate sweep
+--run-retention-days N` (7 to 3650) **in the job that runs the sweep**; `schedules.run_retention` of the server's configuration is for a store that the server itself may sweep,
+and the command does not read it. The first sweep after the upgrade deletes what has accumulated: `reporting-migrate sweep --dry-run` says how much, and an operator who wants to
+keep it gives the flag before that sweep. A run that was deleted comes back only from a backup. Before the sweep can run at all after 027, run `reporting-migrate roles …
+--sweep-role NAME` again: until then it is refused, before it changes anything.
 Migration 013 down drops both tables and the audit's schedule events.
 
 ## Reports (S28-A, ADR 0031)
@@ -1249,13 +1265,14 @@ single token (docs/S04H_SCOPE.md).
 | Issuer JWKS (`accessjwt.Config.JWKS`, public keys; integrity, not secrecy) | which signatures the platform trusts as the issuer's | the host's protected configuration, obtained out of band from the issuer; handed to `Verifier.Replace` | the issuer's key management | an attacker who can *change* it (not read it) makes the platform trust a key of their own: protect it like code | `Replace` with old and new keys, then with the new one: **no restart, no downtime** (proved) | the issuer's policy; a suggestion is 180 days for a signing key |
 | The issuer's private signing key (not held by the platform) | everything the JWKS verifies | the issuer | the issuer | mint tokens for any bound subject until the key is removed from the JWKS | remove it with `Replace`; exposure ends at the next authentication (proved) | the issuer's policy |
 | Database password of the application role | the server's reads and writes of platform rows | the server's DSN, from the host's secret store | the DBA (`ALTER ROLE ... PASSWORD`) | read and write every identity's rows (the row-level policies key on session settings the connection sets itself), never delete or change the schema | change on the server, then a rolling restart; **a window, not zero downtime** (below) | 90 days |
-| Database password of the sweep role | the retention sweep's deletes | the DSN of `reporting-migrate sweep` (`REPORTING_STORE_DSN`) | the DBA | delete any stored result and reduce finished jobs, write the sweeps ledger and the record of erasures | change on the server, use the new DSN at the next sweep; **a window** (below) | 90 days |
+| Database password of the sweep role | the retention sweep's deletes | the DSN of `reporting-migrate sweep` (`REPORTING_STORE_DSN`) | the DBA | delete any stored result and any schedule with its runs, reduce finished jobs, write the sweeps ledger and the record of erasures | change on the server, use the new DSN at the next sweep; **a window** (below) | 90 days |
 | Database password of the migrator role | the schema and every table | `REPORTING_STORE_DSN` of `reporting-migrate up/down/roles` | the DBA | everything in the platform schema: rewrite the ledger, drop tables, disable row-level security | change on the server, use the new DSN at the next run; **a window** (below) | 90 days; keep it out of the server's environment altogether |
 | PostgreSQL TLS trust (`sslmode=verify-full`, the CA: the system store or `sslrootcert`) | the server's identity, so that the password and the data go to the real server | the host's trust store or the file `sslrootcert` names | the PKI | with the CA's private key: impersonate the database and read the password and the data | a CA overlap and a rolling restart; **no downtime claim is made** | the PKI's policy |
 | Object store key pair (`REPORTING_OBJECT_STORE_ACCESS_KEY`, `_SECRET_KEY`) | the artifact files (workbooks and issued PDFs) | the process environment, from the host's secret store; a flag for either is refused | the object store's own key management | read every artifact file, replace or delete them (a replaced file is refused at download: the row's SHA-256 and length are checked, 409 `INTEGRITY_FAILURE`) | the store's own procedure: create the new pair, rolling restart, delete the old pair; **the failure side is proved, "no downtime" is not claimed** | 90 days |
 | Object store CA (`-object-store-ca`) | the object store server's identity | the file the flag names | the PKI | impersonate the store: read and alter files in flight (digests still catch alteration, not reading) | a CA overlap and a rolling restart; **no downtime claim is made** | the PKI's policy |
 | Typst binary and fonts pins (`-pdf-typst-sha256`, `-pdf-typst`, `-pdf-fonts`) | what the server will execute and which glyphs it draws; integrity, not secrecy | the flags and the files they name | the operator, from the Typst release and the font files | with write access to the files: run other code as the server's user (inside the Typst sandbox) | change the pin and the file together, rolling restart | on a Typst advisory; no age |
 | Source credential of an `http` connection (S19-A: the variable `options.auth_env` names, or the client's secret in the one `options.client_secret_env` names (S27-A), and/or the key of `options.client_cert_file`) | the platform's identity at that source product (never a person's: the person is the request's context) | the process environment and a key file (0600), from the host's secret store | the operator with the product team | call the product's reporting routes as the platform for any context the product accepts from it: read what the product would let any of the platform's subjects read, and reserve and void numbers when the connection issues | a rolling restart while the product, or its authorization server, accepts the old and the new credential; **a window, no downtime claim is made**. Access tokens obtained with a client's secret are in memory only and renew themselves | 90 days |
+| Webhook signing secrets (S16-A `REPORTING_WEBHOOK_SECRET`; S16-C one for each tenant with an endpoint of its own, `REPORTING_WEBHOOK_SECRET_…`) | that a notification is the platform's, at the receiver | the process environment, from the host's secret store, and the receiver | the operator (`openssl rand -hex 32`) | send that one receiver notifications that look like the platform's; the notification holds ids and an outcome, no data | the receiver accepts both, a rolling restart, the receiver drops the old one | 90 days |
 | PHI's key (L2: the variable `phi.auth_env` names) | the platform's identity at PHI, with the role of a designer there | the process environment, from the host's secret store | PHI's operator | publish and withdraw labels in the tenants PHI lets the key into, so that wrong labels are printed; it is no key to a product's data | a new key at PHI, then a rolling restart; without downtime while PHI accepts both. What waits in between goes out afterwards | 90 days |
 | Demo token `REPORTING_DEMO_TOKEN` (**demo only; never a production credential**) | the demo's bearer authentication and its cursor key | the demo's environment | whoever starts the demo | use the demo; the demo serves contract-simulator data only | change it and restart; `REPORTING_DEMO_PREVIOUS_TOKENS` keeps the cursors of the old ones | not applicable |
 | Demo colleague token `REPORTING_DEMO_COLLEAGUE_TOKEN` (**demo only, optional**, S12-D) | a second person of the demo's tenant (subject `user_b`, the same source grants), so that the team space's approval can be shown and measured | the demo's environment | whoever starts the demo | act as that second person in the demo | change it and restart; at least 32 characters and different from the demo token, or the start stops | not applicable |

@@ -99,3 +99,65 @@ func TestEveryDelivererGetsTheNotificationAndTheResultIsTheOneToRetry(t *testing
 		t.Fatalf("%+v", got)
 	}
 }
+
+// chosen is a deliverer that takes the runs of one tenant only and says which kind of endpoint takes them (S16-C).
+type chosen struct {
+	fake
+	tenant string
+}
+
+func (c *chosen) DeliversTo(tenant string) bool { return tenant == c.tenant }
+
+func (c *chosen) EndpointKind(tenant string) string {
+	if tenant == c.tenant {
+		return "tenant"
+	}
+	return "default"
+}
+
+// S16-C: a deliverer that does not take the notification's tenant is not asked and nothing is reported of it; the composition takes a tenant that
+// any of them takes; the kind of endpoint is reported of a deliverer that says it, and of no other.
+func TestADelivererIsGivenTheRunsOfTheTenantsItTakes(t *testing.T) {
+	hook := &chosen{fake: fake{result: r.DeliveryResult{Outcome: r.DeliveryOutcomeServerError, Status: 503}}, tenant: "t"}
+	mail := &fake{result: r.DeliveryResult{Outcome: r.DeliveryOutcomeDelivered, Status: 250}}
+	var reported []delivery.Attempt
+	report := func(a delivery.Attempt) { reported = append(reported, a) }
+	compose := func(list ...delivery.Named) *delivery.Multi {
+		t.Helper()
+		m, e := delivery.NewMulti(report, list...)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return m
+	}
+	both, alone := compose(delivery.Named{Name: "webhook", Deliverer: hook}, delivery.Named{Name: "email", Deliverer: mail}), compose(delivery.Named{Name: "webhook", Deliverer: hook})
+	attempt := func(name, endpoint string, res r.DeliveryResult) delivery.Attempt {
+		return delivery.Attempt{Deliverer: name, RunID: strings.Repeat("a", 32), ScheduleID: strings.Repeat("b", 32), Attempt: 3, Outcome: res.Outcome, Status: res.Status, Endpoint: endpoint}
+	}
+	for _, c := range []struct {
+		m           *delivery.Multi
+		tenant      string
+		takes       bool
+		want        r.DeliveryResult
+		hooks, mail int
+		reported    []delivery.Attempt
+	}{
+		{both, "t", true, hook.result, 1, 1, []delivery.Attempt{attempt("webhook", "tenant", hook.result), attempt("email", "", mail.result)}},
+		{both, "u", true, mail.result, 0, 1, []delivery.Attempt{attempt("email", "", mail.result)}},
+		{alone, "t", true, hook.result, 1, 0, []delivery.Attempt{attempt("webhook", "tenant", hook.result)}},
+		{alone, "u", false, r.DeliveryResult{Outcome: r.DeliveryOutcomeRejected}, 0, 0, nil},
+	} {
+		hook.calls, mail.calls, reported = 0, 0, nil
+		n := notification()
+		n.Tenant = c.tenant
+		if got := c.m.DeliversTo(c.tenant); got != c.takes {
+			t.Errorf("%v takes %q: %t", c.m.Names(), c.tenant, got)
+		}
+		if got := c.m.Deliver(context.Background(), n); got != c.want || hook.calls != c.hooks || mail.calls != c.mail || !slices.Equal(reported, c.reported) {
+			t.Errorf("%v, tenant %q: %+v, %d and %d calls, reported %+v", c.m.Names(), c.tenant, got, hook.calls, mail.calls, reported)
+		}
+	}
+	if (r.DeliveryResult{Outcome: r.DeliveryOutcomeRejected}).Retry() {
+		t.Error("a notification with nowhere to go is tried again")
+	}
+}

@@ -58,7 +58,7 @@ schedule's platform ids; never the endpoint, the secret or a value). Metrics: `r
 (`-schedule-interval`, 30 s; 0 turns them off) without a webhook.
 
 Deferred to S16-B: the console's page of schedules and runs (another pull request is changing the console; the API is complete without it);
-the runs' retention (a sweep-role step, as the jobs'); email and per-tenant endpoints (another `Deliverer`); a schedule of a report layout or
+the runs' retention (a sweep-role step, as the jobs'; built in S16-C); email (S16-B) and per-tenant endpoints (S16-C); a schedule of a report layout or
 dashboard rather than a query; plan tests for the new statements (the indexes are named in A4).
 
 Tests: `TestRecurrenceIsBounded`, `TestRecurrenceNext` (zones, weekdays, month days, New York's two changes for 300 days),

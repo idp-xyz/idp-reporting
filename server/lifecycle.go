@@ -113,7 +113,7 @@ func (s *Server) scheduleOnce() {
 				continue
 			}
 			matched, logged[i] = true, true
-			s.logDelivery(map[string]any{"deliverer": a.Deliverer, "outcome": a.Outcome, "status": a.Status, "attempt": d.Attempt, "delivery": d.Delivery, "run_id": d.RunID, "schedule_id": d.ScheduleID})
+			s.logDelivery(withEndpoint(a, map[string]any{"deliverer": a.Deliverer, "outcome": a.Outcome, "status": a.Status, "attempt": d.Attempt, "delivery": d.Delivery, "run_id": d.RunID, "schedule_id": d.ScheduleID}))
 		}
 		if !matched {
 			s.logDelivery(map[string]any{"outcome": d.Outcome, "status": d.Status, "attempt": d.Attempt, "delivery": d.Delivery, "run_id": d.RunID, "schedule_id": d.ScheduleID})
@@ -123,7 +123,7 @@ func (s *Server) scheduleOnce() {
 	// An attempt the pass could not record (the drain ended it after the attempt): the lease runs out and the run is claimed again.
 	for i, a := range reported {
 		if !logged[i] {
-			s.logDelivery(map[string]any{"deliverer": a.Deliverer, "outcome": a.Outcome, "status": a.Status, "attempt": a.Attempt, "run_id": a.RunID, "schedule_id": a.ScheduleID})
+			s.logDelivery(withEndpoint(a, map[string]any{"deliverer": a.Deliverer, "outcome": a.Outcome, "status": a.Status, "attempt": a.Attempt, "run_id": a.RunID, "schedule_id": a.ScheduleID}))
 		}
 	}
 	fields := map[string]any{"started": res.Started, "advanced": res.Advanced, "lost": res.Lost}
@@ -137,6 +137,15 @@ func (s *Server) scheduleOnce() {
 		s.log.info("schedule", fields)
 	}
 	s.metrics.scheduled("ok")
+}
+
+// withEndpoint adds the kind of endpoint that took the attempt, for a deliverer that says it: "tenant" for the tenant's own webhook, "default" for
+// the deployment's (S16-C). The line names no endpoint and no tenant.
+func withEndpoint(a delivery.Attempt, fields map[string]any) map[string]any {
+	if a.Endpoint != "" {
+		fields["endpoint"] = a.Endpoint
+	}
+	return fields
 }
 
 // logDelivery is one delivery line: at info when the outcome is delivered, at warn otherwise.
@@ -194,7 +203,7 @@ func (s *Server) sweepLoop() {
 	defer s.workers.Done()
 	tick, stop := s.opts.sweepTicker(seconds(s.cfg.Retention.SweepInterval))
 	defer stop()
-	opts := s.cfg.Retention.SweepOptions()
+	opts := s.cfg.SweepOptions()
 	for {
 		select {
 		case <-s.loopCtx.Done():
@@ -215,7 +224,7 @@ func (s *Server) sweepOnce(opts r.SweepOptions) {
 	s.busy.Add(1)
 	defer s.busy.Add(-1)
 	res, err := s.svc.Sweep(s.workCtx, opts)
-	fields := map[string]any{"artifacts": res.Artifacts, "snapshots": res.Snapshots, "jobs": res.Jobs, "objects": res.Objects, "orphans": res.Orphans, "objects_left": res.ObjectsLeft, "reconciled": res.Reconciled, "direct_reads": res.DirectReads, "parts": res.Parts}
+	fields := map[string]any{"artifacts": res.Artifacts, "snapshots": res.Snapshots, "jobs": res.Jobs, "objects": res.Objects, "orphans": res.Orphans, "objects_left": res.ObjectsLeft, "reconciled": res.Reconciled, "direct_reads": res.DirectReads, "parts": res.Parts, "runs": res.Runs, "schedules": res.Schedules}
 	if err != nil {
 		fields["code"] = codeOf(err)
 		s.log.warn("sweep_failed", fields)

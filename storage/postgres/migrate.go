@@ -453,6 +453,14 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("the record of which sweeps reconciled the object store and of the objects they left behind (%d rows of the sweeps ledger say one or the other; the counts of what each sweep deleted stay)", n), nil
 		}
+	case runRetentionVersion:
+		// What the sweeps deleted of the scheduled reports (S16-C) is counted in the ledger and nowhere else.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.sweeps WHERE runs > 0 OR schedules > 0").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("how many runs of scheduled reports and deleted schedules %d sweeps deleted (the other counts of the sweeps ledger stay)", n), nil
+		}
 	case erasuresVersion:
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.erasures").Scan(&n); err != nil {
 			return "", err
@@ -491,6 +499,10 @@ const issueBatchesVersion = 22
 
 // reportPrintsVersion is the step that lets the audit record a print (report_prints, S32-A), held to its name by TestMigrationSetRules.
 const reportPrintsVersion = 23
+
+// runRetentionVersion is the step that lets the sweep delete the runs of scheduled reports (run_retention, S16-C), held to its name by
+// TestMigrationSetRules.
+const runRetentionVersion = 27
 
 // keptResultsVersion is the step that readies the store for results kept beyond their read (kept_results, S25-B1): the index of the
 // stored-results count without the issued files, and the ledger's record of the reconciliations and of the objects left behind.

@@ -29,6 +29,20 @@ const (
 	MaxReconcileInterval     = 30 * 24 * time.Hour
 )
 
+// The retention of the scheduled reports' runs (S16-C, docs/S16C_SCOPE.md, ADR 0020's second amendment, item 2). A run that has ended and
+// whose delivery is settled is deleted once it ended more than the retention ago, except the newest run of a schedule that is not deleted;
+// a deleted schedule (a tombstone) is deleted once it has no run left and was deleted more than the retention ago. It is days, not the
+// minutes and hours of a result's grace: what a run produced (its snapshot, its file) has its own, shorter life, and the audit keeps
+// schedule.run for every run.
+const (
+	// DefaultRunRetention is how long an ended run is kept.
+	DefaultRunRetention = 90 * 24 * time.Hour
+	// MinRunRetention and MaxRunRetention bound what an operator can ask for: a week at least, so that a slip cannot delete the runs people
+	// are still looking at, ten years at most.
+	MinRunRetention = 7 * 24 * time.Hour
+	MaxRunRetention = 3650 * 24 * time.Hour
+)
+
 // SweepOptions is what one sweep is asked to do. A zero Grace or Batch is the default (24 hours, 500): there is no way to ask for no
 // grace, and a negative or oversized value is ErrInvalid, so that a typo can only keep data longer, never delete it sooner. With
 // DryRun nothing is deleted or changed (the ledger of the sweeps apart) and the counts are what the sweep would have done.
@@ -46,11 +60,15 @@ const (
 // A reconciliation takes an object no row names only when the object is older than the sweep's grace and than MinOrphanAge. A sweep
 // whose grace is under MinOrphanAge can therefore leave an object that its own next reconciliation finds too young, and a
 // reconciliation of such a sweep settles nothing: with a grace that short every sweep reconciles, as before.
+//
+// RunRetention is how long an ended run of a scheduled report is kept (S16-C): zero is the default (90 days), and a value below
+// MinRunRetention or above MaxRunRetention is ErrInvalid: there is no way to ask for no retention either.
 type SweepOptions struct {
-	Grace     time.Duration
-	Batch     int
-	DryRun    bool
-	Reconcile time.Duration
+	Grace        time.Duration
+	Batch        int
+	DryRun       bool
+	Reconcile    time.Duration
+	RunRetention time.Duration
 }
 
 // Resolved returns the options with their defaults, or ErrInvalid.
@@ -61,11 +79,17 @@ func (o SweepOptions) Resolved() (SweepOptions, error) {
 	if o.Reconcile < 0 || o.Reconcile > MaxReconcileInterval {
 		return SweepOptions{}, fmt.Errorf("a sweep reconciles the object store every time (0) or at most every %s: %w", MaxReconcileInterval, ErrInvalid)
 	}
+	if o.RunRetention != 0 && (o.RunRetention < MinRunRetention || o.RunRetention > MaxRunRetention) {
+		return SweepOptions{}, fmt.Errorf("a sweep's run retention is 0 (the default, %d days) or between %d and %d days: %w", int(DefaultRunRetention/(24*time.Hour)), int(MinRunRetention/(24*time.Hour)), int(MaxRunRetention/(24*time.Hour)), ErrInvalid)
+	}
 	if o.Grace == 0 {
 		o.Grace = DefaultSweepGrace
 	}
 	if o.Batch == 0 {
 		o.Batch = DefaultSweepBatch
+	}
+	if o.RunRetention == 0 {
+		o.RunRetention = DefaultRunRetention
 	}
 	return o, nil
 }
@@ -80,6 +104,9 @@ func (o SweepOptions) Resolved() (SweepOptions, error) {
 // reconciled the object store, to the end of its listing (S25-B1): false without an object store, while the bucket is settled
 // (SweepOptions.Reconcile), and when the listing failed. While the bucket is settled Orphans is zero because nothing was looked for,
 // not because nothing is there; after a listing that failed it is what was deleted before the failure.
+//
+// Runs is the scheduled reports' runs deleted and Schedules the deleted schedules (tombstones) removed with their last run (S16-C); of a
+// dry run, the tombstones whose every run it would delete count as removed.
 type SweepResult struct {
 	DryRun      bool
 	Artifacts   int
@@ -96,6 +123,9 @@ type SweepResult struct {
 	// Parts counts the parts of large results that were deleted (S29-A): those of an expired snapshot, and those a job left that never
 	// published one. They go without the grace: nothing can be served from them.
 	Parts int
+	// Runs counts the runs of scheduled reports that were deleted, and Schedules the deleted schedules that went with their last run (S16-C).
+	Runs      int
+	Schedules int
 }
 
 // MinOrphanAge is the least age the reconciliation of the object store accepts for an object that no row names (S04-E): an object is put

@@ -563,7 +563,8 @@ var _ r.Repository = (*Store)(nil)
 //     snapshot is still held for a later expiry;
 //   - a snapshot, once its expiry plus the grace is past, unless a queued or running job names it;
 //   - an issue record never;
-//   - the payload of a finished job is reduced once its expiry plus the grace is past and neither its snapshot nor its artifact is held.
+//   - the payload of a finished job is reduced once its expiry plus the grace is past and neither its snapshot nor its artifact is held;
+//   - the runs of scheduled reports and the deleted schedules go by the runs' retention (S16-C, r.ScheduleStore).
 func (s *Store) Sweep(ctx context.Context, o r.SweepOptions) (r.SweepResult, error) {
 	o, e := o.Resolved()
 	res := r.SweepResult{DryRun: o.DryRun}
@@ -645,6 +646,14 @@ func (s *Store) Sweep(ctx context.Context, o r.SweepOptions) (r.SweepResult, err
 	}, func(id string) string { s.jobs[id] = r.ReduceJob(s.jobs[id]); return "" }); e != nil {
 		return res, e
 	}
+	if e = batches(&res.Runs, func(*retained) []string { return s.expiredRuns(o.RunRetention) }, func(id string) string { delete(s.runs, id); return "" }); e != nil {
+		return res, e
+	}
+	if e = batches(&res.Schedules, func(*retained) []string {
+		return s.expiredSchedules(o.RunRetention, func(string) bool { return true })
+	}, func(id string) string { delete(s.schedules, id); return "" }); e != nil {
+		return res, e
+	}
 	if objects != nil {
 		began, e = s.reconcileWhenDue(ctx, objects, o, left, &res)
 	}
@@ -682,6 +691,12 @@ func (s *Store) dryRun(o r.SweepOptions, res *r.SweepResult) {
 	defer s.mu.Unlock()
 	c := s.retention(o.Grace)
 	res.Artifacts, res.Snapshots = len(c.artifacts), len(c.snapshots)
+	runs := map[string]bool{}
+	for _, id := range s.expiredRuns(o.RunRetention) {
+		runs[id] = true
+	}
+	res.Runs = len(runs)
+	res.Schedules = len(s.expiredSchedules(o.RunRetention, func(id string) bool { return !runs[id] }))
 	named := 0
 	for _, id := range c.artifacts {
 		if s.artifacts[id].Object != "" {

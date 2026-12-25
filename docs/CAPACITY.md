@@ -323,6 +323,15 @@ with 1 GiB of address space, half of what a render has. One document of the samp
 
 So a wave of 500 pick lists is two prints and one of 500 carton labels is one. An artifact holds 8 MiB and a render has 15 s.
 
+## The runs of scheduled reports (S16-C, 2026-12-25)
+
+One sweep that deletes 196,800 of 200,000 runs (200 schedules, 1,000 runs each; batch 500, as the sweep role, retention 7 days), beside 2,000 expired artifacts and their 2,000 jobs, on a developer's machine: **6.5 s**, and 5.1 s for the dry
+run. That is what a first sweep after the upgrade may meet; afterwards a sweep meets a day's runs.
+
+The first version of the statement took 106 s, and its cost grew with the square of the runs. It compared a run's end with a cutoff that was joined; under the row-level policies the planner expects 50 rows where there are 39,600, so it read and
+sorted all of them for each batch of 500. With the cutoff as a scalar the index gives the runs in order and a batch reads what it deletes (`TestPostgresMigrations/capacity_plans_*/the_sweeps_statements` fails if the runs are sorted again). The
+batches of the sweep also turn JIT compilation off: it took some 300 ms for a batch that takes 10.
+
 ## Growth (G4)
 
 Bytes, from the real service writing the rows (`-growth`), with `pg_column_size` of the whole row (the stored size of the row's columns; a heap

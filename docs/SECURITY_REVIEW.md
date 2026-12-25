@@ -164,7 +164,15 @@
 - 要成立的：定时运行以所有者当时生效的绑定提交与本人相同的快照/导出作业（同一准入、配额与来源产品授权）；绑定被移除、产品被移除、缺少 `viewer` 角色或来源拒绝时运行被拒绝；同一触发时刻在多台服务器上只运行一次；投递只含编号与结果，不含报表数据，用环境变量中的密钥做 HMAC-SHA256 签名，只投 https（测试可用回环 http），不跟随重定向；投递端点由部署配置，没有任何接口可以读写它；定时任务从不正式出具。
 - 代码：`reporting/schedule.go`、`reporting/scheduler.go`、`delivery/webhook/webhook.go`、`identity/accessjwt`（`Bound`）、`storage/postgres/schedules.go`、迁移 013（行级安全同 007）、`transport/httpapi/schedules.go`。
 - 测试：`TestAScheduledRunActsAsItsOwnerNow`、`TestSchedulersOnOneStoreRunAnOccurrenceOnce`、`TestPostgresScheduleContract`、行级安全测试 `schedules_and_runs_are_their_identitys_and_the_schedulers`、`delivery/webhook` 的签名与重定向测试、`TestTheServerRunsSchedulesAndDeliversThem`（日志中不出现端点、密钥与报表名称）。
-- 已知不覆盖：投递至少一次（接收方按运行编号去重）；运行记录的保留期（后续切片）；按租户的端点（后续切片）。邮件见下一节（S16-B）。
+- 已知不覆盖：投递至少一次（接收方按运行编号去重）。邮件见 S16-B 一节，按租户的端点与运行记录的保留期见 S16-C 一节。
+
+## 按租户的推送端点与运行记录的保留期（S16-C，ADR 0020 第二次修订）
+
+- 要成立的：列出的租户，其运行的通知只发到它自己的端点，绝不发到别的端点，端点拒收或不可达时也一样；没有列出的租户发到部署的端点，没有就不发。每个端点用自己的密钥签名，任何两个端点的密钥不能相同（启动时比较内容，不只比较变量名），否则一个接收方可以冒充另一个。配置里的租户必须是某个连接的租户，写错名字会被拒绝，不会让真正的租户落到部署的端点。管理员只看得到自己租户的端点主机，以及它是不是自己的；看不出别的租户有没有。日志只写端点的种类（`tenant`、`default`），不写地址、主机和租户。没有任何接口可以读写端点。
+- 保留期：只有清理角色能删运行记录，服务器的角色仍不能删除；待投递的、没有结束的、未删除日程的最新一次运行不删；审计里的 `schedule.run` 不受影响。天数先按整数核对范围再换算，过大的数不会变成很短的保留期。
+- 代码：`delivery/webhook/tenants.go`、`delivery/delivery.go`、`reporting/scheduler.go`、`server/config.go`（`validateWebhook`、`webhookFor`）、`server/server.go`、`server/admin.go`；`storage/postgres/sweep.go`（`runGoes`、`scheduleGoes`）、`storage/postgres/production.go`、迁移 027、`storage/memory/schedules.go`。
+- 测试：`TestANotificationGoesToTheEndpointOfItsTenantAlone`、`TestACompositionByTenantIsRefused`、`TestEachTenantsRunsAreDeliveredToItsOwnEndpointAlone`、`TestTheEndpointsNeedTheirSecrets`、`TestTheEndpointsOfTheTenants`、`TestTheRetentionOfTheRuns`、`TestPostgresScheduleContract` 与 `TestMemoryScheduleContract`（保留规则与并发清理）、清理角色与应用角色的权限测试（`integration/migrate_test.go`）。
+- 已知不覆盖：滚动重启时，还没有停下的旧进程仍按旧配置投递（docs/OPERATIONS.md “Scheduled reports” 写明怎么避免）；直连来源与 HTTP 来源的 `auth_env` 可以指名任何环境变量，包括这里的密钥，这是运维自己写的配置。
 
 ## 邮件投递（S16-B，ADR 0020 修订）
 

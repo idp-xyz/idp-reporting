@@ -655,6 +655,7 @@ func TestPostgresMigrations(t *testing.T) {
 	t.Run("erasures_step_adds_the_record_the_worker_scope_alone_sees_and_refuses_to_lose_it", func(t *testing.T) { migrationErasures(t, admin) })
 	t.Run("labels_step_adds_the_tables_their_policies_and_the_audits_kind_and_refuses_to_lose_labels", func(t *testing.T) { migrationLabels(t, admin) })
 	t.Run("label_images_step_adds_the_table_and_its_policy_and_refuses_to_lose_images", func(t *testing.T) { migrationLabelImages(t, admin) })
+	t.Run("run_retention_step_counts_the_runs_a_sweep_deletes_and_refuses_to_forget_them", func(t *testing.T) { migrationRunRetention(t, admin) })
 	t.Run("capacity_plans_use_the_new_indexes_under_row_level_security", func(t *testing.T) { capacityPlans(t, admin) })
 	t.Run("concurrent_migrators_serialize_on_the_lock", func(t *testing.T) {
 		// Several rounds on a pool whose connections have seen the schema absent (a negative
@@ -1227,6 +1228,9 @@ func retentionRoles(t *testing.T, admin, appPool *pgxpool.Pool, appDSN string) {
 		"read the ledger":            {"SELECT count(*) FROM reporting_s01.sweeps", true},
 		"insert an asset":            {"INSERT INTO reporting_s01.assets(id,tenant,integration,issuer,subject,kind,data,data_sha256) VALUES('x','x','x','x','x','snapshot','{}','x')", false},
 		"update an asset":            {"UPDATE reporting_s01.assets SET kind=kind WHERE id='nothing'", true}, // PostgreSQL requires it for the row locks of FOR UPDATE SKIP LOCKED
+		"delete a run":               {"DELETE FROM reporting_s01.schedule_runs WHERE id='nothing'", true},
+		"delete a schedule":          {"DELETE FROM reporting_s01.schedules WHERE id='nothing'", true},
+		"insert a schedule":          {"INSERT INTO reporting_s01.schedules(id,tenant,integration,issuer,subject,idem_key,request_hash,state,data,data_sha256) VALUES(repeat('a',32),'x','x','x','x','x',repeat('0',64),'paused','{}',repeat('0',64))", false},
 		"insert a job":               {"INSERT INTO reporting_s01.jobs(id,tenant,integration,issuer,subject,kind,state,idem_key,request_hash,source_expires_at,data,data_sha256) VALUES('x','x','x','x','x','snapshot','queued','x','x',now(),'{}','x')", false},
 		"delete a job":               {"DELETE FROM reporting_s01.jobs WHERE id='nothing'", false},
 		"delete a ledger row":        {"DELETE FROM reporting_s01.sweeps", false},
@@ -1247,6 +1251,25 @@ func retentionRoles(t *testing.T, admin, appPool *pgxpool.Pool, appDSN string) {
 	res, e := postgres.Sweep(ctx, sweepPool, r.SweepOptions{})
 	if e != nil || res.Artifacts+res.Snapshots+res.Jobs != 0 {
 		t.Fatal("the sweep role cannot sweep", res, e)
+	}
+	// S16-C: a run and its deleted schedule, of whichever person, go under this role too: the policies and the reference between the two tables
+	// let it.
+	if _, e := admin.Exec(ctx, `INSERT INTO reporting_s01.schedules(id,tenant,integration,issuer,subject,idem_key,request_hash,state,data,data_sha256,updated_at) VALUES(repeat('a',32),'t','p','i','s','k',repeat('0',64),'deleted','{}',repeat('0',64),now()-interval '91 days');
+INSERT INTO reporting_s01.schedule_runs(id,schedule_id,tenant,integration,issuer,subject,due_at,state,data,data_sha256,finished_at) VALUES(repeat('b',32),repeat('a',32),'t','p','i','s',now(),'succeeded','{}',repeat('0',64),now()-interval '91 days')`); e != nil {
+		t.Fatal(e)
+	}
+	if res, e = postgres.Sweep(ctx, sweepPool, r.SweepOptions{}); e != nil || res.Runs != 1 || res.Schedules != 1 {
+		t.Fatal("the sweep role cannot delete a run and its schedule", res, e)
+	}
+	// A role of before 027 is refused before anything is changed, and is told to run roles again.
+	if _, e := admin.Exec(ctx, "REVOKE DELETE ON reporting_s01.schedules FROM "+role); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := postgres.Sweep(ctx, sweepPool, r.SweepOptions{}); !errors.Is(e, r.ErrDenied) || !strings.Contains(e.Error(), "DELETE and UPDATE on schedule_runs and schedules") {
+		t.Fatal("a sweep without the right on the schedules ran", e)
+	}
+	if e := postgres.GrantSweeper(ctx, admin, "reporting_migrator_t", "reporting_app_t", role); e != nil {
+		t.Fatal(e)
 	}
 	// The migrator, which owns the tables, sweeps without the role.
 	migPool, e := pgxpool.New(ctx, strings.Replace(os.Getenv("REPORTING_S01_TEST_DSN"), "postgres@", "reporting_migrator_t@", 1))

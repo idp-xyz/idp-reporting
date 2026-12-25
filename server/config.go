@@ -134,7 +134,8 @@ func (p *PHIConfig) Client(key string) phi.Config {
 
 var envName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,127}$`)
 
-// ownSecrets are the environment variables that hold this server's other secrets. A slip that named one of them would send it to PHI.
+// ownSecrets are the environment variables that hold this server's other secrets, apart from those of the tenants' webhooks
+// (webhook.ValidSecretEnv). A slip that named one of them would send it to PHI.
 var ownSecrets = []string{StoreDSNEnv, objects.AccessKeyEnv, objects.SecretKeyEnv, webhook.SecretEnv, email.PasswordEnv, signin.ClientSecretEnv}
 
 func (c *Config) validatePHI() error {
@@ -145,7 +146,7 @@ func (c *Config) validatePHI() error {
 	if !phi.ValidURL(p.URL, p.LoopbackHTTP) {
 		return configProblem("phi.url must be an https URL without user information, query or fragment (plain http only to a loopback IP address, with loopback_http)")
 	}
-	if !envName.MatchString(p.AuthEnv) || slices.Contains(ownSecrets, p.AuthEnv) {
+	if !envName.MatchString(p.AuthEnv) || slices.Contains(ownSecrets, p.AuthEnv) || webhook.ValidSecretEnv(p.AuthEnv) {
 		return configProblem("phi.auth_env must be the name of the environment variable (A-Z, 0-9, _) that holds PHI's key, and not that of another secret of this server")
 	}
 	if p.Timeout < 0 || p.Timeout > int(phi.MaxTimeout/time.Second) {
@@ -191,8 +192,8 @@ func (s *SignInConfig) Client(secret string) signin.Config {
 	return signin.Config{AuthorizationEndpoint: s.AuthorizationEndpoint, TokenEndpoint: s.TokenEndpoint, ClientID: s.ClientID, RedirectURI: s.RedirectURI, Scope: s.Scope, PasteFallback: s.PasteFallback, CA: s.CAFile, LoopbackHTTP: s.LoopbackHTTP, Timeout: seconds(s.Timeout), ClientSecret: secret}
 }
 
-// SchedulesConfig is S16-A's section. The webhook's signing secret is the environment's (REPORTING_WEBHOOK_SECRET), never the file's, and so is
-// the SMTP password of the email (REPORTING_SMTP_PASSWORD, S16-B). Either deliverer, both or neither may be configured.
+// SchedulesConfig is S16-A's section. The webhook's signing secrets are the environment's (REPORTING_WEBHOOK_SECRET, and for a tenant's own
+// endpoint the variable its entry names, S16-C), never the file's, and so is the SMTP password of the email (REPORTING_SMTP_PASSWORD, S16-B). Either deliverer, both or neither may be configured.
 type SchedulesConfig struct {
 	// PollInterval is the seconds between two passes of the scheduler: 0 (the default, 30) or 5..300.
 	PollInterval int `json:"poll_interval"`
@@ -200,14 +201,77 @@ type SchedulesConfig struct {
 	PerIdentity int            `json:"per_identity"`
 	Webhook     *WebhookConfig `json:"webhook"`
 	Email       *EmailConfig   `json:"email"`
+	// RunRetention is the days the sweep loop keeps a run that has ended (S16-C, r.SweepOptions.RunRetention): 0 (the default, 90) or 7..3650.
+	RunRetention int `json:"run_retention"`
 }
 
-// WebhookConfig is the one endpoint every run's end is delivered to (delivery/webhook): https, or plain http to a loopback IP address with
-// loopback_http (tests); the timeout of one attempt in seconds, 0 (the default, 10) or 1..30.
+// WebhookConfig is where the end of a run is delivered to (delivery/webhook): https, or plain http to a loopback IP address with loopback_http
+// (tests); the timeout of one attempt in seconds, 0 (the default, 10) or 1..30. Tenants are the tenants that have an endpoint of their own
+// (S16-C); the url is then the endpoint of the others, and may be left out when they have none.
 type WebhookConfig struct {
+	URL          string                `json:"url"`
+	Timeout      int                   `json:"timeout"`
+	LoopbackHTTP bool                  `json:"loopback_http"`
+	Tenants      []TenantWebhookConfig `json:"tenants"`
+}
+
+// TenantWebhookConfig is the endpoint of one tenant's runs, which go to no other. SecretEnv is the name of the environment variable that holds
+// its signing secret: REPORTING_WEBHOOK_SECRET_ and 1 to 32 upper-case letters, digits or underscores.
+type TenantWebhookConfig struct {
+	Tenant       string `json:"tenant"`
 	URL          string `json:"url"`
+	SecretEnv    string `json:"secret_env"`
 	Timeout      int    `json:"timeout"`
 	LoopbackHTTP bool   `json:"loopback_http"`
+}
+
+// webhookFor is the endpoint the runs of a tenant are delivered to, and whether it is the tenant's own; "" when it has none.
+func (h *WebhookConfig) webhookFor(tenant string) (endpoint string, own bool) {
+	if h == nil {
+		return "", false
+	}
+	for _, t := range h.Tenants {
+		if t.Tenant == tenant {
+			return t.URL, true
+		}
+	}
+	return h.URL, false
+}
+
+// validateWebhook holds the section to its rules. A tenant that no connection names is refused: it is a slip, and the runs of the tenant that was
+// meant would go to the deployment's endpoint.
+func (c *Config) validateWebhook(h *WebhookConfig) error {
+	endpoint := func(field, url string, loopback bool, timeout int) error {
+		if !webhook.ValidURL(url, loopback) {
+			return configProblem("%s.url must be an https URL without user information or fragment (plain http only to a loopback IP address, with loopback_http)", field)
+		}
+		if timeout < 0 || timeout > int(webhook.MaxTimeout/time.Second) {
+			return configProblem("%s.timeout must be 0 (the default, %d seconds) or between 1 and %d", field, int(webhook.DefaultTimeout/time.Second), int(webhook.MaxTimeout/time.Second))
+		}
+		return nil
+	}
+	if h.URL != "" || len(h.Tenants) == 0 || h.Timeout != 0 || h.LoopbackHTTP {
+		if err := endpoint("schedules.webhook", h.URL, h.LoopbackHTTP, h.Timeout); err != nil {
+			return err
+		}
+	}
+	if len(h.Tenants) > webhook.MaxTenants {
+		return configProblem("schedules.webhook.tenants has at most %d entries", webhook.MaxTenants)
+	}
+	tenants, secrets := map[string]bool{}, map[string]bool{}
+	for n, t := range h.Tenants {
+		if !slices.ContainsFunc(c.Connections, func(v ConnectionConfig) bool { return v.Tenant == t.Tenant }) || tenants[t.Tenant] {
+			return configProblem("schedules.webhook.tenants[%d].tenant must be a tenant of a connection, each once", n)
+		}
+		if err := endpoint(fmt.Sprintf("schedules.webhook.tenants[%d]", n), t.URL, t.LoopbackHTTP, t.Timeout); err != nil {
+			return err
+		}
+		if !webhook.ValidSecretEnv(t.SecretEnv) || secrets[t.SecretEnv] {
+			return configProblem("schedules.webhook.tenants[%d].secret_env must be %s and 1 to 32 upper-case letters, digits or underscores, a name of its own for each tenant", n, webhook.SecretEnvPrefix)
+		}
+		tenants[t.Tenant], secrets[t.SecretEnv] = true, true
+	}
+	return nil
 }
 
 // EmailConfig is the mail every run's end is sent by to its owner's address of the bindings file (delivery/email, S16-B): the SMTP host (a
@@ -301,7 +365,19 @@ type RetentionConfig struct {
 	ReconcileInterval int   `json:"reconcile_interval"`
 }
 
-// SweepOptions is what the sweep loop asks of each sweep: the grace and the batch (0: their defaults) and how long a reconciliation
+// SweepOptions is what the sweep loop asks of each sweep: what the retention section says, and how long the runs of scheduled reports are kept
+// (schedules.run_retention; the default also without the section, whose runs are then of a time that had it).
+func (c *Config) SweepOptions() r.SweepOptions {
+	o := c.Retention.SweepOptions()
+	if sc := c.Schedules; sc != nil {
+		o.RunRetention = days(sc.RunRetention)
+	}
+	return o
+}
+
+func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
+
+// SweepOptions is the section's part of them: the grace and the batch (0: their defaults) and how long a reconciliation
 // settles the object store for (0: the default, r.DefaultReconcileInterval).
 func (c RetentionConfig) SweepOptions() r.SweepOptions {
 	every := r.DefaultReconcileInterval
@@ -710,12 +786,13 @@ func (c *Config) Validate() error {
 		if sc.PerIdentity < 0 || sc.PerIdentity > r.MaxSchedulesPerIdentity {
 			return configProblem("schedules.per_identity must be 0 (the default, %d) or between 1 and %d", r.DefaultSchedulesPerIdentity, r.MaxSchedulesPerIdentity)
 		}
+		// As a number of days, before it becomes a duration, as the grace is: a slip may only keep the runs longer.
+		if least, most := int(r.MinRunRetention/days(1)), int(r.MaxRunRetention/days(1)); sc.RunRetention != 0 && (sc.RunRetention < least || sc.RunRetention > most) {
+			return configProblem("schedules.run_retention must be 0 (the default, %d days) or between %d and %d days", int(r.DefaultRunRetention/days(1)), least, most)
+		}
 		if h := sc.Webhook; h != nil {
-			if !webhook.ValidURL(h.URL, h.LoopbackHTTP) {
-				return configProblem("schedules.webhook.url must be an https URL without user information or fragment (plain http only to a loopback IP address, with loopback_http)")
-			}
-			if h.Timeout < 0 || h.Timeout > int(webhook.MaxTimeout/time.Second) {
-				return configProblem("schedules.webhook.timeout must be 0 (the default, %d seconds) or between 1 and %d", int(webhook.DefaultTimeout/time.Second), int(webhook.MaxTimeout/time.Second))
+			if err := c.validateWebhook(h); err != nil {
+				return err
 			}
 		}
 		if m := sc.Email; m != nil {

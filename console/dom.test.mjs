@@ -15791,7 +15791,7 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
     ],
     bindings_sha256: 'b'.repeat(64),
     bindings_loaded_at: '2026-11-09T09:00:00Z',
-    schedules: {enabled: true, per_identity: 20, webhook: true, webhook_host: 'hooks.example.com'},
+    schedules: {enabled: true, per_identity: 20, webhook: true, webhook_host: 'hooks.example.com', webhook_own: false},
     sign_in: false,
   };
   const admin = app(async (path, options) => {
@@ -15824,6 +15824,16 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
     assert.doesNotMatch(admin.$('page-admin').textContent, /secret/i);
     admin.click('admin-check');
     await until(() => cells('admin-connections', 0)[4].startsWith('可用'), 'the own product checked');
+    // S16-C: the page says when the endpoint is the tenant's own, and that there is none when there is none.
+    view.schedules = {enabled: true, webhook: true, webhook_host: 'acme.example.com', webhook_own: true};
+    admin.click('admin-refresh');
+    await until(
+      () => admin.$('admin-delivery').textContent.includes('已配置 · 本租户自己的接收方 acme.example.com'),
+      "the tenant's own endpoint"
+    );
+    view.schedules = {enabled: true, webhook: false, webhook_own: false};
+    admin.click('admin-refresh');
+    await until(() => /推送\s*未配置/.test(admin.$('admin-delivery').textContent), 'no endpoint');
     assert.equal(admin.errors.length, 0, admin.errors.join('|'));
   } finally {
     admin.close();
