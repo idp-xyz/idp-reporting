@@ -1079,7 +1079,8 @@ try {
     ]);
     check(
       "every message the host received came from the frame at the platform's origin, of the closed list, version 1",
-      fromFrame.length >= 3 &&
+      // Two changes of the height close together may arrive as one message, so what is required is one of each and not a number.
+      ['reporting:ready', 'reporting:resize'].every(type => fromFrame.some(m => m.data.type === type)) &&
         all.every(m => m.fromFrame && m.origin === B) &&
         fromFrame.every(m => m.data.v === 1 && closed.has(m.data.type)),
       all.map(m => [m.origin, m.fromFrame, m.data?.type])

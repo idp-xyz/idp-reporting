@@ -374,7 +374,7 @@ func TestTheConsoleCopyOfThePresetTableIsThePlatformsTable(t *testing.T) {
 			StampLines          int
 		}
 	}
-	body := strings.NewReplacer("banner_size", "BannerSize", "stamp_size", "StampSize", "stamp_lines", "StampLines").Replace(text[i+len("/*presets:begin*/") : j])
+	body := strings.NewReplacer("banner_size", "BannerSize", "stamp_size", "StampSize", "stamp_lines", "StampLines").Replace(strings.TrimSuffix(strings.TrimSpace(text[i+len("/*presets:begin*/"):j]), ";"))
 	if err := json.Unmarshal([]byte(body), &copyOf); err != nil || len(copyOf) != len(doctemplates.Presets) {
 		t.Fatalf("%v (%d presets)", err, len(copyOf))
 	}
