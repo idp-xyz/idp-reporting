@@ -118,10 +118,26 @@ type TableData struct {
 	Metric  []bool // whether the column is one of the query's metrics
 	Rows    [][]string
 	Totals  map[string]string
+	// Clock is what the rows' instants were shown with, and nil when the snapshot holds none: the header of
+	// a column of instants names its timezone (S26-C).
+	Clock *r.Clock
 	// Index is the snapshot row index of each row of Rows, for the refusal details of a layout. A
 	// 1.x table lists every row of the snapshot, and then it is nil: row i is snapshot row i. The
 	// rows of a 2.0 document's group are not consecutive, and their indices are here.
 	Index []int
+}
+
+// tableText is what a table prints for a cell: its text as it is, nothing for an absent value, and an
+// instant as the local time of the dataset's timezone, which the column's header names.
+func tableText(cell r.Cell, c r.Column, clock *r.Clock, form string) (string, error) {
+	v, has, e := cell.In(c)
+	if e != nil || !utf8.ValidString(v) {
+		return "", r.ErrIntegrity
+	}
+	if !has || !c.Instant() {
+		return v, nil
+	}
+	return clock.Show(v, form)
 }
 
 // SnapshotRow returns the snapshot row index of row i of the table.
@@ -153,7 +169,11 @@ func BindTable(d Document, s r.Snapshot) (*TableData, error) {
 	for _, m := range s.Query.Metrics {
 		metrics[m.ID] = true
 	}
-	out := &TableData{Totals: map[string]string{}}
+	clock, e := r.ClockFor(s.Query.Timezone, s.Result.Columns)
+	if e != nil {
+		return nil, e
+	}
+	out := &TableData{Totals: map[string]string{}, Clock: clock}
 	picked := make([]int, len(d.Table.Columns))
 	for i, c := range d.Table.Columns {
 		j, ok := index[c.Field]
@@ -178,9 +198,9 @@ func BindTable(d Document, s r.Snapshot) (*TableData, error) {
 			if j >= len(row) {
 				return nil, r.ErrIntegrity
 			}
-			v, _, e := row[j].In(s.Result.Columns[j])
-			if e != nil || !utf8.ValidString(v) {
-				return nil, r.ErrIntegrity
+			v, e := tableText(row[j], s.Result.Columns[j], clock, "")
+			if e != nil {
+				return nil, e
 			}
 			out.Rows[i][k] = v
 		}

@@ -7,6 +7,7 @@ window.reportingRefusal = (() => {
     NOT_COVERED:
       '无法按原样打印：含字体不支持的字符、控制字符或预览横幅文字；条码与二维码的值还须在其字符集内（Code 128 只含 ASCII 32–126）且不能为空',
     INCONSISTENT_GROUP: '同一分组内该字段的取值不一致',
+    NOT_SUMMED: '来源没有声明这个指标可以相加，不能做分组合计',
     TOO_MANY_PAGES: '超过 100 页',
     BAND_OVERFLOW: '带放不下：超出页面留给它的高度',
   };
@@ -26,7 +27,7 @@ window.reportingRefusal = (() => {
     (v.band === undefined || Object.hasOwn(bandLabels, v.band)) &&
     (v.element === undefined ||
       (typeof v.element === 'string' &&
-        /^(?:n(?:[1-9]|1[0-9]|2[0-4])|e(?:[1-9]|[1-5][0-9]|6[0-4]))$/.test(v.element))) &&
+        /^(?:n(?:[1-9]|1[0-9]|2[0-4])|e(?:[1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))$/.test(v.element))) &&
     (v.row === undefined || (Number.isSafeInteger(v.row) && v.row >= 0 && v.row < 1000000)) &&
     (v.column === undefined ||
       (typeof v.column === 'string' &&
@@ -366,9 +367,15 @@ window.createReportingDocuments = function (ports) {
   const codedTypes = ['barcode', 'qrcode', 'image'],
     eccLevels = ['L', 'M', 'Q', 'H'];
   const hex = (v, n) => typeof v === 'string' && v.length === n && /^[a-f0-9]+$/.test(v);
-  // The keys an element must have: those of its type, and a barcode's font_size when it prints its value.
+  // The keys an element must have: those of its type, a barcode's font_size when it prints its value, and the form a text shows an instant in
+  // when it names one (S26-C: `datetime`, optional; without it an instant is shown to the second).
   const keysOf = e =>
-    e.type === 'barcode' && e.human_readable === true ? [...itemKeys.barcode, 'font_size'] : itemKeys[e.type];
+    e.type === 'barcode' && e.human_readable === true
+      ? [...itemKeys.barcode, 'font_size']
+      : e.type === 'text' && Object.hasOwn(e, 'datetime')
+        ? [...itemKeys.text, 'datetime']
+        : itemKeys[e.type];
+  const instantForms = {second: '到秒', minute: '到分', date: '只到日期'};
   // A text, a code and an image own a box of their band.
   const boxedType = t => t === 'text' || codedTypes.includes(t),
     extentOf = e => (e.type === 'qrcode' ? [e.size, e.size] : [e.width, e.height]);
@@ -515,6 +522,7 @@ window.createReportingDocuments = function (ports) {
       safeH: tenths(pre.bottom) - tenths(pre.top),
     };
     const columns = new Set(result.columns.map(c => c.id)),
+      instants = new Set(result.columns.filter(c => c.type === 'datetime').map(c => c.id)),
       metrics = new Set((query.metrics || []).map(m => m.id)),
       dimensions = new Set(query.dimensions || []),
       coded21 = d.schema_version === '2.1';
@@ -592,6 +600,8 @@ window.createReportingDocuments = function (ports) {
           fail(e.id + '：字段不在当前授权结果中。');
         if (e.type === 'text' && e.source === 'group_sum' && (!columns.has(e.field) || !metrics.has(e.field)))
           fail(e.id + '：分组合计需要当前结果中的指标字段。');
+        if (e.type === 'text' && e.datetime !== undefined && !instants.has(e.field))
+          fail(e.id + '：“时间显示”只能用于日期时间字段。');
       }
     }
     const detail = b.detail;
@@ -619,6 +629,8 @@ window.createReportingDocuments = function (ports) {
       )
         fail('明细表或元素总数无效（至多128个元素；表宽、字号8–12点、1–12个不同的列，各列至少8毫米且之和等于表宽）。');
       if (!t.columns.every(c => columns.has(c.field))) fail('明细表列必须是当前授权结果的字段。');
+      if (!t.columns.every(c => c.datetime === undefined || instants.has(c.field)))
+        fail('明细表的“时间显示”只能用于日期时间字段。');
       if (stack + minDetail(t.font_size) > geo.safeH) fail('页眉、单据头与页脚的高度加上明细表的最小高度超出安全区。');
     }
     if (!overprintFits2(d, pre)) fail('套印偏移使元素或明细表超出安全区。');
@@ -719,6 +731,8 @@ window.createReportingDocuments = function (ports) {
       typeof e.field !== 'string'
     )
       return false;
+    if (Object.hasOwn(e, 'datetime') && (e.source !== 'field' || !Object.hasOwn(instantForms, e.datetime)))
+      return false;
     if (e.source === 'literal') return e.field === '' && printable(e.text, e.wrap, e.wrap ? 1024 : 256);
     if (e.source === 'page') return e.field === '' && !e.wrap && placeholders(e.text) && printable(e.text, false, 256);
     if (e.source === 'field' || e.source === 'group_sum')
@@ -748,7 +762,7 @@ window.createReportingDocuments = function (ports) {
         !c ||
         typeof c !== 'object' ||
         Array.isArray(c) ||
-        !Object.keys(c).every(k => ['field', 'width', 'align', 'label'].includes(k)) ||
+        !Object.keys(c).every(k => ['field', 'width', 'align', 'label', 'datetime'].includes(k)) ||
         typeof c.field !== 'string' ||
         typeof c.width !== 'number' ||
         c.field.length < 1 ||
@@ -760,6 +774,7 @@ window.createReportingDocuments = function (ports) {
         return false;
       if (c.align !== undefined && !['left', 'center', 'right'].includes(c.align)) return false;
       if (c.label !== undefined && (c.label === '' || !printable(c.label, false, 64))) return false;
+      if (c.datetime !== undefined && !Object.hasOwn(instantForms, c.datetime)) return false;
       seen.add(c.field);
       sum += tenths(c.width);
     }
@@ -783,6 +798,7 @@ window.createReportingDocuments = function (ports) {
             font_size: e.font_size,
             align: e.align,
             bold: e.bold,
+            ...(e.datetime !== undefined ? {datetime: e.datetime} : {}),
           }
         : e.type === 'line'
           ? {id: e.id, type: e.type, x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: e.stroke}
@@ -849,6 +865,7 @@ window.createReportingDocuments = function (ports) {
                         const o = {field: c.field, width: c.width};
                         if (c.align !== undefined) o.align = c.align;
                         if (c.label !== undefined) o.label = c.label;
+                        if (c.datetime !== undefined) o.datetime = c.datetime;
                         return o;
                       }),
                     };
@@ -956,9 +973,23 @@ window.createReportingDocuments = function (ports) {
     release = v;
     touch();
   }
+  // The metrics whose source declares that they may be added (S26-C, ADR 0028 decision 3): the only ones a group sum adds.
+  const summedIds = () =>
+    result && query ? result.columns.filter(c => window.reportingPresent.summed(c, query)).map(c => c.id) : [];
+  // What the server refuses when a template is saved (transport/httpapi/documents.go acceptDocument), said here first. A template that was
+  // stored before the rule still opens, to be corrected; its preview and its issue are refused with the same reason.
+  function acceptable(d) {
+    if (!is2(d)) return;
+    const may = summedIds();
+    for (const name of fixedBands)
+      for (const e of d.bands[name] ? d.bands[name].elements : [])
+        if (e.type === 'text' && e.source === 'group_sum' && !may.includes(e.field))
+          throw Error(e.id + '：' + window.reportingRefusal.reasons.NOT_SUMMED + '。请移除它，或改选可以相加的指标。');
+  }
   function saveServer(fresh, then) {
     action(() => {
       validate(config);
+      acceptable(config);
       const prior = !fresh && saved && sameBinding(saved.config) ? saved : null,
         document = canonical(config);
       resetRelease();
@@ -1894,7 +1925,8 @@ window.createReportingDocuments = function (ports) {
       if (!band) throw Error('请先添加并选择一个带。');
       const id = freeId(d),
         H = tenths(band.height),
-        metricIds = (query.metrics || []).map(m => m.id);
+        metricIds = summedIds();
+      if (kind === 'sum' && !metricIds.length) throw Error('当前数据没有来源声明可以相加的指标，不能添加分组合计。');
       let e;
       if (kind === 'line')
         e = rel
@@ -2092,6 +2124,8 @@ window.createReportingDocuments = function (ports) {
       $('doc-image-status').textContent = '正在读取图片列表…';
     })
   );
+  // Whether a field of the current result holds instants, which are shown to the second, to the minute or as a day (S26-C).
+  const instantField = id => !!result && result.columns.some(c => c.id === id && c.type === 'datetime');
   // The selected element: every key its type has, each a validated input (the validator decides; a refusal puts the value back).
   function renderProps() {
     const box = $('doc2-props'),
@@ -2174,9 +2208,12 @@ window.createReportingDocuments = function (ports) {
           selectInput('doc2-p-source', Object.entries(sourceLabels), e.source, v =>
             edit2('修改 ' + id + ' 来源', d => {
               const x = elementOf(d, id).e,
-                metricIds = (query.metrics || []).map(m => m.id),
+                metricIds = summedIds(),
                 first = result.columns[0]?.id || '';
+              if (v === 'group_sum' && !metricIds.length)
+                throw Error('当前数据没有来源声明可以相加的指标，不能添加分组合计。');
               x.source = v;
+              if (v !== 'field') delete x.datetime;
               if (v === 'literal') {
                 x.field = '';
                 x.text = x.text || '固定文字';
@@ -2215,10 +2252,28 @@ window.createReportingDocuments = function (ports) {
             selectInput(
               'doc2-p-field',
               result.columns
-                .filter(c => e.source !== 'group_sum' || (query.metrics || []).some(m => m.id === c.id))
+                .filter(c => e.source !== 'group_sum' || c.id === e.field || summedIds().includes(c.id))
                 .map(c => [c.id, c.label + '（' + c.id + '）']),
               e.field,
-              v => set('field', v)
+              v =>
+                edit2('修改 ' + id + ' field', d => {
+                  const x = elementOf(d, id).e;
+                  x.field = v;
+                  if (!instantField(v)) delete x.datetime;
+                })
+            )
+          )
+        );
+      if (e.source === 'field' && instantField(e.field))
+        G.content.append(
+          fl(
+            '时间显示（' + window.reportingPresent.clock(query.timezone).zone + '）',
+            selectInput('doc2-p-datetime', Object.entries(instantForms), e.datetime || 'second', v =>
+              edit2('修改 ' + id + ' 时间显示', d => {
+                const x = elementOf(d, id).e;
+                if (v === 'second') delete x.datetime;
+                else x.datetime = v;
+              })
             )
           )
         );
@@ -2443,9 +2498,23 @@ window.createReportingDocuments = function (ports) {
             v =>
               col((cols, x) => {
                 x.field = v;
+                if (!instantField(v)) delete x.datetime;
               })
           )
         ),
+        ...(instantField(c.field)
+          ? [
+              wrapped(
+                '时间显示',
+                selectInput('doc2-col-datetime-' + k, Object.entries(instantForms), c.datetime || 'second', v =>
+                  col((cols, x) => {
+                    if (v === 'second') delete x.datetime;
+                    else x.datetime = v;
+                  })
+                )
+              ),
+            ]
+          : []),
         wrapped(
           '宽（毫米）',
           numberInput('doc2-col-width-' + k, c.width, '0.1', v =>
@@ -2540,6 +2609,14 @@ window.createReportingDocuments = function (ports) {
   // row, not at the old page position). A row box becomes a group field text, a total box a group sum, a literal stays. No group. A box that
   // overlaps the table's vertical extent is refused by name. Returns {config, notes}.
   function convertTo2(d) {
+    // A 1.x total is the source's figure; a 2.0 group sum is added by the platform, so only a metric that may be added has one (S26-C).
+    for (const e of d.elements)
+      if (e.source === 'total' && !summedIds().includes(e.field))
+        throw Error(
+          '文本框 ' +
+            e.id +
+            ' 是来源给出的整体值，来源没有声明这个指标可以相加，2.0 的分组合计不能代替它：请先移除它再转换。'
+        );
     const u = n => Math.round(n * 10),
       t = d.table,
       notes = [];

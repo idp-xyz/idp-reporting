@@ -16,7 +16,7 @@ func TestATemplateIsNotBoundToACellWithoutAValue(t *testing.T) {
 	// 1.x: an element bound to a row's value and to a total, and a table.
 	one := func() r.Snapshot {
 		return r.Snapshot{Owner: r.Owner{Integration: "source"}, Query: r.QuerySpec{Dataset: r.Ref{ID: "d", Version: "1"}, Dimensions: []string{"customer"}, Metrics: []r.Ref{{ID: "amount"}}},
-			Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2}}, Rows: r.CellRows([][]string{{"a", "1.00"}, {"b", "2.50"}}), Totals: r.CellTotals(map[string]string{"amount": "3.50"})}}
+			Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Aggregation: r.AggregateSum}}, Rows: r.CellRows([][]string{{"a", "1.00"}, {"b", "2.50"}}), Totals: r.CellTotals(map[string]string{"amount": "3.50"})}}
 	}
 	d := document()
 	if v, e := doctemplates.Bind(d, one(), 1); e != nil || v["n1"] != "2.50" {

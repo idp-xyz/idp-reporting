@@ -25,18 +25,25 @@ func WithDocumentTemplates(fallback http.Handler, service *r.Service, authentica
 	describeBinding := func(req *http.Request, p r.Principal, b doctemplates.Binding) (r.Dataset, error) {
 		return describeDocumentBinding(req, service, p, b)
 	}
+	accept := func(req *http.Request, p r.Principal, d doctemplates.Document) error {
+		dataset, e := describeBinding(req, p, d.Binding)
+		if e != nil {
+			return e
+		}
+		return acceptDocument(d, dataset)
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/", fallback)
 	const base = "/api/reporting/v1/document-templates"
 	// S12-C (ADR 0018 decision 2): the templates of the caller's own space, and the same routes under /team for the tenant's shared space,
 	// whose publications are another person's approval; an issue of a shared template reads its publication there.
-	mountTemplateRoutes(mux, base, "/api/reporting/v1/issues", ownSpace, service, authenticate, store, renderer, assets, authorize, describeBinding)
-	mountTemplateRoutes(mux, "/api/reporting/v1/team/document-templates", "/api/reporting/v1/team/issues", teamSpace, service, authenticate, store, renderer, assets, authorize, describeBinding)
+	mountTemplateRoutes(mux, base, "/api/reporting/v1/issues", ownSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
+	mountTemplateRoutes(mux, "/api/reporting/v1/team/document-templates", "/api/reporting/v1/team/issues", teamSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
 	// The sample pack (S06-B). A template id is 32 hex digits, so "samples" is never one; its routes are in a mux of their own that
 	// the paths under document-templates/samples go to, because the patterns of the templates' own ids ({id}/release...) and
 	// of the samples ({kind}) overlap on a request none of them is more specific for.
 	samples := http.NewServeMux()
-	mountSamples(samples, base, authenticate, pack, service, store, renderer, assets, authorize, describeBinding)
+	mountSamples(samples, base, authenticate, pack, service, store, renderer, assets, authorize, accept, describeBinding)
 	handler, samplesHandler := secured(mux), secured(samples)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if path := req.URL.Path; path == base+"/samples" || strings.HasPrefix(path, base+"/samples/") {
@@ -79,8 +86,8 @@ func resolveIssueGroup(layout doctemplates.Document, snap r.Snapshot, row *int, 
 
 // mountTemplateRoutes mounts the routes of one space's templates (S12-C): base for the templates, issues for their official issue. The caller's
 // own space and the tenant's shared space are the same routes over another owner.
-func mountTemplateRoutes(mux *http.ServeMux, base, issues string, space docSpace, service *r.Service, authenticate Authenticate, store *doctemplates.Store, renderer DocumentRenderer, assets *doctemplates.Assets, authorize func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
-	mountSpacedDocuments(mux, base, space, authenticate, store, authorize, func(req *http.Request, p r.Principal, d doctemplates.Document) error {
+func mountTemplateRoutes(mux *http.ServeMux, base, issues string, space docSpace, service *r.Service, authenticate Authenticate, store *doctemplates.Store, renderer DocumentRenderer, assets *doctemplates.Assets, authorize, accept func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
+	mountSpacedDocuments(mux, base, space, authenticate, store, authorize, accept, func(req *http.Request, p r.Principal, d doctemplates.Document) error {
 		_, e := describeBinding(req, p, d.Binding)
 		return e
 	}, func(d doctemplates.Document) any { return d.Binding }, func(d doctemplates.Document) map[string]any {

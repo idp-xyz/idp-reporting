@@ -16,7 +16,7 @@ func ledger() r.Snapshot {
 		ID:    "0123456789abcdef0123456789abcdef",
 		Query: r.QuerySpec{Dataset: r.Ref{ID: "finance.ledger", Version: "1"}, Dimensions: []string{"customer", "year"}, Metrics: []r.Ref{{ID: "amount", Version: "1"}, {ID: "count", Version: "1"}}},
 		Result: r.Result{
-			Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "year", Label: "年份", Type: "integer"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}, {ID: "count", Label: "笔数", Type: "integer", Unit: "笔"}},
+			Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "year", Label: "年份", Type: "integer"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}, {ID: "count", Label: "笔数", Type: "integer", Unit: "笔", Aggregation: r.AggregateSum}},
 			Rows: r.CellRows([][]string{
 				{"甲", "2026", "1234567.89", "3"},
 				{"乙", "2026", "-0.50", "0"},

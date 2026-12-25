@@ -29,6 +29,8 @@ amounts and numbers, the platform renders and keeps the file (docs/s00/ARCHITECT
    metrics). The frozen rows are partitioned by the exact frozen strings of those fields (the empty string is
    a key like any other); groups are ordered by their first row and keep the snapshot's row order. Without
    `group` the whole snapshot is one document. A document per row is a group by a unique key.
+   *Note (ADR 0028, S26-B): where a key's column is `nullable`, the rows without a value are a group of their own, which is not the one of
+   the empty string.*
 3. **Bands.** From top to bottom inside the safe region (x 10–200 mm, y 25–270 mm): `page_header` (every
    page), `document_header` (first page, under the page header), `detail` (the table: the only band that
    grows and continues over pages), `document_footer` (once, after the last detail row, kept whole: it moves
@@ -49,9 +51,13 @@ amounts and numbers, the platform renders and keeps the file (docs/s00/ARCHITECT
 5. **The detail table** keeps the 1.3 behaviour (header on every page, wrapped cells, carried-forward and
    carried-over rows, final total, exact sums) over the group's rows. A column may set its `align` and a
    literal header `label` in place of the dataset's.
+   *Note (ADR 0028): a cell without a value prints as nothing and is left out of a sum (S26-B); a sum of values that are all absent
+   prints as nothing, not as zero.*
 6. **Amounts stay the product's.** The platform sums printed metric values for presentation only (page
    carries, table totals, `group_sum`). Tax, rounding, document totals and amounts in words are fields the
    product supplies; the platform never computes them.
+   *Note, 2026-12-24 (ADR 0028 decision 3, S26-C): only a metric that declares `aggregation: "sum"` is summed. A `group_sum` of another is
+   refused (`NOT_SUMMED`), and a table's carries and total leave it out. Until S26-C every metric was summed, a unit price too.*
 7. **Issue by group.** For a 2.0 template, `POST /issues` names the group by its key values, and
    `IssueIntent` carries `Group` (the group's fields, key values, row indices and the digest of those rows)
    in place of `RowIndex` and `RowSHA256`. This is version 2 of the `DocumentAuthority` contract: an adapter
@@ -62,6 +68,7 @@ amounts and numbers, the platform renders and keeps the file (docs/s00/ARCHITECT
    `NOT_COVERED`, `INCONSISTENT_GROUP`, `TOO_MANY_PAGES`, `BAND_OVERFLOW`) and, where they apply, `band`,
    `element`, `row` and `column` — names and indices, never values. Clients that ignore `detail` keep
    working; the canvas uses it to point at the box (S03-I can only point at the row).
+   *Note (S26-C): `NOT_SUMMED` joins the reasons.*
 9. **Limits.** A template stays within 64 KiB; at most 64 elements, 24 per band; at most 12 table columns;
    1–3 group fields; a snapshot keeps at most `MaxRows` rows; a document at most 100 pages.
 

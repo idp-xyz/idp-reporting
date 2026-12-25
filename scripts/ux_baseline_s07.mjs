@@ -14,6 +14,7 @@
 // S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
 // demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
 // scripts/ci_browser_evidence.sh starts it: T12 fails when the run's file says no time or one within the ten minutes its read lasts.
+// S26-C adds T13 (按数据集的时区找出某个时刻之后的行), on the demo's transit-contract-demo.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
@@ -770,6 +771,39 @@ async function coreTasks() {
     await clickBtn('#schedule-runs-body', '下载');
     await waitFor(`window.__t12Downloaded`, "the run's workbook", 60000);
     await idle();
+  });
+
+  // T13 · 找出某个时刻之后签收的运单 (S26-C, ADR 0028 decision 2): "what was delivered after ten this morning", asked and answered in the
+  // dataset's own time. The person goes to the workbench, picks the product, adds the filter 签收时间, gives a date and a time as Shanghai's
+  // clocks show it (不小于 is chosen already) and asks for the preview. TR-1, delivered at five past one that night, is the row that a
+  // console which read the time in UTC, or in the machine's own timezone, would get wrong. A console without instants has no such dataset.
+  await task('T13 找出 10:00 以后签收的运单', async () => {
+    await openPage('workspace');
+    if (!(await evalJs(`!!${q('#query-product option[value="transit-contract-demo"]')}`)))
+      throw new Error('not possible: no dataset has an instant (before S26-C)');
+    await choose(q('#query-product'), 'transit-contract-demo', '产品连接');
+    const add = `[...document.querySelectorAll('#query-filter-add button')].find(b=>b.dataset.field==='shipment.delivered_at'&&!b.disabled)`;
+    await waitFor(add, 'the filters of the dataset', 30000);
+    await chooseCompany();
+    await clickExpr(add, '添加筛选：签收时间');
+    // The control is the browser's own date-time field, whose parts take keys in the order of the browser's locale; the script sets the text
+    // the field would hold and pays one typed text for it.
+    texts++;
+    await evalJs(
+      `(()=>{const i=document.querySelector('#query-filter-rows input[type="datetime-local"]');i.value='2026-10-26T10:00';i.dispatchEvent(new Event('input',{bubbles:true}));})()`
+    );
+    await idle();
+    await clickBtn('#page-workspace', '查询预览');
+    await waitFor(
+      `document.getElementById('result-kind').textContent==='查询预览'&&document.querySelector('#result-table thead')?.textContent.includes('签收时间（Asia/Shanghai）')&&!document.getElementById('preview').disabled`,
+      'the shipments',
+      60000
+    );
+    const found = await evalJs(
+      `[...document.querySelectorAll('#result-table tbody tr')].map(r=>r.cells[0].textContent+' '+r.cells[4].textContent).join(', ')`
+    );
+    if (found !== 'TR-2 2026-10-26 18:00:00, TR-4 2026-10-26 11:00:00')
+      throw new Error('the shipments found are ' + found);
   });
 }
 

@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -34,7 +35,9 @@ var tableLabels = map[string]string{
 // tableColumn is one laid-out column: its content edges and how its values are set.
 type tableColumn struct {
 	left, right float64 // the column's rule positions
-	metric      bool    // a numeric metric: grouped digits, right-aligned, summed
+	metric      bool    // a numeric metric: grouped digits, right-aligned
+	summed      bool    // a metric its source declares may be added (S26-C): carried from page to page and summed
+	total       string  // what the total row prints for a metric that is not summed: the source's own total, or nothing
 	label       string
 	align       string // schema 2.0: left, center or right; empty is right for a metric, else left
 }
@@ -182,8 +185,18 @@ func newTableLayout(spec tableSpec, data *doctemplates.TableData, m *measurer) (
 		if c.label != "" {
 			label = c.label
 		}
+		if col.Instant() && data.Clock != nil {
+			label = data.Clock.Label(label)
+		}
 		next := x + c.width*mm
-		lay.columns = append(lay.columns, tableColumn{left: x, right: next, metric: data.Metric[i] && (col.Type == "decimal" || col.Type == "integer"), label: label, align: c.align})
+		out := tableColumn{left: x, right: next, metric: data.Metric[i] && (col.Type == "decimal" || col.Type == "integer"), label: label, align: c.align}
+		if out.summed = out.metric && col.Summed(); out.metric && !out.summed && data.Totals[col.ID] != "" {
+			if !exactNumber.MatchString(data.Totals[col.ID]) {
+				return nil, nil, nil, r.ErrIntegrity
+			}
+			out.total = groupDigits(data.Totals[col.ID])
+		}
+		lay.columns = append(lay.columns, out)
 		x = next
 	}
 	// The header, every row and the exact running sums.
@@ -193,7 +206,7 @@ func newTableLayout(spec tableSpec, data *doctemplates.TableData, m *measurer) (
 	}
 	sums := make([]*present.Sum, len(lay.columns))
 	for j, c := range lay.columns {
-		if c.metric && j > 0 {
+		if c.summed && j > 0 {
 			sums[j] = present.NewSum(data.Columns[j].Scale)
 		}
 	}
@@ -236,7 +249,7 @@ func newTableLayout(spec tableSpec, data *doctemplates.TableData, m *measurer) (
 		}
 		lay.heights[i] = lay.rowHeight(lay.rows[i])
 	}
-	// The sum of the rows must be the snapshot's own total: a durable snapshot is complete.
+	// The sum of the rows must be the snapshot's own total: a durable snapshot is complete. A metric that is not summed is not held to it.
 	for j, s := range sums {
 		if s == nil {
 			continue
@@ -386,6 +399,13 @@ func (lay *tableLayout) paginate(p *page, running [][]string, zero []string) err
 			if n > 0 {
 				sums = running[n-1]
 			}
+			// The total row says, beside the sums, the source's own total of a metric that is not one.
+			sums = slices.Clone(sums)
+			for j, c := range lay.columns {
+				if c.metric && !c.summed {
+					sums[j] = c.total
+				}
+			}
 			row, err := lay.carryRow(tableLabels["total"], sums)
 			if err != nil {
 				return err
@@ -412,7 +432,7 @@ func (lay *tableLayout) paginate(p *page, running [][]string, zero []string) err
 	return nil
 }
 
-// carryRow is a carried row: the label in the first column, the sums in the metric columns.
+// carryRow is a carried row: the label in the first column, the sums in the columns that are summed.
 // Only the sums that are printed are required to fit.
 func (lay *tableLayout) carryRow(label string, sums []string) ([]cell, error) {
 	row := make([]cell, len(lay.columns))

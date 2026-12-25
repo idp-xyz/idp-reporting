@@ -107,9 +107,13 @@ type shown struct {
 	meta      string // appended to the meta line
 }
 
-// headerText is a column's header: its label with its currency and unit, as every export prints it.
-func headerText(c r.Column) string {
+// headerText is a column's header: its label with its currency and unit, or the timezone its instants are shown in, as every export
+// prints it.
+func headerText(c r.Column, clock *r.Clock) string {
 	label := printable(c.Label)
+	if c.Instant() && clock != nil {
+		return printable(clock.Label(label))
+	}
 	switch {
 	case c.Currency != "" && c.Unit != "":
 		label += "（" + printable(c.Currency) + " · " + printable(c.Unit) + "）"
@@ -129,12 +133,19 @@ func plainTable(s r.Snapshot) (*shown, error) {
 		return nil, fmt.Errorf("pdf: %d columns do not fit a page: %w", len(cols), r.ErrUnsupported)
 	}
 	dims := len(s.Query.Dimensions)
+	clock, err := r.ClockFor(s.Query.Timezone, cols)
+	if err != nil {
+		return nil, err
+	}
 	numeric := func(j int) bool { return r.NumericColumnType(cols[j].Type) }
 	// What is printed is a cell's text, and nothing for a value that is not there.
 	value := func(j int, cell r.Cell) (string, error) {
 		v, has, e := cell.In(cols[j])
 		if e != nil || !has {
 			return "", e
+		}
+		if cols[j].Instant() {
+			return clock.Show(v, r.InstantSecond)
 		}
 		if j < dims || !numeric(j) {
 			return printable(v), nil
@@ -146,7 +157,7 @@ func plainTable(s r.Snapshot) (*shown, error) {
 	}
 	t := &shown{heading: printable(s.Query.Dataset.ID)}
 	for j, c := range cols {
-		t.header = append(t.header, headerText(c))
+		t.header = append(t.header, headerText(c, clock))
 		t.numeric = append(t.numeric, numeric(j))
 		align := "left"
 		if numeric(j) {
@@ -210,9 +221,9 @@ func presentedTable(s r.Snapshot, p r.Presentation) (*shown, error) {
 	}
 	for _, c := range table.Columns {
 		if c.Label != "" {
-			t.header = append(t.header, printable(c.Label))
+			t.header = append(t.header, printable(c.Header()))
 		} else {
-			t.header = append(t.header, headerText(c.Source))
+			t.header = append(t.header, headerText(c.Source, c.Clock))
 		}
 		t.numeric = append(t.numeric, c.Numeric())
 		t.align = append(t.align, c.Align)

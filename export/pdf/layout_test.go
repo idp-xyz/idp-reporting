@@ -46,7 +46,7 @@ func table(dims, metrics int, rows ...[]string) r.Snapshot {
 	for i := range metrics {
 		id := "m" + strconv.Itoa(i)
 		s.Query.Metrics = append(s.Query.Metrics, r.Ref{ID: id, Version: "1"})
-		s.Result.Columns = append(s.Result.Columns, r.Column{ID: id, Label: "金额" + strconv.Itoa(i), Type: "decimal", Scale: 2, Currency: "CNY"})
+		s.Result.Columns = append(s.Result.Columns, r.Column{ID: id, Label: "金额" + strconv.Itoa(i), Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum})
 		s.Result.Totals[id] = r.Text("1234567.89")
 	}
 	return s

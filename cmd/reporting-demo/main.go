@@ -266,6 +266,22 @@ func demoCursorKeys(current, previous string) ([][]byte, error) {
 	return ring, nil
 }
 
+// demoSources are the simulated products the demo serves, in the order it lists them: the receivables, the shipments of a day, and the
+// transit of each shipment (S26-C), whose columns hold instants and a metric that is no sum.
+var demoSources = []struct {
+	integration string
+	build       func() *contractsim.Simulator
+	grant       func() contractsim.Grant
+}{
+	{contractsim.FinanceIntegration, contractsim.Financial, contractsim.DefaultGrant},
+	{contractsim.ShipmentIntegration, contractsim.Shipment, func() contractsim.Grant {
+		grant := contractsim.DefaultGrant()
+		grant.CurrencyPolicy = nil
+		return grant
+	}},
+	{contractsim.TransitIntegration, contractsim.Transit, contractsim.TransitGrant},
+}
+
 func run() error {
 	profile := flag.String("profile", "", "required: contract-simulator")
 	listen := flag.String("listen", "127.0.0.1:7810", "loopback address only")
@@ -354,7 +370,10 @@ func run() error {
 	defer stop()
 	var repo r.Repository
 	p := contractsim.DemoPrincipal()
-	p.Integrations = append(p.Integrations, contractsim.ShipmentIntegration)
+	p.Integrations = nil
+	for _, d := range demoSources {
+		p.Integrations = append(p.Integrations, d.integration)
+	}
 	if *administrator {
 		p.Roles = slices.Clone(r.AllRoles)
 	}
@@ -368,22 +387,23 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	var finance, shipment r.Adapter
+	var connections []r.Connection
+	connect := func(integration string, a r.Adapter) {
+		connections = append(connections, r.Connection{Tenant: p.Tenant, Integration: integration, SourceTenant: "tenant_a", Adapter: a})
+	}
 	if *useMemory {
 		if *initialize {
 			return r.ErrInvalid
 		}
 		repo = memory.New(time.Now)
-		a, b := contractsim.Financial(), contractsim.Shipment()
-		a.SetScopeLifetime(*scopeLifetime)
-		b.SetScopeLifetime(*scopeLifetime)
-		for _, person := range people {
-			a.Grant(contractsim.DemoOwner(person, contractsim.FinanceIntegration), contractsim.DefaultGrant())
-			grant := contractsim.DefaultGrant()
-			grant.CurrencyPolicy = nil
-			b.Grant(contractsim.DemoOwner(person, contractsim.ShipmentIntegration), grant)
+		for _, d := range demoSources {
+			simulator := d.build()
+			simulator.SetScopeLifetime(*scopeLifetime)
+			for _, person := range people {
+				simulator.Grant(contractsim.DemoOwner(person, d.integration), d.grant())
+			}
+			connect(d.integration, simulator)
 		}
-		finance, shipment = a, b
 	} else {
 		dsn := os.Getenv("REPORTING_S01_TEST_DSN")
 		if dsn == "" {
@@ -403,22 +423,17 @@ func run() error {
 		}
 		defer source.Close()
 		source.SetScopeLifetime(*scopeLifetime)
-		for i, seed := range []contractsim.Fixture{contractsim.Financial().Fixture(), contractsim.Shipment().Fixture()} {
-			id := []string{contractsim.FinanceIntegration, contractsim.ShipmentIntegration}[i]
-			if e = source.EnsureFixture(dbctx, id, "tenant_a", seed); e != nil {
+		for _, d := range demoSources {
+			if e = source.EnsureFixture(dbctx, d.integration, "tenant_a", d.build().Fixture()); e != nil {
 				return fmt.Errorf("source fixture could not be ensured")
 			}
-			grant := contractsim.DefaultGrant()
-			if i == 1 {
-				grant.CurrencyPolicy = nil
-			}
 			for _, person := range people {
-				if e = source.EnsureGrant(dbctx, r.SourceContext{Owner: contractsim.DemoOwner(person, id), SourceTenant: "tenant_a"}, grant); e != nil {
+				if e = source.EnsureGrant(dbctx, r.SourceContext{Owner: contractsim.DemoOwner(person, d.integration), SourceTenant: "tenant_a"}, d.grant()); e != nil {
 					return fmt.Errorf("source fixture grant could not be ensured")
 				}
 			}
+			connect(d.integration, source)
 		}
-		finance, shipment = source, source
 	}
 	formats := map[string]r.WorkbookWriter{}
 	var renderer *pdf.Writer // table exports and document previews share one Typst
@@ -461,7 +476,7 @@ func run() error {
 		}
 		issuer = v
 	}
-	s, e := r.NewService(r.Config{Repository: repo, Connections: []r.Connection{{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: finance}, {Tenant: p.Tenant, Integration: contractsim.ShipmentIntegration, SourceTenant: "tenant_a", Adapter: shipment}}, CursorKeys: cursorKeys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Quotas: quotas, Objects: objectBucket})
+	s, e := r.NewService(r.Config{Repository: repo, Connections: connections, CursorKeys: cursorKeys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Quotas: quotas, Objects: objectBucket})
 	if e != nil {
 		return e
 	}

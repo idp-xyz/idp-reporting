@@ -231,17 +231,34 @@ type Sort struct {
 
 // Column is one column of a dataset version, a dimension or a metric. Nullable (S26-B, ADR 0028 decision 1) says that a value of the column
 // may be absent: a cell of it, and for a metric its total, is then a text of the column's type or no value (Cell, JSON null). A column that
-// does not declare it holds a value in every cell, and one without is an answer that does not verify. It is part of the version, as the
-// type is.
+// does not declare it holds a value in every cell, and one without is an answer that does not verify. Aggregation (S26-C, ADR 0028
+// decision 3) says of a metric whether its values may be added: AggregateSum or AggregateNone, and a metric that says nothing is none. They
+// are part of the version, as the type is.
 type Column struct {
-	ID       string `json:"id"`
-	Label    string `json:"label"`
-	Type     string `json:"type"`
-	Scale    int    `json:"scale,omitempty"`
-	Currency string `json:"currency,omitempty"`
-	Unit     string `json:"unit,omitempty"`
-	Nullable bool   `json:"nullable,omitempty"`
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Type        string `json:"type"`
+	Scale       int    `json:"scale,omitempty"`
+	Currency    string `json:"currency,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+	Nullable    bool   `json:"nullable,omitempty"`
+	Aggregation string `json:"aggregation,omitempty"`
 }
+
+// The closed set of what a metric says of its sums (ADR 0028 decision 3). AggregateSum: the total over any set of rows of one read is the
+// exact sum of their values. AggregateNone: it is not (a price, a rate, a count of distinct things, a balance over time).
+const (
+	AggregateSum  = "sum"
+	AggregateNone = "none"
+)
+
+// Summed says whether the platform may add the column's values: a metric that declares `sum`. Every sum the platform makes asks it, a
+// layout's subtotal, a document's group sum and page carries, the shares of a pie; and nothing else is added, because a source that says
+// nothing has not said that it may be.
+func (c Column) Summed() bool { return c.Aggregation == AggregateSum && NumericColumnType(c.Type) }
+
+// Instant says whether the column holds instants (ParseInstant).
+func (c Column) Instant() bool { return c.Type == "datetime" }
 
 // Dataset is one published, approved query shape. Other shapes need a new
 // catalog entry/version; an arbitrary client SQL or expression is never accepted.
@@ -680,6 +697,8 @@ type Config struct {
 type RowsPage struct {
 	SnapshotID string `json:"snapshot_id"`
 	TotalRows  int    `json:"total_row_count"`
+	// Timezone is the frozen query's: what a reader of the page alone, without the query, shows its instants in (S26-C).
+	Timezone string `json:"timezone"`
 	Result
 	NextCursor string    `json:"next_cursor,omitempty"`
 	ExpiresAt  time.Time `json:"expires_at"`

@@ -183,6 +183,21 @@ func Run(ctx context.Context, t Target) []Result {
 	_, err = a.PrepareRead(ctx, sc, version, r.QueryHash(version))
 	add("R13", "a dataset version that is not in the catalog is refused (unsupported or invalid)", expect(err, r.ErrUnsupported, r.ErrInvalid))
 
+	// The metrics that declare to be sums (S26-C, ADR 0028 decision 3): the platform adds them, so the whole read's total must be their sum.
+	const sumRule = "the total of every metric that declares aggregation sum is the exact sum of the read's rows"
+	switch {
+	case len(summedMetrics(*d)) == 0:
+		skip("R14", sumRule, "no metric declares aggregation sum: the platform adds none (docs/SOURCE_HTTP_PROTOCOL.md)")
+	case !paged:
+		skip("R14", sumRule, wholeReadUnavailable)
+	default:
+		index := map[string]int{}
+		for i, c := range d.Columns {
+			index[c.ID] = i
+		}
+		add("R14", sumRule, totalsAgree(*d, index, rows, totals, summedMetrics(*d)))
+	}
+
 	// The published filters and sorts (S20-A, ADR 0023): F1–F6, from what the dataset declares and the whole read's own values.
 	narrowing(ctx, a, sc, q, *d, rows, totals, paged, add, skip)
 

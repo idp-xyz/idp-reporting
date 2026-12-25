@@ -13,7 +13,7 @@ func sparse() r.Snapshot {
 	return r.Snapshot{
 		Query: r.QuerySpec{Dimensions: []string{"region", "year"}, Metrics: []r.Ref{{ID: "amount", Version: "1"}}},
 		Result: r.Result{
-			Columns: []r.Column{{ID: "region", Label: "区域", Type: "string", Nullable: true}, {ID: "year", Label: "年", Type: "integer", Nullable: true}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Nullable: true}},
+			Columns: []r.Column{{ID: "region", Label: "区域", Type: "string", Nullable: true}, {ID: "year", Label: "年", Type: "integer", Nullable: true}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Nullable: true, Aggregation: r.AggregateSum}},
 			Rows:    [][]r.Cell{{none, r.Text("2026"), none}, {r.Text(""), none, r.Text("0.00")}, {r.Text("east"), r.Text("2025"), r.Text("1234.50")}, {none, none, none}, {r.Text("east"), none, none}},
 			Totals:  map[string]r.Cell{"amount": r.Text("1234.50")},
 		},

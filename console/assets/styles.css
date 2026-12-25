@@ -1663,6 +1663,7 @@ html[lang="en"] #page-documents .toolrail button small {
 }
 .narrow-value input[type="text"],
 .narrow-value input[type="date"],
+.narrow-value input[type="datetime-local"],
 .narrow-value select,
 .narrow-value textarea {
   width: 100%;
@@ -1671,6 +1672,11 @@ html[lang="en"] #page-documents .toolrail button small {
 .narrow-value textarea {
   display: block;
   resize: vertical;
+}
+.narrow-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 .narrow-range {
   display: flex;

@@ -215,6 +215,11 @@ Amended 2026-12-23, with S25-C (docs/S25C_SCOPE.md). No decision changed. What S
 - **The baseline task** opens a report that ran minutes ago, not yesterday's: it counts the person's steps. That the file outlives its
   read is held by the Go tests.
 
+Amended 2026-12-24, with S25-D (docs/S25D_SCOPE.md). No decision changed. The documents say the three lifetimes, and the notes stand in ADR
+0003, 0020 and 0025. S25-B2 had named one more thing beside the documents, a way to remove kept results before their time. S25-D
+does not bring it: it says plainly that there is none, what a revocation does instead, and what must exist before a deployment promises
+to erase one customer's data on request (docs/ROADMAP.md, the admission to production).
+
 ## Questions for the product owner
 
 - **Q1, the model.** (a) The source vouches for the scope and the platform keeps by class, as above (recommended). (b) After

@@ -6,7 +6,8 @@
 //   · 筛选 — a row per filter: the field by its label with the id as secondary text (ADR 0014 decision 7), the operator by a word
 //     (only the operators the declaration gives the field; a single one is plain text, not a choice), the value by the column's type
 //     and the operator: a date field, a number as text (the exact string is sent, never a float), a list of the closed values when the
-//     declaration has them (one of them for 等于 / 不等于, any of them for 属于), 是 / 否 for a boolean, text otherwise; 介于 takes two
+//     declaration has them (one of them for 等于 / 不等于, any of them for 属于), 是 / 否 for a boolean, text otherwise; an instant
+//     (S26-C, ADR 0028 decision 2) as a date and a time of the dataset's timezone, which the row names, sent as the instant it is; 介于 takes two
 //     values, 属于 without closed values one value a line. A field has at most one row: 添加筛选 offers the fields that have none, a
 //     `required` field's row is there from the start and has no 移除. At most 16 rows, the server's bound.
 //   · 排序 — up to three keys in the order they apply, each a declared field once, 升序 / 降序 as declared.
@@ -28,6 +29,8 @@ window.createReportingFilters = function (ports) {
   const $ = id => document.getElementById(id);
   const block = $('query-narrow');
   if (!block) return null;
+  // The clock of the dataset's timezone and the words of an instant (present.js).
+  const {clock, isInstant, said, titled} = window.reportingPresent;
   const filterGroup = $('query-filters'),
     filterList = $('query-filter-rows'),
     filterAddLine = $('query-filter-add-line'),
@@ -82,8 +85,8 @@ window.createReportingFilters = function (ports) {
 
   // ---- the server's rules, as the console can apply them (reporting/filters.go, reporting/validation.go) ----------------------------
   // An operator fits a column's type: 等于 / 不等于 every type the others fit and a boolean; 开头为 / 包含 a string only; the rest a
-  // date, an integer, a decimal or a string; 没有值 / 有值 a nullable column of any type and no other.
-  const ordered = type => ['date', 'integer', 'decimal', 'string'].includes(type);
+  // date, an instant, an integer, a decimal or a string; 没有值 / 有值 a nullable column of any type and no other.
+  const ordered = type => ['date', 'datetime', 'integer', 'decimal', 'string'].includes(type);
   const fits = (op, {type, nullable}) =>
     valueless(op)
       ? nullable
@@ -104,7 +107,7 @@ window.createReportingFilters = function (ports) {
     return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
   }
   // What is wrong with one value for a column, by the server's ValidFilterValue: '' when it is well formed; else which rule it
-  // breaks. A date is YYYY-MM-DD; an integer and a decimal are the exact strings the column writes (the decimal with exactly its
+  // breaks. A date is YYYY-MM-DD, an instant YYYY-MM-DDTHH:MM:SSZ; an integer and a decimal are the exact strings the column writes (the decimal with exactly its
   // scale), at most 128 characters; a boolean true or false; a string 1..128 characters (code points) without a control character.
   function flaw(v, column) {
     if (typeof v !== 'string') return 'type';
@@ -121,6 +124,7 @@ window.createReportingFilters = function (ports) {
         : 'decimal';
     }
     if (column.type === 'date') return validDate(v) ? '' : 'date';
+    if (column.type === 'datetime') return isInstant(v) ? '' : 'datetime';
     if (column.type === 'boolean') return v === 'true' || v === 'false' ? '' : 'boolean';
     if (column.type !== 'string') return 'type';
     if (/[\u0000-\u001f\u007f-\u009f\ufffe\uffff]/.test(v)) return 'control';
@@ -182,6 +186,9 @@ window.createReportingFilters = function (ports) {
       filters.push({
         field: f.field,
         label: column.label,
+        // The label where the values are given: an instant's names the timezone they are given in.
+        shown: titled(column.label, column, d.timezone),
+        zone: d.timezone,
         column,
         operators: f.operators.slice(),
         values: values.slice(),
@@ -221,7 +228,7 @@ window.createReportingFilters = function (ports) {
   // The field of a row: its label, the id as secondary text.
   function fieldOf(entry, required) {
     const head = node('div', undefined, 'narrow-field');
-    head.append(node('span', entry.label, 'narrow-name'));
+    head.append(node('span', entry.shown || entry.label, 'narrow-name'));
     if (required) head.append(node('span', '必填', 'pill neutral'));
     head.append(node('small', entry.field, 'narrow-id'));
     return head;
@@ -270,7 +277,13 @@ window.createReportingFilters = function (ports) {
   function valueInput(f, label) {
     const input = node('input');
     if (f.column.type === 'date') input.type = 'date';
-    else {
+    else if (f.column.type === 'datetime') {
+      // A date and a time to the second, of the dataset's timezone: the field knows no timezone, the row's label says which.
+      input.type = 'datetime-local';
+      input.step = '1';
+      input.min = '0001-01-01T00:00:00';
+      input.max = '9999-12-31T23:59:59';
+    } else {
       input.type = 'text';
       input.autocomplete = 'off';
       input.setAttribute('spellcheck', 'false');
@@ -281,16 +294,36 @@ window.createReportingFilters = function (ports) {
     }
     input.setAttribute('aria-label', label);
     input.disabled = disabled;
-    input.addEventListener('input', () => ports.changed());
     return input;
   }
   function filterRow(f) {
     const row = {spec: f, el: node('div', undefined, 'narrow-row narrow-filter')};
+    const zoned = f.column.type === 'datetime' ? clock(f.zone) : null;
     row.el.dataset.field = f.field;
     let operator = f.operators[0],
       kind = '',
       read = () => [];
     const cell = node('div', undefined, 'narrow-value');
+    // An instant that is typed is a local time of the dataset's timezone; one of the declared values is an instant already.
+    const local = () => !!zoned && ['scalar', 'range', 'list'].includes(kind);
+    // What the row says of a typed time that the zone's clocks show twice, when they are set back: which of the two is meant.
+    const note = node('p', '', 'narrow-note');
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    function typed() {
+      const at = local() ? read().find(v => zoned.read(v).twice) : undefined;
+      note.hidden = at === undefined;
+      note.textContent =
+        at === undefined
+          ? ''
+          : at.replace('T', ' ') +
+            ' 在 ' +
+            zoned.zone +
+            ' 出现两次，按较早的一次计：' +
+            zoned.show(zoned.read(at).value) +
+            '。';
+      ports.changed();
+    }
     // The value control of the operator on show. An operator that takes the same control keeps what was typed; another control starts
     // from the one value there was (等于 → 介于 keeps it as the first of the two).
     function valueFor() {
@@ -298,12 +331,13 @@ window.createReportingFilters = function (ports) {
       if (next === kind) return;
       const kept = kind === 'scalar' || kind === 'range' ? read()[0] || '' : '';
       kind = next;
+      note.hidden = true;
       cell.replaceChildren();
       if (kind === 'none') read = () => [];
       else if (kind === 'set') {
         const set = node('div', undefined, 'narrow-set');
         set.setAttribute('role', 'group');
-        set.setAttribute('aria-label', f.label + ' 的可选值');
+        set.setAttribute('aria-label', f.shown + ' 的可选值');
         for (const value of f.values) {
           const option = node('label', undefined, 'narrow-choice');
           const box = node('input');
@@ -311,7 +345,7 @@ window.createReportingFilters = function (ports) {
           box.value = value;
           box.disabled = disabled;
           box.addEventListener('change', () => ports.changed());
-          option.append(box, document.createTextNode(value));
+          option.append(box, document.createTextNode(said(value, f.column, f.zone)));
           set.append(option);
         }
         cell.append(set);
@@ -323,10 +357,12 @@ window.createReportingFilters = function (ports) {
         const area = node('textarea');
         area.rows = 2;
         area.setAttribute('spellcheck', 'false');
-        area.setAttribute('aria-label', f.label + ' 的筛选值，每行一个');
-        area.placeholder = '每行一个值，最多 ' + MAX_IN + ' 个';
+        area.setAttribute('aria-label', f.shown + ' 的筛选值，每行一个');
+        area.placeholder = zoned
+          ? '每行一个时间，如 2026-10-26 10:00:00，最多 ' + MAX_IN + ' 个'
+          : '每行一个值，最多 ' + MAX_IN + ' 个';
         area.disabled = disabled;
-        area.addEventListener('input', () => ports.changed());
+        area.addEventListener('input', typed);
         cell.append(area);
         // One value a line (a value holds no line break), as written but for the spaces around it; a value given twice counts once.
         read = () =>
@@ -340,21 +376,22 @@ window.createReportingFilters = function (ports) {
           );
       } else if (kind === 'range') {
         const range = node('div', undefined, 'narrow-range');
-        const from = valueInput(f, f.label + ' 的起始值'),
-          to = valueInput(f, f.label + ' 的结束值');
+        const from = valueInput(f, f.shown + ' 的起始值'),
+          to = valueInput(f, f.shown + ' 的结束值');
         from.value = kept;
+        for (const input of [from, to]) input.addEventListener('input', typed);
         range.append(from, node('span', '至', 'narrow-word'), to);
         cell.append(range);
         read = () => [from.value.trim(), to.value.trim()];
       } else if (kind === 'choice') {
         const select = node('select');
-        select.setAttribute('aria-label', f.label + ' 的筛选值');
+        select.setAttribute('aria-label', f.shown + ' 的筛选值');
         select.append(node('option', '请选择…'));
         select.options[0].value = '';
         // A boolean is 是 / 否 (true / false on the wire); a closed value is shown as the source gives it.
         const truth = f.column.type === 'boolean';
         for (const value of truth && !f.values.length ? ['true', 'false'] : f.values) {
-          const option = node('option', truth ? (value === 'true' ? '是' : '否') : value);
+          const option = node('option', truth ? (value === 'true' ? '是' : '否') : said(value, f.column, f.zone));
           option.value = value;
           select.append(option);
         }
@@ -363,11 +400,13 @@ window.createReportingFilters = function (ports) {
         cell.append(select);
         read = () => [select.value];
       } else {
-        const input = valueInput(f, f.label + ' 的筛选值');
+        const input = valueInput(f, f.shown + ' 的筛选值');
         input.value = kept;
+        input.addEventListener('input', typed);
         cell.append(input);
         read = () => [input.value.trim()];
       }
+      cell.append(note);
     }
     valueFor();
     row.el.append(
@@ -375,7 +414,7 @@ window.createReportingFilters = function (ports) {
       choice('query-filter-op:' + f.field, f.label + ' 的运算符', f.operators, operatorWords, operator, op => {
         operator = op;
         valueFor();
-        ports.changed();
+        typed();
       }),
       cell
     );
@@ -393,7 +432,8 @@ window.createReportingFilters = function (ports) {
       row.el.append(tools);
     }
     row.operator = () => operator;
-    row.values = () => read();
+    // The values as they are sent: a local time as the instant it is.
+    row.values = () => (local() ? read().map(v => zoned.read(v).value || v) : read());
     // The control to fill: the first of the value's, or the operator's when the value has none to focus.
     row.focus = () => cell.querySelector('input,select,textarea') || row.el.querySelector('input');
     // What the console can see is wrong with the row, in the server's own terms; '' when it sees nothing.
@@ -409,7 +449,15 @@ window.createReportingFilters = function (ports) {
           : '筛选“' + name + '”还没有值：填写或移除它才能查询。';
       if (values.length > MAX_IN)
         return '筛选“' + name + '”的“属于”最多 ' + MAX_IN + ' 个值，现在是 ' + values.length + ' 个。';
-      for (const v of values) {
+      for (const v of local() ? values : []) {
+        const {why} = zoned.read(v),
+          at = v.replace('T', ' ');
+        if (why === 'skipped')
+          return '筛选“' + name + '”的 ' + at + ' 在 ' + zoned.zone + ' 不存在：那时时钟拨快，跳过了这个时间。';
+        if (why) return '筛选“' + name + '”的值须是日期和时间（年-月-日 时:分:秒）。';
+      }
+      const sent = row.values();
+      for (const v of sent) {
         const wrong = flaw(v, f.column);
         if (wrong === 'integer') return '筛选“' + name + '”的值须是整数，例如 100。';
         if (wrong === 'decimal')
@@ -421,7 +469,7 @@ window.createReportingFilters = function (ports) {
         if (wrong === 'long') return '筛选“' + name + '”的值超过 ' + MAX_CHARS + ' 个字符。';
         if (wrong) return '筛选“' + name + '”的值不符合字段的类型。';
       }
-      if (kind === 'range' && compare(f.column, values[0], values[1]) > 0)
+      if (kind === 'range' && compare(f.column, sent[0], sent[1]) > 0)
         return '筛选“' + name + '”的起始值大于结束值：“介于”要求从小到大。';
       return '';
     };
@@ -562,14 +610,17 @@ window.createReportingFilters = function (ports) {
     const row = wrong();
     return row ? row.focus() : null;
   }
-  // One filter of a query in words: the field by its label, the operator's word, the values as they were sent.
-  function sentence(label, f) {
+  // One filter of a query in words: the field by its label, the operator's word, the values as they were sent, an instant as the local time
+  // of the query's timezone, which the label then names.
+  function sentence(name, f, column, zone) {
+    const label = valueless(f.operator) ? name : titled(name, column, zone);
     let values = [String(f.value)];
     if (f.operator === 'in' || f.operator === 'between')
       try {
         const list = JSON.parse(f.value);
         if (Array.isArray(list) && list.length && list.every(v => typeof v === 'string')) values = list;
       } catch (_) {}
+    values = values.map(v => said(v, column, zone));
     const value = values.join('、');
     switch (f.operator) {
       case 'eq':
@@ -611,8 +662,9 @@ window.createReportingFilters = function (ports) {
     const given = list('filters'),
       keys = list('sort');
     if (!given || !keys) return {known: false, count: 0, order: '', parts: [], filters: []};
+    const columnOf = id => (columns || []).find(c => c && c.id === id);
     const label = id => {
-      const c = (columns || []).find(c => c && c.id === id);
+      const c = columnOf(id);
       return c && typeof c.label === 'string' && c.label ? c.label : String(id);
     };
     const order = keys
@@ -626,7 +678,13 @@ window.createReportingFilters = function (ports) {
     const parts = [];
     if (given.length) parts.push(given.length + ' 个筛选');
     if (order) parts.push(order);
-    return {known: true, count: given.length, order, parts, filters: given.map(f => sentence(label(f.field), f))};
+    return {
+      known: true,
+      count: given.length,
+      order,
+      parts,
+      filters: given.map(f => sentence(label(f.field), f, columnOf(f.field), query.timezone)),
+    };
   }
   function disable(flag) {
     disabled = !!flag;

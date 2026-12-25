@@ -27,12 +27,14 @@ type Presentation struct {
 }
 
 // PresentedColumn is one shown column: the snapshot column it shows, the label that replaces the dataset's ("" keeps it), its alignment
-// (left, center or right) and, for a decimal or integer column, how its digits are shown.
+// (left, center or right) and, for a decimal or integer column, how its digits are shown, or, for a datetime column, to what an instant
+// is shown (InstantSecond, InstantMinute or InstantDate; "" is to the second).
 type PresentedColumn struct {
-	ID     string
-	Label  string `json:",omitempty"`
-	Align  string
-	Format *NumberFormat `json:",omitempty"`
+	ID      string
+	Label   string `json:",omitempty"`
+	Align   string
+	Format  *NumberFormat `json:",omitempty"`
+	Instant string        `json:",omitempty"`
 }
 
 // NumberFormat says how an exact decimal or integer string is shown: with or without thousands grouping, a negative with a minus sign or in
@@ -108,7 +110,7 @@ var (
 )
 
 // NumericColumnType says whether a column of the type holds exact decimal strings (decimal or integer): the columns that may carry a
-// NumberFormat, that are summed in a subtotal row and that a mark compares numerically.
+// NumberFormat, that may be summed (Column.Summed) and that a mark compares numerically.
 func NumericColumnType(t string) bool { return t == "decimal" || t == "integer" }
 
 // Literal says whether s is a text a presentation may print: valid UTF-8 of at most max characters without control characters.
@@ -146,7 +148,7 @@ func (p Presentation) Validate() error {
 	}
 	seen := map[string]bool{}
 	for i, c := range p.Columns {
-		if c.ID == "" || len(c.ID) > 128 || seen[c.ID] || !slices.Contains(alignments, c.Align) || !Literal(c.Label, MaxColumnLabelRunes) || (c.Format != nil && !c.Format.Valid()) {
+		if c.ID == "" || len(c.ID) > 128 || seen[c.ID] || !slices.Contains(alignments, c.Align) || !Literal(c.Label, MaxColumnLabelRunes) || (c.Format != nil && !c.Format.Valid()) || (c.Instant != "" && !ValidInstantForm(c.Instant)) {
 			return fmt.Errorf("presented column %d is not whole: %w", i, ErrInvalid)
 		}
 		seen[c.ID] = true
@@ -170,7 +172,7 @@ func (p Presentation) Validate() error {
 }
 
 // Fits says whether a valid presentation can be applied to a result of the given columns, of which dimensions are the dimension columns
-// (ErrUnsupported otherwise): every presented column is one of them, a format sits on a decimal or integer column only, the subtotal column
+// (ErrUnsupported otherwise): every presented column is one of them, a format sits on a decimal or integer column only and an instant's form on a datetime one, the subtotal column
 // is a dimension, and a mark compares as its column's type allows: an ordered or equality relation with an exact decimal on a numeric column,
 // eq, ne or blank on any other, and blank on a nullable column of any type (ADR 0028 decision 1). Nothing is dropped to make a presentation fit: the whole presentation is refused.
 func (p Presentation) Fits(columns []Column, dimensions []string) error {
@@ -185,6 +187,9 @@ func (p Presentation) Fits(columns []Column, dimensions []string) error {
 		}
 		if pc.Format != nil && !NumericColumnType(c.Type) {
 			return fmt.Errorf("a number format on a column that is not numeric: %w", ErrUnsupported)
+		}
+		if pc.Instant != "" && !c.Instant() {
+			return fmt.Errorf("a form of an instant on a column that holds none: %w", ErrUnsupported)
 		}
 	}
 	if p.SubtotalBy != "" && !slices.Contains(dimensions, p.SubtotalBy) {

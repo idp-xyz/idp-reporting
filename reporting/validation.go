@@ -275,7 +275,7 @@ func ValidateQuery(q QuerySpec, d Dataset) error {
 		} else {
 			id = q.Metrics[i-len(q.Dimensions)].ID
 		}
-		if c.ID != id || seen[c.ID] || c.Label == "" || !validColumn(c) {
+		if c.ID != id || seen[c.ID] || c.Label == "" || !validColumn(c) || i < len(q.Dimensions) && c.Aggregation != "" {
 			return ErrIntegrity
 		}
 		seen[c.ID] = true
@@ -283,11 +283,21 @@ func ValidateQuery(q QuerySpec, d Dataset) error {
 	if !validDeclaration(d) {
 		return ErrIntegrity
 	}
+	// An instant is shown in the dataset's timezone, which must then be one that has a name.
+	if _, e := ClockFor(d.Timezone, d.Columns); e != nil {
+		return e
+	}
 	return validateNarrowing(q, d)
 }
+
+// validColumn holds a column to its own rule: a known type, a scale on a decimal only, an aggregation of the closed set, and `sum` on a
+// column of numbers only (ADR 0028 decision 3). Whether the column is a metric, which alone may say one, is ValidateQuery's.
 func validColumn(c Column) bool {
+	if c.Aggregation != "" && c.Aggregation != AggregateNone && !c.Summed() {
+		return false
+	}
 	switch c.Type {
-	case "string", "date", "boolean", "integer":
+	case "string", "date", "datetime", "boolean", "integer":
 		return c.Scale == 0
 	case "decimal":
 		return c.Scale >= 0 && c.Scale <= 18
@@ -331,6 +341,9 @@ func validText(v string, c Column) bool {
 	case "date":
 		_, err := time.Parse("2006-01-02", v)
 		return err == nil
+	case "datetime":
+		_, ok := ParseInstant(v)
+		return ok
 	case "boolean":
 		return v == "true" || v == "false"
 	}

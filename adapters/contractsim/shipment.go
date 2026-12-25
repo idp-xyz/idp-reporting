@@ -12,7 +12,7 @@ func ShipmentQuery() r.QuerySpec {
 // service code by equality, the count by a lower or an upper bound; the rows ordered by the count or the destination country, either way.
 func Shipment() *Simulator {
 	q := ShipmentQuery()
-	d := r.Dataset{Ref: q.Dataset, Dimensions: q.Dimensions, Metrics: q.Metrics, Timezone: q.Timezone, Columns: []r.Column{{ID: "shipment.destination_country", Label: "目的国", Type: "string"}, {ID: "shipment.service_code", Label: "服务", Type: "string"}, {ID: "shipment.count", Label: "运单数", Type: "integer", Unit: "shipment"}},
+	d := r.Dataset{Ref: q.Dataset, Dimensions: q.Dimensions, Metrics: q.Metrics, Timezone: q.Timezone, Columns: []r.Column{{ID: "shipment.destination_country", Label: "目的国", Type: "string"}, {ID: "shipment.service_code", Label: "服务", Type: "string"}, {ID: "shipment.count", Label: "运单数", Type: "integer", Unit: "shipment", Aggregation: r.AggregateSum}},
 		Filters: []r.FilterSpec{
 			{Field: "shipment.destination_country", Operators: []string{r.OpEq, r.OpIn}},
 			{Field: "shipment.service_code", Operators: []string{r.OpEq}},

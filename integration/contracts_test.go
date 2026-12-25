@@ -151,6 +151,48 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 			t.Fatal(ex)
 		}
 	})
+	t.Run("instants_and_declared_sums_are_kept_as_they_are", func(t *testing.T) {
+		// S26-C (ADR 0028 decisions 2 and 3): the instants are UTC text wherever they rest, a filter compares them as instants, the pages say
+		// the timezone they are read in, a column keeps what its metric declares, and the figure of a metric that is no sum is the source's.
+		sim := contractsim.Transit()
+		p := contractsim.DemoPrincipal()
+		sim.Grant(contractsim.DemoOwner(p, contractsim.TransitIntegration), contractsim.TransitGrant())
+		v := envVia(t, through, factory(t), r.Connection{Tenant: p.Tenant, Integration: contractsim.TransitIntegration, SourceTenant: "tenant_a", Adapter: through(t, sim)})
+		v.p.Integrations = append(v.p.Integrations, contractsim.TransitIntegration)
+		q := contractsim.TransitQuery()
+		j := freeze(t, v, q, "transit")
+		stored, e := v.repo.Snapshot(ctx, v.p.Identity, j.SnapshotID)
+		if e != nil || len(stored.Result.Rows) != 5 || stored.Result.Rows[0][4] != r.Text("2026-10-25T17:05:30Z") || !stored.Result.Rows[2][4].IsNull() {
+			t.Fatal(stored.Result.Rows, e)
+		}
+		if c := stored.Result.Columns; c[3].Type != "datetime" || c[5].Aggregation != "sum" || c[6].Aggregation != "none" {
+			t.Fatal(c)
+		}
+		if got := stored.Result.Totals; got["shipment.pieces"] != r.Text("62") || got["shipment.transit_hours"] != r.Text("42.0") {
+			t.Fatal(got)
+		}
+		page, e := v.s.Rows(ctx, v.p, j.SnapshotID, 2, "")
+		if e != nil || page.Timezone != "Asia/Shanghai" || !reflect.DeepEqual(page.Rows, stored.Result.Rows[:2]) {
+			t.Fatal(page, e)
+		}
+		if ex := export(t, v, j.SnapshotID, "transit"); ex.State != "succeeded" {
+			t.Fatal(ex)
+		}
+		// Delivered from ten in the morning of the 26th in Shanghai, the latest first: 02:00 in UTC leaves TR-1 out.
+		q.Filters = []r.Filter{{Field: "shipment.delivered_at", Operator: r.OpGe, Value: "2026-10-26T02:00:00Z"}}
+		q.Sort = []r.Sort{{Field: "shipment.delivered_at", Direction: "desc"}}
+		narrowed := freeze(t, v, q, "after ten")
+		stored, e = v.repo.Snapshot(ctx, v.p.Identity, narrowed.SnapshotID)
+		if e != nil || len(stored.Result.Rows) != 2 || stored.Result.Rows[0][0] != r.Text("TR-2") || stored.Result.Rows[1][0] != r.Text("TR-4") || stored.Result.Totals["shipment.pieces"] != r.Text("4") {
+			t.Fatal(stored.Result, e)
+		}
+		// One instant has one text: another spelling of it is no value of the type.
+		for _, value := range []string{"2026-10-26T10:00:00+08:00", "2026-10-26T02:00Z", "2026-10-26 02:00:00", "2026-10-26T02:00:00.0Z", "2026-10-26"} {
+			q.Filters[0].Value = value
+			_, e = v.s.Query(ctx, v.p, q)
+			mustError(t, e, r.ErrUnsupported)
+		}
+	})
 	t.Run("the_evidence_says_the_adapters_data_class", func(t *testing.T) {
 		// S08-A (ADR 0012 decision 6): the evidence says where the data comes from in the adapter's word. The simulators say
 		// contract-simulator, in process and behind the reference source alike; a preview, the snapshot as the store keeps it and a

@@ -4256,7 +4256,7 @@
         "properties": {
           "reason": {
             "type": "string",
-            "description": "Why the layout or binding was refused, for example DOES_NOT_FIT, NOT_COVERED, INCONSISTENT_GROUP, TOO_MANY_PAGES or BAND_OVERFLOW."
+            "description": "Why the layout or binding was refused, for example DOES_NOT_FIT, NOT_COVERED, INCONSISTENT_GROUP, NOT_SUMMED (a group sum of a metric that does not declare aggregation sum), TOO_MANY_PAGES or BAND_OVERFLOW."
           },
           "band": {
             "type": "string"
@@ -4460,6 +4460,7 @@
             "enum": [
               "string",
               "date",
+              "datetime",
               "boolean",
               "integer",
               "decimal"
@@ -4477,6 +4478,14 @@
           "nullable": {
             "type": "boolean",
             "description": "true: a value of the column may be absent, and is then null: in a row, as the metric's total and in a group's key (ADR 0028). Absent: every cell has a value."
+          },
+          "aggregation": {
+            "type": "string",
+            "enum": [
+              "sum",
+              "none"
+            ],
+            "description": "Of a metric: whether its values may be added (ADR 0028). sum, on an integer or a decimal only: the total over any set of rows of one read is the exact sum of their values. none, or absent: it is not, and the platform adds nothing of it."
           }
         },
         "required": [
@@ -4485,7 +4494,7 @@
           "type"
         ],
         "additionalProperties": false,
-        "description": "A typed column. `scale`, `currency`, `unit` and `nullable` are omitted when empty."
+        "description": "A typed column. `scale`, `currency`, `unit`, `nullable` and `aggregation` are omitted when empty. A `datetime` value is an instant in UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`; it is shown in the dataset's `timezone`."
       },
       "Dataset": {
         "type": "object",
@@ -4929,6 +4938,10 @@
           "total_row_count": {
             "type": "integer"
           },
+          "timezone": {
+            "type": "string",
+            "description": "The timezone of the frozen query, an IANA name: what the values of a datetime column, which are in UTC, are shown in (S26-C)."
+          },
           "columns": {
             "type": "array",
             "items": {
@@ -5008,6 +5021,7 @@
         "required": [
           "snapshot_id",
           "total_row_count",
+          "timezone",
           "columns",
           "rows",
           "totals",
@@ -5479,10 +5493,20 @@
             ],
             "default": "digits",
             "description": "dash prints a zero as —."
+          },
+          "datetime": {
+            "type": "string",
+            "enum": [
+              "second",
+              "minute",
+              "date"
+            ],
+            "default": "second",
+            "description": "On a datetime column, and then the only key: to the second, to the minute or as the day, in the dataset's timezone, which the header names."
           }
         },
         "additionalProperties": false,
-        "description": "How a decimal or integer column shows its digits (layouts.Format, 1.1). It changes which digits are shown never: no rounding, scaling or unit conversion. An absent key takes its default."
+        "description": "How a decimal or integer column shows its digits, or a datetime column its instants (layouts.Format, 1.1). It changes which digits are shown never: no rounding, scaling or unit conversion. An absent key takes its default."
       },
       "LayoutMark": {
         "type": "object",

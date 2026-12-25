@@ -2,7 +2,7 @@
 # Runs the real-browser evidence of the console in one go (CI job "browser", docs/CONSOLE.md "真实浏览器检查"):
 #   1. scripts/browser_console_s06c.mjs  – the shell, the pages, the drawers and panels at 1440 → 390, light and dark, contrast
 #   2. scripts/browser_library_s06b.mjs  – the template centre, its samples, PDF previews and wizard
-#   3. scripts/ux_baseline_s07.mjs       – the core-task baseline (T8 出具 since S09-G, T9 筛选后冻结并导出 since S20-B, T11 格式与小计 since S23-B, T12 定时报表的结果 since S25-C), held to the numbers of docs/UX_BASELINE_S07.md
+#   3. scripts/ux_baseline_s07.mjs       – the core-task baseline (T8 出具 since S09-G, T9 筛选后冻结并导出 since S20-B, T11 格式与小计 since S23-B, T12 定时报表的结果 since S25-C, T13 按时刻筛选 since S26-C), held to the numbers of docs/UX_BASELINE_S07.md
 #   4. the same script with --tasks team – the three team-space tasks of two people (S12-D), held to their own numbers there
 #   5. scripts/browser_english_s17a.mjs  – the English console (S17-A) at 1440 and 390: overflow, cut-off controls, Chinese left
 # Each run gets a fresh reporting-demo (memory store, its own directories) and a fresh headless Chrome profile: the scripts assume an
@@ -87,7 +87,9 @@ if(over.length){console.error("== baseline: over the documented numbers: "+over.
 # the person on the workbench; T1–T9 measure 44 / 11 on the same run and on main; docs/UX_BASELINE_S07.md "T11：格式与小计").
 # S25-C added task T12 (定时报表 → 运行记录 → 下载结果) after T11: its own 3 clicks and 1 page switch are in these totals (T1–T11 measure 49 / 11
 # on the same run; docs/UX_BASELINE_S07.md "T12：定时报表的结果").
-hold "$out/baseline.json" 52 12 0 0 || failed=1
+# S26-C added task T13 (找出 10:00 以后签收的运单) after T12: its own 4 clicks and 1 page switch are in these totals (T1–T12 measure 52 / 12 on
+# the same run; docs/UX_BASELINE_S07.md "T13：按时刻筛选").
+hold "$out/baseline.json" 56 13 0 0 || failed=1
 # S12-D: the team tasks. Their one dead end is the approver's: the studio needs their own authorized data before it opens a template.
 hold "$out/baseline-team.json" 25 8 0 1 || failed=1
 exit $failed

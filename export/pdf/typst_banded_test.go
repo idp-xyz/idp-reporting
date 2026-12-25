@@ -32,7 +32,7 @@ func invoiceSnapshot(rows [][]string) r.Snapshot {
 		Prepared: r.PreparedRead{Watermark: "wm"},
 		Result: r.Result{Totals: r.CellTotals(map[string]string{}), Rows: r.CellRows(rows), Columns: []r.Column{
 			{ID: "order", Label: "订单", Type: "string"}, {ID: "customer", Label: "客户", Type: "string"}, {ID: "address", Label: "地址", Type: "string"}, {ID: "item", Label: "品名", Type: "string"},
-			{ID: "qty", Label: "数量", Type: "integer", Unit: "pcs"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}, {ID: "weight", Label: "重量", Type: "decimal", Scale: 3, Unit: "kg"}}},
+			{ID: "qty", Label: "数量", Type: "integer", Unit: "pcs", Aggregation: r.AggregateSum}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}, {ID: "weight", Label: "重量", Type: "decimal", Scale: 3, Unit: "kg", Aggregation: r.AggregateSum}}},
 	}
 }
 
@@ -504,7 +504,7 @@ func testBandedElements(t *testing.T, w *Writer) {
 		values[it.ID] = it.Text
 	}
 	values["e64"] = "{page} of {pages}"
-	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "note", Label: "备注", Type: "decimal", Scale: 3}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}}, Metric: []bool{false, true, true}, Totals: map[string]string{}}
+	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "note", Label: "备注", Type: "decimal", Scale: 3, Aggregation: r.AggregateSum}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}}, Metric: []bool{false, true, true}, Totals: map[string]string{}}
 	for i, v := range hard {
 		data.Rows = append(data.Rows, []string{v, fmt.Sprintf("%d.%d", i, i%7), fmt.Sprintf("%d.%02d", i*10, i)})
 		data.Index = append(data.Index, i)

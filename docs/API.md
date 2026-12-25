@@ -30,7 +30,7 @@ it does not change the simulator data classification or qualify a real issuer.
 | GET /jobs?limit=N&kind=K&state=S&before=ID | S07-E: `kind` (snapshot, export, issue) and `state` (queued, running, succeeded, failed, cancelled) narrow the page; `before` is the last `job_id` of the previous page and the page starts strictly after it (a `before` that is not the caller's job under the caller's integrations gives `[]`). Each key at most once and not empty, anything else 400. A page shorter than `limit` is the last. The caller's jobs of every kind under the integrations the caller holds, newest first (N 1..100, default 50; any other query is 400): the job view of each (`job_id, kind, state, snapshot_id, format, artifact_id, error_code, issue, expired, result_expires_at`) as `GET /jobs/{id}` shows it, without asking the source: the listing authorizes no result, the reads do (`GET /jobs/{id}`, the snapshot's rows, the artifact's content). Another identity's jobs are never listed; an identity without integrations gets `[]`. An issue record that cannot be read as published is 409 for the whole page, as in `GET /issues` (S07-C, docs/S07C_SCOPE.md) |
 | GET /jobs/{id} | Owner-scoped status; current source authority even after success. A job that succeeded and whose source read has expired is not re-authorized (there is no result left to authorize): it answers 200 with `expired: true`, its own state and ids, and, for an issue, the number from its record; the same after retention deleted its snapshot and artifact (S04-B, "Retention" below). While the result is served the view says until when: `result_expires_at` (S25-C, "Until when a result is served" below) |
 | POST /jobs/{id}/cancel | Empty body; idempotent cleanup; no output references returned. A running issue job is not cancelled (the source product may already hold a reservation for it): it is returned unchanged, and a queued one is cancelled |
-| GET /snapshots/{id}/rows?limit=1&cursor=… | Frozen rows; total_row_count; HMAC cursor bound to owner/product/query/snapshot; limits 1..100 |
+| GET /snapshots/{id}/rows?limit=1&cursor=… | Frozen rows; total_row_count; `timezone`, the frozen query's, which the instants of a `datetime` column are shown in (S26-C); HMAC cursor bound to owner/product/query/snapshot; limits 1..100 |
 | POST /exports | `{ "snapshot_id": "…", "format": "pdf", "layout_id": "…" }` + one Idempotency-Key; asynchronous. `format` is optional: absent or `xlsx` is the workbook, `pdf` needs a server started with PDF (listed in capabilities `formats`); other values are 422 UNSUPPORTED_COMBINATION. The job view carries `format` for non-workbook exports. `layout_id` (S23-A, ADR 0024, "Layouts and presented exports" below) is optional: the export is rendered through the latest saved version of that layout and the job view carries `layout: {id, version}`. The file of a snapshot whose query has filters or a sort says so (S20-C, "The exports say the scope" below) |
 | GET /artifacts/{id}/content | Current whole-scope authority, expiry, private XLSX (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `report-{id}.xlsx`) or PDF (`application/pdf`, `report-{id}.pdf`), exact byte length and SHA-256; an issued PDF is named `issued-<issue id>.pdf` (the console saves it as `issued-<number>.pdf`). The file of an issue that was cancelled is not handed out: 409 `{"error":"ISSUE_CANCELLED"}` (S24-A, ADR 0025 decision 4) |
 
@@ -54,7 +54,8 @@ which take no value: `"value": ""`), its
 most 128 characters; `true` or `false`; a string of 1..128 characters without control characters; from the entry's closed `values` when
 it has them and the operator is `eq`, `ne` or `in`. `in` and `between` carry their values in `value` as a JSON array of strings as text
 (`"value": "[\"current\",\"1_30\"]"`): 1..32 for `in`, exactly 2 in ascending order for `between` (the first not greater than the second,
-compared as the column's type compares: exactly for numbers, as text for dates and strings). A row without a value in the field matches `null` alone, never `ne` (S26-B). A field the entry marks `required`
+compared as the column's type compares: exactly for numbers, as text for dates, instants and strings). An instant is written
+`YYYY-MM-DDTHH:MM:SSZ`, in UTC (S26-C); no other spelling of it is taken, an offset among them. A row without a value in the field matches `null` alone, never `ne` (S26-B). A field the entry marks `required`
 must be filtered exactly once. At most 3 `sort` keys `{field, direction}`, in the order they apply, each on a declared field in a declared
 direction (`asc`, `desc`), no field twice. Anything else — an undeclared field, operator or direction, a value off the list or malformed, a
 required filter missing or doubled — is 422 `UNSUPPORTED_COMBINATION`, as any combination the catalog does not publish; the platform never
@@ -62,17 +63,29 @@ evaluates a filter itself. The source product applies them in its own transactio
 rows **and totals** are the narrowed scope's, in the order asked, stable across pages. The normalized query sorts the filters by field,
 operator and value and keeps the sort keys in their order; `query_hash`, the frozen snapshot and the evidence cover both, so a narrowed
 snapshot is another snapshot than the whole dataset's, and its exports say what narrowed and ordered it (S20-C, "The exports say the
-scope" below). The demo's two datasets declare: `receivables.aging` — `customer.id` eq/ne/in/prefix,
+scope" below). The demo's datasets declare: `receivables.aging` — `customer.id` eq/ne/in/prefix,
 `aging.bucket` eq/in from `current 1_30 31_60 61_90 90+`, `ar.open_balance` lt/le/gt/ge/between; sorts `ar.open_balance` and `customer.id`
 asc/desc; `shipments.daily` — `shipment.destination_country` eq/in, `shipment.service_code` eq, `shipment.count` ge/le; sorts
-`shipment.count` and `shipment.destination_country` asc/desc.
+`shipment.count` and `shipment.destination_country` asc/desc; `shipments.transit` (S26-C) — `shipment.picked_up_at` eq/in and the five
+ranges, `shipment.delivered_at` the five ranges and null/not_null, `shipment.transit_hours` ge/le/null/not_null, and two of its
+dimensions; sorts the two instants and the hours asc/desc.
 
-Cells and totals are strings with declared types (string/date/boolean/integer/
+Cells and totals are strings with declared types (string/date/datetime/boolean/integer/
 decimal), scale, currency and unit. In a column that declares `nullable: true` (S26-B, ADR 0028 decision 1) a cell, and the total of a
 metric, may be `null`: there is no value. It is not the empty string and never a zero; a column without the key has a value in every row. No float64 business conversion. Totals cover
 the full original authorized result. A truncated preview says `preview`; a
 partial snapshot page says `page`; all rows says `complete`. Snapshot paging does
 not reread the source. Cursor alone confers no access.
+
+**Instants** (S26-C, ADR 0028 decision 2). A value of a `datetime` column is the text `YYYY-MM-DDTHH:MM:SSZ`: UTC, whole seconds. It is
+stored, compared, grouped and digested as that text; what a person reads is the local time of the dataset's `timezone`, which a catalog
+entry declares and, since S26-C, a page of a snapshot carries (`GET /snapshots/{id}/rows`: `timezone`). Every export names that timezone where
+it shows an instant, and a local time that the zone's clocks show twice is followed by its offset, `2026-10-25 02:30:00+01:00`.
+
+**Which metrics are added** (S26-C, ADR 0028 decision 3). A metric's column may declare `aggregation`: `sum`, on an `integer` or `decimal`
+column only, or `none`. A column without the key is `none`. The platform adds the values of a `sum` metric and of no other, in a layout's
+subtotals, a template's group sums, the carried sums of a document's table and a pie; `totals` holds the source's own figure of every
+metric, which for one that is no sum is not the sum of its rows.
 
 **Data class** (S08-A, ADR 0012 decision 6, docs/S08A_SCOPE.md). `evidence.data_class` of every result says where its data comes from, in
 the word of the adapter the connection reads through, one of a closed set of three:
@@ -103,7 +116,9 @@ The workbook has Data/Totals/Metadata sheets. Since S23-A (ADR 0024 decision 3) 
 column's scale (and the layout's format, when there is one), each followed by a text column
 `<label>（精确）` that holds the exact frozen string; a numeric cell is written only when the exact
 string survives a float64 and comes back as the same digits at the column's scale, else the cell
-is text too and `Metadata` counts it in `inexact_cells`. The `Totals` sheet has `value` beside
+is text too and `Metadata` counts it in `inexact_cells`. A `datetime` column follows the same rule (S26-C):
+date-time cells that hold the local time of the dataset's timezone, which the header names, each followed
+by the exact UTC text; an instant before 1900-03-01 of that local time is text and counted. The `Totals` sheet has `value` beside
 `exact_value` under the same rule. Every other cell is text: exact decimals, negative values and
 integers beyond JavaScript/Excel precision survive unchanged in the exact columns; external
 strings beginning '=' do not generate formulas, and no formula is ever generated (a layout's
@@ -312,9 +327,10 @@ UNSUPPORTED_COMBINATION as ever, may add `detail` to the problem answer, `{"erro
 `reason` is one of `DOES_NOT_FIT` (a value wider or taller than its box or column, a carried label or sum that does
 not fit its column, a table row taller than a page), `NOT_COVERED` (a character the fonts lack, a control character, a
 leading combining mark, the preview banner's text in an issued document), `INCONSISTENT_GROUP` (a field that is not a
-group field differs between the rows of a group), `TOO_MANY_PAGES` (over 100) and `BAND_OVERFLOW` (a band, or the
+group field differs between the rows of a group), `NOT_SUMMED` (S26-C: a group sum of a metric that does not declare
+`aggregation: "sum"`), `TOO_MANY_PAGES` (over 100) and `BAND_OVERFLOW` (a band, or the
 table's header and total row, taller than the space its page leaves). The place is names and indices, never a value:
-`band` (a 2.0 band), `element` (a 1.x box id `n1`-`n24`, a 2.0 element id `e1`-`e64`), `row` (the snapshot's global
+`band` (a 2.0 band), `element` (a 1.x box id `n1`-`n24`, a 2.0 element id `e1`-`e128`), `row` (the snapshot's global
 row index, 0-based: a table row's, or the first row that differs in a group) and `column` (the table column's field id).
 For 1.x the place is the box or the table column; for 2.0 also the band. A client that ignores `detail` works as
 before; the console shows it and, for 1.x, outlines the box or column on the canvas. Codes and statuses do not change.
@@ -339,14 +355,16 @@ that is not a group field); without `group` it is one document per row, as a 1.x
 stamp's. The heights of the page header, document header and page footer plus the least detail band (the table's
 header, brought-forward, one body and carry-forward row, one line each at the table's type size) must fit the safe
 region. Element positions are in millimetres on the 0.1 mm grid, relative to the band (which starts at x 10 mm); ids
-`e1`-`e64` are unique in the template, at most 64 elements and 24 per band, a template at most 64 KiB, at most 12 table
+`e1`-`e128` are unique in the template, at most 128 elements and 96 per band, a template at most 64 KiB, at most 12 table
 columns. Elements, each with exactly the keys of its `type` (unknown keys and unknown types are refused; `barcode`,
 `qrcode`, `image` and the text source `issue_number` are schema 2.1, below, and refused in a 2.0 document):
 
 - `text`: `id type source text field wrap x y width height font_size align bold`. `source` is `literal` (`text`, at most
   256 characters, no control; with `wrap` up to 1024 and line breaks), `field` (`field` of the dataset; the value of
-  the group: a group field, or any field that has the same value in every row of the group, else INCONSISTENT_GROUP),
-  `group_sum` (`field` a metric, whether or not it is a column of the table: the exact decimal sum of the group's
+  the group: a group field, or any field that has the same value in every row of the group, else INCONSISTENT_GROUP; a
+  field of instants prints the local time and, after it, the timezone, `2026-10-26 01:05:30（Asia/Shanghai）`, and its text may
+  have one more key, `datetime`: `second` as without it, `minute`, or `date`, which prints the day alone; S26-C),
+  `group_sum` (`field` a metric that declares `aggregation: "sum"`, else NOT_SUMMED, whether or not it is a column of the table: the exact decimal sum of the group's
   frozen values, kept at the longest fraction or the column's scale, bound exactly and printed as the table prints its
   totals, with thousands separators; unlike a 1.x `total`, which is the source's own value and prints as it is, this
   number is the platform's, so one amount never has two formats on a page; the grouped text is the one that must fit
@@ -361,8 +379,10 @@ columns. Elements, each with exactly the keys of its `type` (unknown keys and un
   (`grey1` to `grey4`, luma 245, 232, 215, 190); never both none and 0. Lines and rectangles are drawn under the texts.
 - `table` (detail band only): `id type x width font_size columns`, `font_size` 8-12, `columns` of `{field, width}`
   (at least 8 mm, adding up to `width`) with an optional `align` (left, centre, right: the default is right for a
-  metric, else left) and an optional literal `label` in place of the dataset's header (with no currency or unit
-  suffix). The table keeps the 1.3 behaviour over the group's rows: header on every page, wrapped cells, brought-forward
+  metric, else left), an optional literal `label` in place of the dataset's header (with no currency or unit
+  suffix) and, on a field of instants alone, an optional `datetime` (`second`, `minute`, `date`; the header names the timezone,
+  a `label` too; S26-C). A metric that is no sum has no carried sum; the total row prints the source's own total of it in a document
+  of the whole snapshot, and nothing for one group of several. The table keeps the 1.3 behaviour over the group's rows: header on every page, wrapped cells, brought-forward
   and carry-forward rows, a total row, exact sums; a group's table has no snapshot-wide total to check.
 
 Amounts stay the product's: the platform sums printed metric values for presentation only (carries, table totals and
@@ -373,7 +393,9 @@ the first and last, the one with the most and the one with the fewest rows (`fir
 `fewest_rows`), for each `field` and `group_sum` text the groups with the longest and the shortest value
 (`longest:<id>`, `shortest:<id>`) and for each table column the group with the longest cell (`cell:<field>`), each
 by its first row, at most 50. Authorization checks every field the template names (a group field a dimension: 422 for a
-metric; a group sum a metric; a table column or text field a column the caller may read: 403). A 2.0 template is issued by group (S03-K), under the source product's authority exactly as a 1.x row is: see "Issue by
+metric; a group sum a metric; a table column or text field a column the caller may read: 403). That a group sum's metric is a sum
+is asked when a template is saved or published and when it is bound, 422 with `NOT_SUMMED`, and not when it is listed or opened: a
+template from before S26-C stays open to its owner. A 2.0 template is issued by group (S03-K), under the source product's authority exactly as a 1.x row is: see "Issue by
 group" below.
 
 Issue by group (S03-K, docs/S03K_SCOPE.md, ADR 0004 decision 7). A schema 2.0 template makes one document per row group, and
@@ -636,18 +658,20 @@ what the exports print:
 - A column's `label` (1..64) replaces the dataset's label and its currency and unit in the header; `align` gains `center`; `format` is
   allowed on a `decimal` or `integer` column only: `grouping` (default `true`), `negative` `minus` | `parentheses` (default `minus`), `zero`
   `digits` | `dash` (default `digits`; the dash is `—`). A format changes how the digits are shown, never which: no rounding, scaling or
-  unit conversion.
+  unit conversion. On a `datetime` column a format has one key and no other, `datetime`: `second` (what a column without a format is shown
+  to), `minute` or `date` (S26-C).
 - `subtotals.by` names a column of the layout that is a dimension of the dataset. The rows are partitioned by its exact frozen strings,
   the groups ordered by their first row and the snapshot's order kept inside, and each group is followed by a 小计 row with the exact
-  decimal sum of each shown metric (the rule the document tables use for their totals); a cell without a value is left out of the sum, a
+  decimal sum of each shown metric that declares `aggregation: "sum"` (the rule the document tables use for their totals), and nothing for
+  another (S26-C); a cell without a value is left out of the sum, a
   group none of whose cells has one shows no sum, and the rows without a value in the subtotal column are a group of their own (S26-B). The source's 合计 row is shown as it came.
 - `marks` is 1..8 rules `{column, when, value?, mark}`: `when` is `lt le gt ge eq ne` on a numeric column (an exact decimal comparison with
-  `value`, an exact decimal string) or `eq ne blank` on any other column (an exact string comparison; `blank` is the empty string and takes
+  `value`, an exact decimal string) or `eq ne blank` on any other column (an exact string comparison, of a `datetime` column with the UTC text; `blank` is the empty string and takes
   no `value`); on a nullable column of any type `blank` is allowed and matches a cell without a value too, which no other relation matches
   (S26-B); `mark` is `good`, `warn`, `bad` or `note`, a closed palette with one light colour each, the same on screen, in the PDF and in
   the workbook. The first rule that holds colours the cell; a mark never hides a row, changes a value or adds text.
 - Bounds and refusals (400 INVALID_REQUEST): 100 columns, 8 marks, 64 KiB, unknown keys, a 1.0 document with a 1.1 key, a format on a
-  column that is not numeric, a subtotal column that is not a dimension or not in the layout, a mark whose column is not in the layout or
+  column that is neither numeric nor `datetime`, or with the keys of the other, a subtotal column that is not a dimension or not in the layout, a mark whose column is not in the layout or
   whose relation does not fit the column's type. A column the dataset does not have is 403, as before.
 
 `POST /exports` with `layout_id`: the layout must be readable by the caller (the caller's own, or the tenant's shared space; else 404) and
@@ -676,25 +700,44 @@ that one origin; the API itself is unchanged by embedding and needs no CORS: the
 `Authorization: Bearer` header as the console. `GET /capabilities` carries `embedding: true|false` for the caller's integrations (`httpapi.WithEmbedding`;
 the core API alone says false).
 
-## Retention (S04-B, docs/S04B_SCOPE.md, docs/OPERATIONS.md "Retention")
+## Retention (S04-B, ADR 0026, docs/OPERATIONS.md "Retention")
 
-A snapshot and the artifacts made from it live as long as the source read they were made from (the expiry every
-download and page already enforces) plus a grace period of 24 hours by the store's clock; then a sweep deletes them.
+What the platform makes from a source read has a time of its own, fixed when the job that makes it is admitted (ADR 0026, S25-A):
+
+| Result | Made by | Served until |
+|---|---|---|
+| a working snapshot | `POST /snapshot-jobs` | the read's own expiry, at most 15 minutes |
+| an export file | `POST /exports` | `retention.results` after the read (default 7 days) |
+| the snapshot of a scheduled run | the scheduler | the same |
+| an issued document's file | `POST /issues` | `retention.issued` after the read (default 10 years) |
+
+The last three outlive the read only as far as the source product vouches for the read's scope, and only over a connection whose operator
+declares `kept_results` (docs/DEPLOYMENT.md). With a product that vouches for nothing every result ends with its read. A result is
+deleted by the sweep once its time and a grace period of 24 hours, by the store's clock, are past.
+
+**Every page and every download asks the source product**, also years later: whether the person's current rights still cover the whole
+scope the read was frozen on. A refusal is 403 `AUTH_SCOPE_DENIED`, a product that cannot be asked is 503 `AUTHORITY_UNAVAILABLE`, and
+nothing is served on the owner's word alone.
+
 An issue record is never deleted; a job keeps its row, and once its results are gone its payload is reduced to what
 its view and the audit need (no query, no prepared read, no columns; the ids and the request hash stay).
 
 What the API says, at each stage, for a job that succeeded:
 
-- Read valid: as before; no `expired` field.
-- Read expired, inside the grace: `GET /jobs/{id}` answers 200 with `expired: true`, `state: "succeeded"`, the same
+- The result lasts: no `expired`; `result_expires_at` says until when (below). For a kept result this goes on after the read. What still
+  needs the read itself is refused then: `POST /issues` from a kept snapshot is 403, since the product checks the row against its own
+  frozen rows, while its pages and its exports go on.
+- The result is over, inside the grace: `GET /jobs/{id}` answers 200 with `expired: true`, `state: "succeeded"`, the same
   `snapshot_id`/`artifact_id` and, for an issue, `issue.number`; the source is not asked. `GET /issues` entries and
   `GET /issues/{id}` carry `expired: true` with the record unchanged. `GET /snapshots/{id}/rows` and
-  `GET /artifacts/{id}/content` are refused as they always were for an expired read (409 INTEGRITY_FAILURE with the
-  contract simulators).
+  `GET /artifacts/{id}/content` are refused (409 INTEGRITY_FAILURE).
 - Swept: the same views with the same ids and `expired: true`; `GET /snapshots/{id}/rows`, `GET /artifacts/{id}/content`,
   `POST /exports` and `POST /issues` naming the snapshot are 404 NOT_FOUND; a request repeated with the Idempotency-Key
   of a swept job is 403 (as the replay of an expired job always was); `POST /jobs/{id}/cancel` answers the job unchanged.
   Never a 500, never an integrity failure caused by the sweep.
+
+An export file does not need its snapshot: it is served, and authorized, after the working snapshot it was made from is gone. The file of
+an issue whose document was cancelled is 409 `ISSUE_CANCELLED` for as long as it is held (S24-A).
 
 `expired` is present only when true and only on a job that succeeded; the console refuses any other value. A failed or
 cancelled job is reduced like any other once its own read's expiry plus the grace is past; its view does not change.

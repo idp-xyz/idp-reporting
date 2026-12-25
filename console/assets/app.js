@@ -1218,13 +1218,7 @@
       typeof d.dataset.version === 'string' &&
       Array.isArray(d.columns) &&
       d.columns.length <= 100 &&
-      d.columns.every(
-        c =>
-          typeof c.id === 'string' &&
-          typeof c.label === 'string' &&
-          typeof c.type === 'string' &&
-          (c.nullable === undefined || typeof c.nullable === 'boolean')
-      ) &&
+      d.columns.every(present.validColumn) &&
       Array.isArray(d.metrics) &&
       Array.isArray(d.dimensions) &&
       typeof d.timezone === 'string' &&
@@ -1300,6 +1294,8 @@
         'code',
         typeName(c.type) + (c.currency ? ' · ' + c.currency : '') + (c.unit ? ' · ' + c.unit : '')
       );
+      // S26-C: a metric that its source does not declare to be a sum has no subtotal, no carried sum and no pie; the list of fields says so.
+      if (present.metric(c, d) && !present.summed(c, d)) type.append(' ', node('small', '不相加', 'pill neutral'));
       type.title = c.type;
       line.append(node('b', c.label), type);
       list.append(line);
@@ -1312,6 +1308,7 @@
     decimal: '小数',
     integer: '整数',
     date: '日期',
+    datetime: '日期时间',
     time: '时间',
     boolean: '是/否',
     text: '文本',
@@ -2457,13 +2454,7 @@
       !result ||
       !Array.isArray(result.columns) ||
       result.columns.length > 100 ||
-      !result.columns.every(
-        c =>
-          typeof c.id === 'string' &&
-          typeof c.label === 'string' &&
-          typeof c.type === 'string' &&
-          (c.nullable === undefined || typeof c.nullable === 'boolean')
-      ) ||
+      !result.columns.every(present.validColumn) ||
       !Array.isArray(result.rows) ||
       result.rows.length > 1000 ||
       !result.rows.every(
@@ -2504,7 +2495,8 @@
   // server's presentation step (present.js): the layout's columns in order under their labels and alignments, the numbers in their format
   // with the exact frozen value as the cell's title, each subtotal group followed by its 小计 row (exact sums), the marks as cell classes,
   // the title above the table and the footnote under it. A 1.0 layout (columns, order and alignment only) and no layout show the table as
-  // they always did: the frozen strings as they are.
+  // they always did: the frozen strings as they are, but for an instant (S26-C), which is shown in the dataset's timezone, named in its header,
+  // with the exact text as the cell's title.
   function renderTable(result) {
     const header = node('tr'),
       body = $('result-table').tBodies[0],
@@ -2516,7 +2508,7 @@
     if (!layout || layout.schema_version !== '1.1') {
       for (const entry of visibleColumns(result)) {
         const c = result.columns.find(c => c.id === entry.id);
-        header.append(node('th', c.label + (c.currency ? ' (' + c.currency + ')' : c.unit ? ' (' + c.unit + ')' : '')));
+        header.append(node('th', present.headerOf(c, state.query.timezone)));
       }
       $('result-table').tHead.replaceChildren(header);
       for (const values of result.rows) {
@@ -2525,7 +2517,11 @@
           const i = result.columns.findIndex(c => c.id === entry.id);
           // An absent value is an empty cell, as the exports write it; its title says so, and tells it from an empty text.
           const absent = values[i] === null;
-          const cell = node('td', absent ? '' : values[i], entry.align === 'right' ? 'layout-right' : 'layout-left');
+          const cell = node(
+            'td',
+            absent ? '' : present.said(values[i], result.columns[i], state.query.timezone),
+            entry.align === 'right' ? 'layout-right' : 'layout-left'
+          );
           cell.title = absent ? '没有值' : values[i];
           row.append(cell);
         }
@@ -2554,6 +2550,7 @@
       r.cells.forEach((cell, k) => {
         const td = node('td', cell.text, 'layout-' + table.columns[k].align + (cell.mark ? ' mark-' + cell.mark : ''));
         if (cell.absent) td.title = '没有值';
+        else if (cell.unsummed) td.title = '来源没有声明这个指标可以相加，所以没有小计';
         else if (cell.exact !== '') td.title = cell.exact;
         row.append(td);
       });
@@ -2677,6 +2674,12 @@
       ['eq', '等于'],
       ['ne', '不等于'],
     ],
+    // S26-C: how far an instant is shown.
+    instantWords = [
+      ['second', '到秒'],
+      ['minute', '到分'],
+      ['date', '只到日期'],
+    ],
     textWhens = [
       ['eq', '等于'],
       ['ne', '不等于'],
@@ -2711,6 +2714,12 @@
       $('layout-status').textContent = error instanceof LayoutRefusal ? error.message : errorMessage(error);
       if (!keepDesigner) renderDesigner();
     }
+  }
+  // The value a comparison of an instant starts from: the first the result has in the column, so that there is one to correct.
+  function firstInstant(id) {
+    const at = state.lastResult.columns.findIndex(c => c.id === id),
+      row = state.lastResult.rows.find(r => r[at] !== null);
+    return row ? row[at] : '2000-01-01T00:00:00Z';
   }
   function renderDesigner() {
     const target = $('designer-columns'),
@@ -2836,6 +2845,18 @@
         }
         box.append(groupingLabel, negative, zero);
         row.append(box);
+      } else if (c.type === 'datetime') {
+        const box = node('span', undefined, 'designer-format'),
+          form = choice(c.label + ' 显示', instantWords, (entry && entry.format && entry.format.datetime) || 'second');
+        form.disabled = index < 0;
+        form.addEventListener('change', () =>
+          update(cols => {
+            if (form.value === 'second') delete cols[index].format;
+            else cols[index].format = {datetime: form.value};
+          })
+        );
+        box.append(form);
+        row.append(box);
       }
       target.append(row);
     }
@@ -2865,6 +2886,7 @@
       const row = node('div', undefined, 'designer-row mark-rule'),
         column = result.columns.find(k => k.id === rule.column),
         numeric = present.numericType(column.type),
+        zoned = column.type === 'datetime' ? present.clock(query.timezone) : null,
         n = '规则 ' + (i + 1);
       row.append(node('span', n, 'mark-index'));
       const col = choice(
@@ -2878,7 +2900,11 @@
             to = result.columns.find(k => k.id === col.value);
           m.column = col.value;
           // A relation the new column does not allow starts over with one it does: equal to 0 on a number, blank on a text.
-          if (present.numericType(to.type) !== numeric || !whensOf(to).some(([w]) => w === m.when)) {
+          if (
+            present.numericType(to.type) !== numeric ||
+            (to.type === 'datetime') !== !!zoned ||
+            !whensOf(to).some(([w]) => w === m.when)
+          ) {
             if (present.numericType(to.type)) {
               m.when = 'eq';
               m.value = '0';
@@ -2895,30 +2921,34 @@
           const m = next.marks[i];
           m.when = when.value;
           if (m.when === 'blank') delete m.value;
-          else if (m.value === undefined) m.value = numeric ? '0' : '';
+          else if (m.value === undefined) m.value = numeric ? '0' : zoned ? firstInstant(rule.column) : '';
         })
       );
       const value = node('input');
       value.type = 'text';
       value.maxLength = present.limits.value;
       value.setAttribute('aria-label', n + ' 值');
-      value.placeholder = numeric ? '数，如 0 或 -12.50' : '文字';
+      value.placeholder = numeric ? '数，如 0 或 -12.50' : zoned ? '如 2026-10-26 10:00:00' : '文字';
       if (numeric) value.inputMode = 'decimal';
-      value.value = rule.value === undefined ? '' : rule.value;
+      if (zoned) value.title = zoned.zone + ' 的时间';
+      value.value = rule.value === undefined ? '' : zoned ? zoned.show(rule.value) : rule.value;
       value.hidden = rule.when === 'blank';
       value.addEventListener('input', () => {
-        // A number that is not one is not applied: the layout keeps its value, the field says so, and 保存 and 发布 wait with the reason.
-        if (numeric && !present.isExact(value.value)) {
+        // A number that is not one, or a time that is none, is not applied: the layout keeps its value, the field says so, and 保存 and 发布
+        // wait with the reason. An instant is typed as the local time of the dataset's timezone and kept as the instant it is.
+        const at = zoned ? zoned.read(value.value) : null;
+        if (at ? !!at.why : numeric && !present.isExact(value.value)) {
           value.setAttribute('aria-invalid', 'true');
-          state.layoutInvalid =
-            '标记规则 ' + (i + 1) + '：数值列比较的值必须是一个数（如 0、-12.50）；改正后才能保存。';
+          state.layoutInvalid = at
+            ? '标记规则 ' + (i + 1) + '：日期时间列比较的值须是日期和时间（年-月-日 时:分:秒）；改正后才能保存。'
+            : '标记规则 ' + (i + 1) + '：数值列比较的值必须是一个数（如 0、-12.50）；改正后才能保存。';
           $('layout-status').textContent = state.layoutInvalid;
           renderLayoutState();
           return;
         }
         value.removeAttribute('aria-invalid');
         designed(next => {
-          next.marks[i].value = value.value;
+          next.marks[i].value = at ? at.value : value.value;
         }, true);
         $('layout-status').textContent = '布局已应用；数据和授权范围保持当前查询。';
       });
@@ -3382,15 +3412,24 @@
       const column = result.columns.find(c => c.id === id);
       const unit = column?.currency ? ' / ' + column.currency : column?.unit ? ' / ' + column.unit : '';
       const card = node('div', undefined, 'summary-card');
+      // S26-C (ADR 0028 decision 3): the figure is the source's own. It is called a total only where the source declares the metric a sum;
+      // of any other (the overall rate, the longest time) the rows on show do not add up to it, and the card says so.
+      const sum = !!column && column.aggregation === 'sum';
+      const name = column ? present.titled(column.label, column, query.timezone) : id;
       card.append(
         node(
           'small',
-          narrowed.count
-            ? (column?.label || id) + ' · 筛选后范围合计' + unit
-            : (column?.label || id) + ' · 原范围合计' + unit
+          sum
+            ? narrowed.count
+              ? name + ' · 筛选后范围合计' + unit
+              : name + ' · 原范围合计' + unit
+            : narrowed.count
+              ? name + ' · 筛选后范围的整体值' + unit
+              : name + ' · 原范围的整体值' + unit
         ),
-        node('strong', value === null ? '没有值' : value)
+        node('strong', value === null ? '没有值' : present.said(value, column, query.timezone))
       );
+      if (!sum) card.title = '来源给出的整体值，不是各行之和';
       summary.append(card);
     }
     summary.hidden = !summary.children.length;
@@ -3820,7 +3859,12 @@
       query = known?.query;
     }
     if (!query) {
-      query = {dataset: {id: '已保存的快照', version: ''}, as_of: '原数据时点', timezone: '原快照时区'};
+      // The query is not known here; its timezone is, and the instants of the page are shown in it (S26-C).
+      query = {
+        dataset: {id: '已保存的快照', version: ''},
+        as_of: '原数据时点',
+        timezone: typeof page.timezone === 'string' && page.timezone ? page.timezone : '原快照时区',
+      };
     }
     state.snapshot = id;
     state.cursor = page.next_cursor || '';

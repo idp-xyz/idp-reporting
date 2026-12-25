@@ -25,7 +25,7 @@ window.createReportingDashboard = function (ports) {
   const CHART_NEEDS = {
     bar: '柱状图需要当前授权的分类字段和数值字段。',
     line: '折线图需要当前授权的分类字段和数值字段。',
-    pie: '饼图需要当前授权的分类字段和数值字段。',
+    pie: '饼图需要当前授权的分类字段和一个来源声明可以相加的指标。',
   };
   const shaped = (w, required) =>
     !!w &&
@@ -72,6 +72,11 @@ window.createReportingDashboard = function (ports) {
     const c = field(id);
     return c && ['decimal', 'integer'].includes(c.type) && Object.hasOwn(result.totals, id);
   };
+  // S26-C (ADR 0028 decision 3): the slices of a pie are shares of the sum of its rows, so a pie is of a metric its source declares a sum.
+  const summed = id => metric(id) && field(id).aggregation === 'sum';
+  const UNSUMMED = '饼图的扇区是占总和的份额：来源没有声明这个指标可以相加，不能画成饼图，请改用柱状图或折线图。';
+  // The names of a category or a value, as their options and their tooltips say them: an instant in the dataset's timezone (present.js).
+  const present = () => window.reportingPresent;
   const ready = () => {
     if (!ports.active() || !result || !query || typeof query.integration_id !== 'string')
       throw Error('请先选择数据并完成查询，并等待操作结束。');
@@ -174,8 +179,16 @@ window.createReportingDashboard = function (ports) {
     const scale = Math.max(0, ...parsed.map(p => p.scale));
     return {parsed, magnitudes: parsed.map(p => p.digits * 10n ** BigInt(scale - p.scale))};
   }
-  // A category as a person reads it: the text, or that there is none.
-  const said = v => (v === null ? '没有值' : v);
+  // A category as a person reads it: the text, an instant as the local time of the dataset's timezone, or that there is none.
+  const said = (v, column) => (v === null ? '没有值' : present().said(v, column, query.timezone));
+  // What a chart says above its marks: its heading, what it draws and of which unit, and the timezone of a category that is an instant.
+  const intro = (chart, heading, scope, category) => {
+    chart.append(node('h3', heading), node('p', scope));
+    if (category.type !== 'datetime') return;
+    const zone = node('p', category.label + ' 按 ' + present().clock(query.timezone).zone + ' 时间显示。');
+    zone.className = 'board-note';
+    chart.append(zone);
+  };
   // The note of a chart none of whose rows has a value.
   const NOTHING = '绘图范围内的行都没有值。';
   const unitOf = c => (c.currency ? ' 币种：' + c.currency : c.unit ? ' 单位：' + c.unit : '');
@@ -193,7 +206,12 @@ window.createReportingDashboard = function (ports) {
     const c = field(widget.field),
       categoryIndex = indexOf(widget.category),
       valueIndex = indexOf(widget.field);
-    chart.append(node('h3', heading), node('p', '当前页/预览前 50 行，按原顺序逐行显示，不分组、不汇总。' + unitOf(c)));
+    intro(
+      chart,
+      heading,
+      '当前页/预览前 50 行，按原顺序逐行显示，不分组、不汇总。' + unitOf(c),
+      result.columns[categoryIndex]
+    );
     const rows = result.rows.slice(0, 50);
     if (!rows.length) {
       chart.append(node('p', '当前页没有可绘制行。'));
@@ -226,7 +244,7 @@ window.createReportingDashboard = function (ports) {
         units = maximum === 0n ? 0 : Number((values[index] * 10000n) / maximum),
         width = units / 200;
       item.append(
-        node('p', '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex])),
+        node('p', '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex], result.columns[categoryIndex])),
         node('strong', p.text + (values[index] > 0n && units === 0 ? ' · 小于绘图分辨率' : ''))
       );
       const track = node('div');
@@ -256,7 +274,10 @@ window.createReportingDashboard = function (ports) {
         swatch.setAttribute('aria-hidden', 'true');
         item.append(swatch);
       }
-      const label = node('span', '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex]));
+      const label = node(
+        'span',
+        '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex], result.columns[categoryIndex])
+      );
       label.className = 'board-legend-label';
       item.append(label);
       if (drawn && !drawn[index]) item.append(node('em', '未绘制'));
@@ -273,9 +294,11 @@ window.createReportingDashboard = function (ports) {
     const c = field(widget.field),
       categoryIndex = indexOf(widget.category),
       valueIndex = indexOf(widget.field);
-    chart.append(
-      node('h3', heading),
-      node('p', '当前页 · 前 50 行 · 按行顺序。逐行连线，不分组、不汇总。' + unitOf(c))
+    intro(
+      chart,
+      heading,
+      '当前页 · 前 50 行 · 按行顺序。逐行连线，不分组、不汇总。' + unitOf(c),
+      result.columns[categoryIndex]
     );
     const rows = result.rows.slice(0, 50);
     if (!rows.length) {
@@ -333,7 +356,12 @@ window.createReportingDashboard = function (ports) {
       picture.append(
         tip(
           shape('circle', {class: 'board-point', cx: x(i).toFixed(2), cy: y(v).toFixed(2), r: 3}),
-          '第 ' + (i + 1) + ' 行 · ' + said(rows[i][categoryIndex]) + ' · ' + parsed[i].text
+          '第 ' +
+            (i + 1) +
+            ' 行 · ' +
+            said(rows[i][categoryIndex], result.columns[categoryIndex]) +
+            ' · ' +
+            parsed[i].text
         )
       );
     });
@@ -362,7 +390,17 @@ window.createReportingDashboard = function (ports) {
     const c = field(widget.field),
       categoryIndex = indexOf(widget.category),
       valueIndex = indexOf(widget.field);
-    chart.append(node('h3', heading), node('p', '当前页 · 前 12 行 · 每行一个扇区，不分组、不汇总。' + unitOf(c)));
+    intro(
+      chart,
+      heading,
+      '当前页 · 前 12 行 · 每行一个扇区，不分组、不汇总。' + unitOf(c),
+      result.columns[categoryIndex]
+    );
+    // A board that was saved before the rule still opens, and says here why its pie is not drawn.
+    if (!summed(widget.field)) {
+      chart.append(node('p', UNSUMMED));
+      return chart;
+    }
     const rows = result.rows.slice(0, 12);
     if (!rows.length) {
       chart.append(node('p', '当前页没有可绘制行。'));
@@ -375,7 +413,7 @@ window.createReportingDashboard = function (ports) {
       return chart;
     }
     const {parsed, magnitudes} = numbers,
-      categories = rows.map(row => said(row[categoryIndex])),
+      categories = rows.map(row => said(row[categoryIndex], result.columns[categoryIndex])),
       drawn = parsed.map((p, i) => !p.negative && magnitudes[i] > 0n),
       slices = rows.map((row, i) => i).filter(i => drawn[i]),
       total = slices.reduce((sum, i) => sum + magnitudes[i], 0n);
@@ -520,7 +558,12 @@ window.createReportingDashboard = function (ports) {
         const c = field(widget.field);
         card.append(
           node('h3', heading ?? c.label),
-          node('p', '服务端原范围合计' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : ''))
+          node(
+            'p',
+            summed(widget.field)
+              ? '服务端原范围合计' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : '')
+              : '来源给出的整体值，不是各行之和' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : '')
+          )
         );
         const value = node('strong', said(result.totals[widget.field]));
         value.className = 'board-value';
@@ -541,15 +584,17 @@ window.createReportingDashboard = function (ports) {
           body = node('tbody');
         for (const id of widget.columns) {
           const c = field(id);
-          tr.append(node('th', c.label + (c.currency ? ' (' + c.currency + ')' : c.unit ? ' (' + c.unit + ')' : '')));
+          tr.append(node('th', present().headerOf(c, query.timezone)));
         }
         head.append(tr);
         for (const values of result.rows) {
           const row = node('tr');
           for (const id of widget.columns) {
-            const value = values[result.columns.findIndex(c => c.id === id)];
-            const cell = node('td', value === null ? '' : value);
+            const value = values[result.columns.findIndex(c => c.id === id)],
+              shown = value === null ? '' : said(value, field(id));
+            const cell = node('td', shown);
             if (value === null) cell.title = '没有值';
+            else if (shown !== value) cell.title = value;
             cell.className = 'precise';
             row.append(cell);
           }
@@ -582,8 +627,17 @@ window.createReportingDashboard = function (ports) {
     action(() => add({type: 'line', category: $('board-line-category').value, field: $('board-line-value').value}))
   );
   $('board-add-pie').addEventListener('click', () =>
-    action(() => add({type: 'pie', category: $('board-pie-category').value, field: $('board-pie-value').value}))
+    action(() => {
+      if ($('board-pie-value').value && !summed($('board-pie-value').value)) throw Error(UNSUMMED);
+      add({type: 'pie', category: $('board-pie-category').value, field: $('board-pie-value').value});
+    })
   );
+  // What the server refuses when a board is saved or published (transport/httpapi/dashboards.go): said here first, with the reason.
+  function acceptable(value) {
+    value.widgets.forEach((w, i) => {
+      if (w.type === 'pie' && !summed(w.field)) throw Error('第 ' + (i + 1) + ' 个组件不能保存：' + UNSUMMED);
+    });
+  }
   $('board-reset').addEventListener('click', () =>
     action(() => apply({schema_version: '1.0', kind: 'dashboard', binding: binding(), widgets: []}))
   );
@@ -635,6 +689,7 @@ window.createReportingDashboard = function (ports) {
   function saveServer(fresh) {
     return action(() => {
       validate(config);
+      acceptable(config);
       const prior = !fresh && saved && matches(saved.config.binding) ? saved : null;
       const document = JSON.parse(JSON.stringify(config));
       resetRelease();
@@ -800,6 +855,7 @@ window.createReportingDashboard = function (ports) {
       const picked = actionName === 'publish' && !!pick;
       if (picked && (!Number.isSafeInteger(pick) || pick < 1 || pick > latest)) throw Error('请选择有效的版本。');
       if (!release) throw Error('尚未读取到看板的发布状态，请重试。');
+      if (actionName === 'publish' && !picked) acceptable(config);
       if (
         actionName === 'publish' &&
         !picked &&
@@ -902,6 +958,7 @@ window.createReportingDashboard = function (ports) {
         }
         if (numeric(c.id))
           for (const id of VALUE_SELECTS) {
+            if (id === 'board-pie-value' && !summed(c.id)) continue;
             const value = node('option', c.label);
             value.value = c.id;
             $(id).append(value);

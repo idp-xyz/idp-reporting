@@ -31,10 +31,13 @@ type Column struct {
 
 // Format is how a numeric column shows its digits (1.1): grouping (default true), the negative form (minus or parentheses, default minus)
 // and the zero form (digits or dash, default digits). A key that is absent takes its default. It changes which digits are shown never.
+// Datetime (S26-C) is the one key of a datetime column's format, and of no other's: an instant shown to the second (the default), to the
+// minute or as its date.
 type Format struct {
 	Grouping *bool  `json:"grouping,omitempty"`
 	Negative string `json:"negative,omitempty"`
 	Zero     string `json:"zero,omitempty"`
+	Datetime string `json:"datetime,omitempty"`
 }
 
 // Subtotals is the one level of subtotals (1.1): the rows are partitioned by the exact strings of the column By, a dimension of the
@@ -112,6 +115,9 @@ func Validate(d Document) error {
 		if c.Format != nil && ((c.Format.Negative != "" && c.Format.Negative != r.NegativeMinus && c.Format.Negative != r.NegativeParentheses) || (c.Format.Zero != "" && c.Format.Zero != r.ZeroDigits && c.Format.Zero != r.ZeroDash)) {
 			return fmt.Errorf("a format names an unknown negative or zero form: %w", r.ErrInvalid)
 		}
+		if f := c.Format; f != nil && f.Datetime != "" && (!r.ValidInstantForm(f.Datetime) || f.Grouping != nil || f.Negative != "" || f.Zero != "") {
+			return fmt.Errorf("a format names an unknown form of an instant, or formats an instant and a number at once: %w", r.ErrInvalid)
+		}
 	}
 	if d.Title != "" && !r.Literal(d.Title, r.MaxTitleRunes) || d.Footnote != "" && !r.Literal(d.Footnote, r.MaxFootnoteRunes) {
 		return fmt.Errorf("the title or the footnote is too long or not printable: %w", r.ErrInvalid)
@@ -146,13 +152,15 @@ func Check(d Document, columns []r.Column, dimensions []string) error {
 }
 
 // Presentation is what the exports render a layout as (reporting.Presentation): the layout's columns with their labels and alignments,
-// each format with its defaults filled in, the subtotal column, the marks, the title and the footnote, naming the layout version it is
+// each format with its defaults filled in or an instant's form, the subtotal column, the marks, the title and the footnote, naming the layout version it is
 // taken from (id "" and version 0 for none).
 func Presentation(d Document, id string, version int) r.Presentation {
 	p := r.Presentation{LayoutID: id, LayoutVersion: version, Title: d.Title, Footnote: d.Footnote}
 	for _, c := range d.Columns {
 		pc := r.PresentedColumn{ID: c.ID, Label: c.Label, Align: c.Align}
-		if c.Format != nil {
+		if c.Format != nil && c.Format.Datetime != "" {
+			pc.Instant = c.Format.Datetime
+		} else if c.Format != nil {
 			f := r.DefaultNumberFormat
 			if c.Format.Grouping != nil {
 				f.Grouping = *c.Format.Grouping

@@ -32,7 +32,7 @@ const (
 )
 
 // FilterOperators is the closed set of operators, in the order of the ADRs. `prefix` and `contains` fit `string` columns only; `lt le gt ge
-// between` fit `date`, `integer`, `decimal` and `string`; a `boolean` column takes `eq` and `ne` only; `in` fits every type but `boolean`;
+// between` fit `date`, `datetime` (S26-C), `integer`, `decimal` and `string`; a `boolean` column takes `eq` and `ne` only; `in` fits every type but `boolean`;
 // `null` and `not_null` (S26-B, ADR 0028 decision 1) fit a nullable column of any type and no other.
 var FilterOperators = []string{OpEq, OpNe, OpLt, OpLe, OpGt, OpGe, OpIn, OpBetween, OpPrefix, OpContains, OpNull, OpNotNull}
 
@@ -63,7 +63,7 @@ func OperatorFits(op string, c Column) bool {
 	case OpEq, OpNe:
 		return c.Type == "boolean" || OperatorFits(OpIn, c)
 	case OpLt, OpLe, OpGt, OpGe, OpBetween, OpIn:
-		return c.Type == "date" || c.Type == "integer" || c.Type == "decimal" || c.Type == "string"
+		return c.Type == "date" || c.Type == "datetime" || c.Type == "integer" || c.Type == "decimal" || c.Type == "string"
 	case OpPrefix, OpContains:
 		return c.Type == "string"
 	case OpNull, OpNotNull:
@@ -221,7 +221,8 @@ func FilterValues(f Filter) ([]string, error) {
 	return out, nil
 }
 
-// ValidFilterValue says whether one value is well formed for a column (ADR 0023 decision 2): a `date` as YYYY-MM-DD; an `integer` or a
+// ValidFilterValue says whether one value is well formed for a column (ADR 0023 decision 2): a `date` as YYYY-MM-DD; a `datetime` as the
+// text of an instant (ParseInstant); an `integer` or a
 // `decimal` as the exact string the column uses (the integer pattern, exactly the column's scale), at most 128 characters; a `boolean` as
 // true or false; a `string` of 1..128 characters without a control character. The same rule holds a declaration's closed values.
 func ValidFilterValue(v string, c Column) bool {
@@ -238,14 +239,14 @@ func ValidFilterValue(v string, c Column) bool {
 			}
 		}
 		return n >= 1 && n <= MaxFilterValueChars
-	case "integer", "decimal", "date", "boolean":
+	case "integer", "decimal", "date", "datetime", "boolean":
 		return validText(v, c)
 	}
 	return false
 }
 
 // CompareValues orders two well-formed values of a column: an `integer` or a `decimal` by its exact value (never through a float); a
-// `date`, a `string` and a `boolean` by their text (YYYY-MM-DD orders as its text does, and false before true). The core checks a
+// `date`, a `datetime`, a `string` and a `boolean` by their text (a date and an instant order as their texts do, and false before true). The core checks a
 // `between`'s order with it; an adapter that applies filters and sorts in memory (the contract simulator) compares with it, so that the
 // two agree. A number that is not of the column's form is compared as text.
 func CompareValues(c Column, a, b string) int {

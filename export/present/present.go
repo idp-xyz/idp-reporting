@@ -4,7 +4,8 @@
 //
 // It is standard library only and decides no business value: a format changes how the digits of a frozen value are shown, never which
 // digits (no rounding, scaling or unit conversion); a subtotal is a presentation sum of the printed values by the rule the document tables
-// use for their totals (Sum: exact decimal strings added as scaled integers); a mark colours a cell and hides, changes or adds nothing;
+// use for their totals (Sum: exact decimal strings added as scaled integers), of the metrics their source declares may be added and no
+// other (S26-C); an instant is shown as the local time of the dataset's timezone, which its column's header names; a mark colours a cell and hides, changes or adds nothing;
 // the source's totals are shown as they came and never recomputed or reconciled. A presentation that does not fit the snapshot is refused
 // whole (reporting.ErrIntegrity: the frozen presentation was checked against the frozen snapshot at admission, so a mismatch here is a
 // store that does not agree with itself), never applied in part.
@@ -12,10 +13,12 @@ package present
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	r "idp.local/reporting/reporting"
 )
@@ -55,7 +58,9 @@ type Table struct {
 
 // Column is one shown column: the snapshot column it shows (Source, with its index in the snapshot), the presentation's label (Label, ""
 // keeps the dataset's), its alignment, and, for a numeric column, its resolved format. Metric says whether the column is one of the
-// query's metrics with a numeric type: the columns a subtotal row sums and the total row carries.
+// query's metrics with a numeric type: the columns the total row carries. Summed says whether it is one the source declares may be added
+// (reporting.Column.Summed): the only ones a subtotal row sums. A column of instants (S26-C) has the Form they are shown in and the Clock
+// that shows them, the dataset's timezone's; in any other column Clock is nil.
 type Column struct {
 	Index  int
 	Source r.Column
@@ -63,14 +68,22 @@ type Column struct {
 	Align  string
 	Format r.NumberFormat
 	Metric bool
+	Summed bool
+	Form   string
+	Clock  *r.Clock
 }
 
-// Header is the column's header label without a currency or unit suffix: the presentation's or the dataset's.
+// Header is the column's header label without a currency or unit suffix: the presentation's or the dataset's. A column of instants says
+// the timezone they are shown in, whichever label it has.
 func (c Column) Header() string {
+	label := c.Source.Label
 	if c.Label != "" {
-		return c.Label
+		label = c.Label
 	}
-	return c.Source.Label
+	if c.Clock != nil {
+		return c.Clock.Label(label)
+	}
+	return label
 }
 
 // Numeric says whether the column holds exact decimal strings.
@@ -122,6 +135,10 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 	if e := p.Fits(cols, s.Query.Dimensions); e != nil {
 		return nil, fmt.Errorf("the frozen presentation does not fit the frozen snapshot: %w", r.ErrIntegrity)
 	}
+	clock, e := r.ClockFor(s.Query.Timezone, cols)
+	if e != nil {
+		return nil, e
+	}
 	metrics := map[string]bool{}
 	for _, m := range s.Query.Metrics {
 		metrics[m.ID] = true
@@ -140,6 +157,13 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 		}
 		if pc.Format != nil {
 			c.Format = *pc.Format
+		}
+		c.Summed = c.Metric && c.Source.Summed()
+		if c.Source.Instant() {
+			c.Clock, c.Form = clock, pc.Instant
+			if c.Form == "" {
+				c.Form = r.InstantSecond
+			}
 		}
 		t.Columns = append(t.Columns, c)
 	}
@@ -190,7 +214,7 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 		if by >= 0 {
 			sums = make([]*Sum, len(t.Columns))
 			for k, c := range t.Columns {
-				if c.Metric {
+				if c.Summed {
 					sums[k] = NewSum(c.Source.Scale)
 				}
 			}
@@ -231,6 +255,8 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 				case sums[k] != nil:
 					v := sums[k].String()
 					sub.Cells[k] = Cell{Exact: v, Text: Format(v, c.Format)}
+				case c.Metric:
+					// A metric the source does not declare as a sum has no subtotal: the platform does not add it (ADR 0028 decision 3).
 				case !labelled:
 					sub.Cells[k] = Cell{Text: SubtotalLabel}
 					labelled = true
@@ -272,8 +298,13 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 	return t, nil
 }
 
-// cell is the printed cell of a frozen value in the column: a numeric value formatted, any other value as it is.
+// cell is the printed cell of a frozen value in the column: a numeric value formatted, an instant as the local time of the dataset's
+// timezone, any other value as it is.
 func (c Column) cell(v string) (Cell, error) {
+	if c.Clock != nil {
+		text, e := c.Clock.Show(v, c.Form)
+		return Cell{Exact: v, Text: text}, e
+	}
 	if !c.Numeric() {
 		return Cell{Exact: v, Text: v}, nil
 	}
@@ -409,6 +440,23 @@ func ExcelNumberFormat(scale int, f r.NumberFormat) string {
 		out += `;"` + ZeroDash + `"`
 	}
 	return out
+}
+
+// ExcelInstantFormats are the number formats a workbook shows an instant's cell in, by its form.
+var ExcelInstantFormats = map[string]string{r.InstantSecond: "yyyy-mm-dd hh:mm:ss", r.InstantMinute: "yyyy-mm-dd hh:mm", r.InstantDate: "yyyy-mm-dd"}
+
+// ExcelInstant is the serial number a workbook holds the local time as, and whether a workbook can hold it: a date of the calendar the
+// serials count (from 1900-03-01, before which they hold a day that never was, to 9999-12-31), whose seconds the number gives back. One
+// it cannot hold is written as text, by the rule of the numbers (RoundTrips).
+func ExcelInstant(local time.Time) (float64, bool) {
+	wall := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), 0, time.UTC)
+	if wall.Before(time.Date(1900, 3, 1, 0, 0, 0, 0, time.UTC)) || wall.Year() > 9999 {
+		return 0, false
+	}
+	const day = 24 * 60 * 60
+	seconds := wall.Unix() - time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).Unix()
+	serial := float64(seconds) / day
+	return serial, int64(math.Round(serial*day)) == seconds
 }
 
 // RoundTrips says whether an exact decimal or integer string survives a float64 and comes back as the same digits at the column's scale:

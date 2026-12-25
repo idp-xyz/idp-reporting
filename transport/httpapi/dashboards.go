@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"fmt"
+	"net/http"
+	"slices"
+
 	"idp.local/reporting/dashboards"
 	r "idp.local/reporting/reporting"
-	"net/http"
 )
 
 // WithDashboards mounts opt-in owner-private dashboard versions, distinct from report layouts.
@@ -64,10 +67,24 @@ func WithDashboards(fallback http.Handler, service *r.Service, authenticate Auth
 		}
 		return nil
 	}
+	// The slices of a pie are shares of the sum of its rows: only a metric its source declares may be added is drawn as one (S26-C, ADR 0028
+	// decision 3). A board that was saved before is still its owner's to open, and says so where the pie would be.
+	accept := func(req *http.Request, p r.Principal, d dashboards.Document) error {
+		dataset, e := describeBinding(req, p, d.Binding)
+		if e != nil {
+			return e
+		}
+		for _, w := range d.Widgets {
+			if w.Type == "pie" && !slices.ContainsFunc(dataset.Columns, func(c r.Column) bool { return c.ID == *w.Field && c.Summed() }) {
+				return fmt.Errorf("a pie of a field that is not a sum: %w", r.ErrInvalid)
+			}
+		}
+		return nil
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/", fallback)
 	const base = "/api/reporting/v1/dashboards"
-	mountPrivateDocuments(mux, base, authenticate, store, authorize, func(req *http.Request, p r.Principal, d dashboards.Document) error {
+	mountPrivateDocuments(mux, base, authenticate, store, authorize, accept, func(req *http.Request, p r.Principal, d dashboards.Document) error {
 		_, e := describeBinding(req, p, d.Binding)
 		return e
 	}, func(d dashboards.Document) any { return d.Binding }, nil)

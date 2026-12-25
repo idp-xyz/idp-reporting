@@ -309,6 +309,7 @@ window.reportingEnglish = {
     'First 50 rows of the current page/preview, shown row by row in original order, without grouping or totals.{0}',
   '币种：{0}': 'Currency: {0}',
   '单位：{0}': 'Unit: {0}',
+  '{0} 按 {1} 时间显示。': '{0} is shown in {1} time.',
   '当前页没有可绘制行。': 'The current page has no rows to plot.',
   '图表不可用：当前绘图范围包含无效或超过限额的数值。':
     'Chart unavailable: the current plot range contains invalid or out-of-limit values.',
@@ -1920,7 +1921,8 @@ window.reportingEnglish = {
   '默认（查看、设计、发布、出具）': 'Default (view, design, publish, issue)',
   // ---- S21-A: the dashboard's line and pie, a widget's title and width (dashboard.js, index.html)
   '折线图需要当前授权的分类字段和数值字段。': 'A line chart needs an authorised category field and numeric field.',
-  '饼图需要当前授权的分类字段和数值字段。': 'A pie chart needs an authorised category field and numeric field.',
+  '饼图需要当前授权的分类字段和一个来源声明可以相加的指标。':
+    'A pie chart needs an authorised category field and a metric its source declares may be added.',
   '组件标题需为 1–64 个字符，且不含控制字符。': 'A component title is 1–64 characters, with no control characters.',
   '组件宽度只能是半宽或全宽。': 'A component width is half or full.',
   未绘制: 'not drawn',
@@ -2330,4 +2332,45 @@ window.reportingEnglish = {
   保存后导出: 'Save, then export',
   '表格上方的标题，可不填': 'A title above the table, optional',
   '表格下方的脚注，可不填': 'A footnote under the table, optional',
+  // S26-C: instants, and metrics that are no sums.
+  不相加: 'not summed',
+  日期时间: 'Date and time',
+  '来源没有声明这个指标可以相加，所以没有小计':
+    'The source does not declare that this metric may be added, so it has no subtotal',
+  到秒: 'To the second',
+  到分: 'To the minute',
+  只到日期: 'Date only',
+  '{0} 显示': '{0} shown',
+  '如 2026-10-26 10:00:00': 'Such as 2026-10-26 10:00:00',
+  '{0} 的时间': 'Time in {0}',
+  '标记规则 {0}：日期时间列比较的值须是日期和时间（年-月-日 时:分:秒）；改正后才能保存。':
+    'Mark rule {0}: a date and time column is compared with a date and time (year-month-day hour:minute:second); correct it before saving.',
+  '{0} · 筛选后范围的整体值{1}': '{0} · overall figure for the filtered scope{1}',
+  '{0} · 原范围的整体值{1}': '{0} · overall figure for original scope{1}',
+  '来源给出的整体值，不是各行之和': 'The overall figure the source gives, not the sum of the rows',
+  '来源给出的整体值，不是各行之和{0}': 'The overall figure the source gives, not the sum of the rows{0}',
+  '饼图的扇区是占总和的份额：来源没有声明这个指标可以相加，不能画成饼图，请改用柱状图或折线图。':
+    'The slices of a pie are shares of a sum: the source does not declare that this metric may be added, so it cannot be drawn as a pie. Use a bar or a line chart.',
+  '第 {0} 个组件不能保存：{1}': 'Widget {0} cannot be saved: {1}',
+  '来源没有声明这个指标可以相加，不能做分组合计':
+    'The source does not declare that this metric may be added, so it has no group total',
+  '{0}：“时间显示”只能用于日期时间字段。': '{0}: a time format fits a date and time field only.',
+  '明细表的“时间显示”只能用于日期时间字段。': 'A time format in the detail table fits a date and time field only.',
+  '{0}：{1}。请移除它，或改选可以相加的指标。': '{0}: {1}. Remove it, or choose a metric that may be added.',
+  '当前数据没有来源声明可以相加的指标，不能添加分组合计。':
+    'The current data has no metric that its source declares may be added; a group total cannot be added.',
+  '修改 {0} field': 'Change {0} field',
+  '时间显示（{0}）': 'Time format ({0})',
+  '修改 {0} 时间显示': 'Change {0} time format',
+  时间显示: 'Time format',
+  '文本框 {0} 是来源给出的整体值，来源没有声明这个指标可以相加，2.0 的分组合计不能代替它：请先移除它再转换。':
+    'Text box {0} is an overall figure the source gives of a metric it does not declare may be added; a 2.0 group total cannot stand for it. Remove it before converting.',
+  '{0} 在 {1} 出现两次，按较早的一次计：{2}。': '{0} comes twice in {1}; the earlier one is taken: {2}.',
+  '每行一个时间，如 2026-10-26 10:00:00，最多 {0} 个': 'One time per line, such as 2026-10-26 10:00:00, at most {0}',
+  '筛选“{0}”的 {1} 在 {2} 不存在：那时时钟拨快，跳过了这个时间。':
+    'Filter “{0}”: {1} does not exist in {2}: the clocks went forward and skipped it.',
+  '筛选“{0}”的值须是日期和时间（年-月-日 时:分:秒）。':
+    'The value of filter “{0}” must be a date and time (year-month-day hour:minute:second).',
+  '日期时间列的格式只有 到秒、到分、只到日期 三种。':
+    'A date and time column has three formats: to the second, to the minute, date only.',
 };

@@ -253,8 +253,34 @@ func (s *Simulator) ReadPage(ctx context.Context, sc r.SourceContext, p r.Prepar
 	return ReadFrozenPage(ctx, Fixture{Dataset: s.dataset, Records: f.records}, f.query, f.grant, p, cursor, limit)
 }
 
-// sum is the exact total of a metric's cells. A cell without a value is left out, and never a zero; where none of a nullable column's
-// cells has a value, the rows being none among them, the total has none either (ADR 0028 decision 1, as SQL's SUM).
+// overall is the simulator's figure of a metric for a whole read. A metric that declares `none` is not added up (S26-C, ADR 0028 decision 3),
+// and neither is one that is no number: its figure is the greatest value (the longest hours, the latest scan), which is no sum and which
+// the platform could not have known. Every other is the exact sum. A cell without a value is left out, and never a zero; where none of a
+// nullable column's cells has a value, the rows being none among them, the total has none either (decision 1, as SQL's SUM and MAX).
+func overall(cells []r.Cell, c r.Column) (r.Cell, error) {
+	if c.Aggregation != r.AggregateNone && r.NumericColumnType(c.Type) {
+		return sum(cells, c)
+	}
+	greatest, some := "", false
+	for _, cell := range cells {
+		v, ok := cell.Value()
+		if !ok && !c.Nullable {
+			return r.Cell{}, r.ErrIntegrity
+		}
+		if ok && (!some || r.CompareValues(c, v, greatest) > 0) {
+			greatest, some = v, true
+		}
+	}
+	switch {
+	case some:
+		return r.Text(greatest), nil
+	case c.Nullable:
+		return r.NoValue(), nil
+	}
+	return sum(nil, c) // no rows and a column that always has a value: a zero, there being nothing greater
+}
+
+// sum is the exact sum of a metric's cells, by the rules of overall.
 func sum(cells []r.Cell, c r.Column) (r.Cell, error) {
 	values := []string{}
 	for _, cell := range cells {

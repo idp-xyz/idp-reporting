@@ -250,14 +250,25 @@ trusted server configuration:
 
 ## Retention (S04-B)
 
-What the platform stores of a result lives as long as the source read it was made from, plus a grace period, and is
-then deleted (docs/S04B_SCOPE.md). The rules, each one in the SQL of the batch that acts on it and each one proved by a
-test that fails if the sweep breaks it:
+What the platform stores of a result lives until the result's own time, plus a grace period, and is then deleted
+(docs/S04B_SCOPE.md, docs/ADR_0026_RESULT_LIFETIME.md). The time is fixed when the job that makes the result is admitted:
 
-- A snapshot (the frozen business rows) is deleted once its expiry (`assets.expires_at`, the source read's expiry
+| Result | Time beyond the source read (at most 15 minutes) | Setting |
+|---|---|---|
+| a working snapshot (a person's 创建快照) | none | |
+| an export file; the snapshot of a scheduled run | 7 days | `retention.results` |
+| the file of an issued document | 10 years | `retention.issued` |
+
+and never beyond the scope the source product vouches for. A connection that does not declare `kept_results`, or a product that
+vouches for nothing, keeps nothing beyond the read. A change of a setting is for the jobs admitted after it: what is stored keeps
+its time. The rules, each one in the SQL of the batch that acts on it and each one proved by a test that fails if the sweep breaks it:
+
+- A snapshot (the frozen business rows) is deleted once its expiry (`assets.expires_at`, the result's own time,
   that every download and page already enforces) is older than the grace period by the database's clock
   (`clock_timestamp()`), never the platform host's. An artifact (XLSX, PDF, an issued PDF) is deleted by the same
-  rule, and never before its snapshot: while the snapshot is held for a later expiry, its artifacts stay.
+  rule, and never before its snapshot: while the snapshot is held for a later expiry, its artifacts stay. The other way round
+  is ordinary: a kept file outlives the working snapshot it was made from by days or years, and carries the frozen query and the
+  read it is authorized by.
 - An issue record (`kind='issue'`) is never deleted: it is the permanent record of what was issued (ADR 0003), its
   `expires_at` is NULL, and the delete statements name the kinds they delete. A row whose expiry could not be read
   (NULL) is never deleted either.
@@ -266,7 +277,8 @@ test that fails if the sweep breaks it:
   is past and neither its snapshot nor its artifact is stored any more, its payload is reduced: the frozen query, the
   prepared source read and the columns are cleared, the request hash and the rest stay, the payload is marked
   `Reduced` and its digest recomputed (only a payload that is a JSON object whose digest matches is rewritten).
-  The frozen template of an issue job stays: it carries no business data.
+  The frozen template of an issue job stays: it carries no business data. The job of a kept file keeps its frozen query (the
+  companies, the as-of date, the filter values) and its read for as long as the file is kept, because the source is asked by them.
 - The private stores on disk (layouts, dashboards, templates, backgrounds, images) are configuration, not results,
   and are not swept.
 
@@ -319,8 +331,34 @@ SELECT at, dry_run, complete, grace_seconds, batch, artifacts, snapshots, jobs, 
 What the views say after a sweep is in docs/API.md ("Retention"): a job keeps its state and ids and says `expired`,
 an issue keeps its record, and what is gone is 404, never a server error or an integrity failure.
 
-Not in this slice: object storage for artifacts, quotas (S04-D), row-level security, backups, deleting private configuration
-stores, legal holds.
+### Kept results: what to count, and what can be done before their time
+
+How much is kept, and until when (as any role that reads the schema; counts, no values):
+
+```sql
+-- what outlives its read, by kind and by month of its end
+SELECT CASE WHEN kind = 'snapshot' THEN 'scheduled snapshot' WHEN data ? 'Issue' THEN 'issued document' ELSE 'export file' END AS result,
+       date_trunc('month', expires_at) AS ends, count(*)
+  FROM reporting_s01.assets
+ WHERE kind IN ('snapshot','artifact') AND expires_at > clock_timestamp() + interval '15 minutes' GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+It reads `data` of every kept row; where the files are inline (no object store) run it on a replica or outside the busy hours.
+
+- **Size.** Exports level off after `retention.results`: a week of them. Issued documents add up for `retention.issued`. Plan the bucket
+  (or the database, without one) and its backups for both, and the quota `stored_results` for a week of a person's exports.
+- **A person loses a right.** Revoke it in the source product: the next page or download of everything that person holds is
+  refused, whatever its time. Removing the person's binding stops them at the platform's door as well. The rows and files stay
+  until their time.
+- **A product goes away**, for good or for an hour: nothing of its kept results can be read while it does not answer (503), and none
+  after its connection is removed (403). They are deleted at their own time all the same.
+- **Earlier than their time.** There is no command that deletes kept results before their time, by person, product or tenant. Lowering
+  `retention.results` does not reach what is stored. A deployment that must be able to erase one customer's data on request needs that
+  command before it keeps results; it is on docs/ROADMAP.md under the admission to production. Until then, do not delete rows of
+  `assets` or objects by hand: an issue record must stay, and a row whose object is gone is
+  what `verify-objects` reports as missing.
+
+Not covered: deleting private configuration stores, legal holds, an archive of issued documents beyond `retention.issued`.
 
 ## Row-level security (S04-C)
 

@@ -40,7 +40,7 @@ func TestAnAbsentValueIsPrintedAsNothing(t *testing.T) {
 // snapshot's total, which has no value when none of its amounts has. A zero in the place of that total is another total.
 func TestADocumentTableSumsWhatIsThere(t *testing.T) {
 	data := func(total string, amounts ...string) *doctemplates.TableData {
-		d := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Nullable: true}}, Metric: []bool{false, true}, Totals: map[string]string{"amount": total}}
+		d := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Nullable: true, Aggregation: r.AggregateSum}}, Metric: []bool{false, true}, Totals: map[string]string{"amount": total}}
 		for _, v := range amounts {
 			d.Rows = append(d.Rows, []string{"甲", v})
 		}

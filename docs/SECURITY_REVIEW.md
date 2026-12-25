@@ -45,7 +45,7 @@
 
 要成立的：一个身份只能看到、改动自己的任务、快照、产物、模板、看板、布局与图片，而且只能看到来源产品此刻仍授权给它的数据。
 
-- 来源授权：查询、翻页（`Rows`）、下载（`Download`）、提交导出与出具、查看任务都经 `reporting/service.go` 的 `current` 调用适配器的 `AuthorizeCurrent`，再问来源产品；worker 执行任务前也再问一次；文档预览与检查在渲染之后、回答之前再确认一次。测试：`TestDocumentPreviewPrivateFrozenAndReauthorizedAfterRender`、`TestDocumentChecksAuthorizeAgainBeforeAnswering`、`TestBandedTemplatesAreAuthorizedAgainstTheDataset`、`TestEveryReferenceOfACodedTemplateIsAuthorized`。
+- 来源授权：查询、翻页（`Rows`）、下载（`Download`）、提交导出与出具、查看任务都经 `reporting/service.go` 的 `current` 或 `currentScope`（读取过期之后仍保留的结果，见“保留到读取之后的结果”）调用适配器的 `AuthorizeCurrent`，再问来源产品；worker 执行任务前也再问一次；文档预览与检查在渲染之后、回答之前再确认一次。测试：`TestDocumentPreviewPrivateFrozenAndReauthorizedAfterRender`、`TestDocumentChecksAuthorizeAgainBeforeAnswering`、`TestBandedTemplatesAreAuthorizedAgainstTheDataset`、`TestEveryReferenceOfACodedTemplateIsAuthorized`。
 - 所有者限定：测试 `TestImagesAreUploadedListedAndServedToTheirOwnerOnly`、`TestTemplateMetadataCurrentTargetRightsAndOwner`、`TestDashboardRoutesPrivateCurrentCatalogAndSeparateFromLayouts`、`TestQueriesInFlightBoundOneIdentityAndLeaveAnotherAlone`。
 - 调用方不能提供权限：严格 JSON 拒绝权限字段、`null`、重复键与多余的根。测试：`TestStrictJSONRejectsAuthorityNullDuplicatesAndExtraRoots`、`TestHTTPRejectsUntrustedAuthorityAndAmbiguousJSON`。
 - 行级安全（迁移 007）：每个事务设置身份上下文，没有上下文就没有行；清理只在 worker 范围里跨身份删除。启动与就绪检查（`storage/postgres/production.go` 的 `rlsProblems`、`RoleProblems`）拒绝被关掉的行级安全、被删改或新增的策略，以及带 `BYPASSRLS` 的平台角色。测试：`integration/rls_test.go`，由 `TestPostgresMigrations` 的 `row_level_security` 子测试运行；其中 `the_mistake_on_purpose_leaks_nothing_under_a_context`（故意漏写所有者条件也不泄露）最关键。
@@ -200,6 +200,24 @@
 - 测试：`TestTheDataClassIsTheAdaptersWord`、`TestNewServiceRefusesAnAdapterThatSaysAnotherWord`、`TestAStoredSnapshotKeepsTheWordItWasFrozenWith`、`TestStoredEvidenceIsHeldToTheClosedSet`、`TestTheFooterPrintsTheDataClassOfTheSnapshot`、`TestTheMetadataSheetSaysTheDataClassOfTheSnapshot`、`TestTheCatalogAndTheEvidenceSayTheDataClassOfTheConnection`、`TestAResultSaysItsAdaptersDataClassUnderTheServersHeader`、`TestStartRefusalsNameTheStepAndCarryNoSecret`（适配器的两种说法不一致或类别未知时拒绝启动）、`TestTheAdapterSaysNoDataClassAndTheReferenceCompositionPassesTheWrappedOneOn`、`TestTheShippedRegistryServesAnHTTPSourceEndToEnd`（经协议读取即 `business-data`）、合同场景 `the_evidence_says_the_adapters_data_class`（内存、经协议、PostgreSQL）、`TestTypstLaysOutDocuments`（`plain_golden`：模拟器的 PDF 逐字节不变；`class_manual`、`class_business`：CI 的检查脚本从页脚读回类别文字）。
 - 审查时看：类别是适配器的自我声明，平台无法验证其真实性。只包住 `reporting.Adapter` 接口的包装会隐藏被包装者的说法（与隐藏 `IsSimulator` 相同），数据随之被标为 `business-data`；所以随发行版注册的只有平台自己的 `http` 适配器，宿主注册表里的适配器及其包装是宿主自己要审查的代码。`business-data` 的文字只说“来源产品数据”，不声称数据真实。
 - 已知不覆盖：`manual-entry` 目前没有适配器（S08-B）；控制台的“数据类别”仍是固定文字“合同模拟器 / 合成数据”，还不读取 `data_class`（S08-C）；单据模板的预览与正式出具的文件不印数据类别（此前也不印）。
+
+## 缺失值、时刻与可加性（S26，ADR 0028）
+
+- 要成立的：数据里多了一种“没有值”和一种新类型之后，平台仍然不把没有核对过的东西显示、筛选、相加或印到正式单据上；没有值不会变成零、空文本或“都一样”；对平台不能相加的数字，平台不给出一个看似合计的数字。
+- 做法：一格是自己的类型（`reporting.Cell`），不是裸字符串，取值必须先问有没有值。`null` 只在声明了 `nullable` 的列里、只在一格、指标合计与分组键的位置上接受，别处的 `null` 照旧拒绝整个请求或回答。时刻只有一种写法（UTC、到秒），时区必须是有名字的 IANA 时区；两样在来源回答、筛选值、存储读回三处都核对。单据里一组的各行不一致（包括有的有值、有的没有）仍以 `INCONSISTENT_GROUP` 拒绝，不挑一个。小计、分组合计、承前过次与饼图只对声明 `sum` 的指标做；模板用了别的指标，以 `NOT_SUMMED` 拒绝，回答只带元素与列的名字，不带值。规则在保存、发布、绑定时检查；列出与打开旧模板不拒绝，生成时会再查一次。
+- 代码：`reporting/cell.go`、`reporting/instant.go`、`reporting/validation.go`（`ValidateSourcePage`）、`doctemplates`（绑定与分组）、`export/present`、`export/pdf`、`export/xlsx`、`console/assets`（时刻的显示与换算）。
+- 测试：`TestANullIsAValueOfANullableColumnAlone`、`TestTheStrictDecoderTakesANullOnlyWhereACellIs`、`TestACellWithoutAValueGetsInNowhere`、`TestAnAbsentValueMatchesNullAlone`、`TestAnInstantHasOneText`、`TestAMetricSaysWhetherItMayBeSummed`、`TestAGroupSumNeedsADeclaredSum`、`TestADocumentTableAddsOnlyDeclaredSums`、`TestTheRowsWithoutAValueAreAGroup`、`TestAnUndeclaredAbsentValueIsRefusedBehindTheReferenceSource`、合同场景 `absent_values_are_kept_as_they_are` 与 `instants_and_declared_sums_are_kept_as_they_are`（内存、经协议、PostgreSQL）、`cmd/reporting-source-check` 的 R13、R14。
+- 审查时看：新的显示或计算是否先问有没有值；新的相加是否先看 `aggregation`；正式单据上留空的地方，是否能与“值就是空文本”区分——纸上两者都是空白，只有工作簿的 `Metadata` 与平台的结果表分得清，单据设计者需要知道这一点。
+- 已知不覆盖：平台不能判断声明是否属实。产品把单价声明成 `sum`，平台就会相加；检查器只核对合计等于各行之和，对账仍是产品负责人的事（上线清单第 18 项）。
+
+## 保留到读取之后的结果（S25，ADR 0026）
+
+- 要成立的：平台保存业务数据的时间变长了（导出文件与定时报表的数据默认 7 天，正式出具的文件默认 10 年），谁能看不能因此变宽。读取过期之后的每一页数据、每一次下载仍问来源产品当前的权限是否覆盖当时冻结的整个范围；来源拒绝即拒绝，来源问不到也拒绝，绝不退回到“只凭是本人的”。平台不自作主张保留：要来源为这次读取担保范围，**并且**运营方在连接上声明 `kept_results`；保留的时间不晚于担保的时间。
+- 做法：三个时间分开——读取（至多 15 分钟）、来源担保的范围、平台保留的结果。结果的期限在受理任务时定下（`KeepUntil`），发布时两个存储都按它核对。保留的文件自带冻结的查询与读取，不依赖已经过期的快照。披露前依次检查：是本人的（行级安全）、产品仍绑定、结果自己的期限没过、来源现在授权、字节与摘要一致。担保到期之后不再问来源，也不再提供。出具仍要求读取本身有效，因为产品要用它冻结的行核对。没有声明的连接上，带担保的读取整个拒绝（`INTEGRITY_FAILURE`）。
+- 代码：`reporting/service.go`（`currentScope`、`validScope`、`authorizeJob`、`snapshot`、`artifact`、`Download`）、`reporting/repository_contract.go`（`ValidateAdmission`、`ValidatePublication`）、`adapters/httpsource/httpsource.go`（`PrepareRead` 对 `scope_expires_at` 的核对）、`storage/postgres` 的清理与 `jobs.source_expires_at`。
+- 测试：`TestMemoryLifetimeContract`、`TestMemoryLifetimeContractOverTheProtocol` 与 PostgreSQL 上的同一套（`integration/lifetime_test.go`），其中 `after_the_scope_the_source_is_not_asked`、`a_kept_snapshot_is_read_and_exported_after_its_read_and_not_issued_from`、`a_kept_issued_document_that_is_cancelled_is_no_longer_handed_out`；`TestAKeptFileWhoseRowDoesNotAgreeWithItsBasisIsNotServed`、`TestAKeptFileIsMadeOnlyFromTheSnapshotOfTheReadItsJobFroze`、`TestAConnectionThatDoesNotDeclareKeptResultsTakesNoVouchedRead`、`TestAConnectionThatDeclaresKeptResultsServesAnExportAfterItsRead`（整个服务端、真实时钟）、`TestAScopeThatDoesNotVerifyIsAnIntegrityFailure`。
+- 审查时看：每条披露路径是否都经过 `snapshot` 或 `artifact`，没有新的旁路；产品交付的“自己的测试”（读取过期后撤权即拒绝）是否真的做了——平台的检查器等不到读取过期，这一点只有产品能证明（docs/REAL_SOURCE_ONBOARDING.md，上线清单第 20 项）。
+- 已知不覆盖：没有按人、按产品或按租户提前清除保留结果的命令，撤权能立即挡住读取，数据仍留到期限；静态加密靠运营方的数据库与对象存储；备份里的数据按备份自己的期限留存；人员离开后，他名下保留的正式单据没有别人能在平台上读到（ADR 0026 决定 9）；法律保留（legal hold）没有做。
 
 ## 已知没有覆盖的
 

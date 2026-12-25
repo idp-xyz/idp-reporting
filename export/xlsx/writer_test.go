@@ -25,7 +25,7 @@ func ledger() r.Snapshot {
 		Prepared:  r.PreparedRead{QueryHash: "qh", Watermark: "wm", Ref: "ref"},
 		ExpiresAt: time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC),
 		Result: r.Result{
-			Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "year", Label: "年份", Type: "integer"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}, {ID: "count", Label: "笔数", Type: "integer", Unit: "笔"}},
+			Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "year", Label: "年份", Type: "integer"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}, {ID: "count", Label: "笔数", Type: "integer", Unit: "笔", Aggregation: r.AggregateSum}},
 			Rows: r.CellRows([][]string{
 				{"甲", "2026", "100.25", "3"},
 				{"乙", "2026", "-0.24", "0"},

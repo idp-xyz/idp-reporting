@@ -43,6 +43,9 @@ What bounds the answers:
   0026 decision 6), so the second bound above stands and a batch is over when the read is; and the refusal of a cancelled file
   (decision 4 below) stands for as long as the file is kept, which S24-A is built and tested for on S25-A's code.
 
+  *Note, 2026-12-24.* S25-A to S25-D have landed. The sentence holds for a connection that does not declare `kept_results` and for a
+  product that does not vouch; elsewhere an issued file is kept for `retention.issued` within what the product vouches for.
+
 ## Decision
 
 ### Cancellation

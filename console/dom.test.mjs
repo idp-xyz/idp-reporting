@@ -6619,7 +6619,7 @@ test('a refusal says where: the notice names the reason and the place, check row
 test('a check answer whose detail or reasons are not the known shapes is shown as unverifiable', async () => {
   for (const row of [
     {row_index: 0, ok: false, code: 'UNSUPPORTED_COMBINATION', detail: {reason: 'WHATEVER'}},
-    {row_index: 0, ok: false, code: 'UNSUPPORTED_COMBINATION', detail: {reason: 'DOES_NOT_FIT', element: 'e99'}},
+    {row_index: 0, ok: false, code: 'UNSUPPORTED_COMBINATION', detail: {reason: 'DOES_NOT_FIT', element: 'e129'}},
     {row_index: 0, ok: true, detail: {reason: 'DOES_NOT_FIT'}},
     {row_index: 0, ok: true, reasons: ['cell:']},
     {row_index: 0, ok: true, reasons: ['longest:x1']},
@@ -15292,16 +15292,18 @@ test('S10-B: 能力与环境 lists each product with the state its catalog answe
       ]);
     down = 'shipment-contract-demo';
     await a.login();
-    await until(() => rows().length === 2 && rows().every(r => r[1] !== '检查中…'), 'both products checked');
+    await until(() => rows().length === 3 && rows().every(r => r[1] !== '检查中…'), 'every product checked');
     assert.deepEqual(rows(), [
       ['brant-contract-demo', '可用 · 1 个数据集'],
       ['shipment-contract-demo', '来源暂时不可用'],
+      ['transit-contract-demo', '可用 · 1 个数据集'],
     ]);
     assert.deepEqual(
       [...a.$('query-product').options].map(o => [o.value, o.textContent]),
       [
         ['brant-contract-demo', 'brant-contract-demo'],
         ['shipment-contract-demo', 'shipment-contract-demo（来源暂时不可用）'],
+        ['transit-contract-demo', 'transit-contract-demo'],
       ]
     );
     assert.equal(a.$('sh-no-products').hidden, true);
@@ -15310,7 +15312,7 @@ test('S10-B: 能力与环境 lists each product with the state its catalog answe
     const before = a.trace.filter(t => t.path.includes('/catalog?')).length;
     a.click('refresh-connections');
     await until(() => rows()[1][1] === '可用 · 1 个数据集', 'the second product answers');
-    assert.equal(a.trace.filter(t => t.path.includes('/catalog?')).length, before + 2);
+    assert.equal(a.trace.filter(t => t.path.includes('/catalog?')).length, before + 3);
     assert.equal(a.$('query-product').options[1].textContent, 'shipment-contract-demo');
     // Sign-out clears the list.
     a.click('logout');
@@ -15328,7 +15330,7 @@ test('S10-B: 能力与环境 lists each product with the state its catalog answe
     await until(
       () =>
         [...b.$('connection-list').querySelectorAll('.badge')].map(x => x.textContent).join() ===
-        '可用 · 1 个数据集,来源拒绝访问',
+        '可用 · 1 个数据集,来源拒绝访问,可用 · 1 个数据集',
       'the refusal'
     );
   } finally {
@@ -18252,7 +18254,10 @@ test("S20-B: a snapshot restored from the tasks shows the filters and the sort i
     view();
     await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'the snapshot again');
     assert.deepEqual(resultRows(a), [AR.b]);
-    assert.equal(a.$('result-subtitle').textContent, '同一快照分页 · 原数据时点 · 原快照时区 · 筛选与排序以原快照为准');
+    assert.equal(
+      a.$('result-subtitle').textContent,
+      '同一快照分页 · 原数据时点 · Asia/Shanghai · 筛选与排序以原快照为准'
+    );
     assert.equal(evidenceLines(a)[0], '筛选与排序：本会话没有这个快照的查询，以原快照为准');
     assert.ok(evidenceLines(a).some(s => s.startsWith('查询摘要 ')));
     assert.deepEqual(totalCard(a), ['应收余额 · 原范围合计 / CNY', '-0.24']);
@@ -19082,7 +19087,10 @@ test('S23-B B6: a narrowed snapshot (S20-B) through a layout with subtotals: the
       'the table as today: no layout is bound to a snapshot the page cannot name the dataset of'
     );
     assert.equal(a.$('result-layout-title').hidden, true);
-    assert.equal(a.$('result-subtitle').textContent, '同一快照分页 · 原数据时点 · 原快照时区 · 筛选与排序以原快照为准');
+    assert.equal(
+      a.$('result-subtitle').textContent,
+      '同一快照分页 · 原数据时点 · Asia/Shanghai · 筛选与排序以原快照为准'
+    );
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
@@ -19255,6 +19263,471 @@ test('S26-B: the group of the rows without a value is named in words, and is not
     assert.equal(a.w.reportingIssueGroup.text(group), 'customer.id 没有值（1 行）');
     assert.equal(a.w.reportingIssueGroup.text({...groupView, key: ['']}), 'customer.id = （1 行）');
     assert.equal(a.w.reportingIssueGroup.valid({...groupView, key: [undefined]}), false);
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S26-C: instants, and metrics that are no sums (docs/ADR_0028, decisions 2 and 3; docs/S26C_SCOPE.md) ----
+// The demo's shipments in transit, as Shanghai's clocks show them: when each was picked up and delivered, the pieces (a sum) and the hours
+// (not one: the source's figure for the whole read is the longest). The expected times are written out, not computed.
+const TRANSIT = {
+  1: ['TR-1', 'express', 'US', '2026-10-24 10:30:00', '2026-10-26 01:05:30', '12', '38.6'],
+  2: ['TR-2', 'express', 'DE', '2026-10-24 23:59:59', '2026-10-26 18:00:00', '3', '42.0'],
+  3: ['TR-3', 'standard', 'US', '2026-10-25 00:00:00', '', '40', ''],
+  4: ['TR-4', 'standard', 'GB', '2026-10-25 09:20:00', '2026-10-26 11:00:00', '1', '25.7'],
+  5: ['TR-5', 'standard', 'US', '2026-10-26 08:10:00', '', '6', ''],
+};
+const transitRows = (...n) => n.map(i => TRANSIT[i]);
+async function transit(a) {
+  await a.login();
+  change(a, a.$('query-product'), 'transit-contract-demo');
+  await until(() => a.$('query-dataset').value === 'shipments.transit@1.0.0' && !a.$('preview').disabled, 'transit');
+  a.w.document.querySelector('[data-page="workspace"]').click();
+}
+const cards = a =>
+  [...a.$('result-summary').querySelectorAll('.summary-card')].map(c => [
+    c.querySelector('small').textContent,
+    c.querySelector('strong').textContent,
+    c.title,
+  ]);
+const heads = a => [...a.$('result-table').tHead.rows[0].cells].map(c => c.textContent);
+
+test("S26-C: an instant is chosen as a date and a time of the dataset's timezone, sent as the instant it is, and shown as the local time under a header that names the zone; a total that is no sum is called the source's overall figure", async () => {
+  const bodies = [];
+  const a = app(queriesInto(bodies), {companies: true});
+  try {
+    await transit(a);
+    // The fields: the types in words, and which metric is not summed.
+    assert.match(a.$('sh-fields-list').textContent, /揽收时间日期时间/);
+    assert.match(a.$('sh-fields-list').textContent, /在途小时小数 · h 不相加/);
+    assert.equal(/件数整数不相加/.test(a.$('sh-fields-list').textContent), false);
+    await previewNow(a);
+    assert.deepEqual(resultRows(a), transitRows(1, 2, 3, 4, 5));
+    assert.deepEqual(heads(a), [
+      '运单号',
+      '服务',
+      '目的国',
+      '揽收时间（Asia/Shanghai）',
+      '签收时间（Asia/Shanghai）',
+      '件数',
+      '在途小时 (h)',
+    ]);
+    const cells = a.$('result-table').tBodies[0].rows;
+    assert.equal(cells[0].cells[4].title, '2026-10-25T17:05:30Z', 'the exact text is there');
+    assert.equal(cells[2].cells[4].title, '没有值');
+    assert.deepEqual(cards(a), [
+      ['件数 · 原范围合计', '62', ''],
+      ['在途小时 · 原范围的整体值 / h', '42.0', '来源给出的整体值，不是各行之和'],
+    ]);
+    // Delivered from ten in the morning of the 26th in Shanghai: 02:00 in UTC, which leaves out the one delivered at five past one.
+    const n = narrowOf(a);
+    n.add('filter', 'shipment.delivered_at');
+    const row = n.read('filter', 'shipment.delivered_at');
+    assert.equal(row.name, '签收时间（Asia/Shanghai）');
+    assert.deepEqual(row.controls, ['datetime-local']);
+    assert.deepEqual(row.choices, ['不小于 ✓', '不大于', '大于', '小于', '介于', '没有值', '有值']);
+    assert.equal(
+      n.controls('shipment.delivered_at')[0].getAttribute('aria-label'),
+      '签收时间（Asia/Shanghai） 的筛选值'
+    );
+    assert.match(n.hint.textContent, /筛选“签收时间”还没有值/);
+    n.type('shipment.delivered_at', '2026-10-26T10:00:00');
+    await previewNow(a);
+    assert.deepEqual(bodies.at(-1).filters, [
+      {field: 'shipment.delivered_at', operator: 'ge', value: '2026-10-26T02:00:00Z'},
+    ]);
+    assert.equal(bodies.at(-1).timezone, 'Asia/Shanghai');
+    assert.deepEqual(resultRows(a), transitRows(2, 4));
+    assert.deepEqual(
+      cards(a).map(c => c.slice(0, 2)),
+      [
+        ['件数 · 筛选后范围合计', '4'],
+        ['在途小时 · 筛选后范围的整体值 / h', '42.0'],
+      ]
+    );
+    assert.match(evidenceLines(a).join('\n'), /签收时间（Asia\/Shanghai） 不小于 2026-10-26 10:00:00/);
+    // 介于 keeps the time as its first; from later to earlier is said before the query is sent.
+    n.choose('filter', 'shipment.delivered_at', 'between');
+    n.type('shipment.delivered_at', '2026-10-26T09:00:00', 1);
+    assert.match(n.hint.textContent, /起始值大于结束值/);
+    n.type('shipment.delivered_at', '2026-10-26T11:00:00', 1);
+    await previewNow(a);
+    assert.equal(bodies.at(-1).filters[0].value, '["2026-10-26T02:00:00Z","2026-10-26T03:00:00Z"]');
+    assert.deepEqual(resultRows(a), transitRows(4));
+    assert.match(evidenceLines(a).join('\n'), /介于 2026-10-26 10:00:00 至 2026-10-26 11:00:00/);
+    // 属于: a time a line, as it is written on the page or as an exact text.
+    n.press('filter', 'shipment.delivered_at', '移除筛选');
+    n.add('filter', 'shipment.picked_up_at');
+    n.choose('filter', 'shipment.picked_up_at', 'in');
+    assert.match(n.controls('shipment.picked_up_at')[0].placeholder, /每行一个时间，如 2026-10-26 10:00:00/);
+    n.type('shipment.picked_up_at', '2026-10-24 10:30\nabc');
+    assert.match(n.hint.textContent, /筛选“揽收时间”的值须是日期和时间/);
+    n.type('shipment.picked_up_at', '2026-10-24 10:30\n2026-10-24T16:00:00Z');
+    await previewNow(a);
+    assert.equal(bodies.at(-1).filters[0].value, '["2026-10-24T02:30:00Z","2026-10-24T16:00:00Z"]');
+    assert.deepEqual(resultRows(a), transitRows(1, 3));
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test("S26-C: the console's clock is the server's: three forms, a time the clocks show twice with its offset, a time they skip refused, and no machine's own timezone", async () => {
+  const a = app();
+  try {
+    const {clock, isInstant} = a.w.reportingPresent;
+    // The cases of reporting/instant_test.go, one for one.
+    for (const [zone, v, second, minute, date] of [
+      ['Asia/Shanghai', '2026-10-25T17:05:30Z', '2026-10-26 01:05:30', '2026-10-26 01:05', '2026-10-26'],
+      ['UTC', '2026-10-25T17:05:30Z', '2026-10-25 17:05:30', '2026-10-25 17:05', '2026-10-25'],
+      ['America/New_York', '2026-07-01T03:59:59Z', '2026-06-30 23:59:59', '2026-06-30 23:59', '2026-06-30'],
+      ['Europe/Berlin', '2026-10-24T23:59:59Z', '2026-10-25 01:59:59', '2026-10-25 01:59', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T00:00:00Z', '2026-10-25 02:00:00+02:00', '2026-10-25 02:00+02:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T00:59:59Z', '2026-10-25 02:59:59+02:00', '2026-10-25 02:59+02:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T01:00:00Z', '2026-10-25 02:00:00+01:00', '2026-10-25 02:00+01:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T02:00:00Z', '2026-10-25 03:00:00', '2026-10-25 03:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-03-29T00:59:59Z', '2026-03-29 01:59:59', '2026-03-29 01:59', '2026-03-29'],
+      ['Europe/Berlin', '2026-03-29T01:00:00Z', '2026-03-29 03:00:00', '2026-03-29 03:00', '2026-03-29'],
+      [
+        'Australia/Lord_Howe',
+        '2026-04-04T14:45:00Z',
+        '2026-04-05 01:45:00+11:00',
+        '2026-04-05 01:45+11:00',
+        '2026-04-05',
+      ],
+      [
+        'Australia/Lord_Howe',
+        '2026-04-04T15:15:00Z',
+        '2026-04-05 01:45:00+10:30',
+        '2026-04-05 01:45+10:30',
+        '2026-04-05',
+      ],
+    ]) {
+      const c = clock(zone);
+      assert.deepEqual(
+        [c.show(v), c.show(v, 'second'), c.show(v, 'minute'), c.show(v, 'date')],
+        [second, second, minute, date],
+        zone + ' ' + v
+      );
+      // What it shows to the second is read back as the instant it was.
+      assert.equal(c.read(c.show(v)).value, v);
+      assert.equal(c.read(c.show(v)).twice, false);
+    }
+    const berlin = clock('Europe/Berlin');
+    assert.deepEqual({...berlin.read('2026-10-25T02:30')}, {value: '2026-10-25T00:30:00Z', twice: true}, 'the earlier');
+    assert.deepEqual({...berlin.read('2026-03-29T02:30')}, {why: 'skipped'});
+    for (const text of ['', '2026-10-25', '2026-02-30 10:00', '2026-10-25 24:00', '10:00', '2026-10-25 10:00 CET'])
+      assert.deepEqual({...berlin.read(text)}, {why: 'form'}, text);
+    assert.deepEqual({...clock('Asia/Shanghai').read('0001-01-01 00:00')}, {why: 'range'});
+    // A zone the browser does not have is shown in UTC, which it says; an empty one and the machine's own too.
+    for (const zone of ['Mars/Base', '', 'Local', undefined])
+      assert.deepEqual([clock(zone).zone, clock(zone).show('2026-10-25T17:05:30Z')], ['UTC', '2026-10-25 17:05:30']);
+    for (const v of ['2026-10-25T17:05:30Z', '0001-01-01T00:00:00Z', '9999-12-31T23:59:59Z'])
+      assert.equal(isInstant(v), true);
+    for (const v of [
+      '2026-10-25',
+      '2026-10-25T17:05:30',
+      '2026-10-25T17:05:30.5Z',
+      '2026-02-29T00:00:00Z',
+      '0000-01-01T00:00:00Z',
+      null,
+    ])
+      assert.equal(isInstant(v), false, String(v));
+  } finally {
+    a.close();
+  }
+});
+
+test('S26-C: a time that the clocks of the dataset show twice says which of the two is meant, and one they skip is refused before the query is sent', async () => {
+  const a = app(
+    async (path, options) => {
+      if (!/\/catalog\?integration_id=transit/.test(path)) return undefined;
+      const real = await (await fetch(url + path, options)).json();
+      real[0].timezone = 'Europe/Berlin';
+      return json(real);
+    },
+    {companies: true}
+  );
+  try {
+    await transit(a);
+    const n = narrowOf(a),
+      field = 'shipment.delivered_at',
+      note = () => n.row('filter', field).querySelector('.narrow-note');
+    n.add('filter', field);
+    assert.equal(n.read('filter', field).name, '签收时间（Europe/Berlin）');
+    assert.equal(note().hidden, true);
+    n.type(field, '2026-10-25T02:30:00');
+    assert.equal(note().hidden, false);
+    assert.match(
+      note().textContent,
+      /^2026-10-25 02:30(:00)? 在 Europe\/Berlin 出现两次，按较早的一次计：2026-10-25 02:30:00\+02:00。$/
+    );
+    assert.equal(n.hint.hidden, true);
+    n.type(field, '2026-03-29T02:30:00');
+    assert.equal(note().hidden, true);
+    assert.match(n.hint.textContent, /在 Europe\/Berlin 不存在：那时时钟拨快/);
+    assert.equal(a.$('preview').disabled, true);
+    n.type(field, '2026-03-29T03:30:00');
+    assert.equal(a.$('preview').disabled, false);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S26-C: a layout shows an instant to the minute or as a day, marks one typed as a local time, subtotals the declared sum alone, is kept by the server, and the workbook says the same', async () => {
+  const a = app(undefined, {companies: true});
+  let snapshot;
+  try {
+    await transit(a);
+    a.click('snapshot');
+    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    const shown = label => a.w.document.querySelector('#designer-columns [aria-label="' + label + ' 显示"]');
+    assert.deepEqual(
+      [...shown('揽收时间').options].map(o => [o.value, o.textContent]),
+      [
+        ['second', '到秒'],
+        ['minute', '到分'],
+        ['date', '只到日期'],
+      ]
+    );
+    change(a, shown('揽收时间'), 'date');
+    change(a, shown('签收时间'), 'minute');
+    change(a, a.$('layout-subtotals'), 'shipment.service_code');
+    a.click('layout-mark-add');
+    change(a, ld.rule(ld.rules(a)[0]).column, 'shipment.delivered_at');
+    change(a, ld.rule(ld.rules(a)[0]).when, 'eq');
+    let value = ld.rule(ld.rules(a)[0]).value;
+    assert.equal(value.value, '2026-10-26 01:05:30', 'it starts from a value the column has');
+    bTypeIn(a, value, '2026-10-26');
+    assert.match(a.$('layout-status').textContent, /标记规则 1：日期时间列比较的值须是日期和时间/);
+    bTypeIn(a, value, '2026-10-26 11:00:00');
+    const layout = layoutJSON(a);
+    assert.equal(layout.schema_version, '1.1');
+    assert.deepEqual(
+      layout.columns.filter(c => c.format).map(c => [c.id, c.format]),
+      [
+        ['shipment.picked_up_at', {datetime: 'date'}],
+        ['shipment.delivered_at', {datetime: 'minute'}],
+      ]
+    );
+    assert.deepEqual(layout.marks, [
+      {column: 'shipment.delivered_at', when: 'eq', value: '2026-10-26T03:00:00Z', mark: 'good'},
+    ]);
+    const want = [
+      ['TR-1', 'express', 'US', '2026-10-24', '2026-10-26 01:05', '12', '38.6'],
+      ['TR-2', 'express', 'DE', '2026-10-24', '2026-10-26 18:00', '3', '42.0'],
+      ['小计', '', '', '', '', '15', ''],
+      ['TR-3', 'standard', 'US', '2026-10-25', '', '40', ''],
+      ['TR-4', 'standard', 'GB', '2026-10-25', '2026-10-26 11:00', '1', '25.7'],
+      ['TR-5', 'standard', 'US', '2026-10-26', '', '6', ''],
+      ['小计', '', '', '', '', '47', ''],
+    ];
+    assert.deepEqual(tableCells(a), want);
+    assert.equal(tableTitles(a)[2][6], '来源没有声明这个指标可以相加，所以没有小计');
+    assert.equal(tableTitles(a)[4][4], '2026-10-26T03:00:00Z');
+    assert.deepEqual(
+      [...a.$('result-table').tBodies[0].rows].map(r => /\bmark-good\b/.test(r.cells[4].className)),
+      [false, false, false, false, true, false, false]
+    );
+    a.click('layout-server-save');
+    await until(() => /已保存布局|版本 1/.test(a.$('layout-server-status').textContent), 'saved');
+    // The workbook of it, cell for cell: the date-time cells are numbers of days, the exact texts beside them; no subtotal of the hours.
+    a.click('export');
+    await until(() => a.downloads.some(d => /\.xlsx$/.test(d.name)), 'the workbook');
+    const files = unzip(Buffer.from(await a.downloads.find(d => /\.xlsx$/.test(d.name)).blob.arrayBuffer()));
+    const data = sheetRows(files, 'Data');
+    assert.deepEqual(Object.values(data[0]).slice(3, 7), [
+      '揽收时间（Asia/Shanghai）',
+      '揽收时间（Asia/Shanghai）（精确）',
+      '签收时间（Asia/Shanghai）',
+      '签收时间（Asia/Shanghai）（精确）',
+    ]);
+    assert.equal(data[1].G, '2026-10-25T17:05:30Z');
+    assert.ok(Math.abs(Number(data[1].F) - (46321 + 3930 / 86400)) < 1e-6, 'the 26th, 01:05:30: ' + data[1].F);
+    snapshot = a.trace.find(t => /\/snapshots\/[a-f0-9]{32}\/rows/.test(t.path)).path.match(/[a-f0-9]{32}/)[0];
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+  // The rows of a snapshot say its timezone: a reader without the query shows the same times.
+  const page = await (await rest('/snapshots/' + snapshot + '/rows?limit=2')).json();
+  assert.equal(page.timezone, 'Asia/Shanghai');
+});
+
+test('S26-C: a pie is drawn of a declared sum alone: the choice offers no other, a board that has one opens and says why, saving it is refused with the reason, and a card says when a figure is no sum', async () => {
+  const a = app(undefined, {companies: true});
+  try {
+    await transit(a);
+    await previewNow(a);
+    const values = id => [...a.$(id).options].map(o => o.value);
+    assert.deepEqual(values('board-pie-value'), ['shipment.pieces']);
+    assert.deepEqual(values('board-value'), ['shipment.pieces', 'shipment.transit_hours']);
+    change(a, a.$('board-category'), 'shipment.picked_up_at');
+    change(a, a.$('board-value'), 'shipment.transit_hours');
+    a.click('board-add-bar');
+    change(a, a.$('board-metric'), 'shipment.transit_hours');
+    a.click('board-add-metric');
+    a.click('board-add-pie');
+    const widgets = () => [...a.$('board-widgets').children];
+    assert.match(widgets()[0].textContent, /揽收时间 按 Asia\/Shanghai 时间显示。/);
+    assert.match(widgets()[0].textContent, /第 1 行 · 2026-10-24 10:30:00/);
+    assert.match(widgets()[1].textContent, /来源给出的整体值，不是各行之和 · h42\.0/);
+    assert.equal(widgets()[2].querySelectorAll('.board-slice').length, 5);
+    // A board of an earlier day, or of a file.
+    const board = {
+      schema_version: '1.0',
+      kind: 'dashboard',
+      binding: {integration_id: 'transit-contract-demo', dataset: {id: 'shipments.transit', version: '1.0.0'}},
+      widgets: [{type: 'pie', category: 'shipment.no', field: 'shipment.transit_hours'}],
+    };
+    a.$('board-json').value = JSON.stringify(board);
+    a.click('board-open');
+    assert.equal(widgets().length, 1);
+    assert.equal(widgets()[0].querySelectorAll('.board-slice').length, 0);
+    assert.match(widgets()[0].textContent, /饼图的扇区是占总和的份额：来源没有声明这个指标可以相加/);
+    const asked = a.trace.length;
+    a.click('board-server-save');
+    assert.match(a.$('board-status').textContent, /第 1 个组件不能保存：饼图的扇区是占总和的份额/);
+    assert.equal(a.trace.length, asked, 'nothing is sent');
+    const refused = await rest('/dashboards', {
+      method: 'POST',
+      body: JSON.stringify({id: '', expected_version: 0, config: board}),
+    });
+    assert.equal(refused.status, 400, 'and the server refuses it');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S26-C: the template designer offers a group sum of the declared sums alone and three forms for an instant; a template with a sum that is none opens, and is refused with the reason when it is saved, here and by the server', async () => {
+  const a = app(undefined, {companies: true});
+  const text = (id, source, field, y, extra = {}) => ({
+    id,
+    type: 'text',
+    source,
+    text: '',
+    field,
+    wrap: false,
+    x: 0,
+    y,
+    width: 120,
+    height: 8,
+    font_size: 10,
+    align: 'left',
+    bold: false,
+    ...extra,
+  });
+  const template = (sum, extra = {}) => ({
+    schema_version: '2.0',
+    kind: 'document',
+    binding: {integration_id: 'transit-contract-demo', dataset: {id: 'shipments.transit', version: '1.0.0'}},
+    group: {fields: ['shipment.service_code']},
+    bands: {
+      detail: {
+        elements: [
+          {
+            id: 'e3',
+            type: 'table',
+            x: 0,
+            width: 190,
+            font_size: 10,
+            columns: [
+              {field: 'shipment.no', width: 60},
+              {field: 'shipment.picked_up_at', width: 130, ...extra},
+            ],
+          },
+        ],
+      },
+      document_footer: {height: 30, elements: [text('e4', 'group_sum', sum, 0)]},
+    },
+  });
+  try {
+    await transit(a);
+    await previewNow(a);
+    a.w.document.querySelector('[data-page="documents"]').click();
+    cv.load(a, template('shipment.pieces'));
+    // The table's column: to the second unless it says otherwise; another field takes the form away.
+    assert.equal(a.$('doc2-col-datetime-0'), null);
+    chg(a, 'doc2-col-datetime-1', 'minute');
+    assert.deepEqual(el2(a, 'e3').columns[1], {field: 'shipment.picked_up_at', width: 130, datetime: 'minute'});
+    chg(a, 'doc2-col-datetime-1', 'second');
+    assert.equal(Object.hasOwn(el2(a, 'e3').columns[1], 'datetime'), false);
+    chg(a, 'doc2-col-datetime-1', 'date');
+    chg(a, 'doc2-col-field-1', 'shipment.pieces');
+    assert.equal(Object.hasOwn(el2(a, 'e3').columns[1], 'datetime'), false);
+    // A text of a field of instants; its form goes with the field.
+    a.$('doc2-add-band').value = 'document_footer';
+    a.$('doc2-field').value = 'shipment.delivered_at';
+    clickId(a, 'doc2-add-field');
+    const id = cv.selected(a)[0];
+    chg(a, 'doc2-p-datetime', 'date');
+    assert.equal(el2(a, id).datetime, 'date');
+    chg(a, 'doc2-p-field', 'shipment.no');
+    assert.equal(Object.hasOwn(el2(a, id), 'datetime'), false);
+    assert.equal(a.$('doc2-p-datetime'), null);
+    // A group sum: the pieces, whichever field is chosen, and no other metric is offered.
+    chg(a, 'doc2-p-source', 'group_sum');
+    assert.equal(el2(a, id).field, 'shipment.pieces');
+    assert.deepEqual(
+      [...a.$('doc2-p-field').options].map(o => o.value),
+      ['shipment.pieces']
+    );
+    // What the server would not take is not taken here either: a form on another field, an unknown one.
+    for (const bad of [template('shipment.pieces', {datetime: 'hour'}), template('shipment.pieces', {datetime: ''})]) {
+      a.$('doc-json').value = JSON.stringify(bad);
+      a.click('doc-json-open');
+      assert.notEqual(a.$('doc-status').textContent, READY);
+    }
+    const misplaced = template('shipment.pieces');
+    misplaced.bands.document_footer.elements.push(text('e5', 'field', 'shipment.no', 10, {datetime: 'date'}));
+    a.$('doc-json').value = JSON.stringify(misplaced);
+    a.click('doc-json-open');
+    assert.match(a.$('doc-status').textContent, /e5：“时间显示”只能用于日期时间字段/);
+    // A template of an earlier day: it opens, and is not saved.
+    cv.load(a, template('shipment.transit_hours'));
+    const asked = a.trace.length;
+    a.click('doc-server-save');
+    assert.match(a.$('doc-status').textContent, /e4：来源没有声明这个指标可以相加，不能做分组合计。请移除它/);
+    assert.equal(a.trace.length, asked, 'nothing is sent');
+    const refused = await rest('/document-templates', {
+      method: 'POST',
+      body: JSON.stringify({id: '', expected_version: 0, config: template('shipment.transit_hours')}),
+    });
+    const problem = await refused.json();
+    assert.equal(refused.status, 422);
+    assert.equal(a.w.reportingRefusal.valid(problem.detail), true);
+    assert.match(
+      a.w.reportingRefusal.text(problem.detail, {'shipment.transit_hours': '在途小时'}),
+      /^来源没有声明这个指标可以相加，不能做分组合计 · 单据尾带 · 元素 e4 · 列 在途小时（shipment\.transit_hours）$/
+    );
+    // 1.x to 2.0: the source's figure of the hours has no group sum to stand for it.
+    const one = {
+      schema_version: '1.0',
+      kind: 'document',
+      binding: template('').binding,
+      elements: [
+        {
+          id: 'n1',
+          source: 'total',
+          field: 'shipment.transit_hours',
+          text: '',
+          x: 10,
+          y: 30,
+          width: 100,
+          height: 10,
+          font_size: 10,
+          align: 'left',
+        },
+      ],
+    };
+    a.$('doc-json').value = JSON.stringify(one);
+    a.click('doc-json-open');
+    clickId(a, 'doc-convert');
+    assert.match(a.$('doc-status').textContent, /文本框 n1 是来源给出的整体值/);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
   }

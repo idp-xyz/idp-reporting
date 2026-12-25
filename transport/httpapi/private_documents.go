@@ -11,10 +11,15 @@ import (
 
 // mountPrivateDocuments shares immutable metadata/version/release HTTP behavior.
 //
+// authorize says whether the caller may have a document: it is asked of every one that is listed, opened, saved or published. accept says
+// whether the platform would still take it, and is asked of one that is saved or published only (nil: whatever is authorized): a rule that
+// came after a document was stored (S26-C: a sum of a metric whose source declares none) must not hide the document from its owner, nor
+// refuse a whole listing for it.
+//
 // With catalogue (the document templates, S06-B) the listing carries each template's catalogue metadata, reading a version records
 // when it was opened, and GET and PUT /{id}/catalog read and replace the metadata.
-func mountPrivateDocuments[T any](mux *http.ServeMux, base string, authenticate Authenticate, store *privatedocs.Store[T], authorize func(*http.Request, r.Principal, T) error, authorizeBinding func(*http.Request, r.Principal, T) error, binding func(T) any, summary func(T) map[string]any, catalogue ...bool) {
-	mountSpacedDocuments(mux, base, ownSpace, authenticate, store, authorize, authorizeBinding, binding, summary, catalogue...)
+func mountPrivateDocuments[T any](mux *http.ServeMux, base string, authenticate Authenticate, store *privatedocs.Store[T], authorize, accept func(*http.Request, r.Principal, T) error, authorizeBinding func(*http.Request, r.Principal, T) error, binding func(T) any, summary func(T) map[string]any, catalogue ...bool) {
+	mountSpacedDocuments(mux, base, ownSpace, authenticate, store, authorize, accept, authorizeBinding, binding, summary, catalogue...)
 }
 
 // docSpace is whose designs a mount serves (S12-C): the caller's own, or the tenant's shared space, where every version records who saved it
@@ -38,7 +43,7 @@ func (d docSpace) actor(p r.Principal) string {
 }
 
 // mountSpacedDocuments is mountPrivateDocuments for a space.
-func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace, authenticate Authenticate, store *privatedocs.Store[T], authorize func(*http.Request, r.Principal, T) error, authorizeBinding func(*http.Request, r.Principal, T) error, binding func(T) any, summary func(T) map[string]any, catalogue ...bool) {
+func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace, authenticate Authenticate, store *privatedocs.Store[T], authorize, accept func(*http.Request, r.Principal, T) error, authorizeBinding func(*http.Request, r.Principal, T) error, binding func(T) any, summary func(T) map[string]any, catalogue ...bool) {
 	withCatalog := len(catalogue) > 0 && catalogue[0]
 	mux.HandleFunc("GET "+base, authenticated(authenticate, func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 		all, e := store.List(space.owner(p.Identity))
@@ -191,6 +196,9 @@ func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace
 			if e = authorize(req, p, entry.Layout); e != nil {
 				return e
 			}
+			if e = accepted(req, p, entry.Layout, accept); e != nil {
+				return e
+			}
 		} else {
 			if e = authorizeBinding(req, p, entry.Layout); e != nil {
 				return e
@@ -214,6 +222,9 @@ func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace
 		if e := authorize(req, p, input.Config); e != nil {
 			return e
 		}
+		if e := accepted(req, p, input.Config, accept); e != nil {
+			return e
+		}
 		entry, e := store.SaveAs(space.owner(space.owner(p.Identity)), space.actor(p), input.ID, input.Expected, input.Config)
 		if e != nil {
 			return e
@@ -221,6 +232,14 @@ func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace
 		return send(w, 201, map[string]any{"id": entry.ID, "version": entry.Version, "config": entry.Layout})
 	}))
 
+}
+
+// accepted is accept's answer, and nil where a mount has none.
+func accepted[T any](req *http.Request, p r.Principal, d T, accept func(*http.Request, r.Principal, T) error) error {
+	if accept == nil {
+		return nil
+	}
+	return accept(req, p, d)
 }
 
 // catalogView is a template's catalogue metadata as the routes answer it: every key present, last_opened empty until the template is opened.

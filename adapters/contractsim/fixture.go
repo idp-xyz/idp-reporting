@@ -76,7 +76,7 @@ func ReadFrozenPage(ctx context.Context, seed Fixture, q r.QuerySpec, g Grant, p
 			}
 			values = append(values, row[len(q.Dimensions)+i])
 		}
-		v, e := sum(values, metricCols[i])
+		v, e := overall(values, metricCols[i])
 		if e != nil {
 			return r.SourcePage{}, e
 		}

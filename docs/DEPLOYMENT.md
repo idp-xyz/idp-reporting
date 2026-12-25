@@ -210,8 +210,8 @@ A new connection is added with the option in one step, after the check has passe
 product stops vouching for new reads and goes on answering for the reads it vouched for, each until its scope ends; then the operator drops the option
 and rolls the servers. Dropping the option deletes nothing: what is kept stays until its own time and is authorized by the product at every download.
 Out of order, either way, the reads that vouch are refused by the servers that do not declare until the order is restored; nothing is kept that was not
-declared. There is no command that removes kept results before their time (S25-D); a product that revokes a person's rights stops that person's
-downloads at once.
+declared. There is no command that removes kept results before their time (docs/OPERATIONS.md "Kept results"); a product that revokes a person's
+rights stops that person's downloads at once.
 
 ## What a start does, in order
 

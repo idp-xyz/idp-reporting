@@ -6,6 +6,10 @@
 // that does not is written as text in the numeric column too, and the Metadata sheet counts those cells. The workbook stays a record: the
 // subtotal rows of a layout are values, never formulas, and no formula is ever generated.
 //
+// Since S26-C (docs/ADR_0028_CATALOGUE_SEMANTICS.md decision 2) a datetime column follows the same rule: date-time cells that hold the local
+// time of the dataset's timezone, which the header names, each followed by the text column of the exact instants. An instant a workbook's
+// calendar does not reach is written as text and counted.
+//
 // Since S20-C (docs/ADR_0023_PUBLISHED_FILTERS_AND_SORTS.md decision 6) the Metadata sheet ends with the scope of the snapshot's query:
 // the `query_scope` row, which every workbook has and which counts the query's filters and sort keys (0 and 0 for a query without them,
 // so that a reader can tell a workbook of the whole dataset from one written before the row existed), then a row per filter and a row
@@ -27,6 +31,8 @@ import (
 const (
 	ExactSuffix   = "（精确）"
 	PrecisionNote = "Decimal and integer columns are numeric cells for arithmetic when their exact digits survive a float64 (else text, counted in inexact_cells); the （精确） text columns beside them hold the exact frozen strings for reconciliation. Subtotal rows are values; no formulas generated."
+	// InstantNote follows the precision note in a workbook with a column of instants (S26-C).
+	InstantNote = " Datetime columns are date-time cells in the local time of the timezone above; the （精确） columns hold the instants in UTC."
 )
 
 // DataClassNotes is what the `data_class` row of the Metadata sheet says for the snapshot's data class (S08-A, ADR 0012 decision 6): where
@@ -178,6 +184,34 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 		}
 		return f.SetCellStyle(sheet, cell, cell, id)
 	}
+	// instant writes an instant at the cell as the dataset's local time: a date-time cell when a workbook can hold it, else its shown text
+	// (counted as inexact), by the same rule as a number's.
+	instant := func(sheet, cell, exact, shown string, clock *r.Clock, form string, bold bool, fill string) error {
+		local, e := clock.Local(exact)
+		if e != nil {
+			return e
+		}
+		key := styleKey{bold: bold, fill: fill}
+		if serial, ok := present.ExcelInstant(local); ok {
+			if e = f.SetCellFloat(sheet, cell, serial, -1, 64); e != nil {
+				return e
+			}
+			key.numFmt = present.ExcelInstantFormats[form]
+		} else {
+			inexact++
+			if e = f.SetCellStr(sheet, cell, shown); e != nil {
+				return e
+			}
+		}
+		if key == (styleKey{}) {
+			return nil
+		}
+		id, e := st.of(key)
+		if e != nil {
+			return e
+		}
+		return f.SetCellStyle(sheet, cell, cell, id)
+	}
 	text := func(sheet, cell, v string, bold bool, fill string) error {
 		if e := f.SetCellStr(sheet, cell, v); e != nil {
 			return e
@@ -206,11 +240,12 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 		}
 		return nil
 	}
-	// The Data sheet: the shown columns, a numeric column followed by its exact text column.
+	// The Data sheet: the shown columns, a column of numbers or of instants followed by its exact text column.
+	exactBeside := func(c present.Column) bool { return c.Numeric() || c.Clock != nil }
 	var head []string
 	for _, c := range table.Columns {
 		head = append(head, c.Header())
-		if c.Numeric() {
+		if exactBeside(c) {
 			head = append(head, c.Header()+ExactSuffix)
 		}
 	}
@@ -230,13 +265,13 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 			}
 			fill := present.Palette[cell.Mark]
 			switch {
-			case !c.Numeric():
+			case !exactBeside(c):
 				if e = text("Data", name, cell.Text, row.Subtotal, fill); e != nil {
 					return nil, e
 				}
 				col++
 			case cell.Exact == "":
-				// The label cell of a subtotal row in a numeric column, or a value that is not there: both cells are empty.
+				// The label cell of a subtotal row in such a column, a metric that is not summed there, or a value that is not there: no exact text.
 				if e = text("Data", name, cell.Text, row.Subtotal, fill); e != nil {
 					return nil, e
 				}
@@ -249,7 +284,12 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 				}
 				col += 2
 			default:
-				if e = number("Data", name, cell.Exact, c.Source.Scale, c.Format, row.Subtotal, fill); e != nil {
+				if c.Clock != nil {
+					e = instant("Data", name, cell.Exact, cell.Text, c.Clock, c.Form, row.Subtotal, fill)
+				} else {
+					e = number("Data", name, cell.Exact, c.Source.Scale, c.Format, row.Subtotal, fill)
+				}
+				if e != nil {
 					return nil, e
 				}
 				exactName, e := excelize.CoordinatesToCellName(col+1, i+2)
@@ -267,9 +307,13 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 	if e := putText("Totals", 1, []string{"metric", "value", "exact_value", "currency", "unit"}); e != nil {
 		return nil, e
 	}
-	formats := map[string]r.NumberFormat{}
+	formats, forms := map[string]r.NumberFormat{}, map[string]string{}
 	for _, c := range table.Columns {
-		formats[c.Source.ID] = c.Format
+		formats[c.Source.ID], forms[c.Source.ID] = c.Format, c.Form
+	}
+	clock, e := r.ClockFor(s.Query.Timezone, s.Result.Columns)
+	if e != nil {
+		return nil, e
 	}
 	for i, m := range s.Query.Metrics {
 		var col r.Column
@@ -295,6 +339,23 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 				return nil, e
 			}
 		}
+		if has && col.Instant() {
+			form := forms[m.ID]
+			if form == "" {
+				form = r.InstantSecond
+			}
+			shown, e := clock.Show(exact, form)
+			if e != nil {
+				return nil, e
+			}
+			if e := instant("Totals", "B"+strconv.Itoa(i+2), exact, shown, clock, form, false, ""); e != nil {
+				return nil, e
+			}
+		}
+	}
+	precision := PrecisionNote
+	if clock != nil {
+		precision += InstantNote
 	}
 	metadata := [][]string{
 		{"data_class", dataClass},
@@ -307,7 +368,7 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 		{"source_watermark", s.Prepared.Watermark},
 		{"source_snapshot_ref", s.Prepared.Ref},
 		{"expires_at", s.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")},
-		{"precision", PrecisionNote},
+		{"precision", precision},
 		{"inexact_cells", strconv.Itoa(inexact)},
 		{"layout_id", table.LayoutID},
 		{"layout_version", layoutVersion(table.LayoutVersion)},

@@ -443,7 +443,7 @@ func (s *Service) Rows(ctx context.Context, p Principal, id string, limit int, c
 		return RowsPage{}, ErrInvalid
 	}
 	end := min(start+limit, len(snap.Result.Rows))
-	out := RowsPage{SnapshotID: id, TotalRows: len(snap.Result.Rows), Result: snap.Result, ExpiresAt: snap.ExpiresAt}
+	out := RowsPage{SnapshotID: id, TotalRows: len(snap.Result.Rows), Timezone: snap.Query.Timezone, Result: snap.Result, ExpiresAt: snap.ExpiresAt}
 	out.Rows = snap.Result.Rows[start:end]
 	if start > 0 || end < len(snap.Result.Rows) {
 		out.Completeness = "page"

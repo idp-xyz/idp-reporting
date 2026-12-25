@@ -16,7 +16,8 @@ import (
 // Version is the protocol's version, the v1 of every path.
 const Version = 1
 
-// Revision is the minor revision of version 1: 4 since S26-B added the absent value: a column's optional nullable, null for a cell, a
+// Revision is the minor revision of version 1: 5 since S26-C added the type datetime and a metric's optional aggregation (ADR 0028
+// decisions 2 and 3); 4 since S26-B added the absent value: a column's optional nullable, null for a cell, a
 // total or a value of a group's key where the column declares it, and the operators null and not_null (ADR 0028); 3 since S25-B2 added
 // the optional scope_expires_at of a read (ADR 0026); 2 since S24-A
 // added the optional route issue-cancellations (ADR 0025); 1 since S19-B added the optional route companies and S20-A the optional
@@ -24,7 +25,7 @@ const Version = 1
 // and optional fields; a source of an earlier revision is served unchanged. The number is written here, in the title of
 // docs/SOURCE_HTTP_PROTOCOL.md and in docs/source-openapi.json (info.version), and nowhere else: TestTheOpenAPIDescriptionIsTheProtocol
 // holds the two documents to this constant.
-const Revision = 4
+const Revision = 5
 
 // Prefix is the path every route of version 1 starts with, under the connection's base URL.
 const Prefix = "/reporting-source/v1"
