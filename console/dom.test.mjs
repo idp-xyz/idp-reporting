@@ -31,6 +31,7 @@ const reportsScript = await readFile(join(root, 'console/assets/reports.js'), 'u
 const filesScript = await readFile(join(root, 'console/assets/files.js'), 'utf8');
 const datasetsScript = await readFile(join(root, 'console/assets/datasets.js'), 'utf8');
 const labelEditorScript = await readFile(join(root, 'console/assets/label-editor.js'), 'utf8');
+const labelPrintScript = await readFile(join(root, 'console/assets/label-print.js'), 'utf8');
 const labelsScript = await readFile(join(root, 'console/assets/labels.js'), 'utf8');
 const reportEditorScript = await readFile(join(root, 'console/assets/report-editor.js'), 'utf8');
 const presentScript = await readFile(join(root, 'console/assets/present.js'), 'utf8');
@@ -224,6 +225,7 @@ function app(intercept, options) {
   w.eval(filesScript);
   w.eval(datasetsScript);
   w.eval(labelEditorScript);
+  w.eval(labelPrintScript);
   w.eval(labelsScript);
   w.eval(script);
   const $ = id => w.document.getElementById(id);

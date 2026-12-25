@@ -1,9 +1,8 @@
 'use strict';
-// The labels (L2, L3, docs/ADR_0035_LABELS_AND_PHI.md, docs/L2_SCOPE.md): kept here in versions, drawn and printed by PHI. A label is designed
-// on the canvas (label-editor.js) or comes as a file; this page shows PHI's picture of it, and saves and publishes its versions. What a
-// label may be, what PHI prints and where a version stands are the server's answers; the page puts them in words and decides nothing.
-//
-// A version that is published is not yet one that can be printed: until PHI has it the page says that it waits.
+// The labels (L2, L3, L4, docs/ADR_0035_LABELS_AND_PHI.md, docs/ADR_0037_PRINT_FROM_HERE.md): kept here in versions, drawn and printed by
+// PHI. Whoever may look at a label prints what was published of it (label-print.js); a label is designed on the canvas (label-editor.js) or
+// comes as a file, and this page shows PHI's picture of it, and saves and publishes its versions. What a label may be, what PHI prints and
+// where a version stands are the server's answers; the page puts them in words and decides nothing.
 //
 // Ports (app.js): call(path, options) → the server's answer; it throws the failure, whose label says why a label was refused;
 // stale(error), message(error), notify(text, type).
@@ -21,25 +20,26 @@ window.reportingLabelRefusal = (() => {
     UNKNOWN_FIELD: '用到了没有声明的字段',
     CONDITION: '这个字段不能这样比较，或永远不会等于这个值',
     DOES_NOT_FIT: '文字比它的框高',
-    NAME: '标签要有名称；PHI 已经有的标签不能改名',
+    NAME: '标签要有名称',
     PHI_INCOMPATIBLE: 'PHI 的版本和平台不符，请联系平台运营方',
     NOT_PRINTED: 'PHI 不能打印这个分辨率、元素、旋转或条码，或只有一种打印机能打印',
     IMAGE: '图片已经不在，或不是标签里写的那一张',
     NO_PHI: '这里没有连接打印产品 PHI，请联系平台运营方',
+    VALUE: '没有填，或不符合这个字段的要求',
+    NO_SITES: '还没有可以打印的站点，请联系平台运营方',
+    PRINTER: '这台打印机已经不在了，请重新选择',
+    LANGUAGE: '不知道这台打印机说哪种语言，请选择',
   };
   const CODES = {
     PHI_UNAVAILABLE: 'PHI 没有应答',
     PHI_DENIED: 'PHI 不接受这个平台的密钥，请联系平台运营方',
     PHI_ANSWER: '应答的不是平台认识的 PHI，请联系平台运营方',
-    PHI_NOT_CONFIGURED: '服务器配置里没有这个租户的 PHI，请联系平台运营方',
     PHI_REFUSED: 'PHI 拒绝了这个标签',
-    PHI_CONFLICT: 'PHI 里已经有内容不同的同一版本，或名称被另一个标签用了；没有覆盖任何内容',
-    INTEGRITY_FAILURE: '保存的内容和它的校验值不符，没有发给 PHI，请联系平台运营方',
+    PHI_CONFLICT: 'PHI 已经收过另一份内容的这一次打印，请重新打印',
   };
   const place = v => v === undefined || (typeof v === 'string' && v.length <= 200);
   const known = (words, v) => typeof v === 'string' && Object.hasOwn(words, v);
   return {
-    codes: CODES,
     // What a refusal says of a label, or nothing when it is not one the page knows.
     read(problem) {
       const d = problem && problem.detail,
@@ -59,7 +59,6 @@ window.reportingLabelRefusal = (() => {
 window.createReportingLabels = function (ports) {
   const root = document.getElementById('page-labels');
   if (!root) return null;
-  const refusal = window.reportingLabelRefusal;
   const node = (tag, text, className) => {
     const n = document.createElement(tag);
     if (text !== undefined) n.textContent = text;
@@ -106,24 +105,21 @@ window.createReportingLabels = function (ports) {
     return isNaN(t) ? '' : t.toLocaleString('zh-CN', {hour12: false});
   };
   const MAX_BYTES = 128 << 10; // labels.MaxBytes
-  const LEAD = '标签在这里保存和发布，由打印产品 PHI 画出和打印。';
+  const LEAD = '选一个标签，填好内容就能打印。';
   const STATUS = {
-    waiting: ['等待送到 PHI', 'amber'],
-    in_phi: ['PHI 可以打印', 'green'],
-    refused: ['被 PHI 拒绝', 'red'],
-    withdrawing: ['正在撤回', 'amber'],
+    published: ['已发布', 'green'],
     withdrawn: ['已撤回', 'neutral'],
+    refused: ['被 PHI 拒绝', 'red'],
   };
   const TYPES = {text: '文字', integer: '整数', decimal: '小数', date: '日期'};
   const LANGUAGES = {zpl: 'ZPL（Zebra 等）', tspl: 'TSPL（TSC 等）'};
 
   // ---- what the page holds ---------------------------------------------------------------------------------------------------------------
-  let listing = null, // {phi, labels}
+  let listing = null, // {phi, printing, labels}
     view = null, // the version on show, or a file that is not saved yet
     reads = 0, // the latest read
     busy = false,
-    list = null, // what PHI prints
-    watching = 0;
+    list = null; // what PHI prints
 
   const formats = () => (list ? list.output_formats : null);
   const model = window.reportingLabelModel;
@@ -142,17 +138,30 @@ window.createReportingLabels = function (ports) {
     left: () => leave(),
     saved: id => show(id),
   });
+  const printing = window.createReportingLabelPrint({
+    ...{
+      root,
+      call: ports.call,
+      stale: ports.stale,
+      notify: ports.notify,
+      quiet: ports.quiet,
+      said,
+      capabilities,
+      languages: LANGUAGES,
+    },
+    ui: {node, button, field, verbatim, heading, when},
+    look: (id, version) => show(id, version),
+    left: () => leave(),
+  });
   // Something else is on the page than the list.
-  const elsewhere = () => !!view || editor.active();
+  const elsewhere = () => !!view || editor.active() || printing.active();
+  // The version that is printed: the newest one that is published.
+  const printable = v => Math.max(0, ...v.versions.filter(s => s.status === 'published').map(s => s.version));
+  // Somebody who neither designs nor publishes is here to print.
+  const readsOnly = () => ['no-designer', 'no-publisher'].every(c => document.body.classList.contains(c));
 
   // ---- answers, checked -------------------------------------------------------------------------------------------------------------------
-  const validStanding = v =>
-    !!v &&
-    whole(v.version, 1) &&
-    Object.hasOwn(STATUS, v.status) &&
-    whole(v.attempts, 0) &&
-    (v.code === undefined || words(v.code, 40)) &&
-    (v.reason === undefined || words(v.reason, 1000));
+  const validStanding = v => !!v && whole(v.version, 1) && Object.hasOwn(STATUS, v.status) && words(v.at, 40);
   const validCapabilities = c =>
     !!c &&
     [c.dpi, c.rotations, c.output_formats, c.symbologies].every(Array.isArray) &&
@@ -234,7 +243,13 @@ window.createReportingLabels = function (ports) {
     if (!listing) root.replaceChildren(heading('标签', LEAD), node('p', '正在读取…', 'help'));
     try {
       const v = await ports.call('/labels');
-      if (typeof v.phi !== 'boolean' || !Array.isArray(v.labels) || !v.labels.every(validItem)) throw refused();
+      if (
+        typeof v.phi !== 'boolean' ||
+        typeof v.printing !== 'boolean' ||
+        !Array.isArray(v.labels) ||
+        !v.labels.every(validItem)
+      )
+        throw refused();
       if (read !== reads) return;
       listing = v;
       if (!elsewhere()) renderList(focus);
@@ -313,11 +328,23 @@ window.createReportingLabels = function (ports) {
           'report-silent'
         )
       );
+    else if (!listing.printing)
+      root.append(
+        node(
+          'p',
+          '标签可以设计和发布，但还不能从这里打印：平台运营方还没有在服务器配置里写入打印机所在的站点。',
+          'report-silent'
+        )
+      );
     if (!listing.labels.length) {
       root.append(
         empty(
           '还没有标签',
-          listing.phi ? '新建一个标签，在画布上设计，保存以后发布给 PHI。' : '连接 PHI 以后，在这里保存第一个标签。'
+          !listing.phi
+            ? '连接 PHI 以后，在这里保存第一个标签。'
+            : readsOnly()
+              ? '设计标签的同事发布以后，就能在这里打印。'
+              : '新建一个标签，在画布上设计，保存并发布以后，大家就能打印。'
         )
       );
       return;
@@ -329,30 +356,81 @@ window.createReportingLabels = function (ports) {
       thead = node('thead'),
       body = node('tbody');
     table.id = 'labels-table';
-    for (const t of ['标签', '状态', '最近保存']) head.append(node('th', t));
+    for (const t of ['标签', '状态', '最近保存', '']) head.append(node('th', t));
+    head.lastChild.setAttribute('aria-label', '打印');
     thead.append(head);
-    for (const v of listing.labels) {
+    // For somebody who is here to print, what can be printed comes first.
+    const first = v => (readsOnly() && !printable(v) ? 1 : 0);
+    for (const v of [...listing.labels].sort((a, b) => first(a) - first(b))) {
       const row = node('tr'),
         name = node('td'),
         state = node('td'),
-        open = button(v.name, () => show(v.id), 'link-button');
+        act = node('td', undefined, 'label-act'),
+        ready = listing.phi && listing.printing ? printable(v) : 0,
+        open = button(v.name, () => (ready && readsOnly() ? print(v.id, ready) : show(v.id)), 'link-button');
+      row.dataset.name = v.name.toLowerCase();
       open.dataset.label = v.id;
       name.append(verbatim(open));
       const shown = v.versions.filter(s => s.status !== 'withdrawn' || s.version === v.latest_version);
       for (const s of shown) state.append(pill(s.version, s.status), ' ');
       if (!shown.some(s => s.version === v.latest_version))
         state.append(node('span', '版本 ' + v.latest_version + ' · 未发布', 'pill neutral'));
-      row.append(name, state, node('td', when(v.saved_at)));
+      if (ready) {
+        const go = button('打印', () => print(v.id, ready), 'btn small', 'print');
+        go.dataset.print = v.id;
+        // Read out by itself, the button says which label it prints.
+        go.setAttribute('aria-describedby', (open.id = 'label-name-' + v.id));
+        act.append(go);
+      }
+      row.append(name, state, node('td', when(v.saved_at)), act);
       body.append(row);
     }
     table.append(thead, body);
     wrap.append(table);
     panel.append(wrap);
+    if (listing.labels.length > MANY) root.append(search(body));
     root.append(panel);
     if (focus) root.querySelector('h1').focus({preventScroll: true});
   }
 
+  // The labels whose name has what is typed. It stays while somebody prints one and comes back.
+  const MANY = 8;
+  let sought = '';
+  function search(body) {
+    const box = node('div', undefined, 'report-search'),
+      input = node('input'),
+      none = node('p', '没有这个名字的标签。', 'help');
+    input.type = 'search';
+    input.id = 'labels-search';
+    input.placeholder = '按名称查找标签';
+    input.setAttribute('aria-label', '按名称查找标签');
+    input.value = sought;
+    const look = () => {
+      sought = input.value;
+      const text = sought.trim().toLowerCase();
+      for (const row of body.rows) row.hidden = !row.dataset.name.includes(text);
+      none.hidden = [...body.rows].some(row => !row.hidden);
+    };
+    input.addEventListener('input', look);
+    look();
+    box.append(input, none);
+    return box;
+  }
+
   // ---- a label on show ---------------------------------------------------------------------------------------------------------------------
+  // A version of a label is printed: what was published, or for its designer one that was not yet.
+  async function print(id, version, trial) {
+    const read = ++reads;
+    try {
+      const entry = await ports.call('/labels/' + id + '?version=' + version);
+      if (!validEntry(entry) || entry.version !== version) throw refused();
+      if (read !== reads) return;
+      view = null;
+      printing.open({id, version, template: entry.template, trial: !!trial});
+    } catch (error) {
+      if (read === reads) tell('打印标签', error);
+    }
+  }
   async function show(id, version) {
     const read = ++reads,
       path = '/labels/' + id;
@@ -370,11 +448,11 @@ window.createReportingLabels = function (ports) {
         at: entry.saved_at,
         release,
         phi: !listing || listing.phi,
+        printing: !!listing && listing.phi && listing.printing,
         values: null,
       };
       render(true);
       draw(view);
-      watch();
     } catch (error) {
       if (read === reads) tell('标签', error);
     }
@@ -475,10 +553,7 @@ window.createReportingLabels = function (ports) {
       body = node('div', undefined, 'label-body'),
       side = node('form', undefined, 'label-values'),
       box = node('div');
-    text.append(
-      node('h2', 'PHI 画出的样子'),
-      node('p', '这就是打印机会收到的内容。先用样例值，也可以换成别的值看看。')
-    );
+    text.append(node('h2', 'PHI 画出的样子'), node('p', '打印出来就是这个样子。先用样例值画，也可以换成别的值看看。'));
     head.append(text);
     box.id = 'label-picture';
     box.setAttribute('aria-live', 'polite');
@@ -541,16 +616,11 @@ window.createReportingLabels = function (ports) {
 
   // ---- where the versions stand, and what can be done ------------------------------------------------------------------------------------
   const standing = (v, version) => v.release && v.release.versions.find(s => s.version === version);
-  // One sentence a piece, so that each is translated by itself.
-  function explain(s) {
-    const why = s.code && refusal.codes[s.code] ? refusal.codes[s.code] : '';
-    if (s.status === 'in_phi') return ['PHI 已经有这个版本。'];
-    if (s.status === 'withdrawn') return ['PHI 不再打印这个版本。'];
-    if (s.status === 'refused') return [why || 'PHI 没有收下这个版本'];
-    const start =
-      s.status === 'waiting' ? 'PHI 还没有这个版本，现在还打印不了。' : '撤回还没有送到 PHI，它可能还会打印。';
-    return why ? [start, '已经试了 ' + s.attempts + ' 次，会自动再试。', why] : [start];
-  }
+  const EXPLAIN = {
+    published: '大家可以打印这个版本。',
+    withdrawn: '这个版本不再打印，也不能再发布。',
+    refused: '以前发布时 PHI 没有收下。改好以后可以再发布。',
+  };
   function renderActions(v) {
     const box = document.getElementById('label-actions');
     if (!box) return;
@@ -588,7 +658,7 @@ window.createReportingLabels = function (ports) {
       publish.disabled = busy || !v.picture;
       box.append(publish);
     }
-    if (s && (s.status === 'waiting' || s.status === 'in_phi')) {
+    if (s && s.status === 'published') {
       const withdraw = button(
         '撤回版本 ' + v.version,
         () => ask(v, 'withdraw'),
@@ -599,8 +669,8 @@ window.createReportingLabels = function (ports) {
       withdraw.disabled = busy;
       box.append(withdraw);
     }
-    // A label goes only when PHI has nothing of it.
-    if (!v.release.versions.some(x => ['waiting', 'in_phi', 'withdrawing'].includes(x.status))) {
+    // A label goes only when nobody prints it.
+    if (!v.release.versions.some(x => x.status === 'published')) {
       const remove = button('删除标签', () => ask(v, 'delete'), 'btn ghost needs-designer', 'trash', 'label-delete');
       remove.disabled = busy;
       box.append(remove);
@@ -608,14 +678,12 @@ window.createReportingLabels = function (ports) {
   }
   // The canvas goes on from this version, or from the file that is not saved.
   function edit(v) {
-    const taken = s => ['waiting', 'in_phi', 'withdrawing'].includes(s.status);
     if (editor.unsaved()) return ports.notify('有未保存的修改：先保存或放弃。', 'error');
     reads++;
     view = null;
     editor
       .start({
         ...{id: v.id, latest: v.latest, base: v.version, template: v.template, unsaved: !v.version},
-        locked: !!v.release && v.release.versions.some(taken),
       })
       .then(() => {
         // PHI did not say what it prints: the page stays as it is.
@@ -636,9 +704,9 @@ window.createReportingLabels = function (ports) {
       node(
         'p',
         v.asking === 'publish'
-          ? '发布以后，版本 ' + v.version + ' 会送到 PHI，业务系统就能用它打印。请先看上面的图：打印出来就是这个样子。'
+          ? '发布以后，大家都能打印版本 ' + v.version + '。请先看上面的图：打印出来就是这个样子。'
           : v.asking === 'withdraw'
-            ? '撤回以后，PHI 不再打印版本 ' + v.version + '，这个版本也不能再发布。已经打印的不受影响。'
+            ? '撤回以后，谁都不能再打印版本 ' + v.version + '，它也不能再发布。已经打印的不受影响。'
             : '所有版本都会删除，不能恢复。'
       )
     );
@@ -665,12 +733,9 @@ window.createReportingLabels = function (ports) {
     if (!v.release.versions.length) box.append(node('p', '还没有发布过。', 'help'));
     const list = node('ul', undefined, 'dataset-versions');
     for (const s of [...v.release.versions].sort((a, b) => b.version - a.version)) {
-      const line = node('li'),
-        text = node('span', undefined, 'help');
-      for (const t of explain(s)) text.append(node('span', t), ' ');
+      const line = node('li');
       line.dataset.version = s.version;
-      line.append(pill(s.version, s.status), text);
-      if (s.status === 'refused' && s.reason) line.append(verbatim(node('code', s.reason)));
+      line.append(pill(s.version, s.status), node('span', EXPLAIN[s.status], 'help'));
       list.append(line);
     }
     box.append(list);
@@ -708,7 +773,8 @@ window.createReportingLabels = function (ports) {
         Number.isSafeInteger(t.dpi) ? t.dpi + ' dpi' : '',
         v.version ? when(v.at) + ' ' + (v.mine ? '由你保存' : '由同事保存') : '',
       ];
-    const tools = [];
+    const tools = [],
+      s = v.version ? standing(v, v.version) : null;
     if (v.version) {
       if (v.latest > 1) {
         const pick = node('select');
@@ -723,11 +789,23 @@ window.createReportingLabels = function (ports) {
         pick.addEventListener('change', () => show(v.id, Number(pick.value)));
         tools.push(pick);
       }
-      tools.push(button('下载文件', () => download(v), 'btn', 'download', 'label-download'));
+      tools.push(button('下载文件', () => download(v), 'btn ghost', 'download', 'label-download'));
       if (v.phi)
         tools.push(
-          ...taker('上传新版本', 'btn', 'label-next', {id: v.id, latest: v.latest}),
+          ...taker('上传新版本', 'btn ghost', 'label-next', {id: v.id, latest: v.latest}),
           button('编辑', () => edit(v), 'btn needs-designer', 'edit', 'label-edit')
+        );
+      if (v.printing && s && s.status === 'published')
+        tools.push(button('打印', () => print(v.id, v.version), 'btn primary', 'print', 'label-print'));
+      else if (v.printing && !s)
+        tools.push(
+          button(
+            '试打一张',
+            () => print(v.id, v.version, true),
+            'btn needs-designer-or-publisher',
+            'print',
+            'label-print'
+          )
         );
     }
     root.replaceChildren(
@@ -745,7 +823,7 @@ window.createReportingLabels = function (ports) {
       text = node('div'),
       body = node('div', undefined, 'label-body'),
       actions = node('div', undefined, 'report-line');
-    text.append(node('h2', v.version ? '发布到 PHI' : '保存'));
+    text.append(node('h2', v.version ? '发布' : '保存'));
     head.append(text);
     actions.id = 'label-actions';
     if (v.version) {
@@ -768,7 +846,7 @@ window.createReportingLabels = function (ports) {
       head = node('div', undefined, 'panel-heading'),
       text = node('div'),
       fields = fieldsOf(t);
-    text.append(node('h2', '打印时要给的值'), node('p', '业务系统按字段名把值交给 PHI。'));
+    text.append(node('h2', '打印时要给的值'), node('p', '打印的时候要填这些内容，必填的不能空着。'));
     head.append(text);
     panel.append(head);
     if (!fields.length) {
@@ -824,7 +902,7 @@ window.createReportingLabels = function (ports) {
         body: {id: v.id, expected_version: v.latest, template: v.template},
       });
       if (!validEntry(saved)) throw refused();
-      ports.notify('已保存为版本 ' + saved.version + '。发布以后 PHI 才能打印它。', 'success');
+      ports.notify('已保存为版本 ' + saved.version + '。发布以后大家才能打印。', 'success');
       if (view === v) await show(saved.id);
     });
   const release = (v, action) =>
@@ -836,16 +914,13 @@ window.createReportingLabels = function (ports) {
       });
       if (!validRelease(state)) throw refused();
       v.release = state;
-      v.told = v.version;
       ports.notify(
         action === 'publish'
-          ? '版本 ' + v.version + ' 已发布，正在送到 PHI。'
-          : '版本 ' + v.version + ' 已撤回，正在告诉 PHI。',
+          ? '版本 ' + v.version + ' 已发布，大家可以打印了。'
+          : '版本 ' + v.version + ' 已撤回，不再打印。',
         'success'
       );
-      if (view !== v) return;
-      renderStandings(v);
-      watch();
+      if (view === v) render();
     });
   const remove = v =>
     act(v, '删除标签', async () => {
@@ -864,57 +939,21 @@ window.createReportingLabels = function (ports) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  // The message at the top said that a version is on its way: how that ended replaces it.
-  function arrived(v) {
-    const s = v.told && standing(v, v.told);
-    if (!s || s.status === 'waiting' || s.status === 'withdrawing') return;
-    v.told = 0;
-    if (s.status === 'in_phi') ports.notify('版本 ' + s.version + ' 已经到 PHI，可以打印了。', 'success');
-    else if (s.status === 'withdrawn') ports.notify('版本 ' + s.version + ' 已撤回，PHI 不再打印它。', 'success');
-    else ports.notify('PHI 拒绝了版本 ' + s.version + '，原因见下面。', 'error');
-  }
-  // While a version is on its way the page asks how it went: soon at first, then every half minute, and not while nobody looks at it.
-  function watch() {
-    clearTimeout(watching);
-    let wait = 1000;
-    const next = () => {
-      const v = view;
-      if (!v || !v.release || !v.release.versions.some(s => s.status === 'waiting' || s.status === 'withdrawing'))
-        return;
-      watching = setTimeout(async () => {
-        wait = Math.min(wait * 2, 30000);
-        if (view !== v) return;
-        if (!root.hidden && !document.hidden)
-          try {
-            const state = await ports.call('/labels/' + v.id + '/release');
-            if (view !== v || !validRelease(state)) return;
-            v.release = state;
-            renderStandings(v);
-            arrived(v);
-            if (!v.asking) renderActions(v);
-          } catch (error) {
-            // The next round asks again; signed out, there is none.
-            if (ports.stale(error)) return;
-          }
-        next();
-      }, wait);
-    };
-    next();
-  }
-
   return {
     show() {
       if (editor.active()) return;
+      if (printing.active()) return printing.again();
       if (view && view.version) show(view.id, view.version);
       else if (view) render(true);
       else load();
     },
     clear() {
       reads++;
-      clearTimeout(watching);
       listing = view = list = null;
       busy = false;
+      sought = '';
       editor.clear();
+      printing.clear();
       root.replaceChildren();
     },
   };

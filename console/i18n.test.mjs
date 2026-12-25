@@ -268,6 +268,7 @@ function english(intercept, search = '?lang=en') {
     'files.js',
     'datasets.js',
     'label-editor.js',
+    'label-print.js',
     'labels.js',
     'present.js',
     'app.js',

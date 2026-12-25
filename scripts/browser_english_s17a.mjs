@@ -415,6 +415,35 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await shot('en-label-390');
     await measure('a label 390');
     await viewport(1440, 900);
+    // L4: the print of the label, before and after.
+    await click('#label-confirm');
+    await waitFor(`!!document.getElementById('label-print')`, 'the published label');
+    await click('#label-print');
+    await waitFor(
+      `!!document.getElementById('lp-printer')&&!!document.getElementById('lp-image')`,
+      'the print of the label'
+    );
+    await evalJs(
+      `document.querySelectorAll('[id^="lp-value-"]').forEach(i=>{i.value=i.placeholder.replace(/^(例：|e\\.g\\. )/,'');i.dispatchEvent(new Event('input',{bubbles:true}));})`
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('lp-printer');s.value=[...s.options].find(o=>o.textContent==='一号门 Zebra').value;s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+    await click('#lp-go');
+    await waitFor(
+      `/^Your 1 just now/.test(document.getElementById('lp-mine')?.textContent||'')`,
+      'what became of the print'
+    );
+    await sleep(200);
+    await shot('en-label-print-1440');
+    await measure('the print of a label 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-label-print-390');
+    await measure('the print of a label 390');
+    await viewport(1440, 900);
+    await click('#lp-look');
+    await waitFor(`!!document.getElementById('label-edit')`, 'the design of the label');
     // L3: the canvas with a bar code selected, its condition, and the form of a field.
     await click('#label-edit');
     await waitFor(`/^Drawn by PHI/.test(document.getElementById('le-state')?.textContent||'')`, "PHI's picture");

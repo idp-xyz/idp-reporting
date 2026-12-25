@@ -3237,6 +3237,10 @@ window.reportingEnglish = {
   换一种看法: 'Look at it another way',
   '只改变你自己看到和下载的，不改变报表。': 'It changes what you see and download, and not the report.',
   // ---- label-editor.js (L3)
+  '从版本 {0} 改起。保存以后还要发布，大家才能打印。':
+    'Starting from version {0}. It can be printed once it is saved and published.',
+  '保存以后还要发布，大家才能打印。': 'It can be printed once it is saved and published.',
+  '已保存为版本 {0}。发布以后大家才能打印。': 'Saved as version {0}. It can be printed once it is published.',
   '条码要 {0} 毫米才放得下，它的框只有 {1} 毫米：把框拉大，或把字段的最长字数改小':
     'the code needs {0} mm and its box has only {1} mm: make the box larger, or let the field take fewer characters',
   条码或它两边要留的空白超出了标签的边:
@@ -3295,7 +3299,7 @@ window.reportingEnglish = {
   印什么: 'What to print',
   固定的文字: 'Fixed text',
   '新的字段…': 'A new field…',
-  '每次打印时由业务系统给出这个值。': 'The business system gives this value for every print.',
+  '每次打印时填这个值。': 'This value is filled in for every print.',
   '{0}（这里的打印机不能都打印）': '{0} (not every printer here can print it)',
   码: 'Code',
   种类: 'Kind',
@@ -3320,7 +3324,6 @@ window.reportingEnglish = {
   值: 'Value',
   '画布上用虚线框住它：不满足条件时它不在图里。':
     'The canvas shows it with a dashed outline: while the condition does not hold, it is not in the picture.',
-  'PHI 已经有这个标签，名称不能再改。': 'PHI has this label, so its name stays.',
   '点一下标签上的元素，这里就是它的设置。': 'Click an element of the label to see its settings here.',
   '图片没有读到：{0}': 'The images could not be loaded: {0}',
   'PNG 或 JPEG，最多 512 KiB，每边最多 2000 像素。标签打印机只有黑白：黑白分明的图最清楚。':
@@ -3342,12 +3345,12 @@ window.reportingEnglish = {
   加到标签上: 'Add to the label',
   标签上有: 'On the label',
   '还没有元素。': 'No elements yet.',
-  '字段是每次打印都不同的值，由业务系统给出。':
-    'A field is a value that differs from print to print; the business system gives it.',
+  '字段是每次打印都不同的内容，打印的时候填。':
+    'A field is what differs from print to print. It is filled in when the label is printed.',
   加字段: 'Add a field',
   最长几个字: 'Longest, in characters',
-  '业务系统按这个名字给值：英文字母开头，只有字母、数字和下划线。':
-    'The business system uses this name: it starts with a letter and has only letters, digits and underscores.',
+  '程序用这个名字认这个字段：英文字母开头，只有字母、数字和下划线。':
+    'Programs know the field by this name. It begins with a letter and has only letters, digits and underscores.',
   确定: 'OK',
   '请写这个值是什么，最多 40 个字。': 'Say what this value is, in at most 40 characters.',
   '字段名要以英文字母开头，只能有字母、数字和下划线，最多 40 个。':
@@ -3363,9 +3366,6 @@ window.reportingEnglish = {
   '样例值要写成 2026-12-31 这样。': 'Write the sample like 2026-12-31.',
   '元素 {0} 用着这个字段：先改掉它们，再删除字段。':
     'Elements that use this field: {0}. Change them before you delete it.',
-  '从版本 {0} 改起。保存以后还要发布，PHI 才能打印。':
-    'Starting from version {0}. PHI can print it once it is saved and published.',
-  '保存以后还要发布，PHI 才能打印。': 'PHI can print it once it is saved and published.',
   用什么值来画: 'Drawn with',
   标签画布: 'Label canvas',
   '拖动可以移动，拉边上的小方块可以改大小，会自动对齐；按住 Alt 不对齐。选中以后，方向键每次移动 0.1 毫米，加 Shift 是 1 毫米。':
@@ -3374,10 +3374,104 @@ window.reportingEnglish = {
   '别处已经保存了更新的版本，你的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动。':
     'Somebody saved a newer version meanwhile. Your changes are not saved and still on this page. Saving again keeps them as a version after that one, without the other changes.',
   '保存标签：{0}': 'Save the label: {0}',
+  // ---- label-print.js (L4)
+  打印标签: 'Print a label',
+  等待打印: 'Waiting to print',
+  正在打印: 'Printing',
+  已送到打印机: 'Sent to the printer',
+  已打印: 'Printed',
+  需要核对: 'Check the printer',
+  '不能确定有没有印出来：先看打印机，再决定要不要重新打印。':
+    'It is not certain that it came out: look at the printer before you print it again.',
+  没有开始: 'Not started',
+  没有印出来: 'Did not come out',
+  '可以重新打印。': 'It can be printed again.',
+  'PHI 画不出这张标签，请检查填的值。': 'PHI cannot draw this label; check the values.',
+  '这台打印机不能用，请换一台再打印。': 'This printer cannot be used; choose another and print again.',
+  '没有送到打印机所在的电脑，请重新打印。': "It did not reach the printer's computer; print it again.",
+  请填写: 'Fill this in',
+  '最多 {0} 个字，现在是 {1} 个': 'At most {0} characters; there are {1}',
+  '请填整数，例如 12': 'A whole number, such as 12',
+  '请填数字，例如 12.5': 'A number, such as 12.5',
+  请选择日期: 'Choose a date',
+  '例：{0}': 'e.g. {0}',
+  可以不填: 'optional',
+  重新读取: 'Read again',
+  '正在读取打印机…': 'Reading the printers…',
+  '打印机没有读到：{0}': 'The printers could not be read: {0}',
+  '这里还没有打印机。先在打印机所在的电脑上安装并连接 PHI，打印机就会出现在这里。':
+    'There is no printer here yet. Install PHI on the computer the printer is connected to, and the printer appears here.',
+  选择打印机: 'Choose a printer',
+  '这台打印机的电脑没有联机：标签会等到它联机再打印。':
+    "This printer's computer is offline: the label waits and is printed when it is back.",
+  选择打印机语言: "Choose the printer's language",
+  打印机语言: "Printer's language",
+  'PHI 认不出这台打印机。只有标签打印机才能打印标签：Zebra 选 ZPL，TSC 选 TSPL；办公打印机会印出一堆乱码。':
+    'PHI does not recognise this printer. Only a label printer prints labels: ZPL for Zebra, TSPL for TSC; an office printer prints pages of codes.',
+  没有联机: 'Offline',
+  不确定是不是标签打印机: 'May not be a label printer',
+  '这些值印不出来：{0}': 'These values cannot be printed: {0}',
+  '打印出来就是这个样子。': 'This is how it prints.',
+  '按你填的值画的，打印出来就是这个样子。': 'Drawn with your values: this is how it prints.',
+  '这是用样例值画的。填好以后，这里会换成你的内容。':
+    'Drawn with the sample values. Once you have filled in yours, they appear here.',
+  '正在交给 PHI…': 'Handing it to PHI…',
+  试打一张: 'Print one to try',
+  '打印 {0} 张': 'Print {0} labels',
+  打印: 'Print',
+  '还有没填好的地方。': 'Something still needs to be filled in.',
+  '请选择打印机。': 'Choose a printer.',
+  '请选择打印机语言。': "Choose the printer's language.",
+  '张数要在 1 到 {0} 之间。': 'The number of labels is from 1 to {0}.',
+  '刚才的 {0} 张': 'Your {0} just now',
+  '打印标签：{0}': 'Print the label: {0}',
+  '这个版本已经撤回，不能再打印。': 'This version was withdrawn and cannot be printed any more.',
+  '没有打印：{0}': 'Nothing was printed: {0}',
+  '没有得到应答，不知道 PHI 收到了没有。内容不变时再按一次，不会多印。':
+    'No answer came, so it is not known whether PHI has it. Press again with the same content: nothing is printed twice.',
+  '打印结果没有读到：{0}': 'The results could not be read: {0}',
+  '这个标签还没有打印过。': 'This label has not been printed yet.',
+  '{0} 张': '{0} labels',
+  '没有送到打印机，请重新打印。': 'It did not reach the printer; print it again.',
+  '打印机的电脑没有联机，联机以后会打印。': "The printer's computer is offline; it is printed when it is back.",
+  '这个版本还没有发布。这里先试打一张，看看印在纸上的样子。':
+    'This version is not published yet. Print one here to see it on paper.',
+  '这个标签没有要填的值，每次打印的内容都一样。': 'This label has nothing to fill in; it prints the same every time.',
+  张数: 'Copies',
+  最近的打印: 'Latest prints',
+  '大家打印这个标签的结果，最新的在前。': "What became of everybody's prints of this label, the newest first.",
+  '打印版本 {0} · {1} × {2} 毫米': 'Print version {0} · {1} × {2} mm',
+  查看设计: 'View the design',
   // ---- labels.js (L2)
-  '版本 {0} 已经到 PHI，可以打印了。': 'Version {0} is in PHI and can be printed.',
-  '版本 {0} 已撤回，PHI 不再打印它。': 'Version {0} is withdrawn; PHI no longer prints it.',
-  'PHI 拒绝了版本 {0}，原因见下面。': 'PHI refused version {0}; the reason is below.',
+  标签要有名称: 'a label needs a name',
+  '没有填，或不符合这个字段的要求': "is empty or does not meet the field's rules",
+  '还没有可以打印的站点，请联系平台运营方': 'there is no site to print at yet; contact the platform operator',
+  '这台打印机已经不在了，请重新选择': 'this printer is no longer there; choose again',
+  '不知道这台打印机说哪种语言，请选择': 'it is not known which language this printer speaks; choose it',
+  'PHI 已经收过另一份内容的这一次打印，请重新打印': 'PHI already has this print with another content; print again',
+  '选一个标签，填好内容就能打印。': 'Choose a label, fill it in and print.',
+  '标签可以设计和发布，但还不能从这里打印：平台运营方还没有在服务器配置里写入打印机所在的站点。':
+    "Labels can be designed and published but not printed from here yet: the platform operator has not added the printers' sites to the server's configuration.",
+  '设计标签的同事发布以后，就能在这里打印。':
+    'Once a colleague who designs labels has published one, it can be printed here.',
+  '新建一个标签，在画布上设计，保存并发布以后，大家就能打印。':
+    'Make a new label and design it on the canvas; once it is saved and published, everybody can print it.',
+  '没有这个名字的标签。': 'No label has this name.',
+  按名称查找标签: 'Find a label by its name',
+  '打印出来就是这个样子。先用样例值画，也可以换成别的值看看。':
+    'This is how it prints. It is drawn with the sample values; try others.',
+  '大家可以打印这个版本。': 'Everybody can print this version.',
+  '这个版本不再打印，也不能再发布。': 'This version is not printed any more and cannot be published again.',
+  '以前发布时 PHI 没有收下。改好以后可以再发布。':
+    'PHI did not take it when it was published before. It can be published again.',
+  '发布以后，大家都能打印版本 {0}。请先看上面的图：打印出来就是这个样子。':
+    'Once published, everybody can print version {0}. Look at the picture above first: this is how it will be printed.',
+  '撤回以后，谁都不能再打印版本 {0}，它也不能再发布。已经打印的不受影响。':
+    'Once withdrawn, nobody can print version {0} any more, and it cannot be published again. What was printed stays as it is.',
+  '打印的时候要填这些内容，必填的不能空着。':
+    'These are filled in when it is printed; a required one cannot stay empty.',
+  '版本 {0} 已发布，大家可以打印了。': 'Version {0} is published and can be printed.',
+  '版本 {0} 已撤回，不再打印。': 'Version {0} is withdrawn and not printed any more.',
   标签: 'Labels',
   '缺少设置、设置超出范围，或有这种元素没有的设置': 'a setting is missing, out of range, or not one this element has',
   字段名或元素编号重复: 'a field name or an element number is used twice',
@@ -3393,7 +3487,6 @@ window.reportingEnglish = {
   用到了没有声明的字段: 'a field is used that is not declared',
   '这个字段不能这样比较，或永远不会等于这个值': 'this field cannot be compared like this, or never has this value',
   文字比它的框高: 'the text is taller than its box',
-  '标签要有名称；PHI 已经有的标签不能改名': 'a label needs a name, and one that PHI has keeps the name it has',
   'PHI 的版本和平台不符，请联系平台运营方': "PHI's version does not match the platform; contact the platform operator",
   'PHI 不能打印这个分辨率、元素、旋转或条码，或只有一种打印机能打印':
     'PHI does not print this resolution, element, rotation or bar code, or only on one kind of printer',
@@ -3405,19 +3498,8 @@ window.reportingEnglish = {
     "PHI does not accept this platform's key; contact the platform operator",
   '应答的不是平台认识的 PHI，请联系平台运营方':
     'What answers is not a PHI the platform knows; contact the platform operator',
-  '服务器配置里没有这个租户的 PHI，请联系平台运营方':
-    "The server's configuration has no PHI for this tenant; contact the platform operator",
   'PHI 拒绝了这个标签': 'PHI refused this label',
-  'PHI 里已经有内容不同的同一版本，或名称被另一个标签用了；没有覆盖任何内容':
-    'PHI already has this version with another content, or another label has the name; nothing was overwritten',
-  '保存的内容和它的校验值不符，没有发给 PHI，请联系平台运营方':
-    'What was kept does not match its checksum and was not sent to PHI; contact the platform operator',
-  '标签在这里保存和发布，由打印产品 PHI 画出和打印。':
-    'Labels are kept and published here, and drawn and printed by PHI, the printing product.',
-  '等待送到 PHI': 'Waiting for PHI',
-  'PHI 可以打印': 'PHI prints it',
   '被 PHI 拒绝': 'Refused by PHI',
-  正在撤回: 'Being withdrawn',
   已撤回: 'Withdrawn',
   'ZPL（Zebra 等）': 'ZPL (Zebra and others)',
   'TSPL（TSC 等）': 'TSPL (TSC and others)',
@@ -3430,8 +3512,6 @@ window.reportingEnglish = {
   '这里没有连接打印产品 PHI，所以不能保存和发布标签。平台运营方在服务器配置里写入 PHI 以后才能使用；已有的标签仍可以查看、撤回和删除。':
     "No PHI, the printing product, is connected here, so labels cannot be saved or published. They can be used once the platform operator has added PHI to the server's configuration; labels that exist can still be viewed, withdrawn and deleted.",
   还没有标签: 'No labels yet',
-  '新建一个标签，在画布上设计，保存以后发布给 PHI。':
-    'Make a new label, design it on the canvas, and publish it to PHI once it is saved.',
   填最长的值: 'Fill in the longest values',
   在画布上改: 'Change it on the canvas',
   '有未保存的修改：': 'Unsaved changes:',
@@ -3444,26 +3524,14 @@ window.reportingEnglish = {
   再试一次: 'Try again',
   'PHI 画出的标签': 'The label as PHI draws it',
   'PHI 画出的样子': 'As PHI draws it',
-  '这就是打印机会收到的内容。先用样例值，也可以换成别的值看看。':
-    'This is what the printer will be sent. It starts with the sample values; try others too.',
   '这里没有连接 PHI，不能预览。': 'No PHI is connected here, so there is no preview.',
   打印机: 'Printer',
   用这些值再画: 'Draw with these values',
-  'PHI 已经有这个版本。': 'PHI has this version.',
-  'PHI 不再打印这个版本。': 'PHI does not print this version any more.',
-  'PHI 没有收下这个版本': 'PHI did not take this version',
-  'PHI 还没有这个版本，现在还打印不了。': 'PHI does not have this version yet, so it cannot be printed yet.',
-  '撤回还没有送到 PHI，它可能还会打印。': 'PHI has not been told of the withdrawal yet and may still print it.',
-  '已经试了 {0} 次，会自动再试。': 'Tried {0} times; it is tried again by itself.',
   保存为新标签: 'Save as a new label',
   不保存: 'Do not save',
   '再次发布版本 {0}': 'Publish version {0} again',
   '撤回版本 {0}': 'Withdraw version {0}',
   删除标签: 'Delete the label',
-  '发布以后，版本 {0} 会送到 PHI，业务系统就能用它打印。请先看上面的图：打印出来就是这个样子。':
-    'Once published, version {0} is sent to PHI and the business systems can print with it. Look at the picture above first: this is how it will be printed.',
-  '撤回以后，PHI 不再打印版本 {0}，这个版本也不能再发布。已经打印的不受影响。':
-    'Once withdrawn, PHI does not print version {0} any more, and this version cannot be published again. What was printed stays as it is.',
   '所有版本都会删除，不能恢复。': 'Every version is deleted and cannot be brought back.',
   '还没有发布过。': 'Never published.',
   经过: 'History',
@@ -3477,18 +3545,13 @@ window.reportingEnglish = {
   由同事保存: 'saved by a colleague',
   上传新版本: 'Upload a new version',
   没有名称的标签: 'A label without a name',
-  '发布到 PHI': 'Publish to PHI',
   打印时要给的值: 'The values a print needs',
-  '业务系统按字段名把值交给 PHI。': 'The business system gives PHI each value under its field name.',
   这个标签没有字段: 'This label has no fields',
   '每次打印的内容都一样。': 'Every print is the same.',
   字段名: 'Field name',
   含义: 'Meaning',
   保存标签: 'Save the label',
-  '已保存为版本 {0}。发布以后 PHI 才能打印它。': 'Saved as version {0}. PHI can print it once it is published.',
   发布标签: 'Publish the label',
   撤回标签: 'Withdraw the label',
-  '版本 {0} 已发布，正在送到 PHI。': 'Version {0} is published and on its way to PHI.',
-  '版本 {0} 已撤回，正在告诉 PHI。': 'Version {0} is withdrawn; PHI is being told.',
   '标签已删除。': 'The label is deleted.',
 };

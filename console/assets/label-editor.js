@@ -366,7 +366,7 @@ window.createReportingLabelEditor = function (ports) {
   }
 
   // ---- the label that is being drawn ---------------------------------------------------------------------------------------------------------
-  // from: {id, latest, base, template, locked}. A new label has no id; base is the version it starts from; locked: PHI has its name.
+  // from: {id, latest, base, template}. A new label has no id; base is the version it starts from.
   async function start(from) {
     if (dirty()) return ports.notify('有未保存的修改：先保存或放弃。', 'error');
     try {
@@ -379,7 +379,7 @@ window.createReportingLabelEditor = function (ports) {
     template.fields = template.fields || [];
     template.elements = template.elements || [];
     d = {
-      ...{id: from.id, latest: from.latest, base: from.base || 0, locked: !!from.locked, template},
+      ...{id: from.id, latest: from.latest, base: from.base || 0, template},
       // A label that nobody saved yet is unsaved work from its first element on.
       kept: from.id && !from.unsaved ? JSON.stringify(template) : from.fresh ? JSON.stringify(template) : '',
       ...{undo: [], redo: [], last: null, selected: null, choosing: false, field: null},
@@ -1170,7 +1170,7 @@ window.createReportingLabelEditor = function (ports) {
         }
       )
     );
-    if (el.field) box.append(node('p', '每次打印时由业务系统给出这个值。', 'help'));
+    if (el.field) box.append(node('p', '每次打印时填这个值。', 'help'));
     else {
       const i = node(el.type === 'text' ? 'textarea' : 'input');
       if (el.type === 'text') i.rows = 2;
@@ -1340,7 +1340,6 @@ window.createReportingLabelEditor = function (ports) {
     name.type = 'text';
     name.maxLength = RULES.max_name;
     name.autocomplete = 'off';
-    name.readOnly = d.locked;
     const size = key => v => edit(x => void (x[key] = M(U(v))));
     return [
       section(
@@ -1354,7 +1353,6 @@ window.createReportingLabelEditor = function (ports) {
             v => edit(x => void (x.name = v.trim()))
           )
         ),
-        d.locked && node('p', 'PHI 已经有这个标签，名称不能再改。', 'help'),
         pair(
           number('le-label-width', '宽（毫米）', () => d.template.width, size('width'), RULES.min_side, RULES.max_side),
           number(
@@ -1552,9 +1550,14 @@ window.createReportingLabelEditor = function (ports) {
         f = el.field && t.fields.find(x => x.name === el.field);
       b.setAttribute('aria-pressed', String(el.id === d.selected));
       if (el.id === bad) b.classList.add('bad');
-      b.append(node('span', TYPES[el.type]), ' ', verbatim(node('code', el.id)));
       const words = f ? f.label : el.text || '';
-      if (words) b.append(' ', verbatim(node('span', words, 'le-words')));
+      b.append(
+        node('span', TYPES[el.type]),
+        ' ',
+        verbatim(node('span', words, 'le-words')),
+        ' ',
+        verbatim(node('code', el.id))
+      );
       line.append(b);
       all.append(line);
     }
@@ -1594,7 +1597,7 @@ window.createReportingLabelEditor = function (ports) {
       section('加到标签上', adds),
       section('标签上有', t.elements.length ? all : node('p', '还没有元素。', 'help'))
     );
-    const own = section('标签的字段', node('p', '字段是每次打印都不同的值，由业务系统给出。', 'help'), names);
+    const own = section('标签的字段', node('p', '字段是每次打印都不同的内容，打印的时候填。', 'help'), names);
     if (d.field === '') own.append(fieldForm(null));
     else if (t.fields.length < RULES.max_fields)
       own.append(button('加字段', () => openField(''), 'btn small', 'plus', 'le-field-new'));
@@ -1636,7 +1639,7 @@ window.createReportingLabelEditor = function (ports) {
     form.append(
       input('label', 'le-field-label', '含义', 'text'),
       name,
-      node('p', '业务系统按这个名字给值：英文字母开头，只有字母、数字和下划线。', 'help'),
+      node('p', '程序用这个名字认这个字段：英文字母开头，只有字母、数字和下划线。', 'help'),
       pair(field('le-field-type', '类型', kind), length),
       input('sample', 'le-field-sample', '样例值', 'text'),
       needs,
@@ -1789,8 +1792,8 @@ window.createReportingLabelEditor = function (ports) {
     const page = heading(
       d.template.name || '没有名称的标签',
       d.base && d.base !== d.latest
-        ? '从版本 ' + d.base + ' 改起。保存以后还要发布，PHI 才能打印。'
-        : '保存以后还要发布，PHI 才能打印。',
+        ? '从版本 ' + d.base + ' 改起。保存以后还要发布，大家才能打印。'
+        : '保存以后还要发布，大家才能打印。',
       true,
       mark,
       save
@@ -1897,7 +1900,7 @@ window.createReportingLabelEditor = function (ports) {
         body: {id: v.id, expected_version: v.latest, template: v.template},
       });
       if (!kept || typeof kept.id !== 'string' || !Number.isSafeInteger(kept.version)) throw refused();
-      ports.notify('已保存为版本 ' + kept.version + '。发布以后 PHI 才能打印它。', 'success');
+      ports.notify('已保存为版本 ' + kept.version + '。发布以后大家才能打印。', 'success');
       if (d !== v) return;
       // What was changed while the server was saving is not in that version: it stays here, on top of it.
       if (JSON.stringify(v.template) !== sent) {
