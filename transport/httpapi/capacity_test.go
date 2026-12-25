@@ -212,15 +212,20 @@ func TestMaxInFlightRefusesTheRequestBeyondItAndFreesTheSlotWhenOneFinishes(t *t
 	if g.calls.Load() != before {
 		t.Fatal("a refused request reached the handler")
 	}
-	g.release <- struct{}{}
-	<-one
+	g.release <- struct{}{} // either of the two takes it
+	rest := two
+	select {
+	case <-one:
+	case <-two:
+		rest = one
+	}
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
 	if w.Code != 200 || w.Body.String() != "done" {
 		t.Fatalf("the slot was not given back when a request finished: %d %s", w.Code, w.Body.String())
 	}
 	g.release <- struct{}{}
-	<-two
+	<-rest
 }
 
 func TestMaxInFlightCountsTheSessionAndTheCapabilitiesAndDoesNoWorkWhenRefusing(t *testing.T) {
