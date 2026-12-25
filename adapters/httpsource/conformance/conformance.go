@@ -238,7 +238,7 @@ func Run(ctx context.Context, t Target) []Result {
 	return out
 }
 
-func issue(ctx context.Context, auth r.DocumentAuthority, sc r.SourceContext, p r.PreparedRead, row []string) error {
+func issue(ctx context.Context, auth r.DocumentAuthority, sc r.SourceContext, p r.PreparedRead, row []r.Cell) error {
 	job := r.NewID()
 	in := r.IssueIntent{JobID: job, Prepared: p, RowIndex: 0, RowSHA256: r.Digest(row), TemplateID: r.NewID(), TemplateVersion: 1, TemplateSHA256: strings.Repeat("0", 64)}
 	res, err := auth.PrepareDocument(ctx, sc, in)
@@ -292,11 +292,7 @@ func listedCompaniesRead(ctx context.Context, a r.Adapter, sc r.SourceContext, q
 }
 
 // readAll reads the whole read page after page, as the service does: the totals equal on every page, at most 1000 rows.
-//
-// The checker computes with texts: it narrows, orders and sums what it read. A cell without a value is not one this revision of the
-// protocol can carry (the adapter refuses the page before it is seen here), so the rows are taken as texts and a cell without a value
-// fails the read; S26-B teaches the checker the absent value.
-func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedRead) ([][]string, map[string]string, error) {
+func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedRead) ([][]r.Cell, map[string]r.Cell, error) {
 	var rows [][]r.Cell
 	var totals map[string]r.Cell
 	cursor := ""
@@ -316,21 +312,7 @@ func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedR
 			return nil, nil, fail("the read has more than 1000 rows", r.ErrBudget)
 		}
 		if page.NextCursor == "" {
-			texts, err := r.RequiredRows(rows)
-			if err != nil {
-				return nil, nil, fail("a row holds a cell without a value", err)
-			}
-			if rows == nil {
-				texts = nil
-			}
-			sums, err := r.RequiredTotals(totals)
-			if err != nil {
-				return nil, nil, fail("a total is without a value", err)
-			}
-			if totals == nil {
-				sums = nil
-			}
-			return texts, sums, nil
+			return rows, totals, nil
 		}
 		if seen[page.NextCursor] {
 			return nil, nil, fail("a cursor came back", r.ErrIntegrity)

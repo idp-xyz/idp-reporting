@@ -23,7 +23,7 @@ import (
 // A null is refused wherever it stands, with one exception (ADR 0028 decision 1, S26-A): where the value it is decoded into is a
 // Cell, which is a JSON string or null. That is the one rule, held by the one type: a cell of a row, a total, a value of a group's
 // key. Whether a cell may be without a value there is not the decoder's question: the validation of the rows, the totals and the key
-// answers it, and until a column can declare that it is nullable (S26-B) it refuses every one.
+// answers it, by whether the column declares that it is nullable (S26-B).
 func DecodeStrict(in io.Reader, out any) error {
 	b, err := io.ReadAll(io.LimitReader(in, MaxResultBytes+1))
 	if err != nil || len(b) > MaxResultBytes || !utf8.Valid(b) {
@@ -297,11 +297,14 @@ func validColumn(c Column) bool {
 
 var integerPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
 
-// validCell holds a cell to its column: it has a value, and the value is a text of the column's type (validText). A cell without a
-// value is not valid in any column: no column can declare that it may be absent yet (ADR 0028 decision 1; S26-B adds the declaration).
+// validCell holds a cell to its column: a text of the column's type (validText), or no value where the column declares that it may be absent
+// (ADR 0028 decision 1). In every other column a cell without a value is refused, whatever the column's type.
 func validCell(cell Cell, c Column) bool {
 	v, ok := cell.Value()
-	return ok && validText(v, c)
+	if !ok {
+		return c.Nullable
+	}
+	return validText(v, c)
 }
 
 // validText holds a text to the column's type: what a cell that has a value holds, and what a filter's value is.

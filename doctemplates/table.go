@@ -110,7 +110,9 @@ func validateTable(t Table, print *PrintProfile, elements []Element) error {
 
 // TableData is what the renderer lays out: the chosen columns of the snapshot, every row's
 // values for them in snapshot order, and the snapshot's whole-scope totals of those that are
-// metrics, all exact strings from the frozen snapshot.
+// metrics, all exact strings from the frozen snapshot. A value or a total that is absent, which
+// only a nullable column has, is the empty text: it prints nothing, and in a numeric column no
+// value that is there is empty, so that the layout's sums know it.
 type TableData struct {
 	Columns []r.Column
 	Metric  []bool // whether the column is one of the query's metrics
@@ -162,7 +164,7 @@ func BindTable(d Document, s r.Snapshot) (*TableData, error) {
 		out.Columns = append(out.Columns, s.Result.Columns[j])
 		out.Metric = append(out.Metric, metrics[c.Field])
 		if total, ok := s.Result.Totals[c.Field]; ok {
-			v, e := total.Required()
+			v, _, e := total.In(s.Result.Columns[j])
 			if e != nil {
 				return nil, e
 			}
@@ -176,7 +178,7 @@ func BindTable(d Document, s r.Snapshot) (*TableData, error) {
 			if j >= len(row) {
 				return nil, r.ErrIntegrity
 			}
-			v, e := row[j].Required()
+			v, _, e := row[j].In(s.Result.Columns[j])
 			if e != nil || !utf8.ValidString(v) {
 				return nil, r.ErrIntegrity
 			}

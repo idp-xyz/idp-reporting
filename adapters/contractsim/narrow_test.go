@@ -107,7 +107,7 @@ func TestTheFixtureSortsStablyAndTheSameAcrossPages(t *testing.T) {
 	var keys []string
 	for i := 0; i < 120; i++ {
 		key := fmt.Sprintf("r%03d", i)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: []string{fmt.Sprintf("customer_%03d", i), "current", fmt.Sprintf("%d.00", i%10)}})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(fmt.Sprintf("customer_%03d", i), "current", fmt.Sprintf("%d.00", i%10))})
 		keys = append(keys, key)
 	}
 	sim := contractsim.New(seed.Dataset, records)

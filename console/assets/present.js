@@ -79,7 +79,7 @@ window.reportingPresent = (function () {
     const dot = v.indexOf('.');
     return dot < 0 ? 0 : v.length - dot - 1;
   };
-  // sum is the exact decimal sum of exact decimal strings, scaled to the longest fraction seen or the column's declared scale
+  // sum is the exact decimal sum of exact decimal strings (an absent value, null, is the caller's to leave out), scaled to the longest fraction seen or the column's declared scale
   // (export/present.Sum: the document tables' rule, one implementation in each place). A string that is not an exact number throws.
   function sum(values, scale) {
     let frac = 0;
@@ -108,9 +108,11 @@ window.reportingPresent = (function () {
     return x < y ? -1 : x > y ? 1 : 0;
   }
   // holds says whether a mark's relation holds for a value (export/present.Holds): an exact decimal comparison on a numeric column, an exact
-  // string comparison or emptiness on any other.
+  // string comparison or emptiness on any other. For an absent value (null, S26-B) 为空 holds on a column of any type, and no other relation.
   function holds(mark, v, numeric) {
+    if (v === null) return mark.when === 'blank';
     if (numeric) {
+      if (mark.when === 'blank') return false;
       const c = compare(v, mark.value);
       switch (mark.when) {
         case 'lt':
@@ -231,7 +233,9 @@ window.reportingPresent = (function () {
         if (m.value !== undefined && !literal(m.value, LIMITS.value))
           refuse(n + '值最多 ' + LIMITS.value + ' 个字符。');
         const column = known(m.column);
-        if (numericType(column.type)) {
+        if (m.when === 'blank' && column.nullable) {
+          if (m.value !== undefined) refuse(n + '“为空”不带值，等于与不等于要带值。');
+        } else if (numericType(column.type)) {
           if (![...ORDERED, ...EQUALITY].includes(m.when))
             refuse(n + '数值列的关系只有 小于、小于等于、大于、大于等于、等于、不等于。');
           if (!isExact(m.value)) refuse(n + '数值列比较的值必须是一个数（如 0、-12.50）。');
@@ -247,7 +251,9 @@ window.reportingPresent = (function () {
   // build presents a result through a layout (export/present.Build): the shown columns in the layout's order with their headers, alignments
   // and formats, the rows in print order (each subtotal group, by the exact strings of the subtotal column in the order of the groups' first
   // rows, followed by its subtotal row with the exact sum of each summed column), and the marks (the first rule in the layout's order that
-  // holds colours the cell; a subtotal row is never marked). Every cell carries the exact string and the printed text.
+  // holds colours the cell; a subtotal row is never marked). Every cell carries the exact string and the printed text; an absent value (null,
+  // in a nullable column only) is an empty cell that says `absent`, is left out of a subtotal, and as the subtotal column's value makes a
+  // group of its own, another than the empty text's; a subtotal whose values are all absent is empty, never a zero (ADR 0028 decision 1).
   function build(result, query, layout) {
     const index = new Map(result.columns.map((c, i) => [c.id, i]));
     const columns = layout.columns.map(entry => {
@@ -305,6 +311,7 @@ window.reportingPresent = (function () {
                 mark = m.mark;
                 break;
               }
+            if (v === null) return {exact: '', text: '', mark, absent: true};
             return {exact: v, text: c.numeric && isExact(v) ? format(v, c.format) : v, mark};
           }),
         });
@@ -317,10 +324,9 @@ window.reportingPresent = (function () {
           group: g.key,
           cells: columns.map(c => {
             if (c.summed) {
-              const exact = sum(
-                g.rows.map(i => result.rows[i][c.index]),
-                c.source.scale || 0
-              );
+              const values = g.rows.map(i => result.rows[i][c.index]).filter(v => v !== null);
+              if (!values.length) return {exact: '', text: '', mark: '', absent: true};
+              const exact = sum(values, c.source.scale || 0);
               return {exact, text: format(exact, c.format), mark: ''};
             }
             if (!labelled) {

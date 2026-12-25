@@ -201,7 +201,7 @@ func Bind(d Document, s r.Snapshot, index int) (map[string]string, error) {
 				}
 				cell := s.Result.Rows[index][col]
 				var e error
-				if text, e = cell.Required(); e != nil {
+				if text, _, e = cell.In(s.Result.Columns[col]); e != nil {
 					return nil, e
 				}
 			} else {
@@ -210,7 +210,7 @@ func Bind(d Document, s r.Snapshot, index int) (map[string]string, error) {
 					return nil, r.ErrDenied
 				}
 				var e error
-				if text, e = total.Required(); e != nil {
+				if text, _, e = total.In(s.Result.Columns[col]); e != nil {
 					return nil, e
 				}
 			}

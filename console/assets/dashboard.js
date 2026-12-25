@@ -156,11 +156,16 @@ window.createReportingDashboard = function (ports) {
   }
   // Business values stay exact strings/BigInts. Only bounded display ratios become numbers.
   // The numeric cells of the rows a chart plots, exact: each cell's literal text and sign, and every magnitude as a BigInt at one
-  // common scale; null when a cell is not a plain decimal of at most 512 characters.
+  // common scale; null when a cell is not a plain decimal of at most 512 characters. A row without a value (null, S26-B) is `absent`: it
+  // is listed and not drawn, and is never a zero.
   function exact(rows, valueIndex) {
     const parsed = [];
     for (const row of rows) {
       const text = row[valueIndex];
+      if (text === null) {
+        parsed.push({text: '没有值', negative: false, digits: 0n, scale: 0, absent: true});
+        continue;
+      }
       if (typeof text !== 'string' || text.length > 512 || !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text))
         return null;
       const parts = text.replace(/^-/, '').split('.');
@@ -169,6 +174,10 @@ window.createReportingDashboard = function (ports) {
     const scale = Math.max(0, ...parsed.map(p => p.scale));
     return {parsed, magnitudes: parsed.map(p => p.digits * 10n ** BigInt(scale - p.scale))};
   }
+  // A category as a person reads it: the text, or that there is none.
+  const said = v => (v === null ? '没有值' : v);
+  // The note of a chart none of whose rows has a value.
+  const NOTHING = '绘图范围内的行都没有值。';
   const unitOf = c => (c.currency ? ' 币种：' + c.currency : c.unit ? ' 单位：' + c.unit : '');
   const indexOf = id => result.columns.findIndex(c => c.id === id);
   // A tooltip on a drawn mark: the row, its category and its exact value.
@@ -196,8 +205,12 @@ window.createReportingDashboard = function (ports) {
       return chart;
     }
     const {parsed, magnitudes: values} = numbers;
+    if (parsed.every(p => p.absent)) {
+      chart.append(node('p', NOTHING));
+      return chart;
+    }
     const maximum = values.reduce((a, b) => (a > b ? a : b), 0n),
-      maxIndex = values.findIndex(v => v === maximum);
+      maxIndex = values.findIndex((v, i) => v === maximum && !parsed[i].absent);
     chart.append(
       node(
         'p',
@@ -213,7 +226,7 @@ window.createReportingDashboard = function (ports) {
         units = maximum === 0n ? 0 : Number((values[index] * 10000n) / maximum),
         width = units / 200;
       item.append(
-        node('p', '第 ' + (index + 1) + ' 行 · ' + row[categoryIndex]),
+        node('p', '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex])),
         node('strong', p.text + (values[index] > 0n && units === 0 ? ' · 小于绘图分辨率' : ''))
       );
       const track = node('div');
@@ -243,7 +256,7 @@ window.createReportingDashboard = function (ports) {
         swatch.setAttribute('aria-hidden', 'true');
         item.append(swatch);
       }
-      const label = node('span', '第 ' + (index + 1) + ' 行 · ' + row[categoryIndex]);
+      const label = node('span', '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex]));
       label.className = 'board-legend-label';
       item.append(label);
       if (drawn && !drawn[index]) item.append(node('em', '未绘制'));
@@ -276,9 +289,14 @@ window.createReportingDashboard = function (ports) {
     }
     const {parsed, magnitudes} = numbers,
       values = magnitudes.map((m, i) => (parsed[i].negative ? -m : m));
-    let lowest = 0,
-      highest = 0;
+    let lowest = parsed.findIndex(p => !p.absent),
+      highest = lowest;
+    if (lowest < 0) {
+      chart.append(node('p', NOTHING));
+      return chart;
+    }
     values.forEach((v, i) => {
+      if (parsed[i].absent) return;
       if (v < values[lowest]) lowest = i;
       if (v > values[highest]) highest = i;
     });
@@ -296,24 +314,29 @@ window.createReportingDashboard = function (ports) {
       viewBox: '0 0 ' + W + ' ' + H,
       role: 'img',
       focusable: 'false',
-      'aria-label': '当前页折线图：' + c.label + '，' + rows.length + ' 个点',
+      'aria-label': '当前页折线图：' + c.label + '，' + parsed.filter(p => !p.absent).length + ' 个点',
     });
     picture.append(
       shape('rect', {class: 'board-plot', x: 0, y: 0, width: W, height: H, rx: 4}),
-      shape('line', {class: 'board-zero', x1: 0, x2: W, y1: y(0n).toFixed(2), y2: y(0n).toFixed(2)}),
-      shape('polyline', {
-        class: 'board-line-path',
-        points: values.map((v, i) => x(i).toFixed(2) + ',' + y(v).toFixed(2)).join(' '),
-      })
+      shape('line', {class: 'board-zero', x1: 0, x2: W, y1: y(0n).toFixed(2), y2: y(0n).toFixed(2)})
     );
-    values.forEach((v, i) =>
+    // The line breaks at a row without a value: nothing is drawn across it.
+    const runs = [[]];
+    values.forEach((v, i) => {
+      if (parsed[i].absent) runs.push([]);
+      else runs[runs.length - 1].push(x(i).toFixed(2) + ',' + y(v).toFixed(2));
+    });
+    for (const run of runs)
+      if (run.length) picture.append(shape('polyline', {class: 'board-line-path', points: run.join(' ')}));
+    values.forEach((v, i) => {
+      if (parsed[i].absent) return;
       picture.append(
         tip(
           shape('circle', {class: 'board-point', cx: x(i).toFixed(2), cy: y(v).toFixed(2), r: 3}),
-          '第 ' + (i + 1) + ' 行 · ' + rows[i][categoryIndex] + ' · ' + parsed[i].text
+          '第 ' + (i + 1) + ' 行 · ' + said(rows[i][categoryIndex]) + ' · ' + parsed[i].text
         )
-      )
-    );
+      );
+    });
     const figure = node('figure'),
       caption = node('figcaption');
     caption.append(
@@ -352,7 +375,7 @@ window.createReportingDashboard = function (ports) {
       return chart;
     }
     const {parsed, magnitudes} = numbers,
-      categories = rows.map(row => row[categoryIndex]),
+      categories = rows.map(row => said(row[categoryIndex])),
       drawn = parsed.map((p, i) => !p.negative && magnitudes[i] > 0n),
       slices = rows.map((row, i) => i).filter(i => drawn[i]),
       total = slices.reduce((sum, i) => sum + magnitudes[i], 0n);
@@ -361,7 +384,13 @@ window.createReportingDashboard = function (ports) {
       note.className = 'board-note';
       chart.append(note);
     }
-    const skipped = rows.map((row, i) => i).filter(i => !drawn[i]);
+    const missing = rows.map((row, i) => i).filter(i => parsed[i].absent);
+    if (missing.length) {
+      const note = node('p', '没有值的行不绘制扇区：' + missing.map(i => '第 ' + (i + 1) + ' 行').join('、') + '。');
+      note.className = 'board-note';
+      chart.append(note);
+    }
+    const skipped = rows.map((row, i) => i).filter(i => !drawn[i] && !parsed[i].absent);
     if (skipped.length) {
       const note = node(
         'p',
@@ -407,7 +436,7 @@ window.createReportingDashboard = function (ports) {
       start = end;
     }
     if (slices.length) figure.append(picture);
-    else chart.append(node('p', '没有可绘制的扇区：各行数值均为零或负。'));
+    else chart.append(node('p', skipped.length ? '没有可绘制的扇区：各行数值均为零或负。' : NOTHING));
     caption.append(
       node('p', '扇区为近似比例，只由绘制的正值确定；精确值见图例。'),
       legend('图例与精确值', rows, categoryIndex, parsed, drawn)
@@ -493,7 +522,7 @@ window.createReportingDashboard = function (ports) {
           node('h3', heading ?? c.label),
           node('p', '服务端原范围合计' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : ''))
         );
-        const value = node('strong', result.totals[widget.field]);
+        const value = node('strong', said(result.totals[widget.field]));
         value.className = 'board-value';
         card.append(value);
       } else if (widget.type === 'bar') {
@@ -518,7 +547,9 @@ window.createReportingDashboard = function (ports) {
         for (const values of result.rows) {
           const row = node('tr');
           for (const id of widget.columns) {
-            const cell = node('td', values[result.columns.findIndex(c => c.id === id)]);
+            const value = values[result.columns.findIndex(c => c.id === id)];
+            const cell = node('td', value === null ? '' : value);
+            if (value === null) cell.title = '没有值';
             cell.className = 'precise';
             row.append(cell);
           }

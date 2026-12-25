@@ -45,7 +45,7 @@ func skipCancellation(skip func(id, rule, why string), why string) {
 
 // cancellation runs the X rules. a is the adapter of a connection that declares issuance and cancellation; p is the sample read and row
 // its first row; stranger is the sample context under a subject the product does not know.
-func cancellation(ctx context.Context, a r.Adapter, sc, stranger r.SourceContext, p r.PreparedRead, row []string, add func(id, rule string, err error) bool, skip func(id, rule, why string)) {
+func cancellation(ctx context.Context, a r.Adapter, sc, stranger r.SourceContext, p r.PreparedRead, row []r.Cell, add func(id, rule string, err error) bool, skip func(id, rule, why string)) {
 	auth, canceller := a.(r.DocumentAuthority), a.(r.DocumentCanceller)
 	intent := func() r.IssueIntent {
 		return r.IssueIntent{JobID: r.NewID(), Prepared: p, RowIndex: 0, RowSHA256: r.Digest(row), TemplateID: r.NewID(), TemplateVersion: 1, TemplateSHA256: noFile}

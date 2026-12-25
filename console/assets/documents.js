@@ -98,7 +98,8 @@ window.reportingIssueGroup = (() => {
     g.fields.every((f, i) => typeof f === 'string' && f.length >= 1 && f.length <= 128 && g.fields.indexOf(f) === i) &&
     Array.isArray(g.key) &&
     g.key.length === g.fields.length &&
-    g.key.every(v => typeof v === 'string' && v.length <= 4096) &&
+    // null is the group of the rows without a value in the field (S26-B).
+    g.key.every(v => v === null || (typeof v === 'string' && v.length <= 4096)) &&
     Number.isSafeInteger(g.row_count) &&
     g.row_count >= 1 &&
     g.row_count <= 1000 &&
@@ -110,7 +111,9 @@ window.reportingIssueGroup = (() => {
   };
   // Without fields the group is the whole snapshot.
   const text = g =>
-    (g.fields.length ? g.fields.map((f, i) => f + ' = ' + clip(g.key[i])).join('、') : '整个快照') +
+    (g.fields.length
+      ? g.fields.map((f, i) => (g.key[i] === null ? f + ' 没有值' : f + ' = ' + clip(g.key[i]))).join('、')
+      : '整个快照') +
     '（' +
     g.row_count +
     ' 行）';

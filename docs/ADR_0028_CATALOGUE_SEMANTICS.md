@@ -178,6 +178,14 @@ Amended 2026-11-13, with S26-A (docs/S26A_SCOPE.md). No decision changed. What t
   a value.
 - **A host's own Go adapter** (ADR 0022) builds against this version only when its pages hold cells. None exists.
 
+Amended 2026-12-24, with S26-B (docs/S26B_SCOPE.md). No decision changed. What the slice settled that the list left open:
+
+- `null` and `not_null` carry the empty text as their value, so that a filter keeps its three required fields; anything else there is
+  refused.
+- A sum over rows that all lack a value is `null` wherever the platform or the checker holds one to the rows; over no rows at all a
+  source may say `null` or zero, having nothing to add.
+- The revision of the protocol is 1.4, a minor one: a source that declares no nullable column answers as before.
+
 ## Questions for the product owner
 
 - **Q1, absent values.** (a) A nullable column whose absent value is the empty text (recommended). (b) JSON `null` in the rows.

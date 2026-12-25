@@ -14,9 +14,9 @@ import (
 //
 // The zero Cell is the empty text, as the zero string was. A cell that has a value is encoded as its JSON string, exactly as the string
 // was, so that every stored snapshot, every digest of a row or a group and every issue record is what it was; a cell without a value is
-// JSON null. Two cells are equal (==) when both hold the same text or both hold no value: a cell without a value equals no text. No
-// column can declare that it may be absent yet (S26-B): validCell refuses a cell without a value in every column, so no such cell is
-// ever stored, served or digested, and nothing a person or a product sees has changed.
+// JSON null. Two cells are equal (==) when both hold the same text or both hold no value: a cell without a value equals no text. A
+// cell may be without a value only in a column that declares it (Column.Nullable, S26-B): validCell refuses it in every other, so no
+// such cell is stored, served or digested for a dataset version that declares none.
 type Cell struct {
 	text string
 	null bool
@@ -34,15 +34,25 @@ func (c Cell) IsNull() bool { return c.null }
 // Value is the cell's text and true, or "" and false for a cell without a value.
 func (c Cell) Value() (string, bool) { return c.text, !c.null }
 
-// Required is the text of a cell that must have a value, and ErrIntegrity for one that has none. Until a column can declare that it
-// may be absent (S26-B) no stored row, total or key holds such a cell, so a reader that meets one is reading a store that does not
-// agree with itself and fails closed; it is what the exports, the templates and the document checks call wherever they compute with
-// or print a value, and each such call is a place S26-B decides what an absent value does there.
+// Required is the text of a cell that must have a value, and ErrIntegrity for one that has none: what a reader calls for a cell of a
+// column that is not nullable, where a store that holds none does not agree with itself. A reader that knows the column asks In.
 func (c Cell) Required() (string, error) {
 	if c.null {
 		return "", fmt.Errorf("a cell without a value where no column may be without one: %w", ErrIntegrity)
 	}
 	return c.text, nil
+}
+
+// In is the cell as a value of the column: its text and true; "" and false where it has none and the column says that it may
+// (Column.Nullable); ErrIntegrity where it has none and the column does not say so, because no such cell is ever published. Every
+// reader that prints, measures, adds or groups the cells of a snapshot reads them through it, and says itself what an absent value is
+// there: nothing printed, nothing added, a group of its own.
+func (c Cell) In(col Column) (string, bool, error) {
+	if c.null && !col.Nullable {
+		_, e := c.Required()
+		return "", false, e
+	}
+	return c.text, !c.null, nil
 }
 
 // Text is the cell's text, and the empty text for a cell without a value: what a person is shown. A caller that computes with the
@@ -134,9 +144,8 @@ func plainJSONInner(b []byte) bool {
 	return utf8.Valid(b)
 }
 
-// The conversions between cells and texts. They stand where a list of texts meets the core: the wire of the source protocol and a
-// request's group key, which are texts until a column can declare that it may be absent (S26-B), the fixtures of the simulators, and
-// the tests. From texts every cell has a value; to texts, a cell without a value is an error (Required*) or the empty text (Texts).
+// The conversions between cells and texts, for the fixtures and the tests. From texts every cell has a value; to texts, a cell without a
+// value is the empty text (Texts).
 
 // Cells is the row of the texts: every cell has a value.
 func Cells(texts ...string) []Cell {
@@ -178,43 +187,4 @@ func Texts(cells []Cell) []string {
 		out[i] = c.text
 	}
 	return out
-}
-
-// RequiredTexts is Required for every cell of a row.
-func RequiredTexts(cells []Cell) ([]string, error) {
-	out := make([]string, len(cells))
-	for i, c := range cells {
-		v, e := c.Required()
-		if e != nil {
-			return nil, e
-		}
-		out[i] = v
-	}
-	return out, nil
-}
-
-// RequiredRows is RequiredTexts for every row; no rows is an empty list.
-func RequiredRows(rows [][]Cell) ([][]string, error) {
-	out := make([][]string, len(rows))
-	for i, row := range rows {
-		texts, e := RequiredTexts(row)
-		if e != nil {
-			return nil, e
-		}
-		out[i] = texts
-	}
-	return out, nil
-}
-
-// RequiredTotals is Required for every total; no totals is an empty map.
-func RequiredTotals(totals map[string]Cell) (map[string]string, error) {
-	out := make(map[string]string, len(totals))
-	for k, c := range totals {
-		v, e := c.Required()
-		if e != nil {
-			return nil, e
-		}
-		out[k] = v
-	}
-	return out, nil
 }

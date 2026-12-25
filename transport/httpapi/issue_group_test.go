@@ -35,7 +35,7 @@ func (v *issueHTTP) groupedSnapshot() string {
 	for i, row := range groupLines {
 		key := "g" + string(rune('1'+i))
 		grant.Rows = append(grant.Rows, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: row})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(row...)})
 	}
 	v.source.ReplaceRecords(records)
 	v.source.Grant(contractsim.DemoOwner(v.p, contractsim.FinanceIntegration), grant)
@@ -235,10 +235,9 @@ func TestIssueByGroupRequestShapes(t *testing.T) {
 		"too long a key":           {v.body(id, map[string]any{"group": []string{"customer_a", "current"}}), 400, "INVALID_REQUEST"},
 		"a key too short for two":  {v.body(two, map[string]any{"group": []string{"customer_a"}}), 400, "INVALID_REQUEST"},
 		"a null group":             {v.body(id, map[string]any{"group": nil}), 400, "INVALID_REQUEST"},
-		// A key is a list of cells in the core (S26-A, ADR 0028); in a request it is still a list of texts, and a null in it is refused
-		// where it always was, until a dimension can declare that it may be absent (S26-B).
-		"a null as the key's value":     {v.body(id, map[string]any{"group": []any{nil}}), 400, "INVALID_REQUEST"},
-		"a null among the key's values": {v.body(two, map[string]any{"group": []any{"customer_a", nil}}), 400, "INVALID_REQUEST"},
+		// A null in a key names the rows without a value in the field (S26-B, ADR 0028): of a dimension that always has one there are none.
+		"a null as the key's value":     {v.body(id, map[string]any{"group": []any{nil}}), 404, "NOT_FOUND"},
+		"a null among the key's values": {v.body(two, map[string]any{"group": []any{"customer_a", nil}}), 404, "NOT_FOUND"},
 		"a group that is a string":      {v.body(id, map[string]any{"group": "customer_a"}), 400, "INVALID_REQUEST"},
 		"a group of numbers":            {v.body(id, map[string]any{"group": []int{1}}), 400, "INVALID_REQUEST"},
 		"a group of an object":          {v.body(id, map[string]any{"group": []any{map[string]any{"a": "b"}}}), 400, "INVALID_REQUEST"},

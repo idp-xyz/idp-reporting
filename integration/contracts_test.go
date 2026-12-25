@@ -13,6 +13,7 @@ import (
 	"idp.local/reporting/storage/memory"
 	"idp.local/reporting/storage/postgres"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -113,6 +114,41 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 					t.Fatal(e)
 				}
 			}
+		}
+	})
+	t.Run("absent_values_are_kept_as_they_are", func(t *testing.T) {
+		// S26-B (ADR 0028 decision 1): null in the rows and the totals of a query, of a snapshot as the store keeps it and of its pages; a
+		// filter that narrows to the rows without a value; the workbook of such a snapshot; and an issue whose group has a null key.
+		sim := contractsim.Sparse()
+		p := contractsim.DemoPrincipal()
+		sim.Grant(contractsim.DemoOwner(p, contractsim.SparseIntegration), contractsim.SparseGrant())
+		v := envVia(t, through, factory(t), r.Connection{Tenant: p.Tenant, Integration: contractsim.SparseIntegration, SourceTenant: "tenant_a", Adapter: through(t, sim)})
+		v.p.Integrations = append(v.p.Integrations, contractsim.SparseIntegration)
+		q := contractsim.SparseQuery()
+		res, e := v.s.Query(ctx, v.p, q)
+		if e != nil || len(res.Rows) != 5 || !res.Rows[1][1].IsNull() || res.Rows[2][1] != r.Text("") || res.Totals["promise.amount"] != r.Text("9007199254740993.25") {
+			t.Fatal(res, e)
+		}
+		j := freeze(t, v, q, "sparse")
+		stored, e := v.repo.Snapshot(ctx, v.p.Identity, j.SnapshotID)
+		if e != nil || !reflect.DeepEqual(stored.Result.Rows, res.Rows) || !reflect.DeepEqual(stored.Result.Columns, res.Columns) || !stored.Result.Columns[1].Nullable {
+			t.Fatal(stored.Result, e)
+		}
+		page, e := v.s.Rows(ctx, v.p, j.SnapshotID, 2, "")
+		if e != nil || !reflect.DeepEqual(page.Rows, res.Rows[:2]) {
+			t.Fatal(page.Rows, e)
+		}
+		if ex := export(t, v, j.SnapshotID, "sparse"); ex.State != "succeeded" {
+			t.Fatal(ex)
+		}
+		q.Filters = []r.Filter{{Field: "promise.amount", Operator: r.OpNull}}
+		narrowed := freeze(t, v, q, "without an amount")
+		stored, e = v.repo.Snapshot(ctx, v.p.Identity, narrowed.SnapshotID)
+		if e != nil || len(stored.Result.Rows) != 2 || !stored.Result.Totals["promise.amount"].IsNull() || stored.Result.Totals["promise.calls"] != r.Text("1") {
+			t.Fatal(stored.Result, e)
+		}
+		if ex := export(t, v, narrowed.SnapshotID, "without an amount"); ex.State != "succeeded" {
+			t.Fatal(ex)
 		}
 	})
 	t.Run("the_evidence_says_the_adapters_data_class", func(t *testing.T) {
@@ -247,7 +283,7 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 		if e != nil {
 			t.Fatal(e)
 		}
-		v.a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: []string{"updated", "current", "999.99"}}})
+		v.a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: r.Cells("updated", "current", "999.99")}})
 		if _, e = v.s.RunOne(ctx); e != nil {
 			t.Fatal(e)
 		}

@@ -43,7 +43,9 @@ window.createReportingFilters = function (ports) {
     MAX_IN = 32, // values of one 属于
     MAX_CLOSED = 64, // closed values of one declared filter
     MAX_CHARS = 128; // characters of one value
-  const OPERATORS = ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', 'between', 'prefix', 'contains'];
+  const OPERATORS = ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in', 'between', 'prefix', 'contains', 'null', 'not_null'];
+  // The two that ask only whether there is a value and take none (S26-B, ADR 0028): `value` is the empty text.
+  const valueless = op => op === 'null' || op === 'not_null';
   const operatorWords = {
     eq: '等于',
     ne: '不等于',
@@ -55,6 +57,8 @@ window.createReportingFilters = function (ports) {
     between: '介于',
     prefix: '开头为',
     contains: '包含',
+    null: '没有值',
+    not_null: '有值',
   };
   const DIRECTIONS = ['asc', 'desc'];
   const directionWords = {asc: '升序', desc: '降序'};
@@ -78,14 +82,16 @@ window.createReportingFilters = function (ports) {
 
   // ---- the server's rules, as the console can apply them (reporting/filters.go, reporting/validation.go) ----------------------------
   // An operator fits a column's type: 等于 / 不等于 every type the others fit and a boolean; 开头为 / 包含 a string only; the rest a
-  // date, an integer, a decimal or a string.
+  // date, an integer, a decimal or a string; 没有值 / 有值 a nullable column of any type and no other.
   const ordered = type => ['date', 'integer', 'decimal', 'string'].includes(type);
-  const fits = (op, type) =>
-    op === 'eq' || op === 'ne'
-      ? type === 'boolean' || ordered(type)
-      : op === 'prefix' || op === 'contains'
-        ? type === 'string'
-        : ordered(type);
+  const fits = (op, {type, nullable}) =>
+    valueless(op)
+      ? nullable
+      : op === 'eq' || op === 'ne'
+        ? type === 'boolean' || ordered(type)
+        : op === 'prefix' || op === 'contains'
+          ? type === 'string'
+          : ordered(type);
   const INTEGER = /^-?(0|[1-9][0-9]*)$/;
   function validDate(v) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
@@ -157,6 +163,7 @@ window.createReportingFilters = function (ports) {
           label: typeof c.label === 'string' && c.label ? c.label : c.id,
           type: c.type,
           scale: Number.isSafeInteger(c.scale) && c.scale > 0 ? c.scale : 0,
+          nullable: c.nullable === true,
         });
     const distinct = list => Array.isArray(list) && new Set(list).size === list.length;
     const filters = [],
@@ -168,7 +175,7 @@ window.createReportingFilters = function (ports) {
       if (!column || seen.has(f.field)) return null;
       seen.add(f.field);
       if (!distinct(f.operators) || !f.operators.length) return null;
-      if (!f.operators.every(op => OPERATORS.includes(op) && fits(op, column.type))) return null;
+      if (!f.operators.every(op => OPERATORS.includes(op) && fits(op, column))) return null;
       const values = f.values === undefined ? [] : f.values;
       if (!distinct(values) || values.length > MAX_CLOSED || !values.every(v => flaw(v, column) === '')) return null;
       if (f.required !== undefined && typeof f.required !== 'boolean') return null;
@@ -247,15 +254,17 @@ window.createReportingFilters = function (ports) {
   }
   // The control a filter's value takes, by the operator and what the declaration says of the field.
   const kindOf = (f, op) =>
-    op === 'in'
-      ? f.values.length
-        ? 'set'
-        : 'list'
-      : op === 'between'
-        ? 'range'
-        : (f.values.length && (op === 'eq' || op === 'ne')) || f.column.type === 'boolean'
-          ? 'choice'
-          : 'scalar';
+    valueless(op)
+      ? 'none'
+      : op === 'in'
+        ? f.values.length
+          ? 'set'
+          : 'list'
+        : op === 'between'
+          ? 'range'
+          : (f.values.length && (op === 'eq' || op === 'ne')) || f.column.type === 'boolean'
+            ? 'choice'
+            : 'scalar';
   const numeric = column => column.type === 'integer' || column.type === 'decimal';
   // One value typed: a date field for a date, text for the rest; a number says its form (0, 0.00) and is sent as it is written.
   function valueInput(f, label) {
@@ -290,7 +299,8 @@ window.createReportingFilters = function (ports) {
       const kept = kind === 'scalar' || kind === 'range' ? read()[0] || '' : '';
       kind = next;
       cell.replaceChildren();
-      if (kind === 'set') {
+      if (kind === 'none') read = () => [];
+      else if (kind === 'set') {
         const set = node('div', undefined, 'narrow-set');
         set.setAttribute('role', 'group');
         set.setAttribute('aria-label', f.label + ' 的可选值');
@@ -388,6 +398,7 @@ window.createReportingFilters = function (ports) {
     row.focus = () => cell.querySelector('input,select,textarea') || row.el.querySelector('input');
     // What the console can see is wrong with the row, in the server's own terms; '' when it sees nothing.
     row.why = () => {
+      if (kind === 'none') return '';
       const values = read(),
         name = f.label;
       if (kind === 'range') {
@@ -581,6 +592,10 @@ window.createReportingFilters = function (ports) {
         return label + ' 开头为 ' + value;
       case 'contains':
         return label + ' 包含 ' + value;
+      case 'null':
+        return label + ' 没有值';
+      case 'not_null':
+        return label + ' 有值';
     }
     return label + ' ' + String(f.operator) + ' ' + value;
   }

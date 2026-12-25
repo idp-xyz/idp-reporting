@@ -172,7 +172,7 @@ func (p Presentation) Validate() error {
 // Fits says whether a valid presentation can be applied to a result of the given columns, of which dimensions are the dimension columns
 // (ErrUnsupported otherwise): every presented column is one of them, a format sits on a decimal or integer column only, the subtotal column
 // is a dimension, and a mark compares as its column's type allows: an ordered or equality relation with an exact decimal on a numeric column,
-// eq, ne or blank on any other. Nothing is dropped to make a presentation fit: the whole presentation is refused.
+// eq, ne or blank on any other, and blank on a nullable column of any type (ADR 0028 decision 1). Nothing is dropped to make a presentation fit: the whole presentation is refused.
 func (p Presentation) Fits(columns []Column, dimensions []string) error {
 	byID := map[string]Column{}
 	for _, c := range columns {
@@ -194,6 +194,9 @@ func (p Presentation) Fits(columns []Column, dimensions []string) error {
 		c, ok := byID[m.Column]
 		if !ok {
 			return fmt.Errorf("a mark on a column the result does not have: %w", ErrUnsupported)
+		}
+		if m.When == WhenBlank && c.Nullable {
+			continue
 		}
 		if NumericColumnType(c.Type) {
 			if m.When == WhenBlank || !exactDecimal.MatchString(m.Value) {

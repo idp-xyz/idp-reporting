@@ -228,6 +228,11 @@ type Sort struct {
 	Field     string `json:"field"`
 	Direction string `json:"direction"`
 }
+
+// Column is one column of a dataset version, a dimension or a metric. Nullable (S26-B, ADR 0028 decision 1) says that a value of the column
+// may be absent: a cell of it, and for a metric its total, is then a text of the column's type or no value (Cell, JSON null). A column that
+// does not declare it holds a value in every cell, and one without is an answer that does not verify. It is part of the version, as the
+// type is.
 type Column struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
@@ -235,6 +240,7 @@ type Column struct {
 	Scale    int    `json:"scale,omitempty"`
 	Currency string `json:"currency,omitempty"`
 	Unit     string `json:"unit,omitempty"`
+	Nullable bool   `json:"nullable,omitempty"`
 }
 
 // Dataset is one published, approved query shape. Other shapes need a new

@@ -196,7 +196,7 @@ func boundaryRows(config doctemplates.Document, snap r.Snapshot) ([]checkRowPick
 			if column >= len(row) {
 				return nil, r.ErrIntegrity
 			}
-			text, err := row[column].Required()
+			text, _, err := row[column].In(snap.Result.Columns[column]) // an absent value prints nothing
 			if err != nil {
 				return nil, err
 			}

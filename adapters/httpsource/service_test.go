@@ -61,7 +61,7 @@ func newWorld(t *testing.T, direct bool, records int, issuer r.Issuer) world {
 	var keys []string
 	for i := 0; i < records; i++ {
 		key := fmt.Sprintf("r%03d", i)
-		recs = append(recs, contractsim.Record{Company: "company_demo", Key: key, Values: []string{fmt.Sprintf("customer_%03d", i), "current", fmt.Sprintf("%d.%02d", i, i%100)}})
+		recs = append(recs, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(fmt.Sprintf("customer_%03d", i), "current", fmt.Sprintf("%d.%02d", i, i%100))})
 		keys = append(keys, key)
 	}
 	sim := contractsim.New(base.Dataset, recs)
@@ -201,7 +201,7 @@ func issueAndCancel(t *testing.T, direct bool) {
 // the route of the source is never asked and the document stays as it was, whatever the source could do.
 func TestAConnectionWithoutCancellationCannotCancel(t *testing.T) {
 	c := newClock()
-	sim := contractsim.New(contractsim.Financial().Fixture().Dataset, []contractsim.Record{{Company: "company_demo", Key: "r000", Values: []string{"customer_000", "current", "1.00"}}, {Company: "company_demo", Key: "r001", Values: []string{"customer_001", "current", "2.00"}}})
+	sim := contractsim.New(contractsim.Financial().Fixture().Dataset, []contractsim.Record{{Company: "company_demo", Key: "r000", Values: r.Cells("customer_000", "current", "1.00")}, {Company: "company_demo", Key: "r001", Values: r.Cells("customer_001", "current", "2.00")}})
 	sim.SetClock(c.now)
 	p := contractsim.DemoPrincipal()
 	g := contractsim.DefaultGrant()

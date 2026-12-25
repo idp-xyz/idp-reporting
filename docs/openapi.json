@@ -4473,6 +4473,10 @@
           },
           "unit": {
             "type": "string"
+          },
+          "nullable": {
+            "type": "boolean",
+            "description": "true: a value of the column may be absent, and is then null: in a row, as the metric's total and in a group's key (ADR 0028). Absent: every cell has a value."
           }
         },
         "required": [
@@ -4481,7 +4485,7 @@
           "type"
         ],
         "additionalProperties": false,
-        "description": "A typed column. `scale`, `currency` and `unit` are omitted when empty."
+        "description": "A typed column. `scale`, `currency`, `unit` and `nullable` are omitted when empty."
       },
       "Dataset": {
         "type": "object",
@@ -4575,12 +4579,14 @@
                 "in",
                 "between",
                 "prefix",
-                "contains"
+                "contains",
+                "null",
+                "not_null"
               ]
             },
             "minItems": 1,
             "uniqueItems": true,
-            "description": "The operators the field takes: `prefix` and `contains` for string columns only; `lt`, `le`, `gt`, `ge`, `between` and `in` for date, integer, decimal and string columns; a boolean column takes `eq` and `ne` only."
+            "description": "The operators the field takes: `prefix` and `contains` for string columns only; `lt`, `le`, `gt`, `ge`, `between` and `in` for date, integer, decimal and string columns; a boolean column takes `eq` and `ne` only; `null` and `not_null` for a nullable column of any type and no other."
           },
           "values": {
             "type": "array",
@@ -4745,13 +4751,15 @@
                     "in",
                     "between",
                     "prefix",
-                    "contains"
+                    "contains",
+                    "null",
+                    "not_null"
                   ],
                   "description": "One of the operators the entry declares for the field."
                 },
                 "value": {
                   "type": "string",
-                  "description": "Well formed for the column: a date `YYYY-MM-DD`, an integer or a decimal as the column writes it (exactly its scale), `true` or `false`, a string of 1..128 characters without control characters; from the declared closed list when the field has one and the operator is `eq`, `ne` or `in`. For `in` and `between` a JSON array of such strings as text, `[\"a\",\"b\"]`: 1..32 values for `in`, exactly 2 in ascending order for `between`."
+                  "description": "Well formed for the column: a date `YYYY-MM-DD`, an integer or a decimal as the column writes it (exactly its scale), `true` or `false`, a string of 1..128 characters without control characters; from the declared closed list when the field has one and the operator is `eq`, `ne` or `in`. For `in` and `between` a JSON array of such strings as text, `[\"a\",\"b\"]`: 1..32 values for `in`, exactly 2 in ascending order for `between`. For `null` and `not_null` the empty string."
                 }
               },
               "required": [
@@ -4844,15 +4852,21 @@
             "items": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
-            "description": "Cells are strings in the declared type; no number is converted through a float."
+            "description": "Cells are strings in the declared type; no number is converted through a float. null is an absent value, only in a column that declares nullable."
           },
           "totals": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "description": "The metric totals of the full authorized result, by column id."
           },
@@ -4926,15 +4940,21 @@
             "items": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
-            "description": "Cells are strings in the declared type; no number is converted through a float."
+            "description": "Cells are strings in the declared type; no number is converted through a float. null is an absent value, only in a column that declares nullable."
           },
           "totals": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "description": "The metric totals of the full authorized result, by column id."
           },
@@ -5011,7 +5031,10 @@
           "key": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "row_count": {
@@ -6063,9 +6086,12 @@
           "group": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
-            "description": "A schema 2.0 template's group by its key values, in the order of the template's group fields."
+            "description": "A schema 2.0 template's group by its key values, in the order of the template's group fields. null names the rows without a value in a nullable field."
           }
         },
         "required": [
