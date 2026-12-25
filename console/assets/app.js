@@ -823,6 +823,7 @@
     const needsSnapshot = !!state.session && !!state.lastResult && !state.snapshot;
     for (const id of ['export', 'export-pdf'])
       $(id).title = needsSnapshot ? '导出需要冻结快照：先创建快照' : exportLayoutTitle();
+    if (pdfRefused()) $('export-pdf').title = 'PDF 只用于不超过 1000 行的结果，请下载 Excel 或缩小范围';
     if ($('export-hint')) $('export-hint').hidden = !needsSnapshot;
   }
   // S20-B (ADR 0014 decision 6): a query the console can see cannot be sent as it is — a filter without a value, a number not in the
@@ -847,19 +848,25 @@
       ? '布局有未保存的修改：导出使用已保存的版本 ' + saved.version
       : '导出使用已保存的布局（版本 ' + saved.version + '）';
   }
+  function pagerButtons(blocked) {
+    $('next-page').disabled = blocked || !state.cursor;
+    $('first-page').disabled = blocked || state.page <= 1;
+    $('last-page').disabled = blocked || !state.snapshot || state.page >= (state.pages || 1);
+    $('page-size').disabled = $('page-number').disabled = blocked || !state.snapshot;
+  }
+  // A PDF is of a thousand rows at most (S29, ADR 0033 decision 7).
+  const pdfRefused = () => !!state.snapshot && !!state.large;
   function busy(change) {
     state.busy = Math.max(0, state.busy + change);
     const blocked = !state.session || state.busy > 0 || state.catalogLoading;
     document.querySelectorAll('.action').forEach(b => (b.disabled = blocked));
     queryHint();
     $('export').disabled = blocked || !state.snapshot;
-    $('export-pdf').disabled = blocked || !state.snapshot;
+    $('export-pdf').disabled = blocked || !state.snapshot || pdfRefused();
     if ($('schedule-from-result')) $('schedule-from-result').disabled = blocked || !state.query || !state.lastResult;
     if ($('report-from-result')) $('report-from-result').disabled = blocked || !reportable();
     exportHint();
-    $('next-page').disabled = blocked || !state.cursor;
-    $('first-page').disabled = blocked || state.page <= 1;
-    $('page-size').disabled = blocked || !state.snapshot;
+    pagerButtons(blocked);
     for (const id of ['query-dataset', 'query-companies', 'query-date', 'refresh-catalog'])
       $(id).disabled = !state.session || state.catalogLoading;
     companies.disable(!state.session || state.catalogLoading);
@@ -1013,8 +1020,9 @@
     else $('access-token').focus();
   }
   // The quotas of an identity (S04-D): the notice names the quota and gives the number the server states in its capabilities.
-  const quotaNames = ['jobs_in_flight', 'stored_results', 'admissions_per_hour', 'queries_in_flight'];
-  // The quotas a refusal may name: the capabilities' four, and the schedules one identity may hold (S16-A), which capabilities do not list.
+  const quotaNames = ['jobs_in_flight', 'stored_results', 'admissions_per_hour', 'queries_in_flight', 'stored_rows'];
+  const quotaBounds = {queries_in_flight: 64, stored_rows: 1000000000};
+  // The quotas a refusal may name: the capabilities' five, and the schedules one identity may hold (S16-A), which capabilities do not list.
   const refusalQuotas = [...quotaNames, 'schedules'];
   function validQuotas(q) {
     return (
@@ -1022,9 +1030,7 @@
       typeof q === 'object' &&
       !Array.isArray(q) &&
       Object.keys(q).sort().join() === [...quotaNames].sort().join() &&
-      quotaNames.every(
-        k => Number.isSafeInteger(q[k]) && q[k] >= 1 && q[k] <= (k === 'queries_in_flight' ? 64 : 100000)
-      )
+      quotaNames.every(k => Number.isSafeInteger(q[k]) && q[k] >= 1 && q[k] <= (quotaBounds[k] || 100000))
     );
   }
   function quotaMessage(name) {
@@ -1036,6 +1042,7 @@
       stored_results: '已达到保留结果上限' + at + '，结果过期后自动释放',
       admissions_per_hour: '已达到每小时提交上限' + at + '，请稍后再试',
       queries_in_flight: '查询进行中过多' + at + '，请稍后再试',
+      stored_rows: '已达到超过一千行的结果合计可保留的行数' + at + '，这些结果过期后自动释放',
       schedules: '已达到每个身份的定时报表上限，请删除不再需要的定时报表后再试',
     }[name];
   }
@@ -1067,6 +1074,11 @@
       return '已保存的布局不再符合数据集的规则（列或类型已变）：请在设计器里调整并保存，再导出。';
     if (error.code === 'TEMPLATE_NOT_PUBLISHED')
       return '只能正式出具当前已发布的模板版本；当前发布可能刚改变，请核对后重试。';
+    // S29 (ADR 0033): what a result of more than a thousand rows does not do, and the way out.
+    if (error.code === 'RESULT_TOO_LARGE')
+      return '结果超过 1000 行：可以按页查看、下载 Excel。PDF、看板、单据和正式出具请先缩小范围。';
+    if (error.code === 'SUBTOTAL_NEEDS_ORDER')
+      return '结果超过 1000 行时，要先按小计的那一列排序，文件里才能有小计：请把它设为第一个排序，重新运行后再下载。';
     if (error.status === 409) return '请求冲突、资源失效或完整性检查未通过，请重新查询。';
     if (error.status === 413) return '结果超过当前限额，请缩小范围。';
     if (error.code === 'IMAGE_INVALID')
@@ -1099,6 +1111,8 @@
     if (error.code === 'INVALID_RESPONSE') return '服务返回了无法验证的响应。';
     return '请求结果尚未确认，请稍后重试；同一待确认提交会复用原请求标识。';
   }
+  // The result on show is as good as it was: only what was asked of it is not for a large one.
+  const largeRefusals = ['RESULT_TOO_LARGE', 'SUBTOTAL_NEEDS_ORDER'];
   function fail(error, m, context) {
     if (error instanceof Stale || (m && !current(m)) || (error.name === 'AbortError' && !context?.uncertain)) return;
     const affectsResult = !context || (context.snapshot && context.snapshot === state.snapshot);
@@ -1106,6 +1120,7 @@
       affectsResult &&
       error.code !== 'TEMPLATE_NOT_PUBLISHED' &&
       error.code !== 'OVERLOADED' &&
+      !largeRefusals.includes(error.code) &&
       ([403, 404, 409, 503].includes(error.status) || error.code === 'INVALID_RESPONSE')
     )
       clearResult();
@@ -1121,7 +1136,8 @@
     // A quota refusal is the caller's own limit, not an error of the frame: the host is not told.
     if (embed && error.code !== 'QUOTA_EXCEEDED') embed.error(embedCode(error));
   }
-  async function readBounded(response, limit) {
+  // arrived: called as each piece of the answer comes.
+  async function readBounded(response, limit, arrived) {
     const declared = response.headers.get('Content-Length');
     if (declared && (!/^\d+$/.test(declared) || Number(declared) > limit)) throw new Failure(0, 'INVALID_RESPONSE');
     if (!response.body) throw new Failure(0, 'INVALID_RESPONSE');
@@ -1135,6 +1151,7 @@
         length += next.value.length;
         if (length > limit) throw new Failure(0, 'INVALID_RESPONSE');
         chunks.push(next.value);
+        if (arrived) arrived();
       }
     } finally {
       await reader.cancel().catch(() => {});
@@ -1156,7 +1173,13 @@
     const epoch = state.epoch;
     const controller = new AbortController();
     state.controllers.add(controller);
-    const timer = setTimeout(() => controller.abort(), 25000);
+    // A file may be long in coming (S29-B: up to 256 MiB), and is given up when nothing more of it comes.
+    let timer;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(), 25000);
+    };
+    wait();
     const headers = {Authorization: 'Bearer ' + token, Accept: 'application/json'};
     const settings = options || {};
     if (settings.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -1170,7 +1193,8 @@
         credentials: embedded ? 'omit' : 'same-origin',
         cache: 'no-store',
       });
-      const bytes = await readBounded(response, settings.binary ? 8 << 20 : 2 << 20);
+      const file = !!settings.binary && response.ok;
+      const bytes = await readBounded(response, file ? 256 << 20 : 2 << 20, file ? wait : undefined);
       if (epoch !== state.epoch) throw new Stale();
       if (!response.ok) {
         let code = 'REQUEST_FAILED',
@@ -2549,7 +2573,9 @@
             ' · 保留结果 ' +
             caps.quotas.stored_results +
             ' · 每小时提交 ' +
-            caps.quotas.admissions_per_hour,
+            caps.quotas.admissions_per_hour +
+            ' · 大结果的行 ' +
+            caps.quotas.stored_rows,
         ],
         ['生产准入', caps.production_approved === true ? '已准入' : '尚未准入'],
       ]);
@@ -3884,12 +3910,15 @@
     $('refresh-result').disabled = false;
     $('result-pager').hidden = !meta;
     if (meta) {
+      state.pages = Math.max(1, Math.ceil(meta.total / Number(state.pageLimit)));
+      state.large = meta.total > 1000;
       $('page-info').textContent = '第 ' + state.page + ' 页 · 共 ' + meta.total + ' 行';
-      $('next-page').disabled = !state.cursor;
-      $('first-page').disabled = state.page <= 1;
+      $('page-number').max = String(state.pages);
+      $('page-number').value = String(state.page);
+      pagerButtons(false);
     }
     $('export').disabled = !state.snapshot || state.busy > 0;
-    $('export-pdf').disabled = !state.snapshot || state.busy > 0;
+    $('export-pdf').disabled = !state.snapshot || state.busy > 0 || pdfRefused();
     exportHint();
     updateChip();
     if (drawer.isOpen()) drawer.close();
@@ -4276,11 +4305,12 @@
     renderResult(result, q, null);
     notify('预览已更新。完整冻结导出请先创建快照。', 'success');
   }
-  async function loadSnapshot(id, query, m, first) {
+  // first: from the first page; at: that page, by its number (S29-D); neither: the next one.
+  async function loadSnapshot(id, query, m, first, at) {
     if (!isID(id)) throw new Failure(400, 'INVALID_REQUEST');
-    if (!first && (state.snapshot !== id || !state.cursor)) throw new Failure(400, 'INVALID_REQUEST');
-    const next = first ? '' : state.cursor,
-      targetPage = first ? 1 : state.page + 1;
+    if (!first && (state.snapshot !== id || (!at && !state.cursor))) throw new Failure(400, 'INVALID_REQUEST');
+    const next = first || at ? '' : state.cursor,
+      targetPage = first ? 1 : at || state.page + 1;
     const limit = $('page-size').value;
     if (!['2', '25', '50'].includes(limit)) throw new Failure(400, 'INVALID_REQUEST');
     state.pageLimit = limit;
@@ -4289,7 +4319,7 @@
         id +
         '/rows?limit=' +
         encodeURIComponent(limit) +
-        (next ? '&cursor=' + encodeURIComponent(next) : '')
+        (next ? '&cursor=' + encodeURIComponent(next) : at > 1 ? '&from=' + (at - 1) * Number(limit) : '')
     );
     if (!current(m)) throw new Stale();
     checkResult(page);
@@ -4297,7 +4327,7 @@
       page.snapshot_id !== id ||
       !Number.isSafeInteger(page.total_row_count) ||
       page.total_row_count < 0 ||
-      page.total_row_count > 1000 ||
+      page.total_row_count > 1000000 ||
       (page.next_cursor && typeof page.next_cursor !== 'string')
     )
       throw new Failure(0, 'INVALID_RESPONSE');
@@ -4582,6 +4612,19 @@
   );
   $('first-page').addEventListener('click', () => perform(m => loadSnapshot(state.snapshot, state.query, m, true)));
   $('next-page').addEventListener('click', () => perform(m => loadSnapshot(state.snapshot, state.query, m, false)));
+  $('last-page').addEventListener('click', () =>
+    perform(m => loadSnapshot(state.snapshot, state.query, m, false, state.pages))
+  );
+  $('page-number').addEventListener('change', () => {
+    const page = Number($('page-number').value);
+    if (state.busy || state.catalogLoading || !state.snapshot || page === state.page) return;
+    if (!Number.isSafeInteger(page) || page < 1 || page > state.pages) {
+      notify('页码须在 1 到 ' + state.pages + ' 之间。', 'error');
+      $('page-number').value = String(state.page);
+      return;
+    }
+    perform(m => loadSnapshot(state.snapshot, state.query, m, false, page));
+  });
   $('page-size').addEventListener('change', () => {
     if (state.busy || state.catalogLoading) {
       $('page-size').value = state.pageLimit;

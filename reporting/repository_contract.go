@@ -132,6 +132,9 @@ func ValidateAdmission(j Job) error {
 	if !j.Prepared.ValidLifetimes() || !validKeep(j) {
 		return ErrInvalid
 	}
+	if !validMaxRows(j.LargeRows) || (j.LargeRows != 0 && j.Kind != "snapshot" && j.Kind != "export") {
+		return ErrInvalid
+	}
 	switch j.Kind {
 	case "snapshot":
 		if j.SnapshotID != "" || j.Format != "" || j.RequestHash != SnapshotRequestHash(j.Query, j.Report) {
@@ -186,6 +189,10 @@ func ValidateCancellation(rec Issue, c IssueCancellationRecord) error {
 	}
 	return nil
 }
+
+// ValidLease is the rule of every lease a store gives: a second to five minutes.
+func ValidLease(d time.Duration) bool { return d >= time.Second && d <= 5*time.Minute }
+
 func ClaimValid(actual Job, claim Claim, now time.Time) bool {
 	return actual.ID == claim.Job.ID && actual.Owner == claim.Job.Owner && actual.State == "running" && actual.Generation == claim.Job.Generation && actual.LeaseUntil.After(now)
 }
@@ -204,6 +211,11 @@ func ValidatePublication(j Job, p Publication) error {
 		if !ValidDataClass(v.Result.Evidence.DataClass) {
 			return ErrIntegrity
 		}
+		if v.Result.Large() {
+			if e := validParts(j, v.Result); e != nil {
+				return e
+			}
+		}
 		if len(v.Result.Rows) > MaxRows || validateRows(v.Result.Rows, j.Columns) != nil || validateTotals(v.Result.Totals, j.Query, j.Columns) != nil {
 			return ErrIntegrity
 		}
@@ -213,7 +225,7 @@ func ValidatePublication(j Job, p Publication) error {
 		}
 	case "export":
 		v := p.Artifact
-		if v == nil || p.Snapshot != nil || p.Issue != nil || !validID(v.ID) || v.Owner != j.Owner || v.SnapshotID != j.SnapshotID || v.Format != j.Format || !v.ExpiresAt.Equal(j.ResultEnd()) || !carriesBasis(j, *v) || !ValidArtifactBody(*v) || v.Issue != "" {
+		if v == nil || p.Snapshot != nil || p.Issue != nil || !validID(v.ID) || v.Owner != j.Owner || v.SnapshotID != j.SnapshotID || v.Format != j.Format || !v.ExpiresAt.Equal(j.ResultEnd()) || !carriesBasis(j, *v) || !ValidArtifactBody(*v) || v.Issue != "" || (len(v.Parts) > 0) != (j.LargeRows > 0) {
 			return ErrIntegrity
 		}
 		// The artifact records the layout version the job's presentation named, and none when the job has none (S23-A).
@@ -222,7 +234,7 @@ func ValidatePublication(j Job, p Publication) error {
 		}
 	case "issue":
 		v, rec := p.Artifact, p.Issue
-		if v == nil || rec == nil || p.Snapshot != nil || !validID(v.ID) || v.Owner != j.Owner || v.SnapshotID != j.SnapshotID || v.Format != "pdf" || !v.ExpiresAt.Equal(j.ResultEnd()) || !carriesBasis(j, *v) || !ValidArtifactBody(*v) || v.Issue != j.ID || v.LayoutID != "" || v.LayoutVersion != 0 {
+		if v == nil || rec == nil || p.Snapshot != nil || !validID(v.ID) || v.Owner != j.Owner || v.SnapshotID != j.SnapshotID || v.Format != "pdf" || !v.ExpiresAt.Equal(j.ResultEnd()) || !carriesBasis(j, *v) || !ValidArtifactBody(*v) || len(v.Parts) > 0 || v.Issue != j.ID || v.LayoutID != "" || v.LayoutVersion != 0 {
 			return ErrIntegrity
 		}
 		// A record is published as issued: a cancellation is the product's later decision and a row of its own (S24-A), never part of

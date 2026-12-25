@@ -28,7 +28,7 @@ type Report struct {
 	Directories    int
 	EmbedIntegr    int
 	Workers        int
-	Quotas         [4]int
+	Quotas         [5]int
 	StoreDSNSet    bool
 	ObjectKeysSet  bool
 	CertExpiresIn  time.Duration
@@ -65,7 +65,7 @@ func (p Report) Print(w io.Writer) {
 		fmt.Fprintln(w, "designs: in the private directories (one server each)")
 	}
 	fmt.Fprintf(w, "workers: %d\n", p.Workers)
-	fmt.Fprintf(w, "quotas: jobs_in_flight %d, stored_results %d, admissions_per_hour %d, queries_in_flight %d\n", p.Quotas[0], p.Quotas[1], p.Quotas[2], p.Quotas[3])
+	fmt.Fprintf(w, "quotas: jobs_in_flight %d, stored_results %d, admissions_per_hour %d, queries_in_flight %d, stored_rows %d\n", p.Quotas[0], p.Quotas[1], p.Quotas[2], p.Quotas[3], p.Quotas[4])
 	fmt.Fprintf(w, "object store: %t, pdf: %t, private directories: %d, embedding integrations: %d, sweep seconds: %d, simulators allowed: %t\n", p.ObjectStore, p.PDF, p.Directories, p.EmbedIntegr, p.SweepSeconds, p.AllowSimulator)
 	fmt.Fprintf(w, "browser sign-in: %t\n", p.SignIn)
 	if p.TLS {
@@ -191,7 +191,7 @@ func Check(cfg Config, reg Registry, getenv func(string) string) (Report, error)
 	}
 	rep.EmbedIntegr = len(embed.Integrations())
 	q, _ := cfg.QuotaValues()
-	rep.Quotas = [4]int{q.JobsInFlight, q.StoredResults, q.AdmissionsPerHour, q.QueriesInFlight}
+	rep.Quotas = [5]int{q.JobsInFlight, q.StoredResults, q.AdmissionsPerHour, q.QueriesInFlight, q.StoredRows}
 	rep.Connections, rep.Workers, rep.Listen = len(cfg.Connections), cfg.WorkerCount(), cfg.Listen
 	rep.SweepSeconds, rep.AllowSimulator = cfg.Retention.SweepInterval, cfg.AllowSimulator
 	if dsn := getenv(StoreDSNEnv); dsn != "" {

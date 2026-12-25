@@ -82,6 +82,48 @@ export const demoReports = [
   },
 ];
 
+// The report of S29's acceptance task: every line of a month, on the demo's product of many lines (reporting-demo -lines N), whose results have
+// more than a thousand rows. Its rows are ordered by the column its subtotals are of, so that the workbook can have them.
+export const largeReport = {
+  schema_version: '1.0',
+  name: '运单收费明细',
+  description: '每一行收费：下单日期、服务、目的国、件数、重量和运费，按日期小计。',
+  folder: '财务',
+  binding: {integration_id: 'lines-contract-demo', dataset: {id: 'shipments.lines', version: '1.0.0'}},
+  parameters: [
+    {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
+    {
+      id: 'service',
+      label: '服务',
+      help: '不选就是全部服务。',
+      target: {kind: 'filter', field: 'line.service_code', operator: 'in'},
+    },
+  ],
+  fixed: {as_of: {relative: 'yesterday'}},
+  sort: [
+    {field: 'line.booked_on', direction: 'asc'},
+    {field: 'line.no', direction: 'asc'},
+  ],
+  presentations: [
+    {
+      kind: 'table',
+      table: {
+        columns: [
+          {id: 'line.booked_on', align: 'left'},
+          {id: 'line.no', align: 'left'},
+          {id: 'line.service_code', align: 'left'},
+          {id: 'line.destination_country', align: 'left'},
+          {id: 'line.pieces', align: 'right'},
+          {id: 'line.weight_kg', align: 'right'},
+          {id: 'line.charge', align: 'right'},
+        ],
+        subtotals: {by: 'line.booked_on'},
+      },
+    },
+  ],
+  export_formats: ['xlsx', 'pdf'],
+};
+
 async function ask(base, token, path, body) {
   const response = await fetch(base + '/api/reporting/v1' + path, {
     method: 'POST',
@@ -93,9 +135,9 @@ async function ask(base, token, path, body) {
 }
 
 // Saves and publishes each report and answers [{id, name}].
-export async function publishDemoReports(base, token, colleagueToken) {
+export async function publishDemoReports(base, token, colleagueToken, reports = demoReports) {
   const published = [];
-  for (const config of demoReports) {
+  for (const config of reports) {
     const saved = await ask(base, token, '/team/reports', {id: '', expected_version: 0, config});
     await ask(base, colleagueToken, '/team/reports/' + saved.id + '/release', {
       action: 'publish',

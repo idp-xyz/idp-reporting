@@ -12,7 +12,7 @@
 // has changed.
 window.reportingDatasetProblems = (() => {
   const paths =
-    /^(id|name|description|relation|timezone|scope|filters|columns|as_of\.(column|match|clock)|columns\[\d{1,3}\](\.[a-z_]{1,20})?)$/;
+    /^(id|name|description|relation|timezone|scope|max_rows|filters|columns|as_of\.(column|match|clock)|columns\[\d{1,3}\](\.[a-z_]{1,20})?)$/;
   return {
     valid: list =>
       Array.isArray(list) &&
@@ -131,6 +131,7 @@ window.createReportingDatasets = function (ports) {
     INVALID_AGGREGATION: '只有数字指标可以相加',
     INVALID_FOLD: '请选择这个指标怎样汇总',
     INVALID_CUT_FRACTION: '只有日期时间可以舍去秒以下',
+    INVALID_MAX_ROWS: '最多行数是 1001 到 100000 的整数，而且行数乘以列数不能超过 200 万',
     INVALID_FILTERS_OR_SORTS: '筛选或排序的设置与列不相符：最多 16 列可筛选、8 列可排序',
     SCHEMA_NOT_ALLOWED: '平台运营方没有开放这个 schema',
     QUERY_NOT_CONFIGURED: '平台运营方没有配置这个查询或接口',
@@ -653,6 +654,7 @@ window.createReportingDatasets = function (ports) {
     if (of.scope) out.scope = of.scope;
     if (of.as_of) out.as_of = copy(of.as_of);
     if (of.grouped) out.grouped = true;
+    if (of.max_rows) out.max_rows = Number(of.max_rows);
     out.columns = d.rows.map(r => {
       const c = {id: r.id.trim(), label: r.label.trim(), role: r.role, type: r.type};
       if (r.type === 'decimal' && r.scale) c.scale = r.scale;
@@ -676,6 +678,8 @@ window.createReportingDatasets = function (ports) {
   function undecided(d) {
     if (!d.definition.relation) return [{path: 'relation', code: 'INVALID_RELATION'}];
     if (d.definition.scope === null) return [{path: 'scope', code: 'UNDECIDED'}];
+    if (d.definition.max_rows && !/^[1-9][0-9]{0,6}$/.test(d.definition.max_rows))
+      return [{path: 'max_rows', code: 'INVALID_MAX_ROWS'}];
     return [];
   }
   PROBLEMS.UNDECIDED = '请选择哪一列说明一行属于谁，或选“没有这样的列”';
@@ -937,6 +941,25 @@ window.createReportingDatasets = function (ports) {
     const box = field('dataset-timezone', '时区', zone, '日期按它划分，时间按它显示。');
     box.append(zones);
     grid.append(wrong(box, 'timezone'));
+    // S29-C (ADR 0033 decision 10): how many rows one read may have.
+    const most = input(of.max_rows ? String(of.max_rows) : '', 7, v => {
+      const text = v.trim();
+      if (text) of.max_rows = text;
+      else delete of.max_rows;
+    });
+    most.inputMode = 'numeric';
+    most.placeholder = '1000';
+    grid.append(
+      wrong(
+        field(
+          'dataset-max-rows',
+          '一次最多读多少行',
+          most,
+          '不填是 1000 行。明细报表需要更多时填这里，最多 100000 行；超过 1000 行的结果按页显示，能下载 Excel，不能做 PDF、看板和单据。'
+        ),
+        'max_rows'
+      )
+    );
     p.append(grid);
     return p;
   }

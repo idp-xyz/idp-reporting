@@ -337,6 +337,7 @@ func run() error {
 	scheduleInterval := flag.Duration("schedule-interval", 30*time.Second, "scheduled reports (S16-A): a pass of the scheduler every interval; 0 turns the schedules (routes and scheduler) off")
 	scopeLifetime := flag.Duration("scope-lifetime", 0, "S25-C (ADR 0026): the demo's sources vouch for the scope of each read this long from its preparation, so that scheduled results, export files and issued documents outlive the ten minutes a read lasts (results at most 7 days after it); 0, the default, vouches for nothing; at most 87600h")
 	directSource := flag.String("direct", "", "S31-C (ADR 0032): one more product, "+directIntegration+", that the platform reads itself: \"demonstration\" for synthetic tables in memory, or the path of a file with the options object of a reporting-server direct connection (a real database, its password in the variable the options name); user_a and the colleague may then define datasets")
+	lines := flag.Int("lines", 0, "S29 (ADR 0033): one more product, "+contractsim.LinesIntegration+", whose one dataset has so many lines and declares a large read; 0 is none, 1001..1000000")
 	manualFiles := flag.Bool("files", false, "S31-F (ADR 0012): one more product, "+filesIntegration+", whose tables are what people paste into the platform; user_a and the colleague give and confirm them")
 	layoutDir := flag.String("layout-directory", "", "optional private single-process layout directory (0700)")
 	dashboardDir := flag.String("dashboard-directory", "", "optional private single-process dashboard directory (0700)")
@@ -426,6 +427,12 @@ func run() error {
 	if *manualFiles {
 		p.Integrations = append(p.Integrations, filesIntegration)
 	}
+	if *lines != 0 {
+		if *lines <= r.MaxRows || *lines > r.MaxLargeRows {
+			return fmt.Errorf("-lines must be 0 (none) or between %d and %d", r.MaxRows+1, r.MaxLargeRows)
+		}
+		p.Integrations = append(p.Integrations, contractsim.LinesIntegration)
+	}
 	if readsItself(p.Integrations) {
 		p.Roles = append(slices.Clone(r.DefaultRoles), r.RoleModeler)
 	}
@@ -508,6 +515,14 @@ func run() error {
 		}
 		defer source.Close()
 		connect(filesIntegration, source)
+	}
+	if *lines != 0 {
+		simulator := contractsim.Lines(*lines, *lines)
+		simulator.SetScopeLifetime(*scopeLifetime)
+		for _, person := range people {
+			simulator.Grant(contractsim.DemoOwner(person, contractsim.LinesIntegration), contractsim.LinesGrant())
+		}
+		connect(contractsim.LinesIntegration, simulator)
 	}
 	formats := map[string]r.WorkbookWriter{}
 	var renderer *pdf.Writer // table exports and document previews share one Typst

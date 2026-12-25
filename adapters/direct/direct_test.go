@@ -56,15 +56,26 @@ func TestADefinitionSaysWhatIsWrongWithIt(t *testing.T) {
 		"a wrong match":       {func(d *direct.Definition) { d.AsOf = &direct.AsOf{Column: "day", Match: "since"} }, "as_of.match: INVALID_MATCH"},
 		"a wrong clock":       {func(d *direct.Definition) { d.AsOf = &direct.AsOf{Column: "", Match: "on", Clock: "here"} }, "as_of.column: INVALID_SOURCE_NAME; as_of.clock: INVALID_CLOCK"},
 		"no column":           {func(d *direct.Definition) { d.Columns = nil }, "columns: INVALID_COLUMN_COUNT"},
-		"the metrics first":   {func(d *direct.Definition) { d.Columns[0], d.Columns[1] = d.Columns[1], d.Columns[0] }, "columns[1].role (item): DIMENSIONS_FIRST"},
-		"a role of none":      {func(d *direct.Definition) { d.Columns[0].Role = "" }, "columns[0].role (item): INVALID_ROLE"},
-		"an id twice":         {func(d *direct.Definition) { d.Columns[2].ID = "qty" }, "columns[2].id (qty): DUPLICATE_ID"},
-		"a type of none":      {func(d *direct.Definition) { d.Columns[2].Type = "money" }, "columns[2].type (price): INVALID_TYPE"},
-		"a scale on a text":   {func(d *direct.Definition) { d.Columns[0].Scale = 1 }, "columns[0].type (item): INVALID_TYPE"},
-		"a scale too far":     {func(d *direct.Definition) { d.Columns[1].Scale = 19 }, "columns[1].type (qty): INVALID_TYPE"},
-		"a clock on a text":   {func(d *direct.Definition) { d.Columns[0].Clock = "utc" }, "columns[0].clock (item): INVALID_CLOCK"},
-		"a cut on a text":     {func(d *direct.Definition) { d.Columns[0].CutFraction = true }, "columns[0].cut_fraction (item): INVALID_CUT_FRACTION"},
-		"a dimension summed":  {func(d *direct.Definition) { d.Columns[0].Aggregation = "sum" }, "columns[0].aggregation (item): INVALID_AGGREGATION"},
+		"more rows":           {func(d *direct.Definition) { d.MaxRows = 1001 }, ""},
+		"the most rows":       {func(d *direct.Definition) { d.MaxRows = 100_000 }, ""},
+		"no more than any":    {func(d *direct.Definition) { d.MaxRows = 1000 }, "max_rows: INVALID_MAX_ROWS"},
+		"fewer than none":     {func(d *direct.Definition) { d.MaxRows = -1 }, "max_rows: INVALID_MAX_ROWS"},
+		"too many rows":       {func(d *direct.Definition) { d.MaxRows = 100_001 }, "max_rows: INVALID_MAX_ROWS"},
+		"too many cells": {func(d *direct.Definition) {
+			d.MaxRows = 100_000
+			for i := range 18 {
+				d.Columns = append(d.Columns, direct.Column{ID: fmt.Sprint("m", i), Label: "m", Role: "metric", Type: "integer", Source: "m"})
+			}
+		}, "max_rows: INVALID_MAX_ROWS"},
+		"the metrics first":  {func(d *direct.Definition) { d.Columns[0], d.Columns[1] = d.Columns[1], d.Columns[0] }, "columns[1].role (item): DIMENSIONS_FIRST"},
+		"a role of none":     {func(d *direct.Definition) { d.Columns[0].Role = "" }, "columns[0].role (item): INVALID_ROLE"},
+		"an id twice":        {func(d *direct.Definition) { d.Columns[2].ID = "qty" }, "columns[2].id (qty): DUPLICATE_ID"},
+		"a type of none":     {func(d *direct.Definition) { d.Columns[2].Type = "money" }, "columns[2].type (price): INVALID_TYPE"},
+		"a scale on a text":  {func(d *direct.Definition) { d.Columns[0].Scale = 1 }, "columns[0].type (item): INVALID_TYPE"},
+		"a scale too far":    {func(d *direct.Definition) { d.Columns[1].Scale = 19 }, "columns[1].type (qty): INVALID_TYPE"},
+		"a clock on a text":  {func(d *direct.Definition) { d.Columns[0].Clock = "utc" }, "columns[0].clock (item): INVALID_CLOCK"},
+		"a cut on a text":    {func(d *direct.Definition) { d.Columns[0].CutFraction = true }, "columns[0].cut_fraction (item): INVALID_CUT_FRACTION"},
+		"a dimension summed": {func(d *direct.Definition) { d.Columns[0].Aggregation = "sum" }, "columns[0].aggregation (item): INVALID_AGGREGATION"},
 		"a text summed": {func(d *direct.Definition) {
 			d.Columns[2].Type, d.Columns[2].Scale, d.Columns[2].Aggregation = "string", 0, "sum"
 		}, "columns[2].aggregation (price): INVALID_AGGREGATION"},

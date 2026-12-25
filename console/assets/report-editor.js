@@ -759,6 +759,17 @@ window.createReportingReportEditor = function (ports) {
       if (t.marks) more.push(t.marks.length + ' 条标记规则');
       if (t.footnote) more.push('有脚注');
       if (more.length) body.append(node('p', more.join('；'), 'help'));
+      // S29-B: the subtotals of more than a thousand rows are made as the rows come, one group after the other.
+      if (t.subtotals && d.dataset && d.dataset.max_rows && (d.sort[0] || {}).field !== t.subtotals.by) {
+        const by = (columnOf(t.subtotals.by) || {}).label || t.subtotals.by,
+          hint = node(
+            'p',
+            '这个数据集的结果可能超过 1000 行。超过时，要把“' + by + '”设为第一个排序，下载的文件里才能有小计。',
+            'help'
+          );
+        hint.id = 'report-subtotal-order';
+        body.append(hint);
+      }
       const line = node('div', undefined, 'report-line');
       line.append(
         button(

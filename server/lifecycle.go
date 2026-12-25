@@ -211,7 +211,7 @@ func (s *Server) sweepOnce(opts r.SweepOptions) {
 	s.busy.Add(1)
 	defer s.busy.Add(-1)
 	res, err := s.svc.Sweep(s.workCtx, opts)
-	fields := map[string]any{"artifacts": res.Artifacts, "snapshots": res.Snapshots, "jobs": res.Jobs, "objects": res.Objects, "orphans": res.Orphans, "objects_left": res.ObjectsLeft, "reconciled": res.Reconciled, "direct_reads": res.DirectReads}
+	fields := map[string]any{"artifacts": res.Artifacts, "snapshots": res.Snapshots, "jobs": res.Jobs, "objects": res.Objects, "orphans": res.Orphans, "objects_left": res.ObjectsLeft, "reconciled": res.Reconciled, "direct_reads": res.DirectReads, "parts": res.Parts}
 	if err != nil {
 		fields["code"] = codeOf(err)
 		s.log.warn("sweep_failed", fields)

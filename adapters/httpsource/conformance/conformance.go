@@ -144,10 +144,10 @@ func Run(ctx context.Context, t Target) []Result {
 		return out
 	}
 	add("R2", "the read is authorized now", a.AuthorizeCurrent(ctx, sc, p))
-	rows, totals, err := readAll(ctx, a, sc, p)
-	paged := add("R3", "every page verifies (reference, hash, watermark, row width and types, totals, cursor at most 2048 and moving) within 1000 rows", err)
+	rows, totals, err := readAll(ctx, a, sc, p, *d)
+	paged := add("R3", "every page verifies (reference, hash, watermark, row width and types, totals, cursor at most 2048 and moving) within 1000 rows, or the dataset's max_rows", err)
 	if paged {
-		again, againTotals, err := readAll(ctx, a, sc, p)
+		again, againTotals, err := readAll(ctx, a, sc, p, *d)
 		if err == nil && (!reflect.DeepEqual(rows, again) || !reflect.DeepEqual(totals, againTotals)) {
 			err = fail("a second read of the same read gave other rows or totals", r.ErrIntegrity)
 		}
@@ -306,14 +306,19 @@ func listedCompaniesRead(ctx context.Context, a r.Adapter, sc r.SourceContext, q
 	return nil
 }
 
-// readAll reads the whole read page after page, as the service does: the totals equal on every page, at most 1000 rows.
-func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedRead) ([][]r.Cell, map[string]r.Cell, error) {
+// readAll reads the whole read page after page, as the service does: the totals equal on every page, at most 1000 rows, or as many as the
+// dataset declares (S29-A), which is then asked for the larger pages.
+func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedRead, d r.Dataset) ([][]r.Cell, map[string]r.Cell, error) {
+	most, size := r.MaxRows, r.SourcePageSize
+	if d.MaxRows > 0 {
+		most, size = d.MaxRows, r.LargePageSize
+	}
 	var rows [][]r.Cell
 	var totals map[string]r.Cell
 	cursor := ""
 	seen := map[string]bool{}
 	for n := 0; ; n++ {
-		page, err := a.ReadPage(ctx, sc, p, cursor, r.SourcePageSize)
+		page, err := a.ReadPage(ctx, sc, p, cursor, size)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -323,8 +328,8 @@ func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedR
 			return nil, nil, fail("the totals changed from one page to the next", r.ErrIntegrity)
 		}
 		rows = append(rows, page.Rows...)
-		if len(rows) > r.MaxRows {
-			return nil, nil, fail("the read has more than 1000 rows", r.ErrBudget)
+		if len(rows) > most {
+			return nil, nil, fail(fmt.Sprintf("the read has more than %d rows", most), r.ErrBudget)
 		}
 		if page.NextCursor == "" {
 			return rows, totals, nil

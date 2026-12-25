@@ -1389,7 +1389,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
 // A quota refusal (S04-D) is the caller's own limit, not an error of the frame: the page names it for the user and tells the host nothing,
 // so that reporting:error stays the closed list of the frame's failures.
 test('the embed page shows a quota refusal and does not post it to the host', async () => {
-  for (const quota of ['jobs_in_flight', 'stored_results', 'admissions_per_hour', 'queries_in_flight']) {
+  for (const quota of ['jobs_in_flight', 'stored_results', 'admissions_per_hour', 'queries_in_flight', 'stored_rows']) {
     const a = await embedPage({
       view: 'report',
       resource: {dataset: DATASET.id + '@' + DATASET.version},
@@ -1419,6 +1419,7 @@ test('the embed page shows a quota refusal and does not post it to the host', as
           stored_results: /已达到保留结果上限 \(100000\)/,
           admissions_per_hour: /已达到每小时提交上限 \(100000\)/,
           queries_in_flight: /查询进行中过多 \(64\)，请稍后再试/,
+          stored_rows: /可保留的行数 \(5000000\)/,
         }[quota]
       );
       assert.equal(a.messages('reporting:error').length, 0, 'no error code reaches the host');

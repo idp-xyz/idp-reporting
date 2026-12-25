@@ -55,10 +55,10 @@ const (
 // connectDirect gives every direct source its platform and asks each database whether the account can only read. An account that can write
 // refuses the start. A database that does not answer does not: the platform's other products go on without it, and the account is asked
 // about before anything is read of it.
-func (s *Server) connectDirect(ctx context.Context, v *accessjwt.Verifier, issuer string) error {
+func (s *Server) connectDirect(ctx context.Context, v *accessjwt.Verifier, issuer string, quotas r.Quotas) error {
 	s.direct = directOf(s.connections)
 	for _, c := range s.direct {
-		p := direct.Platform{SourceTenant: c.sourceTenant, Reads: s.store, Rights: rightsOf(v), Datasets: direct.StoredDatasets(s.store, issuer), Now: s.now, Report: s.directFailed,
+		p := direct.Platform{SourceTenant: c.sourceTenant, Reads: s.store, Rights: rightsOf(v), Datasets: direct.StoredDatasets(s.store, issuer), Now: s.now, Report: s.directFailed, StoredRows: quotas.StoredRows,
 			Shelf: direct.Shelf{Store: s.store, Space: r.Owner{Identity: r.TeamOf(r.Identity{Tenant: c.tenant, Issuer: issuer}), Integration: c.integration}}}
 		if err := c.source.UsePlatform(p); err != nil {
 			return fmt.Errorf("the direct connection of integration %q cannot be composed", c.integration)

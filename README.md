@@ -52,7 +52,7 @@ export REPORTING_DEMO_TOKEN="$(openssl rand -hex 32)"
 
 浏览器打开 http://127.0.0.1:7810/console/ ，输入令牌。演示只监听回环地址，演示令牌不是 OIDC；`-memory` 重启即清空。PDF 导出与预览要加 `-pdf-typst`、`-pdf-typst-sha256` 与 `-pdf-fonts`（固定版本的 Typst 与字体，`scripts/fetch_pdf_tools.py` 下载并校验）；模板、看板、布局与底图要在重启后保留，加四个私有目录参数（`-template-directory` 等，见 `-h`）。测试模式与造数脚本见 docs/TEST_SCENARIOS.md。
 
-加 `-direct demonstration` 多一个平台直接读取的产品（几张内存里的合成表），用来试“数据集”页：把视图定义成数据集，由同事的令牌（`REPORTING_DEMO_COLLEAGUE_TOKEN`）发布。`-direct 文件` 读一个真实的数据库或接口，文件是连接的 `options`（docs/DEPLOYMENT.md）。加 `-files` 多一个没有外部来源的产品 `manual-files-demo`：在“数据集”页粘贴一张表，由同事确认。
+加 `-direct demonstration` 多一个平台直接读取的产品（几张内存里的合成表），用来试“数据集”页：把视图定义成数据集，由同事的令牌（`REPORTING_DEMO_COLLEAGUE_TOKEN`）发布。`-direct 文件` 读一个真实的数据库或接口，文件是连接的 `options`（docs/DEPLOYMENT.md）。加 `-files` 多一个没有外部来源的产品 `manual-files-demo`：在“数据集”页粘贴一张表，由同事确认。加 `-lines 23456` 多一个有这么多行的产品 `lines-contract-demo`，用来试大结果。
 
 演示也可以用两个受保护的 PostgreSQL 测试库代替 `-memory`（`REPORTING_S01_TEST_DSN`、`REPORTING_S01_SOURCE_DSN`，首次加 `-initialize-fixture`）；它只接受固定的夹具库名与回环地址，拒绝生产库。
 

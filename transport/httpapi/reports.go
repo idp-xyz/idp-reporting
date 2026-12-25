@@ -447,7 +447,7 @@ func (m reportRoutes) export(w http.ResponseWriter, req *http.Request, p r.Princ
 	if e != nil {
 		return e
 	}
-	snap, e := m.service.AuthorizedSnapshot(req.Context(), p, input.SnapshotID)
+	snap, e := m.service.AuthorizedRead(req.Context(), p, input.SnapshotID)
 	if e != nil {
 		return e
 	}

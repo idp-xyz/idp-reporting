@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Authenticate func(*http.Request) (r.Principal, error)
@@ -355,9 +356,12 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 	bind("GET "+base+"/snapshots/{id}/rows", func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 		values := req.URL.Query()
 		for k, v := range values {
-			if (k != "limit" && k != "cursor") || len(v) != 1 {
+			if (k != "limit" && k != "cursor" && k != "from") || len(v) != 1 {
 				return r.ErrInvalid
 			}
+		}
+		if values.Has("from") && values.Has("cursor") {
+			return r.ErrInvalid // two answers to where the page begins
 		}
 		limit := 50
 		var e error
@@ -366,6 +370,17 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 			if e != nil {
 				return r.ErrInvalid
 			}
+		}
+		if values.Has("from") {
+			from, e := strconv.Atoi(values.Get("from"))
+			if e != nil {
+				return r.ErrInvalid
+			}
+			v, e := service.RowsFrom(req.Context(), p, req.PathValue("id"), limit, from)
+			if e != nil {
+				return e
+			}
+			return send(w, 200, v)
 		}
 		v, e := service.Rows(req.Context(), p, req.PathValue("id"), limit, values.Get("cursor"))
 		if e != nil {
@@ -398,14 +413,14 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 			if e = layouts.Validate(entry.Layout); e != nil {
 				return e
 			}
-			snap, e := service.AuthorizedSnapshot(req.Context(), p, input.SnapshotID)
+			snap, e := service.AuthorizedRead(req.Context(), p, input.SnapshotID)
 			if e != nil {
 				return e
 			}
 			if entry.Layout.Binding.Integration != snap.Owner.Integration || entry.Layout.Binding.Dataset != snap.Query.Dataset {
 				return fmt.Errorf("the layout is bound to another integration or dataset than the snapshot: %w", r.ErrUnsupported)
 			}
-			if e = layouts.Check(entry.Layout, snap.Result.Columns, snap.Query.Dimensions); e != nil {
+			if e = layouts.Check(entry.Layout, snap.Columns, snap.Query.Dimensions); e != nil {
 				return e
 			}
 			presentation := layouts.Presentation(entry.Layout, entry.ID, entry.Version)
@@ -437,8 +452,11 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 		}
 		w.Header().Set("Content-Type", media)
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.`+extension+`"`)
-		w.Header().Set("Content-Length", strconv.Itoa(len(v.Content)))
 		w.Header().Set("X-Content-SHA256", v.SHA256)
+		if len(v.Parts) > 0 {
+			return sendParts(w, req, service, p, v)
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(v.Content)))
 		if _, e = w.Write(v.Content); e != nil {
 			panic(http.ErrAbortHandler)
 		}
@@ -575,8 +593,48 @@ func capabilitiesLabelled(service *r.Service, p r.Principal, embedding bool, pro
 	view := map[string]any{"profile": profile, "production_approved": false, "query_shapes": "published catalog only", "formats": service.Formats(), "source_interfaces": []string{"DescribeCatalog", "PrepareRead", "ReadPage", "AuthorizeCurrent"}, "issuance": service.CanIssue(), "issue_cancellation": service.CanCancel(p), "routes": []string{"GET /catalog", "GET /companies", "POST /queries", "POST /snapshot-jobs", "GET /jobs/{id}", "POST /jobs/{id}/cancel", "GET /snapshots/{id}/rows", "POST /exports", "GET /artifacts/{id}/content", "GET /issues", "GET /issues/{id}", "POST /issues/{id}/cancellation"}, "template_routes": []string{"POST /issues", "GET, POST /document-templates", "GET /document-templates/{id}", "GET, POST /document-templates/{id}/release", "GET /document-templates/{id}/published", "POST /document-templates/{id}/previews"}}
 	view["embedding"] = embedding
 	q := service.Quotas()
-	view["quotas"] = map[string]int{r.QuotaJobsInFlight: q.JobsInFlight, r.QuotaStoredResults: q.StoredResults, r.QuotaAdmissionsPerHour: q.AdmissionsPerHour, r.QuotaQueriesInFlight: q.QueriesInFlight}
+	view["quotas"] = map[string]int{r.QuotaJobsInFlight: q.JobsInFlight, r.QuotaStoredResults: q.StoredResults, r.QuotaAdmissionsPerHour: q.AdmissionsPerHour, r.QuotaQueriesInFlight: q.QueriesInFlight, r.QuotaStoredRows: q.StoredRows}
 	return view
+}
+
+// A large file (S29-B) takes longer to send than an answer may: each sendBytes of it has the time an answer has, and all of it largeSending.
+const (
+	sendBytes    = 256 << 10
+	largeSending = time.Hour
+)
+
+// sendParts sends a large file part after part, each read, and held to its row, before it is sent. A part that is not what its row says ends
+// the connection: what was sent is then short of the Content-Length, which no client takes for the file.
+func sendParts(w http.ResponseWriter, req *http.Request, service *r.Service, p r.Principal, v r.Artifact) error {
+	// The request's own time is an answer's. When the client is gone the next write says so.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), largeSending)
+	defer cancel()
+	conn := http.NewResponseController(w)
+	begun := false
+	for part, e := range service.ArtifactContent(ctx, p, v) {
+		if e != nil && !begun {
+			w.Header().Del("X-Content-SHA256")
+			w.Header().Del("Content-Disposition")
+			return e
+		}
+		if e != nil {
+			panic(http.ErrAbortHandler)
+		}
+		if !begun {
+			w.Header().Set("Content-Length", strconv.Itoa(v.Size))
+			begun = true
+		}
+		for some := range slices.Chunk(part, sendBytes) {
+			// A writer that knows no deadline (a test's recorder) has none to extend.
+			if e := conn.SetWriteDeadline(time.Now().Add(r.WorkTimeout)); e != nil && !errors.Is(e, http.ErrNotSupported) {
+				panic(http.ErrAbortHandler)
+			}
+			if _, e := w.Write(some); e != nil {
+				panic(http.ErrAbortHandler)
+			}
+		}
+	}
+	return nil
 }
 
 // secured is the one wrapper of every answer of this API, a success and a refusal alike: never cached, never sniffed, and marked
@@ -663,7 +721,7 @@ func classify(e error) (code string, status int, ok bool) {
 	for _, candidate := range []struct {
 		err    error
 		status int
-	}{{r.ErrInvalid, 400}, {r.ErrUnsupported, 422}, {r.ErrDenied, 403}, {r.ErrRoleDenied, 403}, {r.ErrAuditUnavailable, 503}, {privatedocs.ErrApprovalRequired, 409}, {r.ErrNotFound, 404}, {r.ErrIssueCancelled, 409}, {r.ErrConflict, 409}, {r.ErrIntegrity, 409}, {r.ErrBudget, 413}, {r.ErrUnavailable, 503}, {r.ErrLease, 409}, {r.ErrUnpublished, 409}} {
+	}{{r.ErrInvalid, 400}, {r.ErrUnsupported, 422}, {r.ErrDenied, 403}, {r.ErrRoleDenied, 403}, {r.ErrAuditUnavailable, 503}, {privatedocs.ErrApprovalRequired, 409}, {r.ErrNotFound, 404}, {r.ErrIssueCancelled, 409}, {r.ErrConflict, 409}, {r.ErrIntegrity, 409}, {r.ErrBudget, 413}, {r.ErrUnavailable, 503}, {r.ErrLease, 409}, {r.ErrUnpublished, 409}, {r.ErrTooLarge, 409}, {r.ErrSubtotalOrder, 409}} {
 		if errors.Is(e, candidate.err) {
 			return candidate.err.Error(), candidate.status, true
 		}

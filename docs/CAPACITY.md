@@ -280,6 +280,23 @@ and nothing finer; the count alone, above, is the measurement. The steps applied
 and 7.29 and 8.38 s with the two steps: the index over 500,000 assets is built in a second or two. `assets_identity_results` is 3.7 MB
 (383,333 entries; `assets_identity_kind_expires` held all 500,000 rows in 6.3 MB).
 
+## Large results (S29-D, 2026-12-24)
+
+`cmd/capacity -large 10000,100000,1000000` freezes a result of that many rows, reads 300 of its pages, makes its workbook and sends it, through the real service on PostgreSQL. The rows have seven columns (three of them figures) and come from the simulator in the same
+process, so the time of a source and of the network to it is **not** in the numbers. One run, on the machine above with 32,866,140 kB of memory given to WSL, kernel 6.18.58.1, PostgreSQL 16.15 in a container on loopback with its default settings. Memory is
+the largest heap seen beyond what there was before.
+
+| Rows | Read and store | Memory | A page of 100: p50 / p95 | Workbook | Memory | File | Sent in | Rows in the database | File in the database |
+|---|---|---|---|---|---|---|---|---|---|
+| 10,000 | 0.1 s | 7 MB | 3.59 / 5.86 ms | 0.1 s | 5 MB | 1 MB | 0.00 s | 0 MB | 1 MB |
+| 100,000 | 0.6 s | 28 MB | 3.66 / 5.94 ms | 1.0 s | 39 MB | 6 MB | 0.04 s | 2 MB | 6 MB |
+| 1,000,000 | 5.2 s | 254 MB | 5.09 / 7.32 ms | 9.3 s | 273 MB | 57 MB | 0.27 s | 21 MB | 57 MB |
+
+Reading: a page costs the same wherever it is and nearly the same whatever the result. The rows of the simulator repeat themselves and compress well; rows of real texts take more of the database. The memory of the workbook grows with the rows, although they are written as they
+come, so a server should have some 300 MB for every large job it runs at once (one fewer than its workers).
+
+A read of 100,000 rows that the platform makes itself (S29-C) spent 0.24 s and allocated 52 MB in checking, ordering, adding up and keeping them in memory, with a source that answers at once.
+
 ## Growth (G4)
 
 Bytes, from the real service writing the rows (`-growth`), with `pg_column_size` of the whole row (the stored size of the row's columns; a heap

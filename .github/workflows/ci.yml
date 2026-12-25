@@ -68,6 +68,7 @@ jobs:
         TestPostgresDirectReadContract
         TestPostgresFileContract
         TestPostgresMigrations
+        TestPostgresPartContract
         TestPostgresReportContract
         TestPostgresScheduleContract
         TestS3Objects

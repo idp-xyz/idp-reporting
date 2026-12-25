@@ -128,10 +128,135 @@ func Whole(s r.Snapshot) r.Presentation {
 // (Fits); a value that is not the exact number its column promises is reporting.ErrIntegrity. Build never computes, rounds or changes a
 // value: the texts are the frozen strings, grouped and signed as the formats say, and the subtotals are exact sums of the frozen strings.
 func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
+	sh, e := shapeOf(s, p)
+	if e != nil {
+		return nil, e
+	}
+	t, rows := sh.table, s.Result.Rows
+	// The rows, each group's subtotal row after its last row. The groups are the exact frozen cells of the subtotal column, ordered by
+	// their first row (ADR 0004 decision 2): the rows without a value are one group, another than the rows of the empty text; the rows keep the snapshot's order inside them. Without subtotals every row is one group of
+	// its own and no subtotal row is added.
+	type group struct {
+		key  r.Cell
+		rows []int
+	}
+	var groups []*group
+	position := map[r.Cell]*group{}
+	for i, row := range rows {
+		if len(row) != len(sh.cols) {
+			return nil, r.ErrIntegrity
+		}
+		if sh.by < 0 {
+			groups = append(groups, &group{rows: []int{i}})
+			continue
+		}
+		key := row[sh.by]
+		if _, _, e := key.In(sh.cols[sh.by]); e != nil {
+			return nil, e
+		}
+		g, ok := position[key]
+		if !ok {
+			g = &group{key: key}
+			position[key] = g
+			groups = append(groups, g)
+		}
+		g.rows = append(g.rows, i)
+	}
+	for _, g := range groups {
+		sums := sh.sums()
+		for _, i := range g.rows {
+			row, e := sh.row(i, rows[i], sums)
+			if e != nil {
+				return nil, e
+			}
+			t.Rows = append(t.Rows, row)
+		}
+		if sh.by >= 0 {
+			t.Rows = append(t.Rows, sh.subtotal(g.key, sums))
+		}
+	}
+	if e := sh.totals(s); e != nil {
+		return nil, e
+	}
+	return t, nil
+}
+
+// Flow presents the rows of a large result one after the other (S29-B, ADR 0033 decision 7), each as Build would: Table has everything Build
+// gives but the rows. A group ends where the subtotal column changes, so its rows must come together: a group that comes back is
+// reporting.ErrSubtotalOrder, never a second subtotal.
+type Flow struct {
+	Table *Table
+	shape *shape
+	n     int
+	key   r.Cell
+	sums  []*Sum
+	ended map[r.Cell]bool
+}
+
+// NewFlow is the presentation of a snapshot whose rows are still to come.
+func NewFlow(s r.Snapshot, p r.Presentation) (*Flow, error) {
+	sh, e := shapeOf(s, p)
+	if e != nil {
+		return nil, e
+	}
+	if e = sh.totals(s); e != nil {
+		return nil, e
+	}
+	return &Flow{Table: sh.table, shape: sh, ended: map[r.Cell]bool{}}, nil
+}
+
+// Add gives the printed rows that the next row of the result adds: itself, after the subtotal of the group it ends, if it ends one.
+func (f *Flow) Add(row []r.Cell) ([]Row, error) {
+	sh := f.shape
+	if len(row) != len(sh.cols) {
+		return nil, r.ErrIntegrity
+	}
+	var out []Row
+	if sh.by >= 0 {
+		key := row[sh.by]
+		if _, _, e := key.In(sh.cols[sh.by]); e != nil {
+			return nil, e
+		}
+		if f.sums == nil || key != f.key {
+			if f.ended[key] {
+				return nil, r.ErrSubtotalOrder
+			}
+			out = f.End()
+			f.key, f.sums = key, sh.sums()
+		}
+	}
+	printed, e := sh.row(f.n, row, f.sums)
+	if e != nil {
+		return nil, e
+	}
+	f.n++
+	return append(out, printed), nil
+}
+
+// End gives the subtotal of the group that is open, if one is: after the last row.
+func (f *Flow) End() []Row {
+	if f.sums == nil {
+		return nil
+	}
+	last := f.shape.subtotal(f.key, f.sums)
+	f.ended[f.key], f.sums = true, nil
+	return []Row{last}
+}
+
+// shape is how a presentation shows the rows of a snapshot: the shown columns (of table), the marks of each by its place there, and the
+// column of the snapshot the subtotals are of, -1 for none.
+type shape struct {
+	table *Table
+	cols  []r.Column
+	marks map[int][]r.Mark
+	by    int
+}
+
+func shapeOf(s r.Snapshot, p r.Presentation) (*shape, error) {
 	if e := p.Validate(); e != nil {
 		return nil, e
 	}
-	cols, rows := s.Result.Columns, s.Result.Rows
+	cols := s.Result.Columns
 	if e := p.Fits(cols, s.Query.Dimensions); e != nil {
 		return nil, fmt.Errorf("the frozen presentation does not fit the frozen snapshot: %w", r.ErrIntegrity)
 	}
@@ -139,10 +264,7 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 	if e != nil {
 		return nil, e
 	}
-	metrics := map[string]bool{}
-	for _, m := range s.Query.Metrics {
-		metrics[m.ID] = true
-	}
+	metrics := metricsOf(s)
 	index := map[string]int{}
 	for j, c := range cols {
 		index[c.ID] = j
@@ -176,96 +298,88 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 			}
 		}
 	}
-	// The rows, each group's subtotal row after its last row. The groups are the exact frozen cells of the subtotal column, ordered by
-	// their first row (ADR 0004 decision 2): the rows without a value are one group, another than the rows of the empty text; the rows keep the snapshot's order inside them. Without subtotals every row is one group of
-	// its own and no subtotal row is added.
 	by := -1
 	if p.SubtotalBy != "" {
 		by = index[p.SubtotalBy]
 	}
-	type group struct {
-		key  r.Cell
-		rows []int
+	return &shape{table: t, cols: cols, marks: marks, by: by}, nil
+}
+
+func metricsOf(s r.Snapshot) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range s.Query.Metrics {
+		out[m.ID] = true
 	}
-	var groups []*group
-	position := map[r.Cell]*group{}
-	for i, row := range rows {
-		if len(row) != len(cols) {
-			return nil, r.ErrIntegrity
-		}
-		if by < 0 {
-			groups = append(groups, &group{rows: []int{i}})
-			continue
-		}
-		key := row[by]
-		if _, _, e := key.In(cols[by]); e != nil {
-			return nil, e
-		}
-		g, ok := position[key]
-		if !ok {
-			g = &group{key: key}
-			position[key] = g
-			groups = append(groups, g)
-		}
-		g.rows = append(g.rows, i)
+	return out
+}
+
+// sums is a sum of nothing yet for each shown column that is added; nil without subtotals.
+func (sh *shape) sums() []*Sum {
+	if sh.by < 0 {
+		return nil
 	}
-	for _, g := range groups {
-		var sums []*Sum
-		if by >= 0 {
-			sums = make([]*Sum, len(t.Columns))
-			for k, c := range t.Columns {
-				if c.Summed {
-					sums[k] = NewSum(c.Source.Scale)
-				}
-			}
-		}
-		for _, i := range g.rows {
-			out := Row{Index: i, Cells: make([]Cell, len(t.Columns))}
-			for k, c := range t.Columns {
-				// An absent value prints nothing, may be marked as blank and is left out of the sum.
-				v, has, e := rows[i][c.Index].In(c.Source)
-				if e != nil {
-					return nil, e
-				}
-				var cell Cell
-				if has {
-					if cell, e = c.cell(v); e != nil {
-						return nil, e
-					}
-				}
-				if cell.Mark, e = c.mark(rows[i][c.Index], marks[k]); e != nil {
-					return nil, e
-				}
-				if has && sums != nil && sums[k] != nil {
-					if e := sums[k].Add(v); e != nil {
-						return nil, e
-					}
-				}
-				out.Cells[k] = cell
-			}
-			t.Rows = append(t.Rows, out)
-		}
-		if by >= 0 {
-			sub := Row{Index: -1, Subtotal: true, Group: g.key.Text(), Cells: make([]Cell, len(t.Columns))}
-			labelled := false
-			for k, c := range t.Columns {
-				switch {
-				case sums[k] != nil && sums[k].Empty():
-					// None of the group's values is there: the subtotal has none either, and it is never a zero (ADR 0028 decision 1).
-				case sums[k] != nil:
-					v := sums[k].String()
-					sub.Cells[k] = Cell{Exact: v, Text: Format(v, c.Format)}
-				case c.Metric:
-					// A metric the source does not declare as a sum has no subtotal: the platform does not add it (ADR 0028 decision 3).
-				case !labelled:
-					sub.Cells[k] = Cell{Text: SubtotalLabel}
-					labelled = true
-				}
-			}
-			t.Rows = append(t.Rows, sub)
+	out := make([]*Sum, len(sh.table.Columns))
+	for k, c := range sh.table.Columns {
+		if c.Summed {
+			out[k] = NewSum(c.Source.Scale)
 		}
 	}
-	// The source's totals, as they came, for the shown metrics: a numeric one formatted as its column says, any other verbatim.
+	return out
+}
+
+// row is the printed row of the i-th row of the snapshot, whose values are added to the sums there are.
+func (sh *shape) row(i int, row []r.Cell, sums []*Sum) (Row, error) {
+	out := Row{Index: i, Cells: make([]Cell, len(sh.table.Columns))}
+	for k, c := range sh.table.Columns {
+		// An absent value prints nothing, may be marked as blank and is left out of the sum.
+		v, has, e := row[c.Index].In(c.Source)
+		if e != nil {
+			return Row{}, e
+		}
+		var cell Cell
+		if has {
+			if cell, e = c.cell(v); e != nil {
+				return Row{}, e
+			}
+		}
+		if cell.Mark, e = c.mark(row[c.Index], sh.marks[k]); e != nil {
+			return Row{}, e
+		}
+		if has && sums != nil && sums[k] != nil {
+			if e := sums[k].Add(v); e != nil {
+				return Row{}, e
+			}
+		}
+		out.Cells[k] = cell
+	}
+	return out, nil
+}
+
+// subtotal is the subtotal row of the group.
+func (sh *shape) subtotal(key r.Cell, sums []*Sum) Row {
+	sub := Row{Index: -1, Subtotal: true, Group: key.Text(), Cells: make([]Cell, len(sh.table.Columns))}
+	labelled := false
+	for k, c := range sh.table.Columns {
+		switch {
+		case sums[k] != nil && sums[k].Empty():
+			// None of the group's values is there: the subtotal has none either, and it is never a zero (ADR 0028 decision 1).
+		case sums[k] != nil:
+			v := sums[k].String()
+			sub.Cells[k] = Cell{Exact: v, Text: Format(v, c.Format)}
+		case c.Metric:
+			// A metric the source does not declare as a sum has no subtotal: the platform does not add it (ADR 0028 decision 3).
+		case !labelled:
+			sub.Cells[k] = Cell{Text: SubtotalLabel}
+			labelled = true
+		}
+	}
+	return sub
+}
+
+// totals gives the table the source's totals, as they came, for the shown metrics: a numeric one formatted as its column says, any other
+// verbatim.
+func (sh *shape) totals(s r.Snapshot) error {
+	t, metrics := sh.table, metricsOf(s)
 	totals := make([]Cell, len(t.Columns))
 	some := false
 	for k, c := range t.Columns {
@@ -278,11 +392,11 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 		}
 		v, has, e := total.In(c.Source)
 		if e != nil {
-			return nil, e
+			return e
 		}
 		if has {
 			if totals[k], e = c.cell(v); e != nil {
-				return nil, e
+				return e
 			}
 		}
 		some = true
@@ -295,7 +409,7 @@ func Build(s r.Snapshot, p r.Presentation) (*Table, error) {
 	} else {
 		t.TotalLabelAt = -1
 	}
-	return t, nil
+	return nil
 }
 
 // cell is the printed cell of a frozen value in the column: a numeric value formatted, an instant as the local time of the dataset's

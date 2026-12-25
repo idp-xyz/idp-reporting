@@ -109,6 +109,84 @@ func runDirectReadContract(t *testing.T, s directsource.ReadStore, now func() ti
 	}
 }
 
+// S29-C: a read of more rows than a small one is kept with its parts, all of it or nothing, by the same rules.
+func runDirectReadPartContract(t *testing.T, s directsource.ReadStore, now func() time.Time, expire func()) {
+	ctx := context.Background()
+	ada, bob := readOwner("ada", "wms"), readOwner("bob", "wms")
+	rows := lineRows(0, 1234)
+	refs, parts, e := r.SplitRows(rows)
+	if e != nil || len(parts) != 2 {
+		t.Fatal(len(parts), e)
+	}
+	read := func() directsource.Read {
+		v := directRead(now().Add(10 * time.Minute))
+		v.Rows, v.Parts = [][]r.Cell{}, refs
+		return v
+	}
+	v := read()
+	if e = s.KeepRead(ctx, ada, v, parts...); e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.KeptRead(ctx, ada, v.Ref)
+	if e != nil || r.Digest(got) != r.Digest(v) {
+		t.Fatalf("%+v %v", got, e)
+	}
+	for n, ref := range refs {
+		b, e := s.KeptPart(ctx, ada, v.Ref, n)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if back, e := r.JoinRows(b, ref); e != nil || r.Digest(back) != r.Digest(rows[n*1000:min(n*1000+1000, 1234)]) {
+			t.Errorf("part %d: %d rows, %v", n, len(back), e)
+		}
+	}
+	for name, ask := range map[string]func() ([]byte, error){
+		"another person":  func() ([]byte, error) { return s.KeptPart(ctx, bob, v.Ref, 0) },
+		"another product": func() ([]byte, error) { return s.KeptPart(ctx, readOwner("ada", "erp"), v.Ref, 0) },
+		"a third part":    func() ([]byte, error) { return s.KeptPart(ctx, ada, v.Ref, 2) },
+		"another read":    func() ([]byte, error) { return s.KeptPart(ctx, ada, r.NewID(), 0) },
+	} {
+		if _, e = ask(); !errors.Is(e, r.ErrDenied) {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+	if _, e = s.(r.Repository).Part(ctx, ada.Identity, v.Ref, 0); !errors.Is(e, r.ErrNotFound) {
+		t.Error("a part of a read as one of a result:", e)
+	}
+	for name, change := range map[string]func(v *directsource.Read) [][]byte{
+		"a part missing":     func(*directsource.Read) [][]byte { return parts[:1] },
+		"parts nobody named": func(v *directsource.Read) [][]byte { v.Parts = nil; return parts },
+		"another order":      func(*directsource.Read) [][]byte { return [][]byte{parts[1], parts[0]} },
+		"rows beside them":   func(v *directsource.Read) [][]byte { v.Rows = lineRows(0, 1); return parts },
+	} {
+		bad := read()
+		if e = s.KeepRead(ctx, ada, bad, change(&bad)...); !errors.Is(e, r.ErrInvalid) {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+	if n, e := s.HeldRows(ctx, ada.Identity); e != nil || n != 1234 {
+		t.Errorf("%d rows are held (%v)", n, e)
+	}
+	if n, e := s.HeldRows(ctx, bob.Identity); e != nil || n != 0 {
+		t.Errorf("another person holds %d (%v)", n, e)
+	}
+	expire()
+	if _, e = s.KeptPart(ctx, ada, v.Ref, 0); !errors.Is(e, r.ErrDenied) {
+		t.Error("a part of an expired read:", e)
+	}
+	if n, e := s.ClearReads(ctx); e != nil || n != 1 {
+		t.Error("emptied", n, e)
+	}
+	if n, e := s.HeldRows(ctx, ada.Identity); e != nil || n != 0 {
+		t.Errorf("%d rows are held after their time (%v)", n, e)
+	}
+}
+
+func TestMemoryDirectReadPartContract(t *testing.T) {
+	now := time.Date(2026, 12, 24, 4, 0, 0, 0, time.UTC)
+	runDirectReadPartContract(t, memory.New(func() time.Time { return now }), func() time.Time { return now }, func() { now = now.Add(11 * time.Minute) })
+}
+
 func TestMemoryDirectReadContract(t *testing.T) {
 	now := time.Date(2026, 12, 24, 4, 0, 0, 0, time.UTC)
 	s := memory.New(func() time.Time { return now })
@@ -158,6 +236,15 @@ func TestPostgresDirectReadContract(t *testing.T) {
 		}
 	}
 	t.Run("contract", func(t *testing.T) { runDirectReadContract(t, store, time.Now, late) })
+	t.Run("parts", func(t *testing.T) {
+		t.Cleanup(func() { cleanParts(admin) })
+		clean()
+		cleanParts(admin)
+		runDirectReadPartContract(t, store, time.Now, func() { late(); lateParts(t, admin)(time.Hour) })
+		if n := count(t, admin, "SELECT count(*) FROM reporting_s01.asset_parts WHERE kind='read' AND length(content)=0"); n != 2 {
+			t.Errorf("%d expired parts are emptied", n)
+		}
+	})
 	if n := count(t, admin, "SELECT count(*) FROM reporting_s01.direct_reads WHERE data IS NOT NULL"); n != 0 {
 		t.Fatalf("%d expired reads still hold data", n)
 	}
@@ -216,6 +303,15 @@ func (w *rlsWorld) directReads(t *testing.T) {
 		}
 	})
 	clean()
+	t.Cleanup(func() { cleanParts(w.admin) })
+	runDirectReadPartContract(t, w.store, time.Now, func() {
+		if _, e := w.admin.Exec(ctx, "UPDATE reporting_s01.direct_reads SET created_at = created_at - interval '1 hour', expires_at = expires_at - interval '1 hour'"); e != nil {
+			t.Fatal(e)
+		}
+		lateParts(t, w.admin)(time.Hour)
+	})
+	clean()
+	cleanParts(w.admin)
 	ada, bob := readOwner("ada", "wms"), readOwner("bob", "wms")
 	for _, o := range []r.Owner{ada, bob} {
 		if e := w.store.KeepRead(ctx, o, directRead(time.Now().Add(time.Minute))); e != nil {

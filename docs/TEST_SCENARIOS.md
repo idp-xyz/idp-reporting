@@ -29,6 +29,8 @@
 
 | `transit-contract-demo`（S26-C） | `shipments.transit@1.0.0`（时区 Asia/Shanghai，无币种政策） | 运单号、服务、目的国（文本）、揽收时间 `shipment.picked_up_at` 与签收时间 `shipment.delivered_at`（datetime，签收时间可以没有值）、件数 `shipment.pieces`（integer，可相加）、在途小时 `shipment.transit_hours`（decimal，1 位，可以没有值，不可相加） | 五张运单 `TR-1` 至 `TR-5`；`TR-1` 的签收时刻 `2026-10-25T17:05:30Z` 在上海是 26 日 01:05:30；`TR-3`、`TR-5` 还没有签收；件数合计 `62`，在途小时的整体值 `42.0`（最长的一单） | 时刻与时区、没有值、不能相加的指标 |
 
+加 `-lines N`（1001 至 1000000）启动时再多一个产品 `lines-contract-demo`（S29-D）：数据集 `shipments.lines`，N 行，七列，每一行的值都能由行号算出来，用来试超过一千行的结果。
+
 三份数据各有一行 `secret`（`hidden / 999.99`、`US / hidden / 999`、`TR-HIDDEN / 999`）**不在授权行里**，任何查询、快照、导出、出具都不应出现它；前两份各有一行属于 `company_other`，输入 `company_other` 会被来源拒绝（控制台提示"当前身份无权访问"）。模拟器列出的公司名单（`GET /companies`，S19-B）只有 `company_demo`（名字"演示公司"），所以控制台的公司范围选择器（S09-D）只列它并已替人选好；`company_other` 只能在来源没有名单或名单不完整时的文本框里输入（DOM 测试拦截该路由做到这一点），多个公司以逗号分隔但只有 `company_demo` 会通过。数据时点可以任填，模拟器不按日期过滤。
 
 三个数据集各自在目录里发布了可筛选与可排序的字段（ADR 0023，S20-A），控制台的查询面板按它们给出“筛选”与“排序”（S20-B）：

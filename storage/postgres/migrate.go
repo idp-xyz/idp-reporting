@@ -402,6 +402,14 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("%d reads of direct sources that have not expired (they expire within fifteen minutes; the jobs that still read them would fail)", n), nil
 		}
+	case partsVersion:
+		// The rows of the large results in force (S29-A): their snapshots would stay and could no longer be read.
+		if err := tx.QueryRow(ctx, "SELECT count(DISTINCT asset_id) FROM reporting_s01.asset_parts WHERE expires_at > clock_timestamp()").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("the rows or the file of %d large results that have not expired (the jobs that made them stay, and what they made can no longer be opened)", n), nil
+		}
 	case datasetsVersion:
 		// The datasets are people's work (S31-B), and every report and result of a directly read product without a file rests on them.
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.datasets WHERE state='active'").Scan(&n); err != nil {

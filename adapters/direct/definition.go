@@ -27,6 +27,12 @@ const (
 	MaxLabelBytes       = 256
 	MaxUnitBytes        = 32
 	MaxSourceNameBytes  = 128 // the name of a schema, a relation or a column of the source
+
+	// MaxLargeRows is the most rows a definition may declare for a read (Definition.MaxRows), and MaxLargeCells the most cells they make: the
+	// rows are held in memory once, to be ordered and added up. MaxLargeBytes bounds their texts.
+	MaxLargeRows  = 100_000
+	MaxLargeCells = 2_000_000
+	MaxLargeBytes = 64 << 20
 )
 
 // The roles of a column.
@@ -76,6 +82,8 @@ type Definition struct {
 	Columns []Column       `json:"columns"`
 	Filters []r.FilterSpec `json:"filters,omitempty"`
 	Sorts   []r.SortSpec   `json:"sorts,omitempty"`
+	// MaxRows is how many rows a read of the dataset may have, when that is more than any dataset's (S29-C, reporting.Dataset.MaxRows).
+	MaxRows int `json:"max_rows,omitempty"`
 }
 
 // Relation is what a dataset is read from: a table or a view of a schema the operator allowed, or a query the operator wrote in the
@@ -149,6 +157,7 @@ const (
 	CodeFold            = "INVALID_FOLD"
 	CodeCut             = "INVALID_CUT_FRACTION"
 	CodeNarrowing       = "INVALID_FILTERS_OR_SORTS"
+	CodeMaxRows         = "INVALID_MAX_ROWS"
 	CodeSchemaDenied    = "SCHEMA_NOT_ALLOWED"
 	CodeQueryUnknown    = "QUERY_NOT_CONFIGURED"
 	CodeRelationMissing = "RELATION_NOT_READABLE"
@@ -223,6 +232,9 @@ func (d Definition) Check() []Problem {
 	if len(d.Columns) == 0 || len(d.Columns) > MaxColumns {
 		add("columns", "", CodeColumnCount)
 		return out
+	}
+	if d.MaxRows != 0 && (d.MaxRows <= r.MaxRows || d.MaxRows > MaxLargeRows || d.MaxRows*len(d.Columns) > MaxLargeCells) {
+		add("max_rows", "", CodeMaxRows)
 	}
 	seen := map[string]bool{}
 	metrics := false
@@ -316,7 +328,7 @@ func validType(c Column) bool {
 // says it the way it says every absent value, by a column that may have none (ADR 0028 decision 1), so such a metric is published nullable;
 // a source row without a value where the definition does not allow one still fails the read.
 func (d Definition) Dataset(version string) r.Dataset {
-	out := r.Dataset{Ref: r.Ref{ID: d.ID, Version: version}, Columns: []r.Column{}, Metrics: []r.Ref{}, Dimensions: []string{}, Timezone: d.Timezone, Filters: d.Filters, Sorts: d.Sorts, Name: d.Name, Description: d.Description}
+	out := r.Dataset{Ref: r.Ref{ID: d.ID, Version: version}, Columns: []r.Column{}, Metrics: []r.Ref{}, Dimensions: []string{}, Timezone: d.Timezone, Filters: d.Filters, Sorts: d.Sorts, Name: d.Name, Description: d.Description, MaxRows: d.MaxRows}
 	for _, c := range d.Columns {
 		out.Columns = append(out.Columns, c.published())
 		if c.Role == RoleMetric {

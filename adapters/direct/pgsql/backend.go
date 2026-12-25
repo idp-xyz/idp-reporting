@@ -429,7 +429,7 @@ func collect(p direct.Plan, rows pgx.Rows) (direct.Rows, error) {
 				size += len(v)
 			}
 		}
-		if size > r.MaxResultBytes {
+		if size > p.Bytes {
 			return direct.Rows{}, direct.ErrTooLarge
 		}
 		out.Rows = append(out.Rows, values[:n:n])

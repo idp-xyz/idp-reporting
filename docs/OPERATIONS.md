@@ -29,9 +29,10 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 018 | direct_reads | `direct_reads` with row-level security, and the `direct_reads` count of the `sweeps` ledger (S31-A, "Reads of directly read databases") | the prepared reads and the ledger's counts of them (refused while a read is in force: they last at most 15 minutes, unless accepted) |
 | 019 | datasets | `datasets`, `dataset_versions`, `dataset_releases` with row-level security, and the audit's kind `dataset` (S31-B, "Datasets of directly read databases") | every dataset made in the platform with its versions and releases, and the audit's events of datasets (refused while there is a dataset that is not deleted, unless accepted) |
 | 020 | files | `files`, `file_versions`, `file_releases` with row-level security, and the audit's kind `file` (S31-F, "Tables that people keep") | **every table that people gave the platform, which no other system has**, and the audit's events of them (refused while there is a file that is not deleted, unless accepted) |
+| 021 | asset_parts | `asset_parts` with row-level security, and the `parts` count of the `sweeps` ledger (S29, "Large results") | the rows of large results and of large reads, and the bytes of large files (refused while one is in force, unless accepted) |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019) and "Tables that people keep" (020).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020) and "Large results" (021).
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -96,7 +97,7 @@ Two roles, created by the DBA with their own login and password policy, and an o
   the identity a transaction says it works on, and of every identity only in a worker's transaction.
 
 - the sweep role (optional, `roles --sweep-role NAME`) is what the scheduled retention sweep connects as: USAGE on
-  the schema, SELECT on every table, UPDATE and DELETE on `assets` and (018) `direct_reads` (UPDATE because PostgreSQL requires it for the row
+  the schema, SELECT on every table, UPDATE and DELETE on `assets`, (018) `direct_reads` and (021) `asset_parts` (UPDATE because PostgreSQL requires it for the row
   locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, and every
   other rule of the application role (no TRUNCATE, no DDL, no ownership, no attributes, no memberships). It is the
   one role that deletes. Without it the migrator runs the sweep; the server's role never can. `status` reports the
@@ -457,6 +458,7 @@ What is counted, per identity, at the moment of an admission:
 | `jobs_in_flight` | jobs of every kind (snapshot, export, issue) in state `queued` or `running` | 8 | 1..1000 |
 | `stored_results` | snapshots and export files the identity owns whose expiry is still in the future by the store's clock; not the files of issued documents (S25-B1, below) | 512 | 1..100000 |
 | `admissions_per_hour` | jobs admitted in the last hour by the store's clock, whatever became of them | 120 | 1..100000 |
+| `stored_rows` (S29-A) | the rows in parts the identity holds that have not expired: of large results, of their workbooks and of the platform's own large reads. It refuses a snapshot of a dataset with `max_rows`, the export of a large result and a large read, and nothing else. A job counts nothing until its parts are stored, so an identity can end above it by what its running jobs make | 5000000 | 1..1000000000 |
 
 Rules that follow from it:
 
@@ -909,6 +911,23 @@ A version changed in the database by hand is found by its digest, and what is re
 To see how much is kept: `SELECT tenant, integration, count(*), sum(pg_column_size(data)) FROM reporting_s01.file_versions GROUP BY 1, 2`, as the migrator.
 
 `down --to 19` drops the tables and is refused while there is one, unless `--accept-data-loss` is passed.
+
+## Large results (S29, ADR 0033)
+
+Migration 021 adds `asset_parts`: what of a result is too large for its row in `assets`. A row is one part: up to 1000 rows of a large snapshot, compressed; 4 MiB of a large workbook; or up to 1000 rows of a large read the platform
+made itself (`kind` `snapshot`, `artifact`, `read`). It is one person's (row-level security). The asset, or the read's row in `direct_reads`, holds the SHA-256 of every part, and a part that is not what it says is refused (`INTEGRITY_FAILURE`).
+Run `reporting-migrate roles` after `up`, with `--sweep-role` when there is one.
+
+**Workbooks of large results are in the database, also where there is an object store.** Plan for them: a million rows of seven columns are 21 MB as rows and 57 MB as a workbook (docs/CAPACITY.md "Large results"), for as long as the result lives.
+What bounds it is `quotas.stored_rows` for each person. To see how much is held: `SELECT kind, count(*), sum(row_count), pg_size_pretty(sum(pg_column_size(content))) FROM reporting_s01.asset_parts GROUP BY 1`, as the migrator.
+
+Every part carries its own time. A part of a job that is still running, or that died, lives at most 15 minutes; when the result is published its parts get the result's time. The sweep deletes what has expired without a grace and counts it
+(`parts` in its line and in the ledger). The parts of the platform's own reads are emptied by the servers once a minute, as `direct_reads` is. A deployment that never runs the sweep keeps the expired parts of results: run it.
+
+A large job may take as long as its read lasts, up to 15 minutes, while it goes forward: storing a part renews its lease. Of a server's workers one stays free for small jobs when there are two or more; with one worker a large job keeps the others waiting.
+When a server stops, a large job is lost like any other running job and is not repeated by itself.
+
+`down --to 20` drops the table and is refused while a large result, file or read is in force, unless `--accept-data-loss` is passed; the results that had parts are then refused as damaged until they expire.
 
 ## Cancelled issues (S24-A, ADR 0025)
 

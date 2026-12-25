@@ -76,7 +76,7 @@ func (s *Store) ResetFixture(ctx context.Context) error {
 	if !s.fixture {
 		return r.ErrDenied
 	}
-	_, e := s.pool.Exec(ctx, "TRUNCATE reporting_s01.file_releases, reporting_s01.file_versions, reporting_s01.files, reporting_s01.assets, reporting_s01.jobs, reporting_s01.sweeps, reporting_s01.designs, reporting_s01.audit_events, reporting_s01.schedule_runs, reporting_s01.schedules, reporting_s01.issue_cancellations, reporting_s01.report_releases, reporting_s01.report_versions, reporting_s01.reports, reporting_s01.direct_reads, reporting_s01.dataset_releases, reporting_s01.dataset_versions, reporting_s01.datasets")
+	_, e := s.pool.Exec(ctx, "TRUNCATE reporting_s01.asset_parts, reporting_s01.file_releases, reporting_s01.file_versions, reporting_s01.files, reporting_s01.assets, reporting_s01.jobs, reporting_s01.sweeps, reporting_s01.designs, reporting_s01.audit_events, reporting_s01.schedule_runs, reporting_s01.schedules, reporting_s01.issue_cancellations, reporting_s01.report_releases, reporting_s01.report_versions, reporting_s01.reports, reporting_s01.direct_reads, reporting_s01.dataset_releases, reporting_s01.dataset_versions, reporting_s01.datasets")
 	return e
 }
 
@@ -232,6 +232,15 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 			case lastHour >= quotas.AdmissionsPerHour:
 				return &r.QuotaError{Quota: r.QuotaAdmissionsPerHour}
 			}
+			if j.LargeRows > 0 {
+				var rows int
+				if err = tx.QueryRow(ctx, storedRowsSQL, o.Tenant, o.Issuer, o.Subject).Scan(&rows); err != nil {
+					return err
+				}
+				if rows >= quotas.StoredRows {
+					return &r.QuotaError{Quota: r.QuotaStoredRows}
+				}
+			}
 		}
 		v, err = admit(ctx, tx, j)
 		return err
@@ -355,11 +364,21 @@ WHERE id=$2`
 // the next job, so that nil still means that nothing is claimable. Its kind and its generation come from their own columns, never from
 // the payload; nothing is logged.
 func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error) {
-	if lease < time.Second || lease > 5*time.Minute {
+	return s.claim(ctx, lease, "")
+}
+
+// ClaimSmall is Claim that passes by the jobs whose result may be large (S29-A), by the key of their payload: a payload that cannot be read
+// is failed by either.
+func (s *Store) ClaimSmall(ctx context.Context, lease time.Duration) (*r.Claim, error) {
+	return s.claim(ctx, lease, smallJobsWhere)
+}
+
+func (s *Store) claim(ctx context.Context, lease time.Duration, where string) (*r.Claim, error) {
+	if !r.ValidLease(lease) {
 		return nil, r.ErrInvalid
 	}
 	for {
-		claim, failed, e := s.claimNext(ctx, lease)
+		claim, failed, e := s.claimNext(ctx, lease, where)
 		if e != nil || !failed {
 			return claim, e
 		}
@@ -368,7 +387,7 @@ func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error
 
 // claimNext claims one job, or fails one that cannot be decoded (the bool is true then and the caller claims again); an error of any
 // other kind rolls the transaction back, so that no job is left claimed by a claim that was never answered.
-func (s *Store) claimNext(ctx context.Context, lease time.Duration) (*r.Claim, bool, error) {
+func (s *Store) claimNext(ctx context.Context, lease time.Duration, where string) (*r.Claim, bool, error) {
 	tx, e := beginWorker(ctx, s.pool)
 	if e != nil {
 		return nil, false, e
@@ -376,7 +395,7 @@ func (s *Store) claimNext(ctx context.Context, lease time.Duration) (*r.Claim, b
 	defer rollback(ctx, tx)
 	var id, kind string
 	var prior int64
-	e = tx.QueryRow(ctx, `SELECT id,kind,generation FROM reporting_s01.jobs WHERE state='queued' OR (state='running' AND lease_until<=clock_timestamp()) ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id, &kind, &prior)
+	e = tx.QueryRow(ctx, `SELECT id,kind,generation FROM reporting_s01.jobs WHERE (state='queued' OR (state='running' AND lease_until<=clock_timestamp()))`+where+` ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id, &kind, &prior)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -427,7 +446,8 @@ func (s *Store) Publish(ctx context.Context, c r.Claim, p r.Publication) error {
 	}
 	// Where the content lives is the store's: with an object store the artifact must be an object already put and carry no content, without
 	// one it must carry its content and name no object (S04-E). The row never promises what the store cannot serve.
-	if p.Artifact != nil && (s.objects != nil) != (p.Artifact.Object != "") {
+	// A large file is in parts beside its row either way (S29-B), as the rows it was made of are.
+	if p.Artifact != nil && len(p.Artifact.Parts) == 0 && (s.objects != nil) != (p.Artifact.Object != "") {
 		return r.ErrIntegrity
 	}
 	// expires is the asset's expiry as the column (S04-B) keeps it: the snapshot's and the artifact's, never the issue record's, which
@@ -442,9 +462,19 @@ func (s *Store) Publish(ctx context.Context, c r.Claim, p r.Publication) error {
 	if p.Snapshot != nil {
 		snapshotID = p.Snapshot.ID
 		assets = append(assets, asset{p.Snapshot.ID, "snapshot", p.Snapshot, &p.Snapshot.ExpiresAt})
+		if p.Snapshot.Result.Large() {
+			if e = keepParts(ctx, tx, "snapshot", p.Snapshot.ID, p.Snapshot.Owner, p.Snapshot.Result.Parts, p.Snapshot.ExpiresAt); e != nil {
+				return e
+			}
+		}
 	} else {
 		artifactID = p.Artifact.ID
 		assets = append(assets, asset{p.Artifact.ID, "artifact", p.Artifact, &p.Artifact.ExpiresAt})
+		if len(p.Artifact.Parts) > 0 {
+			if e = keepParts(ctx, tx, "artifact", p.Artifact.ID, p.Artifact.Owner, p.Artifact.Parts, p.Artifact.ExpiresAt); e != nil {
+				return e
+			}
+		}
 		if p.Issue != nil {
 			assets = append(assets, asset{p.Issue.ID, "issue", p.Issue, nil})
 		}
@@ -466,20 +496,7 @@ WHERE id=$3 AND state='running' AND generation=$4 AND lease_until>clock_timestam
 		return e
 	}
 	if result.RowsAffected() != 1 {
-		// Two things refuse the update, and they are not the same. A claim that still holds the
-		// job (running, its generation, its lease not run out) whose source read has expired by the
-		// store's clock has not lost anything: it is denied, as in the memory store, so that the
-		// worker voids what the product confirmed. Whatever else refuses it, the lease is lost.
-		var expired bool
-		e = tx.QueryRow(ctx, `SELECT source_expires_at<=clock_timestamp() FROM reporting_s01.jobs
-WHERE id=$1 AND state='running' AND generation=$2 AND lease_until>clock_timestamp()`, j.ID, c.Job.Generation).Scan(&expired)
-		if e == nil && expired {
-			return r.ErrDenied
-		}
-		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
-			return e
-		}
-		return r.ErrLease
+		return refused(ctx, tx, c)
 	}
 	return tx.Commit(ctx)
 }
@@ -560,9 +577,10 @@ func (a *assetRow) decode(out any) error {
 			return r.ErrIntegrity
 		}
 	case *r.Artifact:
-		// The content is in the row or in the object store, never both and never neither; an object is the key of the artifact's own id, with a
-		// length and a digest (S04-E).
-		if v.ID != resourceID || v.Owner != owner || resourceKind != "artifact" || !sameExpiry(v.ExpiresAt) || (v.Object != "") == (len(v.Content) > 0) || (v.Object != "" && !r.ValidArtifactBody(*v)) {
+		// The content is in the row, in the object store or in parts, in exactly one of them; an object is the key of the artifact's own id, with
+		// a length and a digest (S04-E), and parts add up to the length they say (S29-B).
+		inline := len(v.Content) > 0 && v.Object == "" && len(v.Parts) == 0
+		if v.ID != resourceID || v.Owner != owner || resourceKind != "artifact" || !sameExpiry(v.ExpiresAt) || (!inline && !r.ValidArtifactBody(*v)) {
 			return r.ErrIntegrity
 		}
 	case *r.Issue:

@@ -84,7 +84,7 @@ the rule and never repeats a value of the file.
     { "tenant": "acme", "integration": "erp-finance", "source_tenant": "acme-prod", "adapter": "http",
       "options": { "base_url": "https://erp.internal/reporting", "ca_file": "/etc/reporting/tls/erp-ca.pem", "auth_env": "REPORTING_SOURCE_ERP_AUTH", "issuance": "rows", "companies": true } }
   ],
-  "quotas": { "jobs_in_flight": 8, "stored_results": 512, "admissions_per_hour": 120, "queries_in_flight": 4 },
+  "quotas": { "jobs_in_flight": 8, "stored_results": 512, "admissions_per_hour": 120, "queries_in_flight": 4, "stored_rows": 5000000 },
   "retention": { "sweep_interval": 0 },
   "profile_label": "staging-eu",
   "sign_in": {
@@ -122,7 +122,7 @@ the rule and never repeats a value of the file.
 | `issuer.jwks_file`, `.bindings_file` | required | The public keys (at most 64 KiB, 16 RSA keys of 2048..4096 bits, e=65537) and the list of `{subject, client_id, tenant, integrations[, roles][, email][, companies]}` (`roles`, S12-A, ADR 0018: 1..6 of `viewer`, `designer`, `publisher`, `issuer`, `administrator`, `modeler` (S31-B: who makes the datasets of directly read products); absent: `viewer, designer, publisher, issuer`, the rights before roles; `email`, S16-B: one address, an RFC 5322 addr-spec of printable ASCII, at most 254 characters, where the person's scheduled runs' ends are mailed when `schedules.email` is configured; absent: no mail; `companies`, S31-A: which companies the person may read of each product that is read directly, see "Reading a database directly") (strict, at most 4096). Re-read by a reload. |
 | `cursor_key_files` | required | 1..4 files, newest first; each holds one key, hex or base64 (a text valid as both is read as hex), 32..64 bytes; two files may not hold the same key. |
 | `connections` | required | 1..256 entries `{tenant, integration, source_tenant, adapter, options}`; `(tenant, integration)` unique; `adapter` names a registry entry (in the shipped command `http`, "Connecting a source product over HTTP" below, and `direct`, "Reading a database directly" below, each with its `options`). |
-| `quotas.*` | 8, 512, 120, 4 | `jobs_in_flight` 1..1000, `stored_results` 1..100000, `admissions_per_hour` 1..100000, `queries_in_flight` 1..64; 0 is the default of each. `stored_results` counts an identity's unexpired snapshots and export files, not the files of issued documents (ADR 0026 decision 7, S25-B1); its default was 64 while every result ended with its read, and it is set together with `retention.results`: an export kept for a week holds its slot for a week. |
+| `quotas.*` | 8, 512, 120, 4, 5000000 | `jobs_in_flight` 1..1000, `stored_results` 1..100000, `admissions_per_hour` 1..100000, `queries_in_flight` 1..64, `stored_rows` 1..1000000000 (S29: the rows of large results, of their files and of the platform's own large reads that one person holds); 0 is the default of each. `stored_results` counts an identity's unexpired snapshots and export files, not the files of issued documents (ADR 0026 decision 7, S25-B1); its default was 64 while every result ended with its read, and it is set together with `retention.results`: an export kept for a week holds its slot for a week. |
 | `retention.sweep_interval` | 0 (off) | 0 or 60..604800 seconds. See "The sweep" below. |
 | `retention.grace`, `.batch` | 24 h, 500 | `grace` 0 (default) up to 10 years in seconds; `batch` 0 (default) up to 10000. |
 | `retention.reconcile_interval` | 23 h | 0 (default) or 1..2592000 seconds: for how long a reconciliation of the object store that left nothing behind settles the bucket for the sweep loop (S25-B1; docs/OPERATIONS.md "The sweep and the reconciliation"). The reconciliation lists the whole bucket, which holds every file that is kept, so it is not done at every sweep: it is done when no reconciliation began within the interval, and at once after a sweep that left objects behind or did not complete. A value well under `sweep_interval` (1 is the least) makes every sweep do it. `reporting-migrate sweep` has the same rule (`--reconcile-every`). |
@@ -320,6 +320,7 @@ that turns out wrong is withdrawn, by either, and nothing of it is run or opened
 | `as_of` | The column of the business date, and whether a report for a day has the rows `on` it or `up_to` it. Without it the dataset can be asked for today only. A column of a time without a zone needs `clock`: `local` (the clock of `timezone`) or `utc`. |
 | `columns` | Dimensions first. `type`: `string`, `integer`, `decimal` (with `scale`), `date`, `datetime`, `boolean`. `nullable`: the value may be absent. `aggregation: "sum"`: the platform may add the values up; leave it out for a price, a rate or a balance that must not be. |
 | `grouped` | The dimensions are the groups, and every metric has `fold`: `sum` or `count`. |
+| `max_rows` | How many rows one read may have when that is more than 1000 (S29-C): 1001..100000, and rows times columns at most 2,000,000. The statement still has to end within `statement_timeout`, and the server holds the rows in memory while it makes the read: leave it out unless a detail report needs it. A result of more than 1000 rows is shown page by page and downloads as a workbook; it makes no PDF, dashboard or document. |
 | `cut_fraction` | Show and compare a time to its whole second. Without it a time with a fraction fails the read. |
 | `filters`, `sorts` | What a reader may narrow and order by (docs/ADR_0023_PUBLISHED_FILTERS_AND_SORTS.md). |
 
@@ -346,7 +347,8 @@ several bindings, they read what all of them allow.
 |---|---|
 | `RELATION_NOT_READABLE`, `COLUMN_MISSING`, `SOURCE_TYPE_DOES_NOT_FIT` | The source changed: a relation gone or no longer granted, a column gone, another type. Publish a version that fits, or put the view back. |
 | `VALUE_MISSING`, `VALUE_DOES_NOT_FIT` | A row has no value where the definition says there is one, or a value the declared type or scale cannot hold. The definition or the data is wrong; nothing is rounded. |
-| `TOO_MANY_ROWS` | More than 1000 rows or 1 MiB. The person must narrow the query (`BUDGET_EXCEEDED`). |
+| `TOO_MANY_ROWS` | More than 1000 rows or 1 MiB, or for a dataset with `max_rows` more than that or 64 MiB. The person must narrow the query (`BUDGET_EXCEEDED`). |
+| `LARGE_READS_BUSY` | Two reads of datasets with `max_rows` were being made on this server for the connection, and neither ended within five seconds (503). If it is frequent, narrow the reports or add a server. |
 | `STATEMENT_TIMED_OUT`, `SOURCE_UNAVAILABLE` | The statement ran out of its time, or the database did not answer. |
 | `KEY_REFUSED` | The API answered 401 or 403: the key is wrong, has expired or may not read this. |
 | `REQUEST_TAKES_ANOTHER_DATE` | The dataset's business date is not the one its request is asked for: the configuration changed after the dataset was published. |
@@ -597,7 +599,7 @@ Moving an existing deployment from the directories to the database: stop the ser
 ## Upgrade procedure
 
 1. Build or install the new binary beside the old one. Run `reporting-server check-config -config …` with it (offline).
-2. `reporting-migrate status`, then `reporting-migrate up` as the migrator role, then `reporting-migrate roles …` if a step created a table (011 `designs`, 012 `audit_events`, 013 `schedules` and `schedule_runs`, 014 `issue_cancellations`, 017 `reports` with its versions and releases, 018 `direct_reads`, and 019 `datasets` with its versions and releases do, whether or not the deployment uses them: without `roles` the server refuses to start at step store, "no INSERT … on designs", "on audit_events", "on schedules" or "on issue_cancellations") (docs/OPERATIONS.md "Schema lifecycle").
+2. `reporting-migrate status`, then `reporting-migrate up` as the migrator role, then `reporting-migrate roles …` if a step created a table (011 `designs`, 012 `audit_events`, 013 `schedules` and `schedule_runs`, 014 `issue_cancellations`, 017 `reports` with its versions and releases, 018 `direct_reads`, 019 `datasets` and 020 `files` with their versions and releases, and 021 `asset_parts` do, whether or not the deployment uses them: without `roles` the server refuses to start at step store, "no INSERT … on designs", "on audit_events", "on schedules" or "on issue_cancellations") (docs/OPERATIONS.md "Schema lifecycle").
    The ledger check goes both ways: an **older binary refuses to start against a newer ledger, and a running older server turns `/readyz` 503 `schema`** the moment `up` has been applied. That is the check doing its work, so
    roll the servers right after the migration; a migration is not a thing to apply and then leave for a day.
    The steps `kept_results` and `stored_results_index_cleanup` (S25-B1) create no table and need no `roles`. The first builds an index on `assets` inside its transaction, which blocks writes to the table meanwhile: on a

@@ -86,6 +86,9 @@ run baseline-modeler scripts/ux_baseline_s07.mjs --out "$out/baseline-modeler.js
 # S31-F: a table people give the platform, confirmed by a second person.
 demo_flags=(-files)
 run baseline-files scripts/ux_baseline_s07.mjs --out "$out/baseline-files.json" --label ci --tasks files --colleague-token-file "$work/colleague"
+# S29-D: the acceptance task of M3, on a product whose results have more than a thousand rows.
+demo_flags=(-lines 23456)
+run baseline-large scripts/ux_baseline_s07.mjs --out "$out/baseline-large.json" --label ci --tasks large --colleague-token-file "$work/colleague" --reader-token-file "$work/reader"
 demo_flags=(-direct demonstration -files)
 # S17-A: the English console, last (it leaves the profile with no stored language choice, so a Chinese run after it would not see one).
 run english scripts/browser_english_s17a.mjs --out "$out/english" --colleague-token-file "$work/colleague"
@@ -140,4 +143,6 @@ hold "$out/baseline-reader.json" 9 2 0 0 || failed=1
 hold "$out/baseline-modeler.json" 28 3 0 0 || failed=1
 # S31-F: a table no system holds: given (F1), confirmed and made a dataset (F2), published and read (F3).
 hold "$out/baseline-files.json" 22 2 0 0 || failed=1
+# S29-D: the acceptance task of M3: a detail report of 23456 rows, a page in the middle, the last one, the whole workbook.
+hold "$out/baseline-large.json" 6 0 0 0 || failed=1
 exit $failed

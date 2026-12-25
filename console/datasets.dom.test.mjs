@@ -511,6 +511,54 @@ test("S31-C: what does not fit is said at its column, in the user's words, and n
   }
 });
 
+test('S29-D: a dataset says how many rows one read may have; what is no such number is said at its place, and the number is kept', async () => {
+  const a = await opened('maker');
+  try {
+    await a.start('shipments');
+    a.choose('dataset-scope', 'warehouse');
+    a.type('dataset-id', 'many-lines');
+    assert.equal(a.$('dataset-max-rows').value, '');
+    const before = a.sent.length;
+    a.type('dataset-max-rows', '2万');
+    await a.look();
+    assert.equal(a.sent.length, before, 'no number goes nowhere');
+    assert.equal(a.$('dataset-max-rows').getAttribute('aria-invalid'), 'true');
+    // The bounds are the server's: 900 is what every dataset has, and nine columns of 300000 rows are too much.
+    for (const wrong of ['900', '300000']) {
+      a.type('dataset-max-rows', wrong);
+      assert.equal(a.$('dataset-max-rows').hasAttribute('aria-invalid'), false);
+      await a.look();
+      assert.equal(a.sent.at(-1).body.definition.max_rows, Number(wrong));
+      assert.equal(a.$('dataset-max-rows').getAttribute('aria-invalid'), 'true', wrong);
+      assert.match(a.text(), /最多行数是 1001 到 100000 的整数/);
+    }
+    a.type('dataset-max-rows', ' 20000 ');
+    await a.look();
+    assert.ok(a.$('dataset-preview-table'), a.text());
+    a.press('dataset-save');
+    await until(() => a.$('dataset-publish'), 'saved');
+    assert.deepEqual(a.sent.at(-1).body.definition, {...SHIPMENTS, id: 'many-lines', max_rows: 20000});
+  } finally {
+    a.close();
+  }
+  const b = await opened('colleague');
+  try {
+    b.go('datasets');
+    const listed = () => b.page.querySelector('.dataset-open[data-dataset="many-lines"]');
+    await until(listed, 'the list');
+    listed().click();
+    await until(() => b.$('dataset-max-rows'), 'the dataset again');
+    assert.equal(b.$('dataset-max-rows').value, '20000');
+    // Emptied, it is a dataset like any other.
+    b.type('dataset-max-rows', '');
+    b.press('dataset-save');
+    await until(() => /版本 2/.test(b.notice()), 'saved again');
+    assert.equal('max_rows' in b.sent.at(-1).body.definition, false);
+  } finally {
+    b.close();
+  }
+});
+
 test('S31-C: rows of one group become one: the sums and the counts are exact', async () => {
   const a = await opened('maker');
   try {

@@ -21,11 +21,11 @@ type storedRead struct {
 var _ direct.ReadStore = (*Store)(nil)
 
 // KeepRead implements direct.ReadStore.
-func (s *Store) KeepRead(ctx context.Context, owner r.Owner, v direct.Read) error {
+func (s *Store) KeepRead(ctx context.Context, owner r.Owner, v direct.Read, parts ...[]byte) error {
 	if e := ctx.Err(); e != nil {
 		return e
 	}
-	if e := direct.CheckRead(owner, v); e != nil {
+	if e := direct.CheckRead(owner, v, parts...); e != nil {
 		return e
 	}
 	c, e := clone(v)
@@ -46,6 +46,12 @@ func (s *Store) KeepRead(ctx context.Context, owner r.Owner, v direct.Read) erro
 	}
 	s.directOrder++
 	s.directReads[v.Ref] = &storedRead{owner: owner, read: &c, expires: c.ExpiresAt, order: s.directOrder}
+	for n, part := range parts {
+		if s.parts == nil {
+			s.parts = map[partKey]*storedPart{}
+		}
+		s.parts[partKey{v.Ref, n}] = &storedPart{owner: owner, ref: v.Parts[n], content: slices.Clone(part), expires: c.ExpiresAt, read: true}
+	}
 	var held []*storedRead
 	for _, o := range s.directReads {
 		if o.owner.Identity == owner.Identity && o.read != nil {
@@ -73,6 +79,30 @@ func (s *Store) KeptRead(ctx context.Context, owner r.Owner, ref string) (direct
 	return clone(*o.read)
 }
 
+// KeptPart implements direct.ReadStore.
+func (s *Store) KeptPart(ctx context.Context, owner r.Owner, ref string, number int) ([]byte, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.parts[partKey{ref, number}]
+	if !ok || !p.read || p.owner != owner || p.content == nil || !s.now().Before(p.expires) {
+		return nil, r.ErrDenied
+	}
+	return slices.Clone(p.content), nil
+}
+
+// HeldRows implements direct.ReadStore.
+func (s *Store) HeldRows(ctx context.Context, i r.Identity) (int, error) {
+	if e := ctx.Err(); e != nil {
+		return 0, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.storedRows(i), nil
+}
+
 // ClearReads implements direct.ReadStore.
 func (s *Store) ClearReads(ctx context.Context) (int, error) {
 	if e := ctx.Err(); e != nil {
@@ -80,6 +110,11 @@ func (s *Store) ClearReads(ctx context.Context) (int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, p := range s.parts {
+		if p.read && !s.now().Before(p.expires) {
+			p.content = nil
+		}
+	}
 	n := 0
 	for _, o := range s.directReads {
 		if o.read != nil && !s.now().Before(o.expires) {

@@ -463,7 +463,7 @@ func collect(ctx context.Context, conn *sql.Conn, p direct.Plan, columns map[str
 			}
 			values[i], size = &v, size+len(v)
 		}
-		if size > r.MaxResultBytes {
+		if size > p.Bytes {
 			return direct.ErrTooLarge
 		}
 		out.Rows = append(out.Rows, values[:n:n])

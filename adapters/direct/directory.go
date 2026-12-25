@@ -73,7 +73,7 @@ func (s *Source) ListCompanies(ctx context.Context, sc r.SourceContext) (r.Compa
 func (s *Source) names(ctx context.Context, rights Rights) (map[string]string, bool) {
 	out := map[string]string{}
 	d := s.directory.definition()
-	plan := Plan{Definition: d, Limit: r.MaxCompanies}
+	plan := Plan{Definition: d, Limit: r.MaxCompanies, Bytes: r.MaxResultBytes}
 	if !rights.All {
 		plan.Definition.Scope, plan.Scopes = s.directory.ID, rights.Companies
 	}

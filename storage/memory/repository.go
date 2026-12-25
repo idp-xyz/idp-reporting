@@ -36,6 +36,7 @@ type Store struct {
 	datasets      map[datasetKey]*storedDataset // S31-B; made by the first dataset
 	files         map[datasetKey]*storedFile    // S31-F; made by the first file
 	directOrder   uint64                        // counts the reads kept, which is their order
+	parts         map[partKey]*storedPart       // S29-A; made by the first part
 	auditDown     error
 }
 
@@ -148,6 +149,9 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 	if q := s.overQuota(j.Owner.Identity, quotas, j.Kind); q != "" {
 		return r.Job{}, &r.QuotaError{Quota: q}
 	}
+	if j.LargeRows > 0 && s.storedRows(j.Owner.Identity) >= quotas.StoredRows {
+		return r.Job{}, &r.QuotaError{Quota: r.QuotaStoredRows}
+	}
 	if len(s.jobs) >= 10000 {
 		return r.Job{}, r.ErrBudget
 	}
@@ -259,10 +263,19 @@ func (s *Store) Cancel(ctx context.Context, i r.Identity, id string) (r.Job, err
 	return clone(v)
 }
 func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error) {
+	return s.claim(ctx, lease, true)
+}
+
+// ClaimSmall implements r.Repository.
+func (s *Store) ClaimSmall(ctx context.Context, lease time.Duration) (*r.Claim, error) {
+	return s.claim(ctx, lease, false)
+}
+
+func (s *Store) claim(ctx context.Context, lease time.Duration, large bool) (*r.Claim, error) {
 	if e := ctx.Err(); e != nil {
 		return nil, e
 	}
-	if lease < time.Second || lease > 5*time.Minute {
+	if !r.ValidLease(lease) {
 		return nil, r.ErrInvalid
 	}
 	s.mu.Lock()
@@ -270,6 +283,9 @@ func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error
 	// In admission order, as the durable store claims by creation time.
 	for _, id := range s.order {
 		j := s.jobs[id]
+		if j.LargeRows > 0 && !large {
+			continue
+		}
 		if j.State == "queued" || (j.State == "running" && !j.LeaseUntil.After(s.now())) {
 			// A job that cannot be copied as it is stored is what the durable store cannot decode: it is failed at its claim, terminally,
 			// and the next job is claimed, so that it neither blocks the jobs behind it nor is claimed again. Kind and generation are
@@ -328,12 +344,18 @@ func (s *Store) Publish(ctx context.Context, c r.Claim, p r.Publication) error {
 		if _, exists := s.snapshots[p.Snapshot.ID]; exists {
 			return r.ErrConflict
 		}
+		if e := s.keepParts(p.Snapshot.ID, p.Snapshot.Owner, p.Snapshot.Result.Parts, p.Snapshot.ExpiresAt); e != nil {
+			return e
+		}
 		s.snapshots[p.Snapshot.ID] = *p.Snapshot
 		j.SnapshotID = p.Snapshot.ID
 	}
 	if p.Artifact != nil {
 		if _, exists := s.artifacts[p.Artifact.ID]; exists {
 			return r.ErrConflict
+		}
+		if e := s.keepParts(p.Artifact.ID, p.Artifact.Owner, p.Artifact.Parts, p.Artifact.ExpiresAt); e != nil {
+			return e
 		}
 		if p.Issue != nil {
 			if _, exists := s.issues[p.Issue.ID]; exists {
@@ -547,6 +569,7 @@ func (s *Store) Sweep(ctx context.Context, o r.SweepOptions) (r.SweepResult, err
 	var began listing
 	defer func() { s.record(res, began, e != nil, o.Grace) }()
 	res.DirectReads = s.deleteExpiredReads(false)
+	res.Parts = s.deleteExpiredParts(false)
 	// One kind of row at a time, in batches until a batch is short: each takes the lock, picks at most Batch rows by the store's
 	// clock as it is then, changes them and lets go. The objects the rows named are deleted after the lock is let go (the row first, then
 	// the object: ADR 0007 decision 4); one that cannot be deleted is left for the reconciliation.
@@ -635,6 +658,7 @@ func (s *Store) reconcileWhenDue(ctx context.Context, objects r.ObjectStore, o r
 // dryRun counts what the three steps would do in turn, under the lock.
 func (s *Store) dryRun(o r.SweepOptions, res *r.SweepResult) {
 	res.DirectReads = s.deleteExpiredReads(true)
+	res.Parts = s.deleteExpiredParts(true)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.retention(o.Grace)

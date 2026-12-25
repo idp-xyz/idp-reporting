@@ -51,6 +51,8 @@ const (
 	// QuotaQueriesInFlight (S04-G) is the one quota of this process rather than of the store: POST /queries and the row reads one identity
 	// has running at once.
 	QuotaQueriesInFlight = "queries_in_flight"
+	// QuotaStoredRows (S29-A) refuses only the jobs whose result may be large.
+	QuotaStoredRows = "stored_rows"
 )
 
 // QuotaError is ErrQuota naming the quota that was reached: its text carries the name, never a count or a value.
@@ -82,6 +84,10 @@ type Quotas struct {
 	// Unlike the three above it is enforced by the service, in this process (it protects this process's cores and its connections to the
 	// source product), and the store never sees it.
 	QueriesInFlight int
+	// StoredRows (S29-A, ADR 0033 decision 9) bounds the rows of large results the identity holds, by the store's clock: default 5,000,000,
+	// 1..1,000,000,000. It is looked at when a job whose result may be large is admitted, so what the jobs already in flight will add comes on
+	// top. Small results are bounded by StoredResults alone.
+	StoredRows int
 }
 
 const (
@@ -89,10 +95,12 @@ const (
 	DefaultStoredResults     = 512
 	DefaultAdmissionsPerHour = 120
 	DefaultQueriesInFlight   = 4
+	DefaultStoredRows        = 5_000_000
 	MaxJobsInFlight          = 1000
 	MaxStoredResults         = 100000
 	MaxAdmissionsPerHour     = 100000
 	MaxQueriesInFlight       = 64
+	MaxStoredRows            = 1_000_000_000
 )
 
 // Resolved replaces each zero with its default and refuses (ErrInvalid) a value outside 1..its maximum.
@@ -103,7 +111,7 @@ func (q Quotas) Resolved() (Quotas, error) {
 		}
 		return *v >= 1 && *v <= max
 	}
-	if !one(&q.JobsInFlight, DefaultJobsInFlight, MaxJobsInFlight) || !one(&q.StoredResults, DefaultStoredResults, MaxStoredResults) || !one(&q.AdmissionsPerHour, DefaultAdmissionsPerHour, MaxAdmissionsPerHour) || !one(&q.QueriesInFlight, DefaultQueriesInFlight, MaxQueriesInFlight) {
+	if !one(&q.JobsInFlight, DefaultJobsInFlight, MaxJobsInFlight) || !one(&q.StoredResults, DefaultStoredResults, MaxStoredResults) || !one(&q.AdmissionsPerHour, DefaultAdmissionsPerHour, MaxAdmissionsPerHour) || !one(&q.QueriesInFlight, DefaultQueriesInFlight, MaxQueriesInFlight) || !one(&q.StoredRows, DefaultStoredRows, MaxStoredRows) {
 		return Quotas{}, ErrInvalid
 	}
 	return q, nil
@@ -277,6 +285,9 @@ type Dataset struct {
 	Timezone       string       `json:"timezone"`
 	Filters        []FilterSpec `json:"filters,omitempty"`
 	Sorts          []SortSpec   `json:"sorts,omitempty"`
+	// MaxRows is how many rows a read of the dataset may have when that is more than MaxRows, the constant (S29-A, ADR 0033 decision 1):
+	// 1001..MaxLargeRows. 0 for every other dataset, whose reads are at most MaxRows rows and MaxResultBytes bytes.
+	MaxRows int `json:"max_rows,omitempty"`
 	// Name and Description are what the people who choose the dataset read (S31-B). Only an adapter of the platform's own process can say
 	// them: they are no field of the source protocol, of a stored result or of a digest, and decide nothing.
 	Name        string `json:"-"`
@@ -350,6 +361,8 @@ type Result struct {
 	Completeness string          `json:"completeness"`
 	Issues       []string        `json:"issues"`
 	Evidence     Evidence        `json:"evidence"`
+	// Parts are the rows of a large result (parts.go): Rows is empty then. No route of the API shows them.
+	Parts []PartRef `json:"parts,omitempty"`
 }
 type Evidence struct {
 	QueryHash string `json:"query_hash"`
@@ -387,7 +400,10 @@ type Artifact struct {
 	// then the file's length in bytes. The row's SHA256 and Size are what the object must match before a byte of it is served.
 	Object string `json:",omitempty"`
 	Size   int    `json:",omitempty"`
-	Issue  string `json:",omitempty"` // the issue record this artifact was issued under (S03-G)
+	// Parts are the parts of a large file (S29-B, ADR 0033 decision 7), which are in the store beside the row whether or not there is an object
+	// store; Size is then the length of the whole file and SHA256 its digest, and neither Content nor Object is set.
+	Parts []PartRef `json:",omitempty"`
+	Issue string    `json:",omitempty"` // the issue record this artifact was issued under (S03-G)
 	// LayoutID and LayoutVersion name the layout version the export was rendered through (S23-A, ADR 0024): what the job's presentation
 	// named. Empty for an export of the whole snapshot and for an issued document.
 	LayoutID      string `json:",omitempty"`
@@ -444,6 +460,10 @@ type Job struct {
 	// time means the read's own expiry (ResultEnd): a working snapshot, a read whose source vouches for no scope, and every job
 	// admitted before the field existed, whose encoding it leaves unchanged.
 	KeepUntil time.Time `json:",omitzero"`
+	// LargeRows of an export is how many rows the file is made of, when its snapshot is large (S29-B). Of any other job it is how many rows
+	// the result of the job may have, when its dataset declares a large read (S29-A, Dataset.MaxRows): frozen at
+	// admission. 0 for every other job. A job that has it may take longer than WorkTimeout (pace), and not every worker takes it (claim).
+	LargeRows int `json:",omitempty"`
 }
 
 // Issue is the permanent record of one officially issued document: which template version,
@@ -662,6 +682,17 @@ type Repository interface {
 	Job(context.Context, Identity, string) (Job, error)
 	Cancel(context.Context, Identity, string) (Job, error)
 	Claim(context.Context, time.Duration) (*Claim, error)
+	// ClaimSmall is Claim that leaves the jobs with LargeRows where they are.
+	ClaimSmall(context.Context, time.Duration) (*Claim, error)
+	// Renew gives a claim that still holds its job a new lease from now: ErrLease when it does not hold it, ErrDenied when the job's time to
+	// publish is over.
+	Renew(context.Context, Claim, time.Duration) error
+	// PutPart stores a part of the large result the claim's job is making (EncodePart) and renews the lease, by the rules of Renew. A part
+	// lives as long as the job's read until its snapshot is published, and then as long as the snapshot. ErrConflict for a part that is there.
+	PutPart(context.Context, Claim, Part, time.Duration) (PartRef, error)
+	// Part is one part of a snapshot of the identity, the JSON of its rows, or of an artifact, the bytes of the file: ErrNotFound when there is
+	// none in force.
+	Part(ctx context.Context, i Identity, asset string, number int) ([]byte, error)
 	Publish(context.Context, Claim, Publication) error
 	Fail(context.Context, Claim, string) error
 	ResolveFailure(context.Context, Claim, string) error
@@ -707,12 +738,16 @@ type Config struct {
 	// without it the content stays inline in the row, as before.
 	Objects ObjectStore
 	Now     func() time.Time
+	// LargeJobs is how many jobs whose result may be large the service runs at once (S29-A): 1 when it is 0.
+	LargeJobs int
 }
 type RowsPage struct {
 	SnapshotID string `json:"snapshot_id"`
 	TotalRows  int    `json:"total_row_count"`
 	// Timezone is the frozen query's: what a reader of the page alone, without the query, shows its instants in (S26-C).
 	Timezone string `json:"timezone"`
+	// From is how many rows of the result come before the first one of the page (S29-A).
+	From int `json:"from"`
 	Result
 	NextCursor string    `json:"next_cursor,omitempty"`
 	ExpiresAt  time.Time `json:"expires_at"`

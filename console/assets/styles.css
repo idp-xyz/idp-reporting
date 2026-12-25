@@ -1796,9 +1796,20 @@ tbody tr:last-child td {
   align-items: center;
   flex-wrap: wrap;
 }
-.pager select {
+.pager select,
+.pager input {
   padding: 5px 8px;
   font-size: 12px;
+}
+.pager input {
+  width: 84px;
+}
+.report-large {
+  margin: 0;
+  padding: 0 20px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
 }
 .evidence {
   border-top: 1px solid var(--line);

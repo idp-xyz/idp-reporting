@@ -220,7 +220,7 @@ func filtersObeyed(ctx context.Context, a r.Adapter, sc r.SourceContext, q r.Que
 			if err != nil {
 				return fmt.Errorf("filter %s %s was refused: %w", spec.Field, op, err)
 			}
-			got, totals, err := readAll(ctx, a, sc, p)
+			got, totals, err := readAll(ctx, a, sc, p, d)
 			if err != nil {
 				return fmt.Errorf("filter %s %s: %w", spec.Field, op, err)
 			}
@@ -320,7 +320,7 @@ func sortsObeyed(ctx context.Context, a r.Adapter, sc r.SourceContext, q r.Query
 			if err != nil {
 				return fmt.Errorf("sort %s %s was refused: %w", spec.Field, dir, err)
 			}
-			got, gotTotals, err := readAll(ctx, a, sc, p)
+			got, gotTotals, err := readAll(ctx, a, sc, p, d)
 			if err != nil {
 				return fmt.Errorf("sort %s %s: %w", spec.Field, dir, err)
 			}

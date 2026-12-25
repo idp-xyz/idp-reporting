@@ -36,6 +36,7 @@ func Run(t *testing.T, newWorld func(*testing.T) *World) {
 		{"the company directory", directory},
 		{"the checker of the source protocol", checker},
 		{"the rows in hand answer as the database does", rowsInHand},
+		{"a dataset that declares more rows is read whole", large},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.run(newWorld(t)) })
 	}
@@ -651,4 +652,91 @@ func rowsInHand(w *World) {
 			alike(t, d.ID+" on "+day, database, hand, "all", d, q)
 		}
 	}
+}
+
+// large: a read of more rows than any dataset has, of a definition that declares them (S29-C): every row in the platform's order, the exact
+// totals, the pages of the large kind; one row more than declared, or none declared, and there is no read.
+func large(w *World) {
+	t := w.T
+	const n = 2345
+	rows, want, cents := [][]string{}, make([]string, n), 0
+	for k := range n {
+		i := k * 1009 % n // each once, in no order a database would find
+		amount := (i%700 - 100) * 7
+		rows = append(rows, []string{fmt.Sprint(1000 + i%2*100), fmt.Sprintf("L-%05d", i), money(amount)})
+		want[i] = fmt.Sprintf("L-%05d|%s", i, money(amount))
+		cents += amount
+	}
+	w.Create("lines", []Field{{"warehouse", "code", true}, {"line_no", "text", false}, {"amount", "money", true}}, rows)
+	d := direct.Definition{ID: "lines", Name: "明细", Relation: w.Rel("lines"), Timezone: "Asia/Shanghai", Scope: "warehouse", MaxRows: 3000,
+		Columns: []direct.Column{{ID: "line_no", Label: "行号", Role: "dimension", Type: "string", Source: "line_no"}, {ID: "amount", Label: "金额", Role: "metric", Type: "decimal", Scale: 2, Source: "amount", Aggregation: "sum"}},
+		Filters: []r.FilterSpec{{Field: "line_no", Operators: []string{r.OpPrefix}}}, Sorts: []r.SortSpec{{Field: "line_no", Directions: []string{"asc", "desc"}}}}
+	if v := d.Dataset("1"); v.MaxRows != 3000 {
+		t.Fatalf("the catalogue says %d rows", v.MaxRows)
+	}
+	s := w.Source(d)
+	got, e := Ask(s, "all", d, Query(d, "*"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	Same(t, "every row", Texts(got.Rows), want)
+	if v := Text(got.Totals["amount"]); v != money(cents) {
+		t.Errorf("the total is %s, want %s", v, money(cents))
+	}
+	ctx := context.Background()
+	if held, e := w.Reads.HeldRows(ctx, ContextOf("all").Owner.Identity); e != nil || held != n {
+		t.Errorf("%d rows are held (%v)", held, e)
+	}
+	// Another server has the read from the store, a part at a time; a page ends with its part.
+	other := w.Source(d)
+	for at, size := range map[string]int{"": 1000, "1": 999, "999": 1, "1500": 500, "2000": 345} {
+		page, e := other.ReadPage(ctx, ContextOf("all"), got.Read, at, r.LargePageSize)
+		first := 0
+		_, _ = fmt.Sscan(at, &first)
+		if e != nil || len(page.Rows) != size || !slices.Equal(Texts(page.Rows), want[first:first+size]) || (page.NextCursor == "") != (first+size == n) {
+			t.Errorf("from %q: %d rows, then %q (%v)", at, len(page.Rows), page.NextCursor, e)
+		}
+	}
+	for _, at := range []string{"2345", "-1", "01", "x"} {
+		if _, e = other.ReadPage(ctx, ContextOf("all"), got.Read, at, 10); !errors.Is(e, r.ErrInvalid) {
+			t.Errorf("from %q: %v", at, e)
+		}
+	}
+	// Whose a row is, and the filters, are as in every read; and what is small is a small read.
+	w.Rights["site"] = direct.Rights{Companies: []string{"1100"}}
+	some, e := Ask(s, "site", d, Query(d, "1100"))
+	if e != nil || len(some.Rows) != n/2 || Text(some.Rows[0][0]) != "L-00001" {
+		t.Errorf("one warehouse: %d rows (%v)", len(some.Rows), e)
+	}
+	q := Query(d, "*")
+	q.Filters, q.Sort = []r.Filter{{Field: "line_no", Operator: r.OpPrefix, Value: "L-00"}}, []r.Sort{{Field: "line_no", Direction: "desc"}}
+	before, _ := w.Reads.HeldRows(ctx, ContextOf("all").Owner.Identity)
+	if some, e = Ask(s, "all", d, r.Normalize(q)); e != nil || len(some.Rows) != 1000 || Text(some.Rows[0][0]) != "L-00999" {
+		t.Errorf("a thousand of them: %d rows (%v)", len(some.Rows), e)
+	}
+	if after, _ := w.Reads.HeldRows(ctx, ContextOf("all").Owner.Identity); after != before {
+		t.Errorf("a small answer of a large dataset is held in parts: %d rows", after-before)
+	}
+	w.Fails = nil
+	for _, most := range []int{0, n - 1} {
+		d.MaxRows = most
+		if _, e = Ask(w.Source(d), "all", d, Query(d, "*")); !errors.Is(e, r.ErrBudget) {
+			t.Errorf("at most %d rows: %v", most, e)
+		}
+	}
+	if len(w.Fails) != 2 || w.Fails[0].Code != direct.CodeTooManyRows || w.Fails[1].Code != direct.CodeTooManyRows {
+		t.Errorf("the operator is told %+v", w.Fails)
+	}
+	d.MaxRows = n
+	if got, e = Ask(w.Source(d), "all", d, Query(d, "*")); e != nil || len(got.Rows) != n {
+		t.Errorf("exactly as many as declared: %d rows (%v)", len(got.Rows), e)
+	}
+}
+
+func money(cents int) string {
+	sign := ""
+	if cents < 0 {
+		sign, cents = "-", -cents
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, cents/100, cents%100)
 }

@@ -93,6 +93,9 @@ type SweepResult struct {
 	// DirectReads counts the expired reads of direct sources whose rows were deleted (S31-A): each held no data by then, or held it only
 	// because no server had taken it away.
 	DirectReads int
+	// Parts counts the parts of large results that were deleted (S29-A): those of an expired snapshot, and those a job left that never
+	// published one. They go without the grace: nothing can be served from them.
+	Parts int
 }
 
 // MinOrphanAge is the least age the reconciliation of the object store accepts for an object that no row names (S04-E): an object is put

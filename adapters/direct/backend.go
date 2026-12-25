@@ -119,6 +119,8 @@ type Plan struct {
 	From, To time.Time
 	Filters  []r.Filter
 	Limit    int
+	// Bytes is how many bytes the texts of the rows may have in all: with one more the read is ErrTooLarge.
+	Bytes int
 }
 
 // Rows is what a backend read. Scopes holds each row's scope as the source has it, for a dataset of single rows that has a scope column, so

@@ -1,4 +1,4 @@
-# The reporting source protocol, version 1 (S19-A; revision 1.5, S26-C)
+# The reporting source protocol, version 1 (S19-A; revision 1.6, S29-A)
 
 2026-11-09; revision 1.1 on 2026-11-11 adds one optional route, `companies` (S19-B, ADR 0015), and, in `catalog`, a dataset's optional
 `filters` and `sorts` declarations, which a query of `reads` then carries (S20-A, ADR 0023; the checker gains F1–F6); the revision of
@@ -132,6 +132,14 @@ filter must take its values from; `required: true` when a query must carry exact
 of `asc desc`. A declaration outside these rules is an integrity failure, like a malformed column, and the catalog is not used. The lists
 are part of the version: a change is a new version.
 
+**`max_rows`** (optional, revision 1.6, S29-A, ADR 0033) says how many rows a read of the version may have when that is more than 1000:
+1001..1000000. Declare it for a dataset people read line by line (the lines of a month), not to be safe: the platform keeps the rows of
+such a result in parts, shows them page by page and writes them to a workbook, and its documents, dashboards and PDFs refuse a result of
+more than 1000 rows. For such a dataset the platform asks for pages of up to 1000 rows; an answer is still at most 1 MiB, so **a page may
+have fewer rows than were asked for**, and the read goes on from its `next_cursor`. A read of 100,000 rows is a hundred requests and more
+within the read's lifetime: the source keeps the read's version, its order and its totals for that long and computes the totals once, not
+for every page. Without `max_rows` nothing changes: at most 1000 rows and 1 MiB in all.
+
 ### companies (optional; ADR 0015, revision 1.1, S19-B)
 
 The companies the context may choose **now**, under the same authority as the catalog (an unknown subject or another source tenant is
@@ -244,13 +252,13 @@ actor (the same rule as `authorize`) and projects the **frozen** version: data t
 later page. The rows are the read's query's scope: the companies, **narrowed by its filters and in its sort order**, the order stable
 across pages (two rows the sort does not tell apart keep one order from the first page to the last, and from one reading of the read to
 the next), and the `totals` are **the narrowed scope's**, not the dataset's. The platform verifies: `ref`, `query_hash` and `watermark`
-are the read's; at most `limit` rows (1..100; the platform asks 50); every row has the dataset's columns and every cell its column's
+are the read's; at most `limit` rows (1..100; the platform asks 50; 1..1000 for a dataset that declares `max_rows`, where it asks 1000, or as many as a preview shows); every row has the dataset's columns and every cell its column's
 type; `totals` holds one total per metric, of the metric column's type, the **same on every page** (the totals of the whole read); a cell and
 the total of a `nullable` column may be `null` ("Values", section 1): a sum leaves the absent values out, and is `null`, never a zero,
 when there are rows and none has a value;
 the total of a metric that declares `aggregation: "sum"` is the exact sum of the read's rows, narrowed or not;
 `next_cursor` is `""` on the last page, otherwise 1..2048 printable ASCII, never the request's cursor and never after an empty page; a
-cursor that comes back is a loop. The whole read is at most 1000 rows and 1 MiB. A cursor the source did not give is `invalid`. After
+cursor that comes back is a loop. The whole read is at most 1000 rows and 1 MiB, or the dataset's `max_rows` and 1 GiB. A cursor the source did not give is `invalid`. After
 `expires_at` a page is refused (`expired` or `denied`), also for a read whose scope goes on: the scope is the authorization's, not
 the data version's.
 
@@ -373,7 +381,7 @@ refusal (docs/API.md) and nothing of the source's.
 | `read.ref`; `scope_handle`; `watermark` | 1..128 of `A-Z a-z 0-9 . _ ~ -`; 1..1024 and 1..256 printable ASCII |
 | A read's lifetime | after now, at most 15 minutes ahead (the platform's clock) |
 | A read's scope (`scope_expires_at`, optional) | absent, or from `expires_at` to `9999-12-31T23:59:59Z`; after `expires_at` only from a connection with `kept_results: true` |
-| Rows of a page; of a read | at most `limit` (1..100, the platform asks 50); 1000 and 1 MiB in all |
+| Rows of a page; of a read | at most `limit` (1..100, the platform asks 50); 1000 and 1 MiB in all. Of a dataset that declares `max_rows` (1001..1000000): `limit` up to 1000; `max_rows` and 1 GiB in all |
 | A cursor | 1..2048 printable ASCII, `""` for none |
 | A cell; an integer or decimal | 4096 bytes; 128 characters |
 | A cancellation's `reason`; a receipt's `ref` | 1..200 characters of UTF-8 text on one line, not blank, without control characters; 1..128 printable ASCII |
@@ -445,7 +453,8 @@ a quarter of an hour and a scope may last years; the product shows it with a tes
 A later version is a new path prefix (`/reporting-source/v2/`); additions inside version 1 are new optional routes and optional fields
 only, each a minor revision of this page (1.1: the `companies` route, S19-B; a dataset's `filters` and `sorts` and a query's filters and
 sort, S20-A. Then the `issue-cancellations` route, S24-A; a read's `scope_expires_at`, S25-B2. A column's `nullable`, the
-`null` of an absent value, the operators `null` and `not_null`, S26-B; a source that declares no nullable column answers as before. The
-title's: the type `datetime` and a metric's `aggregation`, S26-C; a source that uses neither answers as before, and the platform no longer
-adds its metrics, which declare nothing). The revision's number
+`null` of an absent value, the operators `null` and `not_null`, S26-B; a source that declares no nullable column answers as before.
+The type `datetime` and a metric's `aggregation`, S26-C; a source that uses neither answers as before, and the platform no longer
+adds its metrics, which declare nothing. The title's: a dataset's `max_rows` and the larger pages of such a dataset, S29-A; a source that
+declares none is asked as before). The revision's number
 is written in this page's title, in docs/source-openapi.json (`info.version`) and in `protocol.Revision`, which a test holds together.

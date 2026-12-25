@@ -145,7 +145,7 @@ func OpenProduction(ctx context.Context, cfg ProductionConfig, opts ...Option) (
 // exist, as issue_numbers); the ledger, the profile and the sweeps ledger (S04-B) it only reads.
 // issue_numbers, S03-G's counters, exists at version 3 only (004 drops it): where it exists it is a data table, and the schemas older than
 // the latest stay serviceable by roles. sweeps exists from version 6.
-var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports", "direct_reads", "datasets", "files", "file_versions"}
+var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports", "direct_reads", "datasets", "files", "file_versions", "asset_parts"}
 var readTables = []string{"profile", "schema_migrations", "sweeps"}
 
 // appendTables are the tables the application role inserts into and reads, and never updates or deletes: the audit (012 audit_events,
@@ -189,7 +189,7 @@ var applicationRules = roleRules{
 var sweepRules = roleRules{
 	tables: func(t string) (writes, bool) {
 		switch t {
-		case "assets", "direct_reads":
+		case "assets", "direct_reads", "asset_parts":
 			return writes{update: true, delete: true}, true
 		case "jobs":
 			return writes{update: true}, true
@@ -212,7 +212,7 @@ func RoleProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 }
 
 // SweeperProblems is RoleProblems for the sweep role of S04-B (reporting-migrate roles --sweep-role): the same attribute, ownership and
-// schema rules, and on the tables UPDATE and DELETE on assets and direct_reads, UPDATE on jobs and INSERT on sweeps, nothing else beyond SELECT; the
+// schema rules, and on the tables UPDATE and DELETE on assets, direct_reads and asset_parts, UPDATE on jobs and INSERT on sweeps, nothing else beyond SELECT; the
 // sweep role is subject to the row-level policies too, so it has the same row-level security rules.
 func SweeperProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	return roleProblems(ctx, pool, sweepRules)
@@ -393,6 +393,10 @@ var datasetPolicies = map[string]map[string]policyRule{
 // one more for a version of a file, whose content can be removed and not replaced.
 const filesVersion = 20
 
+// partsVersion is the schema version that has the parts of large results (021, S29-A), held to the policies of the other tables with
+// business rows.
+const partsVersion = 21
+
 var filePolicies = map[string]map[string]policyRule{
 	"files":         {"identity": {"ALL", identityQual, identityQual}},
 	"file_versions": {"identity": {"SELECT", identityQual, ""}, "space": {"INSERT", "", identityQual}, "emptied": {"UPDATE", identityQual, identityQual + " AND data IS NULL"}},
@@ -410,6 +414,9 @@ func rlsTablesAt(version int) []string {
 	}
 	if version >= directReadsVersion {
 		out = append(out, "direct_reads")
+	}
+	if version >= partsVersion {
+		out = append(out, "asset_parts")
 	}
 	return out
 }
@@ -599,7 +606,7 @@ func Grants(ctx context.Context, pool *pgxpool.Pool, migrator, app string) error
 }
 
 // GrantSweeper gives the sweep role of S04-B exactly its privileges (see sweepRules): USAGE on the schema, SELECT on every table, UPDATE and
-// DELETE on assets and direct_reads, UPDATE on jobs and INSERT on the sweeps ledger, nothing else. It is the one role that deletes, and the only deletion the
+// DELETE on assets, direct_reads and asset_parts, UPDATE on jobs and INSERT on the sweeps ledger, nothing else. It is the one role that deletes, and the only deletion the
 // platform's roles hold: the application role of A3 keeps no DELETE. The role must exist, be neither the migrator nor the application
 // role, and the tables must already be the migrator's (run Grants first, as the owner or a superuser). It is idempotent. The migrator
 // can sweep without this role; a deployment that keeps the migrator's credentials off its scheduler creates it.
@@ -628,7 +635,7 @@ func GrantSweeper(ctx context.Context, pool *pgxpool.Pool, migrator, app, sweepe
 	for _, t := range tables {
 		stmts = append(stmts, "GRANT SELECT ON "+table(t)+" TO "+q(sweeper))
 		switch t {
-		case "assets", "direct_reads":
+		case "assets", "direct_reads", "asset_parts":
 			stmts = append(stmts, "GRANT UPDATE, DELETE ON "+table(t)+" TO "+q(sweeper))
 		case "jobs":
 			stmts = append(stmts, "GRANT UPDATE ON "+table(t)+" TO "+q(sweeper))

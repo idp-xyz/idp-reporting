@@ -32,24 +32,45 @@ type Read struct {
 	Rows      [][]r.Cell        `json:"rows"`
 	Totals    map[string]r.Cell `json:"totals"`
 	ExpiresAt time.Time         `json:"expires_at"`
+	// Parts are the rows of a read that is more than a small one (S29-C), which are beside it, a part at a time; Rows is empty then.
+	Parts []r.PartRef `json:"parts,omitempty"`
 }
 
 // ReadStore keeps the reads of the direct sources until they expire: the platform's own store, shared by every server on it, because the
 // worker that reads the pages need not be the server that prepared them.
 type ReadStore interface {
-	// KeepRead stores a read of the owner's, and lets the owner's oldest go when there are more than MaxKeptReads.
-	KeepRead(ctx context.Context, owner r.Owner, v Read) error
+	// KeepRead stores a read of the owner's with its parts, all of it or nothing, and lets the owner's oldest go when there are more than
+	// MaxKeptReads.
+	KeepRead(ctx context.Context, owner r.Owner, v Read, parts ...[]byte) error
 	// KeptRead answers a read of the owner's that has not expired; reporting.ErrDenied for every other: an expired read, a read that was
 	// let go, another person's, one that never was.
 	KeptRead(ctx context.Context, owner r.Owner, ref string) (Read, error)
+	// KeptPart answers one part of such a read, as KeepRead was given it; reporting.ErrDenied as KeptRead.
+	KeptPart(ctx context.Context, owner r.Owner, ref string, number int) ([]byte, error)
+	// HeldRows is how many rows the person holds in parts: of reads, of results and of files (reporting.QuotaStoredRows).
+	HeldRows(ctx context.Context, i r.Identity) (int, error)
 	// ClearReads removes the rows of every read that has expired, whoever's, and says of how many: what the platform keeps of a direct
 	// read ends with the read, not with the next sweep.
 	ClearReads(ctx context.Context) (int, error)
 }
 
-// CheckRead holds a read to what a store may keep: a whole owner, an id the platform made, and rows that are within a result's budget.
-func CheckRead(owner r.Owner, v Read) error {
+// CheckRead holds a read to what a store may keep: a whole owner, an id the platform made, and rows that are within a result's budget, or in
+// parts that are what the read says of them.
+func CheckRead(owner r.Owner, v Read, parts ...[]byte) error {
 	if !owner.Identity.Valid() || owner.Integration == "" || !refPattern.MatchString(v.Ref) || v.ExpiresAt.IsZero() || v.Rows == nil || v.Totals == nil || len(v.Rows) > r.MaxRows {
+		return r.ErrInvalid
+	}
+	if len(parts) != len(v.Parts) || len(parts) > 0 && len(v.Rows) > 0 {
+		return r.ErrInvalid
+	}
+	rows, size := 0, 0
+	for n, p := range v.Parts {
+		if p.Rows < 1 || p.Rows > r.PartRows || p.Bytes > r.MaxPartBytes || p.Bytes != len(parts[n]) || p.SHA256 != r.BytesDigest(parts[n]) {
+			return r.ErrInvalid
+		}
+		rows, size = rows+p.Rows, size+p.Bytes
+	}
+	if rows > MaxLargeRows || size > r.MaxLargeBytes {
 		return r.ErrInvalid
 	}
 	return nil

@@ -77,7 +77,7 @@ func OperatorFits(op string, c Column) bool {
 // asc and desc, closed values at most 64, distinct and each well formed for the column. A declaration that breaks it is a catalogue the
 // platform cannot run, like a malformed column (ErrIntegrity in ValidateQuery).
 func validDeclaration(d Dataset) bool {
-	if len(d.Filters) > MaxDeclaredFilters || len(d.Sorts) > MaxDeclaredSorts {
+	if len(d.Filters) > MaxDeclaredFilters || len(d.Sorts) > MaxDeclaredSorts || !validMaxRows(d.MaxRows) {
 		return false
 	}
 	columns := columnsByID(d)

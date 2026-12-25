@@ -9,7 +9,7 @@
 // S12-D: --tasks team runs instead the three tasks of ADR 0018's team space, which need two people of one tenant: the demo started with
 // REPORTING_DEMO_COLLEAGUE_TOKEN, whose token --colleague-token-file names (docs/UX_BASELINE_S07.md, "团队任务"). Its totals are held apart.
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
-//   [--tasks core|team|reader|modeler|files --colleague-token-file FILE [--reader-token-file FILE]]
+//   [--tasks core|team|reader|modeler|files|large --colleague-token-file FILE [--reader-token-file FILE]]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
 // S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
 // demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
@@ -24,15 +24,19 @@
 // with no code written anywhere. The demo must read the database itself (-direct FILE, on what scripts/demo_warehouse.sql makes).
 // S31-F: --tasks files does the same for data that no system holds (ADR 0012): a modeler pastes a table (F1), a second one confirms it and makes a
 // dataset over it (F2), the first publishes that and reads it in the workbench (F3). The demo must run with -files.
+// S29-D: --tasks large runs the acceptance task of M3 (ADR 0033): somebody who holds the viewer role alone opens a published detail report whose
+// result has more than a thousand rows, goes to a page in the middle and to the last one, and takes the whole workbook (L1), whose every row and
+// total is held to what the source made. The demo must run with -lines 23456.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
-import {demoReports, publishDemoReports} from './demo_reports.mjs';
+import {inflateRawSync} from 'node:zlib';
+import {demoReports, largeReport, publishDemoReports} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files --colleague-token-file FILE [--reader-token-file FILE]]'
+      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large --colleague-token-file FILE [--reader-token-file FILE]]'
   );
   process.exit(2);
 };
@@ -66,13 +70,13 @@ try {
 if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(baseUrl.hostname))
   usage('--base must be an http loopback address');
 const set = args.tasks || 'core';
-if (!['core', 'team', 'reader', 'modeler', 'files'].includes(set))
-  usage('--tasks is core, team, reader, modeler or files');
+if (!['core', 'team', 'reader', 'modeler', 'files', 'large'].includes(set))
+  usage('--tasks is core, team, reader, modeler, files or large');
 if ((set !== 'core') !== !!args['colleague-token-file'])
   usage('--colleague-token-file goes with every --tasks but core, and only with them');
-const reads = ['reader', 'modeler'].includes(set);
+const reads = ['reader', 'modeler', 'large'].includes(set);
 if (reads !== !!args['reader-token-file'])
-  usage('--reader-token-file goes with --tasks reader and --tasks modeler, and only with them');
+  usage('--reader-token-file goes with --tasks reader, modeler and large, and only with them');
 const token = readFileSync(args['token-file'], 'utf8').trim();
 const colleagueToken = set !== 'core' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
 const readerToken = reads ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
@@ -1222,6 +1226,132 @@ async function filesTasks() {
   });
 }
 
+// ---- S29: what M3 is for (ADR 0033): more than a thousand rows, any page of them, and all of them in one file ---------------------------------
+// The files of a workbook, by their names (a zip whose directory is at its end).
+function unzip(bytes) {
+  const files = new Map(),
+    end = bytes.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
+  let at = bytes.readUInt32LE(end + 16);
+  for (let n = bytes.readUInt16LE(end + 10); n > 0; n--) {
+    const method = bytes.readUInt16LE(at + 10),
+      size = bytes.readUInt32LE(at + 20),
+      name = bytes.readUInt16LE(at + 28),
+      local = bytes.readUInt32LE(at + 42),
+      start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28),
+      data = bytes.subarray(start, start + size);
+    files.set(bytes.toString('utf8', at + 46, at + 46 + name), method ? inflateRawSync(data) : data);
+    at += 46 + name + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  return files;
+}
+// The texts of the cells of every row of a sheet.
+const cellsOf = sheet =>
+  [...sheet.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map(r =>
+    [...r[1].matchAll(/<c [^>]*?(?:\/>|>(.*?)<\/c>)/gs)].map(c => (c[1] || '').replace(/<[^>]*>/g, ''))
+  );
+async function largeTasks() {
+  const LINES = 23456;
+  await publishDemoReports(base, token, colleagueToken, [largeReport]);
+  // The lines as adapters/contractsim/lines.go says it makes them, in thousandths and hundredths, in the order the report asks for.
+  const two = n => String(n).padStart(2, '0'),
+    fixed = (n, places) => String(Math.floor(n / 10 ** places)) + '.' + String(n % 10 ** places).padStart(places, '0'),
+    grouped = text => text.replace(/^\d+/, d => d.replace(/\B(?=(\d{3})+$)/g, ','));
+  const lines = Array.from({length: LINES}, (_, n) => ({
+    day: '2026-10-' + two((n % 31) + 1),
+    no: 'SL-' + String(n + 1).padStart(7, '0'),
+    service: ['economy', 'express', 'standard'][n % 3],
+    country: ['AU', 'CA', 'DE', 'FR', 'GB', 'JP', 'US'][n % 7],
+    pieces: (n % 9) + 1,
+    grams: ((n % 997) + 1) * 137,
+    cents: ((n % 4999) + 1) * 1234,
+  })).sort((a, b) => (a.day + a.no < b.day + b.no ? -1 : 1));
+  const shown = l =>
+      [l.day, l.no, l.service, l.country, l.pieces, grouped(fixed(l.grams, 3)), grouped(fixed(l.cents, 2))].join(' '),
+    sums = list => list.reduce((a, l) => [a[0] + l.pieces, a[1] + l.grams, a[2] + l.cents], [0, 0, 0]);
+  const pages = Math.ceil(LINES / 100),
+    middle = Math.floor(pages / 2);
+  const holds = async number => {
+    await waitFor(
+      `/第 ${number} \\/ ${pages} 页$/.test(document.getElementById('report-page-info').textContent)`,
+      'page ' + number,
+      30000
+    );
+    const rows = await evalJs(
+        `[...document.querySelectorAll('#report-table tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' '))`
+      ),
+      want = lines.slice((number - 1) * 100, number * 100).map(shown);
+    if (JSON.stringify(rows) !== JSON.stringify(want))
+      throw new Error('page ' + number + ' reads ' + rows.length + ' rows, from ' + rows[0] + '; not ' + want[0]);
+  };
+  await task('L1 只读者：登录 → 打开明细报表 → 运行 → 翻到中间一页 → 最后一页 → 下载整张 Excel', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(largeReport.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, largeReport.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await click('#report-run');
+    await waitFor(q('#report-pager'), 'the first page of the result', 60000);
+    await holds(1);
+    const [pieces, grams, cents] = sums(lines),
+      total = await evalJs(`document.getElementById('report-totals').textContent.replace(/,/g,'')`);
+    for (const text of [String(pieces), fixed(grams, 3), fixed(cents, 2)])
+      if (!total.includes(text)) throw new Error('the totals read ' + total + ' without ' + text);
+    await typeInto('#report-page-number', String(middle));
+    await click('#report-page-go');
+    await holds(middle);
+    await click('#report-page-last');
+    await holds(pages);
+    await evalJs(
+      `(()=>{const o=URL.createObjectURL.bind(URL);window.__file=null;URL.createObjectURL=b=>{window.__file=b;return o(b);};})()`
+    );
+    await click('#report-export-xlsx');
+    await waitFor(
+      `window.__file||/没有生成/.test(document.getElementById('report-note').textContent)`,
+      'the workbook',
+      60000
+    );
+    if (!(await evalJs(`!!window.__file`)))
+      throw new Error('the page says ' + (await evalJs(`document.getElementById('report-note').textContent`)));
+    const bytes = Buffer.from(
+      await evalJs(
+        `new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(window.__file);})`
+      ),
+      'base64'
+    );
+    // The headings, every line with a subtotal after the last one of its day, and the totals; the cells as the source made them.
+    const files = unzip(bytes),
+      rows = cellsOf(files.get('xl/worksheets/sheet1.xml').toString('utf8'));
+    const number = (n, places) => String(Number(fixed(n, places))),
+      // Every figure is in the workbook twice: as a number and, exactly, as a text.
+      figures = (p, g, c) => [String(p), number(g, 3), number(c, 2)].flatMap(v => [v, v]),
+      raw = l => [l.day, l.no, l.service, l.country, ...figures(l.pieces, l.grams, l.cents)],
+      want = [];
+    for (let i = 0; i < lines.length;) {
+      let end = i;
+      while (end < lines.length && lines[end].day === lines[i].day) want.push(raw(lines[end++]));
+      const [p, g, c] = sums(lines.slice(i, end));
+      want.push(['小计', '', '', '', ...figures(p, g, c)]);
+      i = end;
+    }
+    const first = rows.findIndex(r => r[0] === want[0][0]);
+    if (first < 1) throw new Error('the workbook begins ' + JSON.stringify(rows.slice(0, 3)));
+    want.forEach((w, i) => {
+      const got = (rows[first + i] || []).map((v, k) => (k > 3 && v !== '' ? String(Number(v)) : v));
+      if (JSON.stringify(got) !== JSON.stringify(w))
+        throw new Error(
+          'row ' + (first + i + 1) + ' of the workbook reads ' + JSON.stringify(got) + ', not ' + JSON.stringify(w)
+        );
+    });
+    if (rows.length !== first + want.length)
+      throw new Error('the workbook has ' + rows.length + ' rows, not ' + (first + want.length));
+    // The totals are a sheet of their own, whose texts are among the workbook's strings.
+    const strings = files.get('xl/sharedStrings.xml').toString('utf8');
+    for (const text of [String(pieces), fixed(grams, 3), fixed(cents, 2)])
+      if (!strings.includes('>' + text + '<')) throw new Error('the totals of the workbook are without ' + text);
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+}
+
 async function main() {
   const list = await (await fetch(`http://127.0.0.1:${cdp}/json/list`)).json();
   const target = list.find(t => t.type === 'page');
@@ -1242,6 +1372,7 @@ async function main() {
   else if (set === 'reader') await readerTasks();
   else if (set === 'modeler') await modelerTasks();
   else if (set === 'files') await filesTasks();
+  else if (set === 'large') await largeTasks();
   else await coreTasks();
 
   const meterState = await read();

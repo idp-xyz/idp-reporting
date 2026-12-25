@@ -174,8 +174,35 @@ window.reportingEnglish = {
   查询组合: 'Query combinations',
   导出格式: 'Export formats',
   提交限额: 'Submission limits',
-  '进行中任务 {0} · 保留结果 {1} · 每小时提交 {2}':
-    'Active tasks {0} · retained results {1} · submissions per hour {2}',
+  '进行中任务 {0} · 保留结果 {1} · 每小时提交 {2} · 大结果的行 {3}':
+    'Active tasks {0} · retained results {1} · submissions per hour {2} · rows of large results {3}',
+  // ---- S29-D: results of more than a thousand rows
+  'PDF 只用于不超过 1000 行的结果，请下载 Excel 或缩小范围':
+    'A PDF is of 1000 rows at most; download the Excel file, or narrow the result',
+  '已达到超过一千行的结果合计可保留的行数{0}，这些结果过期后自动释放':
+    'Limit of {0} rows kept in results of more than a thousand rows reached; they are released when those results expire',
+  '结果超过 1000 行：可以按页查看、下载 Excel。PDF、看板、单据和正式出具请先缩小范围。':
+    'The result has more than 1000 rows: view it page by page or download the Excel file. For a PDF, a dashboard, a document or an issue, narrow it first.',
+  '结果超过 1000 行时，要先按小计的那一列排序，文件里才能有小计：请把它设为第一个排序，重新运行后再下载。':
+    'With more than 1000 rows, a file can only have subtotals when the rows are ordered by their column: make it the first sort, run again, then download.',
+  '页码须在 1 到 {0} 之间。': 'The page number must be from 1 to {0}.',
+  '这个数据集的结果可能超过 1000 行。超过时，要把“{0}”设为第一个排序，下载的文件里才能有小计。':
+    'Results of this dataset can have more than 1000 rows. When they do, the downloaded file has subtotals only if “{0}” is the first sort.',
+  '第 {0} 页没有打开。{1}': 'Page {0} did not open. {1}',
+  最后一页: 'Last page',
+  到第几页: 'Go to page',
+  '第 {0} 到 {1} 行，共 {2} 行 · 第 {3} / {4} 页': 'Rows {0} to {1} of {2} · page {3} of {4}',
+  '结果超过 {0} 行，按页显示；合计是全部 {1} 行的。':
+    'The result has more than {0} rows and is shown page by page; the totals are of all {1} rows.',
+  '按“{0}”的小计不在屏幕上，在下载的 Excel 里。': 'The subtotals by “{0}” are in the Excel file, not on screen.',
+  'PDF 只用于不超过 {0} 行的结果。': 'A PDF is of {0} rows at most.',
+  '单据只能从不超过 {0} 行的结果预览：请先缩小范围。':
+    'Documents are previewed from a result of {0} rows at most: narrow it first.',
+  '最多行数是 1001 到 100000 的整数，而且行数乘以列数不能超过 200 万':
+    'The most rows is a whole number from 1001 to 100000, and rows times columns is 2 million at most',
+  一次最多读多少行: 'Most rows of one read',
+  '不填是 1000 行。明细报表需要更多时填这里，最多 100000 行；超过 1000 行的结果按页显示，能下载 Excel，不能做 PDF、看板和单据。':
+    'Empty is 1000 rows. Fill it in when a detail report needs more, up to 100000; a result of more than 1000 rows is shown page by page and downloads as Excel, and makes no PDF, dashboard or document.',
   生产准入: 'Production admission',
   已准入: 'Admitted',
   尚未准入: 'Not yet admitted',

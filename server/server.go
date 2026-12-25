@@ -386,7 +386,7 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 		return refuse(StepStore, "the ledger's version cannot be read")
 	}
 	// The direct sources (S31-A): each is given the platform it runs in, and its account is held to reading only.
-	if err := s.connectDirect(ctx, verifier, cfg.Issuer.Issuer); err != nil {
+	if err := s.connectDirect(ctx, verifier, cfg.Issuer.Issuer, quotas); err != nil {
 		return refuse(StepAdapters, err.Error())
 	}
 	// 5. The object store: HEAD bucket.
@@ -487,7 +487,9 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 		s.defer_(func() { dashboardStore.Close() })
 	}
 	// 7. The service and the handler.
-	svc, err := r.NewService(r.Config{Repository: s.store, Connections: connections, CursorKeys: keys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Quotas: quotas, Retention: retention, Objects: objectStore})
+	svc, err := r.NewService(r.Config{Repository: s.store, Connections: connections, CursorKeys: keys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Quotas: quotas, Retention: retention, Objects: objectStore,
+		// Of two workers or more one is left for the small jobs (ADR 0033 decision 4).
+		LargeJobs: max(cfg.WorkerCount()-1, 1)})
 	if err != nil {
 		return refuse(StepService, "the service refused the connections, the cursor ring, the quotas or the retention times")
 	}

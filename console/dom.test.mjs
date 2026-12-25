@@ -10387,12 +10387,19 @@ test('the issue list shows 已过期并清除 for an issue whose file expired, k
 
 // Quotas (S04-D, docs/S04D_SCOPE.md D3): the refusal is 429 {error:'QUOTA_EXCEEDED',quota}; the console names the quota with the number the
 // capabilities state, leaves the page as it was, and takes any other shape for a response it cannot verify.
-const QUOTA_NUMBERS = {jobs_in_flight: 3, stored_results: 7, admissions_per_hour: 11, queries_in_flight: 5};
+const QUOTA_NUMBERS = {
+  jobs_in_flight: 3,
+  stored_results: 7,
+  admissions_per_hour: 11,
+  queries_in_flight: 5,
+  stored_rows: 9000000,
+};
 const QUOTA_TEXT = {
   jobs_in_flight: '已达到进行中任务上限 (3)，请等待任务完成或取消后再试',
   stored_results: '已达到保留结果上限 (7)，结果过期后自动释放',
   admissions_per_hour: '已达到每小时提交上限 (11)，请稍后再试',
   queries_in_flight: '查询进行中过多 (5)，请稍后再试',
+  stored_rows: '已达到超过一千行的结果合计可保留的行数 (9000000)，这些结果过期后自动释放',
 };
 function quotaServer(answer, numbers = QUOTA_NUMBERS) {
   return async (path, options) => {
@@ -10440,6 +10447,7 @@ test('the capabilities state the quotas in force, and the console shows them', a
       'jobs_in_flight',
       'queries_in_flight',
       'stored_results',
+      'stored_rows',
     ]);
     assert.ok(a.$('capability-details').textContent.includes('每小时提交 ' + caps.quotas.admissions_per_hour));
   } finally {
@@ -10487,6 +10495,7 @@ test('a refusal that is not exactly the quota shape is an unverifiable response,
     ['a fraction', {...QUOTA_NUMBERS, stored_results: 1.5}],
     ['text', {...QUOTA_NUMBERS, admissions_per_hour: '11'}],
     ['beyond the bound', {...QUOTA_NUMBERS, stored_results: 100001}],
+    ['rows beyond their bound', {...QUOTA_NUMBERS, stored_rows: 1000000001}],
   ]) {
     const a = app(async path => {
       if (path.endsWith('/capabilities')) {
@@ -10547,6 +10556,7 @@ test('a real server at its limit refuses with the quota notice', async () => {
       stored_results: 512,
       admissions_per_hour: 120,
       queries_in_flight: 4,
+      stored_rows: 5000000,
     });
     a.click('snapshot');
     await until(() => a.$('notice').textContent.includes('进行中任务上限 (1)'), 'quota notice from the real server');
@@ -20255,6 +20265,209 @@ test('S28-C: the subtotals and the totals of a report are of all its rows, read 
   }
 });
 
+// S29-D (ADR 0033): a result of more than a thousand rows, whose pages this answers as the server does.
+const LARGE = 12345;
+const largeRow = i => ['c' + String(i + 1).padStart(5, '0'), i % 2 ? 'current' : '1_30', '0.10'];
+const largeRows = change => async (path, options) => {
+  const m = /\/snapshots\/([a-f0-9]{32})\/rows\?limit=(\d+)(?:&from=(\d+)|&cursor=at-(\d+))?$/.exec(path);
+  if (!m) return undefined;
+  const limit = Number(m[2]),
+    from = Number(m[3] || m[4] || 0);
+  const page = await (await fetch(url + path.split('&')[0], options)).json();
+  const rows = Array.from({length: Math.min(limit, LARGE - from)}, (_, i) => largeRow(from + i));
+  const answer = {
+    ...page,
+    rows,
+    from,
+    next_cursor: from + limit < LARGE ? 'at-' + (from + limit) : undefined,
+    total_row_count: LARGE,
+    totals: {'ar.open_balance': '1234.50'},
+  };
+  const changed = change && change(from, answer);
+  return changed || json(answer);
+};
+
+test('S29-D: a report of more than a thousand rows is shown a page at a time, any page of it, with the totals of all its rows; its file is taken whole', async () => {
+  const name = '大结果 ' + randomBytes(3).toString('hex');
+  const base = agingReport(name);
+  const id = await publishReport({
+    ...base,
+    parameters: base.parameters.slice(0, 2),
+    presentations: [
+      {
+        kind: 'table',
+        table: {
+          footnote: '单位：元',
+          columns: [
+            {id: 'customer.id', align: 'left'},
+            {id: 'aging.bucket', align: 'left'},
+            {id: 'ar.open_balance', align: 'right'},
+          ],
+          subtotals: {by: 'aging.bucket'},
+        },
+      },
+    ],
+  });
+  let broken = '',
+    exported = null;
+  const workbook = Buffer.alloc(9 << 20, 'x');
+  workbook.write('PK\x03\x04', 0, 'latin1');
+  const pages = largeRows((from, page) => {
+    if (from !== 200) return null;
+    if (broken === 'gone') return json({error: 'RESOURCE_UNAVAILABLE'}, 404);
+    if (broken === 'short') return json({...page, rows: page.rows.slice(1)});
+    if (broken === 'grown') return json({...page, total_row_count: LARGE + 1});
+    return null;
+  });
+  const asked = [];
+  const a = app(
+    async (path, options) => {
+      if (/\/rows\?/.test(path)) asked.push(path.replace(/^.*\?/, ''));
+      if (exported && (path.endsWith('/exports') || path.endsWith('/jobs/' + 'e'.repeat(32)))) return exported();
+      if (/\/artifacts\/[a-f0-9]{32}\/content$/.test(path))
+        return new Response(workbook, {
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'X-Content-SHA256': createHash('sha256').update(workbook).digest('hex'),
+          },
+        });
+      return pages(path, options);
+    },
+    {hash: '#reports/team/' + id, companies: true}
+  );
+  const place = () => a.$('report-page-info').textContent,
+    cells = () => [...a.$('report-table').tBodies[0].rows].map(r => r.cells[0].textContent),
+    off = () => ['first', 'back', 'next', 'last'].map(n => (a.$('report-page-' + n).disabled ? '-' : n)).join(' '),
+    note = () => a.$('report-note').textContent;
+  try {
+    await a.login(readerToken);
+    await until(() => a.$('report-run'), 'the report');
+    runReport(a);
+    await until(() => a.$('report-table'), 'the first page');
+    assert.deepEqual(asked, ['limit=100'], 'one page and no more');
+    assert.equal(place(), '第 1 到 100 行，共 12345 行 · 第 1 / 124 页');
+    assert.equal(off(), '- - next last');
+    assert.deepEqual([cells().length, cells()[0], cells()[99]], [100, 'c00001', 'c00100']);
+    assert.equal(a.$('report-table').querySelectorAll('.layout-subtotal').length, 0);
+    assert.match(a.$('report-totals').textContent, /1234\.50/);
+    assert.deepEqual(
+      [...a.$('report-large').children].map(n => n.textContent),
+      ['结果超过 1000 行，按页显示；合计是全部 12345 行的。', '按“账龄区间”的小计不在屏幕上，在下载的 Excel 里。']
+    );
+    assert.match(a.$('report-outcome').textContent, /单位：元/);
+    // The last page, the one before, and one in the middle by its number; the table stays the element it is.
+    const table = a.$('report-table');
+    a.$('report-page-last').focus();
+    a.click('report-page-last');
+    await until(() => /第 124 \/ 124 页/.test(place()), 'the last page');
+    assert.equal(place(), '第 12301 到 12345 行，共 12345 行 · 第 124 / 124 页');
+    assert.deepEqual([cells().length, cells()[0], cells()[44]], [45, 'c12301', 'c12345']);
+    assert.equal(off(), 'first back - -');
+    assert.equal(a.w.document.activeElement.id, 'report-page-number', 'the keyboard is not lost with the button');
+    a.click('report-page-back');
+    await until(() => /第 123 \//.test(place()), 'the page before');
+    a.input('report-page-number', '62');
+    a.$('report-page-number').dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+    await until(() => /第 62 \//.test(place()), 'a page by its number');
+    assert.equal(cells()[0], 'c06101');
+    assert.equal(a.$('report-table'), table);
+    assert.deepEqual(asked, ['limit=100', 'limit=100&from=12300', 'limit=100&from=12200', 'limit=100&from=6100']);
+    for (const wrong of ['0', '125', '1.5', '']) {
+      a.input('report-page-number', wrong);
+      a.click('report-page-go');
+      assert.equal(note(), '页码须在 1 到 124 之间。', wrong);
+    }
+    assert.equal(asked.length, 4);
+    // A page that is gone, or is not the one asked for, is said; the page on show stays, and the next try is a new one.
+    for (const [kind, said] of [
+      ['gone', /^第 3 页没有打开。.*(过期|没有)/],
+      ['short', /^第 3 页没有打开。.*无法验证/],
+      ['grown', /^第 3 页没有打开。.*无法验证/],
+    ]) {
+      broken = kind;
+      a.input('report-page-number', '3');
+      a.click('report-page-go');
+      await until(() => !table.hasAttribute('aria-busy'), kind);
+      assert.match(note(), said, kind);
+      assert.equal(cells()[0], 'c06101');
+      assert.equal(a.$('report-page-number').value, '62');
+    }
+    broken = '';
+    a.input('report-page-number', '3');
+    a.click('report-page-go');
+    await until(() => /第 3 \//.test(place()), 'the third page');
+    assert.equal(note(), '');
+    // The file: refused in words when its subtotals have no order to be made in; then nine megabytes, whole.
+    exported = () => json({error: 'SUBTOTAL_NEEDS_ORDER'}, 409);
+    a.click('report-export-xlsx');
+    await until(() => /要先按小计的那一列排序/.test(note()), 'the refusal of the file');
+    assert.equal(cells()[0], 'c00201', 'the result stays');
+    const job = (state, more) => ({
+      job_id: 'e'.repeat(32),
+      kind: 'export',
+      state,
+      report: {id, version: 1, space: 'team', name},
+      ...more,
+    });
+    exported = () => json(job('succeeded', {artifact_id: 'd'.repeat(32)}), 202);
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 1 || /没有生成/.test(note()), 'the workbook');
+    assert.equal(a.downloads.length, 1, note());
+    assert.equal(a.downloads[0].blob.size, workbook.length);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S29-D: the workbench opens any page of a large snapshot; what is not for it says so and leaves the result on show', async () => {
+  const a = app(async (path, options) => {
+    if (path.endsWith('/capabilities')) {
+      const caps = await (await fetch(url + path, options)).json();
+      if (!caps.formats.includes('pdf')) caps.formats.push('pdf');
+      return json(caps);
+    }
+    if (path.endsWith('/exports')) return json({error: 'RESULT_TOO_LARGE'}, 409);
+    return largeRows()(path, options);
+  });
+  const info = () => a.$('page-info').textContent,
+    first = () => a.$('result-table').tBodies[0].rows[0].cells[0].textContent;
+  try {
+    await a.login();
+    a.configure();
+    assert.equal(a.$('page-number').disabled, true);
+    a.click('snapshot');
+    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'the snapshot');
+    assert.equal(info(), '第 1 页 · 共 12345 行');
+    assert.equal(a.$('export-pdf').disabled, true);
+    assert.match(a.$('export-pdf').title, /PDF 只用于不超过 1000 行的结果/);
+    a.click('last-page');
+    await until(() => info().startsWith('第 494 页') && !a.$('page-number').disabled, 'the last page');
+    assert.equal(a.$('result-table').tBodies[0].rows.length, 20);
+    assert.equal(first(), 'c12326');
+    assert.equal(a.$('last-page').disabled && a.$('next-page').disabled, true);
+    const jump = value => {
+      a.$('page-number').value = value;
+      a.$('page-number').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    };
+    jump('250');
+    await until(() => info().startsWith('第 250 页') && !a.$('next-page').disabled, 'a page in the middle');
+    assert.equal(first(), 'c06226');
+    a.click('next-page');
+    await until(() => info().startsWith('第 251 页') && !a.$('next-page').disabled, 'the next one');
+    assert.equal(first(), 'c06251');
+    jump('495');
+    assert.match(a.$('notice').textContent, /页码须在 1 到 494 之间/);
+    assert.equal(a.$('page-number').value, '251');
+    a.click('export');
+    await until(() => /结果超过 1000 行：可以按页查看/.test(a.$('notice').textContent), 'the refusal');
+    assert.equal(first(), 'c06251', 'the result stays');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
 test("S28-C: a condition has the control its field calls for: a period in words or its two ends, an instant in the timezone of the dataset, a closed list as choices, a free list and a number as text; a draft of one's own runs with them, and its document is previewed over a row", async () => {
   const template = await asPerson(token, 'POST', '/document-templates', {
     id: '',
@@ -21146,6 +21359,48 @@ test("S28-D: a report's history: an older version is opened, edited into the nex
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
+  }
+});
+
+test('S29-D: the editor says what the subtotals of a dataset with large results need, until the rows are ordered so', async () => {
+  const name = '顺序 ' + randomBytes(3).toString('hex'),
+    config = agingReport(name);
+  config.presentations[0].table.columns.push({id: 'aging.bucket', align: 'left'});
+  config.presentations[0].table.subtotals = {by: 'aging.bucket'};
+  delete config.sort;
+  const saved = await asPerson(token, 'POST', '/reports', {id: '', expected_version: 0, config});
+  for (const large of [true, false]) {
+    const a = app(
+      async (path, options) => {
+        if (!path.includes('/catalog?')) return undefined;
+        const list = await (await fetch(url + path, options)).json();
+        return json(
+          list.map(d =>
+            large && d.dataset.id === 'receivables.aging'
+              ? {...d, max_rows: 50000, sorts: [...d.sorts, {field: 'aging.bucket', directions: ['asc']}]}
+              : d
+          )
+        );
+      },
+      {hash: '#reports/my/' + saved.id + '/edit'}
+    );
+    try {
+      await a.login();
+      await until(() => a.$('report-columns'), 'the editor');
+      if (!large) {
+        assert.equal(a.$('report-subtotal-order'), null);
+        continue;
+      }
+      assert.match(a.$('report-subtotal-order').textContent, /要把“账龄区间”设为第一个排序/);
+      buttonOf(a.$('report-add-sort'), '添加排序：客户').click();
+      buttonOf(a.$('report-add-sort'), '添加排序：账龄区间').click();
+      assert.ok(a.$('report-subtotal-order'), 'another column before it is no help');
+      buttonOf(a.$('reports-edit-view'), '移除排序：客户').click();
+      assert.equal(a.$('report-subtotal-order'), null);
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
   }
 });
 

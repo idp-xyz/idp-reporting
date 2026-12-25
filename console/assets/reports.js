@@ -85,8 +85,10 @@ window.createReportingReports = function (ports) {
   const whole = (v, least) => Number.isSafeInteger(v) && v >= least;
   const pathOf = space => (space === 'team' ? '/team' : '') + '/reports';
   const hashOf = (space, id) => '#reports/' + (space === 'team' ? 'team' : 'my') + '/' + id;
-  // The rows one run may have (the snapshot's bound, S29 raises it) and the rows of one page of them.
+  // The rows of a result that is read whole, and of one page of rows. A larger one (S29, ADR 0033), of a dataset that declares it, is shown a
+  // page at a time, up to what a dataset may declare.
   const MAX_ROWS = 1000,
+    LARGE_ROWS = 1000000,
     PAGE = 100;
   const refused = () => Object.assign(new Error('INVALID_RESPONSE'), {status: 0, code: 'INVALID_RESPONSE'});
 
@@ -1067,7 +1069,7 @@ window.createReportingReports = function (ports) {
     const names = controls.filter(k => k.narrows).map(k => '“' + k.label + '”');
     says(
       '结果超过一次运行的上限（' +
-        MAX_ROWS +
+        ((shown.dataset && shown.dataset.max_rows) || MAX_ROWS) +
         ' 行）。' +
         (names.length
           ? '请用 ' + names.join('、') + ' 把范围缩小后再运行。'
@@ -1092,7 +1094,7 @@ window.createReportingReports = function (ports) {
       cancelButton.disabled = false;
     }
   }
-  // The whole snapshot, page by page: the table on show and its subtotals are of all its rows, as in the files.
+  // The whole snapshot, page by page: the table on show and its subtotals are of all its rows, as in the files. Of a large one, its first page.
   async function rows(id, mine) {
     let cursor = '',
       result = null;
@@ -1103,7 +1105,11 @@ window.createReportingReports = function (ports) {
       if (!alive(mine)) return null;
       ports.rows(page);
       const total = page.total_row_count;
-      if (page.snapshot_id !== id || !whole(total, 0) || total > MAX_ROWS) throw refused();
+      if (page.snapshot_id !== id || !whole(total, 0) || total > LARGE_ROWS) throw refused();
+      if (total > MAX_ROWS) {
+        if (result) throw refused();
+        return largeOf(page, 1);
+      }
       if (!result) result = {columns: page.columns, totals: page.totals, evidence: page.evidence, rows: [], total};
       else if (total !== result.total || JSON.stringify(page.columns) !== JSON.stringify(result.columns))
         throw refused();
@@ -1114,6 +1120,127 @@ window.createReportingReports = function (ports) {
     } while (cursor);
     if (result.rows.length !== result.total) throw refused();
     return result;
+  }
+  // A page of a large result, by its number from 1: the rows of its place and no fewer, except on the last one.
+  function largeOf(page, number) {
+    const total = page.total_row_count,
+      from = (number - 1) * PAGE;
+    if ((page.from || 0) !== from || page.rows.length !== Math.min(PAGE, total - from)) throw refused();
+    return {columns: page.columns, totals: page.totals, evidence: page.evidence, rows: page.rows, total, from, number};
+  }
+  // Turns to a page of the large result on show. The table and the pager are filled again and stay the elements they are, so that the keyboard
+  // stays where it is.
+  let turning = 0;
+  async function turn(number, fill) {
+    const report = shown,
+      job = report.job,
+      was = report.result,
+      mine = ++turning,
+      still = () => mine === turning && shown === report && report.job === job;
+    try {
+      const page = await ports.call(
+        '/snapshots/' + job.snapshot_id + '/rows?limit=' + PAGE + '&from=' + (number - 1) * PAGE
+      );
+      if (!still()) return;
+      ports.rows(page);
+      if (
+        page.snapshot_id !== job.snapshot_id ||
+        page.total_row_count !== was.total ||
+        JSON.stringify(page.columns) !== JSON.stringify(was.columns)
+      )
+        throw refused();
+      report.result = largeOf(page, number);
+      says('');
+      fill();
+    } catch (error) {
+      if (ports.stale(error) || !still()) return;
+      ports.refused(error);
+      fill();
+      says('第 ' + number + ' 页没有打开。' + refusal(error, report), true);
+    }
+  }
+  // The pager of a large result: the pages beside the one on show, the first and the last, and any by its number.
+  function pagerOf(table) {
+    const box = node('div', undefined, 'pager'),
+      place = node('span'),
+      tools = node('div'),
+      last = Math.ceil(shown.result.total / PAGE);
+    box.id = 'report-pager';
+    place.id = 'report-page-info';
+    place.setAttribute('role', 'status');
+    let busy = false;
+    const go = number => {
+      if (busy || running || number < 1 || number > last || number === shown.result.number) return;
+      busy = true;
+      table.setAttribute('aria-busy', 'true');
+      turn(number, fill);
+    };
+    const step = (text, id, to) => button(text, () => go(to()), 'btn small', '', id);
+    const first = step('第一页', 'report-page-first', () => 1),
+      back = step('上一页', 'report-page-back', () => shown.result.number - 1),
+      next = step('下一页', 'report-page-next', () => shown.result.number + 1),
+      end = step('最后一页', 'report-page-last', () => last);
+    const label = node('label', '到第几页', 'help'),
+      input = node('input');
+    input.id = 'report-page-number';
+    label.htmlFor = input.id;
+    input.type = 'number';
+    input.min = '1';
+    input.max = String(last);
+    const asked = () => {
+      const number = Number(input.value);
+      if (whole(number, 1) && number <= last) return go(number);
+      says('页码须在 1 到 ' + last + ' 之间。', true);
+      input.focus();
+    };
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        asked();
+      }
+    });
+    tools.append(first, back, label, input, button('打开', asked, 'btn small', '', 'report-page-go'), next, end);
+    box.append(place, tools);
+    function fill() {
+      const {result} = shown;
+      busy = false;
+      table.removeAttribute('aria-busy');
+      place.textContent =
+        '第 ' +
+        (result.from + 1) +
+        ' 到 ' +
+        (result.from + result.rows.length) +
+        ' 行，共 ' +
+        result.total +
+        ' 行 · 第 ' +
+        result.number +
+        ' / ' +
+        last +
+        ' 页';
+      input.value = String(result.number);
+      ports.table(table, tableOf(shown));
+      // A button that ends where it leads gives the keyboard to the number beside it, and not to the top of the page.
+      const at = document.activeElement;
+      first.disabled = back.disabled = result.number === 1;
+      next.disabled = end.disabled = result.number === last;
+      if (at && at.disabled && tools.contains(at)) input.focus();
+    }
+    fill();
+    return box;
+  }
+  // The table of the rows on show. The rows of one group may lie on many pages of a large result: its subtotals are in the workbook only.
+  function tableOf(report) {
+    const {result, dataset} = report,
+      layout = Object.assign(
+        {schema_version: '1.1'},
+        report.view.config.presentations.find(p => p.kind === 'table').table
+      );
+    if (result.number) delete layout.subtotals;
+    return present.build(
+      result,
+      {metrics: dataset.metrics, dimensions: dataset.dimensions, timezone: dataset.timezone},
+      layout
+    );
   }
 
   // ---- the answer -------------------------------------------------------------------------------------------------------------------
@@ -1135,7 +1262,7 @@ window.createReportingReports = function (ports) {
     text.append(title, node('p', scope.join(' · ')));
     for (const format of c.export_formats || []) {
       const kind = ports.formats[format];
-      if (!kind || !table) continue;
+      if (!kind || !table || (result.number && format !== 'xlsx')) continue;
       const b = button('下载 ' + kind.label, () => save(format), 'btn', 'download', 'report-export-' + format);
       exportButtons.push(b);
       tools.append(b);
@@ -1166,13 +1293,16 @@ window.createReportingReports = function (ports) {
       wrap.tabIndex = 0;
       wrap.setAttribute('role', 'region');
       wrap.setAttribute('aria-labelledby', title.id);
-      const query = {metrics: dataset.metrics, dimensions: dataset.dimensions, timezone: dataset.timezone};
-      const built = present.build(result, query, Object.assign({schema_version: '1.1'}, table.table));
-      ports.table(view, built);
-      box.append(wrap);
-      if (built.footnote) box.append(node('p', built.footnote, 'layout-footnote'));
+      if (result.number) {
+        const pager = pagerOf(view);
+        box.append(largeNote(table, documents), wrap, pager);
+      } else {
+        ports.table(view, tableOf(report));
+        box.append(wrap);
+      }
+      if (table.table.footnote) box.append(node('p', table.table.footnote, 'layout-footnote'));
     }
-    if (documents.length && result.rows.length) box.append(documentBox(documents));
+    if (documents.length && result.rows.length && !result.number) box.append(documentBox(documents));
     const until = window.reportingServedUntil.note(job, false);
     const evidence = node('div', undefined, 'evidence');
     evidence.append(node('span', '结果已冻结：下载的文件与屏幕是同样的行'));
@@ -1182,6 +1312,22 @@ window.createReportingReports = function (ports) {
     evidence.title = '任务 ' + job.job_id;
     box.append(evidence);
     outcome.append(box);
+  }
+  // What is another with a large result, in the words of this report.
+  function largeNote(table, documents) {
+    const {result, dataset, view} = shown,
+      said = ['结果超过 ' + MAX_ROWS + ' 行，按页显示；合计是全部 ' + result.total + ' 行的。'];
+    const files = (view.config.export_formats || []).filter(f => ports.formats[f]);
+    if (table.table.subtotals) {
+      const by = dataset.columns.find(c => c.id === table.table.subtotals.by);
+      said.push('按“' + (by ? by.label : table.table.subtotals.by) + '”的小计不在屏幕上，在下载的 Excel 里。');
+    }
+    if (files.includes('pdf')) said.push('PDF 只用于不超过 ' + MAX_ROWS + ' 行的结果。');
+    if (documents.length) said.push('单据只能从不超过 ' + MAX_ROWS + ' 行的结果预览：请先缩小范围。');
+    const p = node('p', undefined, 'help report-large');
+    p.id = 'report-large';
+    p.append(...said.map(text => node('span', text)));
+    return p;
   }
   // The documents of the report: a preview of the pinned template version over one row of the run (a banded template takes the row's group).
   function documentBox(documents) {

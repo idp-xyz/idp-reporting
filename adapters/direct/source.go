@@ -30,6 +30,8 @@ type Platform struct {
 	// Report is told of a read that failed on the definition or the data: names and a code, no value (a dataset's id, a column's id).
 	Report func(Failure)
 	Now    func() time.Time
+	// StoredRows is how many rows one person may hold in parts (reporting.Quotas); 0 is the default.
+	StoredRows int
 }
 
 // Failure is a read of a direct source that failed for a reason the reader is not told and the operator needs.
@@ -48,6 +50,7 @@ const (
 	CodeWritable    = "ACCOUNT_CAN_WRITE"
 	CodeStatement   = "STATEMENT_FAILED"
 	CodeRefused     = "KEY_REFUSED"
+	CodeBusy        = "LARGE_READS_BUSY"
 )
 
 // Source is a direct source: the adapter of a connection declared `"adapter": "direct"`. Until UsePlatform it serves nothing.
@@ -59,6 +62,7 @@ type Source struct {
 	file      Datasets // nil: the platform's own definitions
 	platform  atomic.Pointer[Platform]
 	recent    recent
+	large     chan struct{} // the places of large reads
 }
 
 var (
@@ -71,7 +75,7 @@ var (
 // New is a source over a backend. schemas are the schemas whose relations a definition may name and queries the names of the operator's
 // own; datasets are the connection's, or nil for the platform's.
 func New(b Backend, schemas, queries []string, directory *DirectoryOptions, datasets []Published) *Source {
-	s := &Source{backend: b, schemas: slices.Clone(schemas), queries: slices.Clone(queries), directory: directory}
+	s := &Source{backend: b, schemas: slices.Clone(schemas), queries: slices.Clone(queries), directory: directory, large: make(chan struct{}, largeReads)}
 	if datasets != nil {
 		s.file = fixed(slices.Clone(datasets))
 	}
@@ -90,6 +94,9 @@ func (s *Source) UsePlatform(p Platform) error {
 	}
 	if p.Now == nil {
 		p.Now = time.Now
+	}
+	if p.StoredRows == 0 {
+		p.StoredRows = r.DefaultStoredRows
 	}
 	if p.Report == nil {
 		p.Report = func(Failure) {}
@@ -346,6 +353,21 @@ func (s *Source) PrepareRead(ctx context.Context, sc r.SourceContext, q r.QueryS
 	if e != nil {
 		return r.PreparedRead{}, e
 	}
+	if d.MaxRows > 0 {
+		// The rows are kept before the platform admits a job for them, so the quota is asked here too, before anything is read.
+		held, e := p.Reads.HeldRows(ctx, sc.Owner.Identity)
+		if e != nil {
+			return r.PreparedRead{}, e
+		}
+		if held >= p.StoredRows {
+			return r.PreparedRead{}, &r.QuotaError{Quota: r.QuotaStoredRows}
+		}
+		done, e := s.place(ctx)
+		if e != nil {
+			return failed(CodeBusy, "", e)
+		}
+		defer done()
+	}
 	got, e := s.backend.Read(ctx, plan)
 	var gone MissingColumns
 	if errors.As(e, &gone) {
@@ -376,10 +398,21 @@ func (s *Source) PrepareRead(ctx context.Context, sc r.SourceContext, q r.QueryS
 			read.Totals[c.ID] = total(c, rows, i)
 		}
 	}
-	if b, e := json.Marshal(read); e != nil || len(b) > r.MaxResultBytes {
-		return failed(CodeTooManyRows, "", r.ErrBudget)
+	small := len(rows) <= r.MaxRows
+	if small {
+		b, e := json.Marshal(read)
+		if small = e == nil && len(b) <= r.MaxResultBytes; !small && d.MaxRows == 0 {
+			return failed(CodeTooManyRows, "", r.ErrBudget)
+		}
 	}
-	if e = p.Reads.KeepRead(ctx, sc.Owner, read); e != nil {
+	var parts [][]byte
+	if !small {
+		if read.Parts, parts, e = r.SplitRows(rows); e != nil {
+			return failed(CodeTooManyRows, "", r.ErrBudget)
+		}
+		read.Rows = [][]r.Cell{}
+	}
+	if e = p.Reads.KeepRead(ctx, sc.Owner, read, parts...); e != nil {
 		return r.PreparedRead{}, e
 	}
 	s.recent.put(sc.Owner, read)
@@ -387,6 +420,24 @@ func (s *Source) PrepareRead(ctx context.Context, sc r.SourceContext, q r.QueryS
 		Watermark: read.Watermark, ExpiresAt: read.ExpiresAt, ScopeExpiresAt: now.Add(ScopeLifetime)}
 	out.ScopeHandle = handle(out, d)
 	return out, nil
+}
+
+// Large reads of one connection hold their rows in memory while they are ordered and added up: so many at once in this process, and the next
+// waits this long for its place.
+const (
+	largeReads = 2
+	placeWait  = 5 * time.Second
+)
+
+func (s *Source) place(ctx context.Context) (func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, placeWait)
+	defer cancel()
+	select {
+	case s.large <- struct{}{}:
+		return func() { <-s.large }, nil
+	case <-ctx.Done():
+		return nil, r.ErrUnavailable
+	}
 }
 
 // handle is what a read is known by after its rows are gone: the digest of the read as it was made and of the definition it was made by. A
@@ -413,7 +464,10 @@ func (s *Source) plan(p *Platform, d Definition, q r.QuerySpec) (Plan, error) {
 	if now := p.Now(); d.AsOf == nil && (now.Before(from) || !now.Before(to)) {
 		return Plan{}, fmt.Errorf("a dataset without a business date answers for today only: %w", r.ErrUnsupported)
 	}
-	plan := Plan{Definition: d, AsOf: q.AsOf, From: from, To: to, Filters: q.Filters, Limit: r.MaxRows + 1}
+	plan := Plan{Definition: d, AsOf: q.AsOf, From: from, To: to, Filters: q.Filters, Limit: r.MaxRows + 1, Bytes: r.MaxResultBytes}
+	if d.MaxRows > 0 {
+		plan.Limit, plan.Bytes = d.MaxRows+1, MaxLargeBytes
+	}
 	if !all {
 		plan.Scopes = q.Companies
 	}
@@ -464,7 +518,7 @@ func (s *Source) Preview(ctx context.Context, sc r.SourceContext, d Definition, 
 	if e != nil {
 		return Preview{}, e
 	}
-	plan.Limit = PreviewRows + 1
+	plan.Limit, plan.Bytes = PreviewRows+1, r.MaxResultBytes
 	got, e := s.backend.Read(ctx, plan)
 	out := Preview{Columns: dataset.Columns, Rows: [][]r.Cell{}, At: got.At}
 	if out.At.IsZero() {
@@ -651,10 +705,14 @@ func (s *Source) ReadPage(ctx context.Context, sc r.SourceContext, v r.PreparedR
 	if read.Ref != v.Ref || read.Dataset != v.Dataset || read.QueryHash != v.QueryHash || read.Watermark != v.Watermark {
 		return r.SourcePage{}, r.ErrIntegrity
 	}
+	all := len(read.Rows)
+	for _, part := range read.Parts {
+		all += part.Rows
+	}
 	at := 0
 	if cursor != "" {
 		n, e := strconv.Atoi(cursor)
-		if e != nil || n < 1 || n >= len(read.Rows) || strconv.Itoa(n) != cursor {
+		if e != nil || n < 1 || n >= all || strconv.Itoa(n) != cursor {
 			return r.SourcePage{}, r.ErrInvalid
 		}
 		at = n
@@ -662,12 +720,38 @@ func (s *Source) ReadPage(ctx context.Context, sc r.SourceContext, v r.PreparedR
 	if limit < 1 {
 		return r.SourcePage{}, r.ErrInvalid
 	}
-	end := min(at+limit, len(read.Rows))
-	page := r.SourcePage{Ref: read.Ref, QueryHash: read.QueryHash, Watermark: read.Watermark, Rows: read.Rows[at:end], Totals: read.Totals}
-	if end < len(read.Rows) {
+	rows, first := read.Rows, 0
+	if len(read.Parts) > 0 {
+		// The part the page begins in; the page ends with it, if not before.
+		var e error
+		if rows, first, e = partAt(ctx, p.Reads, sc.Owner, read, at); e != nil {
+			return r.SourcePage{}, e
+		}
+	}
+	end := min(at+limit, first+len(rows))
+	page := r.SourcePage{Ref: read.Ref, QueryHash: read.QueryHash, Watermark: read.Watermark, Rows: rows[at-first : end-first], Totals: read.Totals}
+	if end < all {
 		page.NextCursor = strconv.Itoa(end)
 	}
 	return page, nil
+}
+
+// partAt is the part of a read that has the row, and the number of its first.
+func partAt(ctx context.Context, store ReadStore, owner r.Owner, read Read, row int) ([][]r.Cell, int, error) {
+	first := 0
+	for n, ref := range read.Parts {
+		if row >= first+ref.Rows {
+			first += ref.Rows
+			continue
+		}
+		b, e := store.KeptPart(ctx, owner, read.Ref, n)
+		if e != nil {
+			return nil, 0, e
+		}
+		rows, e := r.JoinRows(b, ref)
+		return rows, first, e
+	}
+	return nil, 0, r.ErrIntegrity
 }
 
 // AuthorizeCurrent asks the bindings in force: the person still has the product, still has every company of the read, and the dataset version is

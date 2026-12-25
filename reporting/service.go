@@ -24,10 +24,13 @@ type Service struct {
 	writers     map[string]WorkbookWriter // by format; "" is the workbook
 	issuer      Issuer                    // nil: issuing is unsupported
 	now         func() time.Time
-	quotas      Quotas      // resolved: every field in its bounds
-	retention   Retention   // resolved: how long a result outlives its read, by class (ADR 0026)
-	objects     ObjectStore // nil: artifact content stays inline in the row (S04-E)
-	gate        queryGate   // the reads running per identity (S04-G)
+	quotas      Quotas        // resolved: every field in its bounds
+	retention   Retention     // resolved: how long a result outlives its read, by class (ADR 0026)
+	objects     ObjectStore   // nil: artifact content stays inline in the row (S04-E)
+	gate        queryGate     // the reads running per identity (S04-G)
+	large       chan struct{} // the places for jobs whose result may be large (S29-A)
+	stall       time.Duration // how long such a job may go without a step forward, and how often it renews its lease
+	renew       time.Duration
 }
 
 func NewService(c Config) (*Service, error) {
@@ -47,6 +50,10 @@ func NewService(c Config) (*Service, error) {
 	if s.now == nil {
 		s.now = time.Now
 	}
+	if c.LargeJobs < 0 {
+		return nil, ErrInvalid
+	}
+	s.large, s.stall, s.renew = make(chan struct{}, max(c.LargeJobs, 1)), WorkTimeout, renewEvery
 	if c.Writer != nil {
 		s.writers[""] = c.Writer
 	}
@@ -356,6 +363,9 @@ func (s *Service) Query(ctx context.Context, p Principal, q QuerySpec) (Result, 
 	if e != nil {
 		return Result{}, e
 	}
+	if d.MaxRows > 0 {
+		return s.first(ctx, prepared.Context.Owner, q, prepared, d.Columns)
+	}
 	result, e := s.collect(ctx, prepared.Context.Owner, q, prepared, d.Columns)
 	if e != nil {
 		return Result{}, e
@@ -405,7 +415,7 @@ func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, 
 	if e != nil {
 		return JobView{}, e
 	}
-	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: prepared.Context.Owner, Kind: "snapshot", State: "queued", Key: key, RequestHash: SnapshotRequestHash(q, run), Query: q, Prepared: prepared, Columns: d.Columns, KeepUntil: kept(prepared, class), Report: run}, s.quotas)
+	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: prepared.Context.Owner, Kind: "snapshot", State: "queued", Key: key, RequestHash: SnapshotRequestHash(q, run), Query: q, Prepared: prepared, Columns: d.Columns, KeepUntil: kept(prepared, class), Report: run, LargeRows: d.MaxRows}, s.quotas)
 	if e != nil {
 		return JobView{}, e
 	}
@@ -422,7 +432,19 @@ func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, 
 	}
 	return view(j), nil
 }
+
+// snapshot is the way to a snapshot for everything that takes its rows as a list: a large one is ErrTooLarge, never one without rows
+// (ADR 0033 decision 3).
 func (s *Service) snapshot(ctx context.Context, p Principal, id string) (Snapshot, error) {
+	v, e := s.frozen(ctx, p, id)
+	if e == nil && v.Result.Large() {
+		return Snapshot{}, ErrTooLarge
+	}
+	return v, e
+}
+
+// frozen is a snapshot of any size, for what reads a large one's rows by its parts or none of them.
+func (s *Service) frozen(ctx context.Context, p Principal, id string) (Snapshot, error) {
 	if !p.Identity.Valid() || !validID(id) {
 		return Snapshot{}, ErrNotFound
 	}
@@ -445,7 +467,26 @@ func (s *Service) snapshot(ctx context.Context, p Principal, id string) (Snapsho
 	}
 	return v, nil
 }
+
+// Rows is a page of a snapshot's rows, from its first row or from the cursor of the page before.
 func (s *Service) Rows(ctx context.Context, p Principal, id string, limit int, cursor string) (RowsPage, error) {
+	return s.rows(ctx, p, id, limit, func(snap Snapshot) (int, error) {
+		if cursor == "" {
+			return 0, nil
+		}
+		return s.decodeCursor(cursor, snap)
+	})
+}
+
+// RowsFrom is a page of a snapshot's rows that begins after the first from of them (S29-A).
+func (s *Service) RowsFrom(ctx context.Context, p Principal, id string, limit, from int) (RowsPage, error) {
+	if from < 0 {
+		return RowsPage{}, ErrInvalid
+	}
+	return s.rows(ctx, p, id, limit, func(Snapshot) (int, error) { return from, nil })
+}
+
+func (s *Service) rows(ctx context.Context, p Principal, id string, limit int, begin func(Snapshot) (int, error)) (RowsPage, error) {
 	if limit < 1 || limit > 100 {
 		return RowsPage{}, ErrInvalid
 	}
@@ -454,27 +495,28 @@ func (s *Service) Rows(ctx context.Context, p Principal, id string, limit int, c
 		return RowsPage{}, e
 	}
 	defer release()
-	snap, e := s.snapshot(ctx, p, id)
+	snap, e := s.frozen(ctx, p, id)
 	if e != nil {
 		return RowsPage{}, e
 	}
-	start := 0
-	if cursor != "" {
-		start, e = s.decodeCursor(cursor, snap)
-		if e != nil {
-			return RowsPage{}, e
-		}
+	start, e := begin(snap)
+	if e != nil {
+		return RowsPage{}, e
 	}
-	if start > len(snap.Result.Rows) {
+	total := snap.Result.RowCount()
+	if start > total {
 		return RowsPage{}, ErrInvalid
 	}
-	end := min(start+limit, len(snap.Result.Rows))
-	out := RowsPage{SnapshotID: id, TotalRows: len(snap.Result.Rows), Timezone: snap.Query.Timezone, Result: snap.Result, ExpiresAt: snap.ExpiresAt}
-	out.Rows = snap.Result.Rows[start:end]
-	if start > 0 || end < len(snap.Result.Rows) {
+	out := RowsPage{SnapshotID: id, TotalRows: total, Timezone: snap.Query.Timezone, From: start, Result: snap.Result, ExpiresAt: snap.ExpiresAt}
+	if out.Rows, e = s.rowsAt(ctx, p.Identity, snap, start, limit); e != nil {
+		return RowsPage{}, e
+	}
+	out.Parts = nil
+	end := start + len(out.Rows)
+	if start > 0 || end < total {
 		out.Completeness = "page"
 	}
-	if end < len(snap.Result.Rows) {
+	if end < total {
 		out.NextCursor = s.encodeCursor(snap, end)
 		out.Completeness = "page"
 	}
@@ -550,9 +592,21 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		frozen := o.Presentation.Clone()
 		presentation = &frozen
 	}
-	snap, e := s.snapshot(ctx, p, id)
+	snap, e := s.frozen(ctx, p, id)
 	if e != nil {
 		return JobView{}, e
+	}
+	large := 0
+	if snap.Result.Large() {
+		// The file of a large result is written as the rows come (S29-B): a format that needs them all at once has none.
+		if _, ok := w.(LargeWriter); !ok {
+			return JobView{}, ErrTooLarge
+		}
+		if o := presentation; o != nil && o.SubtotalBy != "" && (len(snap.Query.Sort) == 0 || snap.Query.Sort[0].Field != o.SubtotalBy) {
+			return JobView{}, ErrSubtotalOrder
+		}
+		// A result of few long rows is large too.
+		large = max(snap.Result.RowCount(), MaxRows+1)
 	}
 	if presentation != nil {
 		if e = presentation.Fits(snap.Result.Columns, snap.Query.Dimensions); e != nil {
@@ -576,7 +630,7 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		// Refused here, rather than rendered and stored and then refused at its publication.
 		return JobView{}, ErrDenied
 	}
-	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: snap.Owner, Kind: "export", State: "queued", Key: key, RequestHash: hash, Query: snap.Query, Prepared: snap.Prepared, SnapshotID: id, Format: format, Presentation: presentation, KeepUntil: keep, Report: run}, s.quotas)
+	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: snap.Owner, Kind: "export", State: "queued", Key: key, RequestHash: hash, Query: snap.Query, Prepared: snap.Prepared, SnapshotID: id, Format: format, Presentation: presentation, KeepUntil: keep, Report: run, LargeRows: large}, s.quotas)
 	if e != nil {
 		return JobView{}, e
 	}
@@ -949,7 +1003,7 @@ func (s *Service) Job(ctx context.Context, p Principal, id string) (JobView, err
 	out := view(j)
 	if j.State == "succeeded" {
 		if j.Kind == "snapshot" {
-			_, e = s.snapshot(ctx, p, j.SnapshotID)
+			_, e = s.frozen(ctx, p, j.SnapshotID)
 		} else {
 			var a Artifact
 			// The row, not the file: a job poll does not read an object (S04-E), so it neither costs the store a read of up to
@@ -1095,7 +1149,7 @@ func (s *Service) artifact(ctx context.Context, p Principal, id string, serve bo
 		}
 	} else {
 		// A file that lives as long as its read is served through its snapshot and never later than it, as every file was.
-		snap, e := s.snapshot(ctx, p, a.SnapshotID)
+		snap, e := s.frozen(ctx, p, a.SnapshotID)
 		if e != nil {
 			return Artifact{}, e
 		}
@@ -1120,7 +1174,7 @@ func bytesDigest(b []byte) string { v := sha256.Sum256(b); return fmt.Sprintf("%
 
 // errorCode is the code a job that failed with e carries.
 func errorCode(e error) string {
-	for _, known := range []error{ErrDenied, ErrUnavailable, ErrInvalid, ErrIntegrity, ErrBudget, ErrLease, ErrUnsupported, ErrNotFound, ErrUnpublished, ErrUnreconciled} {
+	for _, known := range []error{ErrDenied, ErrUnavailable, ErrInvalid, ErrIntegrity, ErrBudget, ErrLease, ErrUnsupported, ErrNotFound, ErrUnpublished, ErrUnreconciled, ErrTooLarge, ErrSubtotalOrder} {
 		if errors.Is(e, known) {
 			return known.Error()
 		}
@@ -1131,7 +1185,12 @@ func errorCode(e error) string {
 // issueAttempt records what one execution of an issue job did at the source product: once
 // PrepareDocument was called the product may hold a reservation for the job, whatever the call
 // returned (an answer can be lost on its way back).
-type issueAttempt struct{ prepared bool }
+//
+// pace is the job's, of whatever kind (S29-A): nil for a small one.
+type issueAttempt struct {
+	prepared bool
+	pace     *pace
+}
 
 // leaseCheckTimeout bounds the read with which RunOne confirms a lost lease, and failTimeout the
 // writes that record or resolve a failure. With them a worker has recorded its failure within its
@@ -1175,13 +1234,14 @@ func fromProduct(e error) error {
 // running with a lease that has not run out, the answer is INTEGRITY_FAILURE and the job is
 // failed (and voided) like any other.
 func (s *Service) RunOne(ctx context.Context) (bool, error) {
-	claim, e := s.repo.Claim(ctx, LeaseDuration)
+	claim, done, e := s.claim(ctx)
+	defer done()
 	if e != nil || claim == nil {
 		return false, e
 	}
-	ctx, cancel := context.WithTimeout(ctx, WorkTimeout)
+	ctx, pace, cancel := s.paced(ctx, *claim)
 	defer cancel()
-	var attempt issueAttempt
+	attempt := issueAttempt{pace: pace}
 	e = s.executeRecovered(ctx, *claim, &attempt)
 	if e == nil {
 		return true, nil
@@ -1309,18 +1369,25 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 	}
 	switch j.Kind {
 	case "snapshot":
-		result, e := s.collect(ctx, j.Owner, j.Query, j.Prepared, j.Columns)
+		id := NewID()
+		var result Result
+		var e error
+		if j.LargeRows > 0 {
+			result, e = s.gather(ctx, claim, id, attempt.pace)
+		} else {
+			result, e = s.collect(ctx, j.Owner, j.Query, j.Prepared, j.Columns)
+		}
 		if e != nil {
 			return e
 		}
-		pub.Snapshot = &Snapshot{ID: NewID(), Owner: j.Owner, Query: j.Query, Prepared: j.Prepared, Result: result, ExpiresAt: j.ResultEnd(), SHA256: Digest(result), Report: j.Report.Clone()}
+		pub.Snapshot = &Snapshot{ID: id, Owner: j.Owner, Query: j.Query, Prepared: j.Prepared, Result: result, ExpiresAt: j.ResultEnd(), SHA256: Digest(result), Report: j.Report.Clone()}
 	case "export":
 		w := s.writers[j.Format]
 		if w == nil {
 			return ErrUnsupported
 		}
 		p := Principal{Identity: j.Owner.Identity, Integrations: []string{j.Owner.Integration}}
-		snap, e := s.snapshot(ctx, p, j.SnapshotID)
+		snap, e := s.frozen(ctx, p, j.SnapshotID)
 		if e != nil {
 			// Only an export whose scope goes on after its read can meet its snapshot's end here (the authorization above passed by the
 			// scope); with a source that vouches for no scope the error is what it always was.
@@ -1331,6 +1398,16 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 		}
 		if !sameBasis(j, snap) {
 			return ErrIntegrity
+		}
+		if snap.Result.Large() {
+			lw, ok := w.(LargeWriter)
+			if !ok || j.LargeRows == 0 {
+				return ErrTooLarge
+			}
+			if pub.Artifact, e = s.writeLarge(ctx, claim, snap, lw, attempt.pace); e != nil {
+				return e
+			}
+			break
 		}
 		// A file that says until when it is served says its own time, not its snapshot's (S25-C): the workbook's Metadata sheet prints the
 		// expiry of the snapshot it is given. For a file that ends with its snapshot the two are one value, and the bytes what they were.
@@ -1542,6 +1619,24 @@ func (s *Service) decodeCursor(token string, snap Snapshot) (int, error) {
 		return 0, ErrInvalid
 	}
 	return offset(fields[3])
+}
+
+// FrozenRead is what a snapshot is of, without its rows: whose it is, what was asked, the columns of the answer and the report it is a run of.
+type FrozenRead struct {
+	Owner   Owner
+	Query   QuerySpec
+	Columns []Column
+	Report  *ReportRun
+}
+
+// AuthorizedRead answers what a snapshot of the caller is of, under the same checks as AuthorizedSnapshot. It is the same for a large result
+// and a small one, and has no place for rows: what needs them asks AuthorizedSnapshot, which refuses a large one.
+func (s *Service) AuthorizedRead(ctx context.Context, p Principal, id string) (FrozenRead, error) {
+	v, e := s.frozen(ctx, p, id)
+	if e != nil {
+		return FrozenRead{}, e
+	}
+	return FrozenRead{Owner: v.Owner, Query: v.Query, Columns: v.Result.Columns, Report: v.Report.Clone()}, nil
 }
 
 // AuthorizedSnapshot supplies a verified frozen result to trusted in-process renderers.
