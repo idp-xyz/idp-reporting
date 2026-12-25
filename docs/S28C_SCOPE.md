@@ -2,7 +2,7 @@
 
 2026-12-24. The third slice of milestone M1 (docs/ADR_0031_THE_REPORT.md decision 5, docs/ROADMAP.md). A person who may only read signs in, opens a published report
 by its name, changes a condition, runs it, reads the table and takes the workbook, and never meets a design tool. CI walks that task in a real browser. The
-ADR's two questions are still the product owner's; this slice, like S28-A and S28-B, builds on the recommended answers.
+ADR's two questions were still the product owner's (answered on 2026-12-25, as recommended); this slice, like S28-A and S28-B, builds on the recommended answers.
 
 ## What
 

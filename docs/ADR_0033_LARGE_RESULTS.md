@@ -1,8 +1,8 @@
 # ADR 0033 · Results beyond a thousand rows: rows in parts, beside the result and not inside it
 
-Date: 2026-12-24. Status: **proposed**. It is milestone M3 of docs/ROADMAP.md (S29). On 2026-12-24 the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"). By
+Date: 2026-12-24. Status: **accepted** by the product owner on 2026-12-25. It is milestone M3 of docs/ROADMAP.md (S29). On 2026-12-24 the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"). By
 CODING_STANDARDS.md that starts the work and is not the answer to what is contract-level here, the source protocol and what the platform stores of business data: those are the questions at the end, and the
-work goes by the recommended answers until the owner has given their own.
+work went by the recommended answers until the owner gave their own.
 
 ## Context
 
@@ -74,3 +74,11 @@ totals are the source's.
 1. **How large may one result be?** ADR 0030 question 1. Recommended: 1,000,000 rows.
 2. **May the platform keep a large result as long as a small one**, up to `stored_rows` for each person? Recommended: yes. It is the same data for the same time, only more of it.
 3. **May the protocol take the new field `max_rows` before a real source implements it?** Recommended: yes. It is optional, and ADR 0030 decision 3 accepted that S29 may have to change once Parcel implements the protocol.
+
+## The owner's answers (2026-12-25)
+
+The owner was shown each question with its recommended answer and agreed to all of them, as recommended.
+
+1. One result may be 1,000,000 rows (ADR 0030 question 1).
+2. A large result is kept as long as a small one, up to `stored_rows` for each person.
+3. The protocol has the optional field `max_rows` before a real source implements it.

@@ -5,7 +5,7 @@ second person, withdrawn and deleted over the API. It cannot be run yet (S28-B),
 
 **On whose word.** ADR 0031 has two questions for the product owner. On 2026-12-24 the owner delegated them ("you decide, as the expert on enterprise
 reports, and complete the implementation"). This slice builds on the recommended answer to each. By CODING_STANDARDS.md that starts the work and is not
-the owner's answer, so the ADR stays `proposed`. What the answers would change is small and in one place each: who sees a published report is
+the owner's answer, so the ADR stayed `proposed` until the owner gave both on 2026-12-25, as recommended. What the answers would change is small and in one place each: who sees a published report is
 `reportRoutes.list` and `reportRoutes.view`; what a `viewer` may do in the workbench is not touched here.
 
 ## What

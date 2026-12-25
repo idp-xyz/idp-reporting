@@ -90,7 +90,7 @@ npm run format:check                                           # Prettier（ADR 
 | 产品定义：给谁用、场景的优先级、不做什么 | docs/PRODUCT.md |
 | 路线图与进度 | docs/ROADMAP.md |
 | 架构基线与接口合同 | docs/s00/ARCHITECTURE.md、docs/s00/INTERFACES.md |
-| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0032_DIRECT_SOURCES.md（0013、0021、0031、0032 为提案；0012 仅决定 6 已接受；0029 是提案，在 PR #118）；docs/ADR_0035_LABELS_AND_PHI.md（标签在这里设计、由 PHI 打印） |
+| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0036_SUMMARIES.md（0013、0021 为提案；0012 仅决定 6 与数据的保存已接受；0029 在 PR #118）；docs/ADR_0035_LABELS_AND_PHI.md（标签在这里设计、由 PHI 打印） |
 | API | docs/API.md |
 | 控制台与设计器 | docs/CONSOLE.md、docs/STUDIO.md，用户手册 docs/manual/ |
 | 嵌入 | docs/EMBEDDING.md |

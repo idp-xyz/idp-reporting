@@ -1,13 +1,13 @@
 # ADR 0031 · The report: a published object a person opens by name, gives its parameters, and runs
 
-Date: 2026-12-23. Status: **proposed**. Decision 4 says who may see what, which is the product owner's (CODING_STANDARDS.md), so
-nothing here is built before the two questions at the end are answered. The rest is engineering's. It is milestone M1 of
+Date: 2026-12-23. Status: **accepted** by the product owner on 2026-12-25. Decision 4 says who may see what, which is the product owner's (CODING_STANDARDS.md);
+the owner's answers to the two questions are at the end. The rest is engineering's. It is milestone M1 of
 docs/ROADMAP.md (ADR 0030) and S28 of ADR 0027. It reopens the "report object" ADR 0024 rejected; ADR 0024's reason stands for an
 export, which names a snapshot and a layout.
 
 Note, 2026-12-24: on that day the product owner delegated the open decisions ("you decide, as the expert on enterprise reports, and complete the
 implementation"). The work has begun on the recommended answer to both questions. By CODING_STANDARDS.md a delegation starts the work and is not the answer,
-so the status stays `proposed` until the owner has answered them one by one. S28-A (docs/S28A_SCOPE.md) made decisions 1, 2, 4 and 7 precise: what each relative
+so the status stayed `proposed` until the owner answered them on 2026-12-25. S28-A (docs/S28A_SCOPE.md) made decisions 1, 2, 4 and 7 precise: what each relative
 date means, that a report may move to another version of its dataset and not to another dataset, that drafts of the shared space are not a reader's, and that a
 deleted report stays as a row. S28-C (docs/S28C_SCOPE.md) built the page and made the reports the first page. S28-D (docs/S28D_SCOPE.md) built the editor and
 publication in the console; the table is made on the workbench. S28-E (docs/S28E_SCOPE.md) made decision 5 precise: the four codes a refused run ends with, and
@@ -116,3 +116,10 @@ report by name, changes a parameter, runs it and downloads the workbook, without
 2. **May a person who is only a `viewer` go on querying datasets freely in the workbench?** Recommended: yes, as today, because the
    data's own rights are the limit. The other answer is a narrower role that opens published reports and nothing else; it can be added
    later without changing anything above, and it would make fixed filters a real limit for those people.
+
+## The owner's answers (2026-12-25)
+
+The owner was shown each question with its recommended answer and agreed to all of them, as recommended.
+
+1. Everyone in the tenant who may read a published report's data sees it. There is no list of readers on the report.
+2. A person who is only a `viewer` goes on querying datasets freely: the data's own rights are the limit.

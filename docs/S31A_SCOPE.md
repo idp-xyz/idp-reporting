@@ -2,7 +2,7 @@
 
 2026-12-24. The first slice of milestone M2 (docs/ADR_0032_DIRECT_SOURCES.md, docs/ROADMAP.md). An operator gives the platform an account that can only read a
 PostgreSQL database, writes the datasets in a file and each person's companies in the bindings, and the system's data can be queried, exported, scheduled and made
-into reports. Nobody writes code, and there is no page for it yet (S31-B, S31-C). The ADR's five questions are still the product owner's; this slice builds on the
+into reports. Nobody writes code, and there is no page for it yet (S31-B, S31-C). The ADR's five questions were still the product owner's (the first four answered on 2026-12-25, as recommended); this slice builds on the
 recommended answers.
 
 ## What

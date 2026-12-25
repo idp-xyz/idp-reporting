@@ -2,7 +2,7 @@
 
 2026-12-24. The fourth slice of milestone M1 (docs/ADR_0031_THE_REPORT.md decisions 1, 2, 4 and 6, docs/ROADMAP.md). A designer runs a query on the workbench,
 presses 存为报表, says what the reader chooses and what the report fixes, makes the table over the data, and saves. A colleague opens it, tries it and
-publishes it. Until now this took the API. The ADR's two questions are still the product owner's; this slice builds on the recommended answers.
+publishes it. Until now this took the API. The ADR's two questions were still the product owner's (answered on 2026-12-25, as recommended); this slice builds on the recommended answers.
 
 ## What
 

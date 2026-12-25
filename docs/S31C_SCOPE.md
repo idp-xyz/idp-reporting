@@ -2,7 +2,7 @@
 
 2026-12-24. The third slice of milestone M2 (docs/ADR_0032_DIRECT_SOURCES.md, docs/ROADMAP.md) and the one that makes it usable: a modeler makes a dataset over a view in
 the console, a second one publishes it, a designer makes a report of it, and a reader opens that and sees their own companies, with no code written anywhere. The ADR's
-questions 1 to 3 are still the product owner's; this slice builds on the recommended answers.
+questions 1 to 3 were still the product owner's (answered on 2026-12-25, as recommended); this slice builds on the recommended answers.
 
 ## What
 

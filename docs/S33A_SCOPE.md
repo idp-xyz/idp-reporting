@@ -3,7 +3,7 @@
 2026-12-25. A deployment that keeps results for days and years (ADR 0026) will be asked to delete one customer's data, or one person's, or everything that came from one product. Until now nothing could: a revocation stops every read at once and the data stays until its time. `reporting-migrate erase`
 does it, and says what it did. It is the part of the admission to production that engineering can do (docs/ROADMAP.md).
 
-What the platform stores and for how long is the product owner's to decide. The owner delegated the open decisions on 2026-12-24; the one question this slice adds stands in ADR 0026 (Q4) with the recommended answer, which is what was built, and waits for the owner's own.
+What the platform stores and for how long is the product owner's to decide. The owner delegated the open decisions on 2026-12-24; the one question this slice adds stands in ADR 0026 (Q4) with the recommended answer, which is what was built. The owner answered it on 2026-12-25, as recommended.
 
 ## What
 
