@@ -43,6 +43,7 @@ var DataClassNotes = map[string]string{
 	r.DataClassSimulator: "CONTRACT SIMULATOR / NOT REAL BUSINESS DATA",
 	r.DataClassManual:    "MANUAL ENTRY / NOT FROM A SOURCE PRODUCT",
 	r.DataClassBusiness:  "SOURCE PRODUCT DATA",
+	r.DataClassDirect:    "DIRECT READ / MEANING AND ACCESS CONFIGURED IN THE REPORTING PLATFORM",
 }
 
 // The rows of the query's scope at the end of the Metadata sheet (S20-C). The scope row is `query_scope | filters | <n> | sort_keys | <m>`:

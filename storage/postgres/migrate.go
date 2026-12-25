@@ -394,6 +394,30 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("%d reports with their versions and releases, and the audit's events of reports", n), nil
 		}
+	case directReadsVersion:
+		// The reads a direct source keeps (S31-A) last minutes: what the step would take is what the jobs still running on them need.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.direct_reads WHERE data IS NOT NULL AND expires_at > clock_timestamp()").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d reads of direct sources that have not expired (they expire within fifteen minutes; the jobs that still read them would fail)", n), nil
+		}
+	case datasetsVersion:
+		// The datasets are people's work (S31-B), and every report and result of a directly read product without a file rests on them.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.datasets WHERE state='active'").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d datasets with their versions and releases (the reports made on them can no longer be run, nor what was made from them be opened), and the audit's events of datasets", n), nil
+		}
+	case filesVersion:
+		// The files are tables no system holds (S31-F): what the step would take is there and nowhere else that the platform knows of.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.files WHERE state='active'").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d files that people keep in the platform, with every version of their rows (the datasets made on them can no longer be read), and the audit's events of files", n), nil
+		}
 	case keptResultsVersion:
 		// The ledger's word on which sweeps reconciled the object store, on the objects each left behind and on since when the bucket is
 		// settled (S25-B1) goes with the step; the counts of what each sweep deleted stay. A row that says since when the bucket is

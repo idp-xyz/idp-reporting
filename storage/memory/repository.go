@@ -31,7 +31,11 @@ type Store struct {
 	// cancellations are the cancellations of issued documents (S24-A), by the id of the issue record: kept once, never changed, never
 	// swept. auditDown, when set, is what every write of an audit event fails with (SetAuditFailure).
 	cancellations map[string]r.IssueCancellationRecord
-	reports       map[string]*storedReport // S28-A, by id; made by the first report
+	reports       map[string]*storedReport      // S28-A, by id; made by the first report
+	directReads   map[string]*storedRead        // S31-A, by id; made by the first read
+	datasets      map[datasetKey]*storedDataset // S31-B; made by the first dataset
+	files         map[datasetKey]*storedFile    // S31-F; made by the first file
+	directOrder   uint64                        // counts the reads kept, which is their order
 	auditDown     error
 }
 
@@ -542,6 +546,7 @@ func (s *Store) Sweep(ctx context.Context, o r.SweepOptions) (r.SweepResult, err
 	// of a sweep that was cut short too: that it reconciled the bucket and since when, or that it left objects behind (S25-B1).
 	var began listing
 	defer func() { s.record(res, began, e != nil, o.Grace) }()
+	res.DirectReads = s.deleteExpiredReads(false)
 	// One kind of row at a time, in batches until a batch is short: each takes the lock, picks at most Batch rows by the store's
 	// clock as it is then, changes them and lets go. The objects the rows named are deleted after the lock is let go (the row first, then
 	// the object: ADR 0007 decision 4); one that cannot be deleted is left for the reconciliation.
@@ -629,6 +634,7 @@ func (s *Store) reconcileWhenDue(ctx context.Context, objects r.ObjectStore, o r
 
 // dryRun counts what the three steps would do in turn, under the lock.
 func (s *Store) dryRun(o r.SweepOptions, res *r.SweepResult) {
+	res.DirectReads = s.deleteExpiredReads(true)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.retention(o.Grace)

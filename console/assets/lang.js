@@ -42,6 +42,8 @@
       english: catalog[key],
       longest,
       weight: key.replace(/\{\d+\}/g, '').length,
+      // One character right against a value ("新{0}") says nothing by itself: it may be the first of a name in the data.
+      strict: /^[\u3400-\u9fff]$/.test(key.replace(/\{\d+\}/g, '')),
     });
   }
   patterns.sort((a, b) => b.weight - a.weight);
@@ -112,7 +114,7 @@
       if (!m) continue;
       const out = fill(p, m, false);
       if (out !== null) return out;
-      if (loose === null) loose = fill(p, m, true);
+      if (loose === null && !p.strict) loose = fill(p, m, true);
     }
     const quoted = [];
     const masked = s.replace(QUOTED, q => '\u0001' + (quoted.push(q) - 1) + '\u0002'),

@@ -26,9 +26,12 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 015 | kept_results | what the store needs before a result may outlive its read (S25-B1, ADR 0026): the index `assets_identity_results` of the stored-results count, without the issued files ("Quotas"); and on the `sweeps` ledger `reconciled`, `objects_left`, `settled_from` and the index `sweeps_reconciliation` ("The sweep and the reconciliation") | the ledger's word on which sweeps reconciled the object store, on the objects each left and on since when the bucket is settled (refused while a row says that a sweep reconciled or left objects, unless accepted); no row of a job or an asset |
 | 016 | stored_results_index_cleanup | drops `assets_identity_kind_expires` of 009, which the stored-results count read until 015 ("Quotas") | nothing (its down builds the index again as 009 made it, and fails while something else stands under that name) |
 | 017 | reports | `reports`, `report_versions`, `report_releases` with row-level security, and the audit's kind `report` (S28-A, "Reports") | every report with its versions and releases, and the audit's events of reports (refused while there is a report that is not deleted, unless accepted) |
+| 018 | direct_reads | `direct_reads` with row-level security, and the `direct_reads` count of the `sweeps` ledger (S31-A, "Reads of directly read databases") | the prepared reads and the ledger's counts of them (refused while a read is in force: they last at most 15 minutes, unless accepted) |
+| 019 | datasets | `datasets`, `dataset_versions`, `dataset_releases` with row-level security, and the audit's kind `dataset` (S31-B, "Datasets of directly read databases") | every dataset made in the platform with its versions and releases, and the audit's events of datasets (refused while there is a dataset that is not deleted, unless accepted) |
+| 020 | files | `files`, `file_versions`, `file_releases` with row-level security, and the audit's kind `file` (S31-F, "Tables that people keep") | **every table that people gave the platform, which no other system has**, and the audit's events of them (refused while there is a file that is not deleted, unless accepted) |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`) and "Reports" (017).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019) and "Tables that people keep" (020).
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -93,7 +96,7 @@ Two roles, created by the DBA with their own login and password policy, and an o
   the identity a transaction says it works on, and of every identity only in a worker's transaction.
 
 - the sweep role (optional, `roles --sweep-role NAME`) is what the scheduled retention sweep connects as: USAGE on
-  the schema, SELECT on every table, UPDATE and DELETE on `assets` (UPDATE because PostgreSQL requires it for the row
+  the schema, SELECT on every table, UPDATE and DELETE on `assets` and (018) `direct_reads` (UPDATE because PostgreSQL requires it for the row
   locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, and every
   other rule of the application role (no TRUNCATE, no DDL, no ownership, no attributes, no memberships). It is the
   one role that deletes. Without it the migrator runs the sweep; the server's role never can. `status` reports the
@@ -864,6 +867,48 @@ A deleted report stays as a row with `state = 'deleted'`. To remove such rows fo
 
 The jobs of a report's runs carry the values it was run with (S28-B), and the sweep removes them with the query. Run the sweep of the same version as the
 server: an older `reporting-migrate sweep` leaves the values, and the job is then an integrity failure when its owner lists it.
+
+## Reads of directly read databases (S31-A, ADR 0032)
+
+Migration 018 adds `direct_reads`: the rows of a read of a connection with `"adapter": "direct"` (docs/DEPLOYMENT.md "Reading a database directly"), so that the second page is of
+the same moment as the first. A row is one person's (row-level security), at most 1 MiB, for at most 15 minutes, which the table itself enforces; a person has at most 256. It
+is empty in a deployment without such a connection. The step creates a table, so run `reporting-migrate roles` after `up` (with `--sweep-role` when there is
+one): until then the server refuses to start at step store, and a sweep as the sweep role is refused for "DELETE and UPDATE on direct_reads".
+
+What has expired is emptied by every server once a minute (`direct_reads_cleared` in the log): from then on the business data is gone from the table, and from the table's
+files after the next vacuum. The row that is left has no data; the sweep deletes it, without a grace, and counts it (`direct_reads` in the sweep's line and in the ledger).
+A backup taken meanwhile holds the reads of its last 15 minutes; after a restore they are expired, and the first server that runs empties them.
+
+What is made **from** a read (a snapshot, an export, a scheduled result) is an asset like any other and lives as "Retention" says.
+
+## Datasets of directly read databases (S31-B, ADR 0032)
+
+Migration 019 adds the datasets that are made in the platform for a directly read product without a `datasets_file`. `datasets` has one row per dataset (its id, how many
+versions, which are published), `dataset_versions` each saved definition once with its digest and who saved it, `dataset_releases` each publication and withdrawal. They are the
+tenant's shared space's (row-level security, the reserved subject `~team`), one set per product. The application role inserts versions and releases and never changes or
+deletes them; `reporting-migrate status` reports a role that can. A deleted dataset leaves its row, because its id is not given again. The sweep does not touch these tables. The
+step creates tables, so run `reporting-migrate roles` after `up`.
+
+The definitions are people's work and decide who may be shown what was made from them: back them up with the rest. `down --to 18` drops them and is refused while there is a
+dataset unless `--accept-data-loss` is passed. Afterwards no report on them can be run and no result made from them opened, on any server.
+
+A definition changed in the database by hand is found by its digest and refuses every read of the product (`INTEGRITY_FAILURE`), because the list of what is published cannot be
+trusted then.
+
+## Tables that people keep (S31-F, ADR 0012)
+
+Migration 020 adds the tables that people give a connection with `"engine": "files"` (docs/DEPLOYMENT.md "Tables that people keep in the platform"). `files` has one row per table (its id, how many versions, which one is in force), `file_versions` each version once
+with all its rows (`data`, at most 4 MiB), their digest and who saved it, `file_releases` each confirmation and suspension. They are the tenant's shared space's (row-level security, the reserved subject `~team`), one set per product. The step creates tables, so run
+`reporting-migrate roles` after `up`.
+
+**This is business data that nothing else has, and it does not expire.** The sweep does not touch it; back it up with the rest of the database. A person removes the rows of a version, or a whole table, in the console: `data` becomes null, and that the version was there stays. The application
+role can do that one change to a version and no other, and deletes from none of the three; `reporting-migrate status` reports a role that can do more. The rows are gone from the table's files after the next vacuum, and from the backups when those are.
+
+A version changed in the database by hand is found by its digest, and what is read from it is refused (`INTEGRITY_FAILURE`).
+
+To see how much is kept: `SELECT tenant, integration, count(*), sum(pg_column_size(data)) FROM reporting_s01.file_versions GROUP BY 1, 2`, as the migrator.
+
+`down --to 19` drops the tables and is refused while there is one, unless `--accept-data-loss` is passed.
 
 ## Cancelled issues (S24-A, ADR 0025)
 

@@ -90,6 +90,9 @@ type SweepResult struct {
 	Orphans     int
 	ObjectsLeft int
 	Reconciled  bool
+	// DirectReads counts the expired reads of direct sources whose rows were deleted (S31-A): each held no data by then, or held it only
+	// because no server had taken it away.
+	DirectReads int
 }
 
 // MinOrphanAge is the least age the reconciliation of the object store accepts for an object that no row names (S04-E): an object is put

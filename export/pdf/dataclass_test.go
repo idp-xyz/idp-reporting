@@ -14,6 +14,7 @@ var footerClasses = map[string]string{
 	"contract-simulator": "合同模拟器 / 合成数据（非真实业务数据）",
 	"manual-entry":       "手工录入（非来源产品数据）",
 	"business-data":      "来源产品数据",
+	"direct-read":        "直连读取（口径与权限由报表平台配置）",
 }
 
 // TestTheFooterPrintsTheDataClassOfTheSnapshot (S08-A, ADR 0012 decision 6): the footer of every page says where the data comes from,

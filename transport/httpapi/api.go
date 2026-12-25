@@ -288,7 +288,7 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 		if v != nil {
 			entries = make([]catalogEntry, len(v))
 			for i, d := range v {
-				entries[i] = catalogEntry{Dataset: d, DataClass: class}
+				entries[i] = catalogEntry{Dataset: d, DataClass: class, Name: d.Name, Description: d.Description}
 			}
 		}
 		return send(w, 200, entries)
@@ -508,6 +508,9 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 type catalogEntry struct {
 	r.Dataset
 	DataClass string `json:"data_class"`
+	// Name and Description are the dataset's own, where the platform reads the product itself (S31-B); absent for every other product.
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // listingLimit is the one query parameter a listing takes: limit, once, 1..most, or absent (fallback). Any other query is ErrInvalid.
@@ -700,6 +703,18 @@ func problem(w http.ResponseWriter, e error, status int) {
 	if detail, found := reports.DetailOf(e); found && ok {
 		body["detail"] = detail
 	}
+	// A dataset's names every problem at once (S31-B): a field, a column's id and a code each.
+	var dataset *datasetRefusal
+	if errors.As(e, &dataset) && ok {
+		body["problems"] = dataset.problems
+	}
+	// A file's says where in the table, and which datasets are concerned (S31-F).
+	var more *refusal
+	if errors.As(e, &more) && ok {
+		for name, v := range more.detail {
+			body[name] = v
+		}
+	}
 	_ = send(w, status, body)
 }
 
@@ -743,6 +758,21 @@ func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 			}
 		}
 		return ""
+	}
+	if strings.HasPrefix(path, dataSourcesPath) {
+		// S31-B: a dataset saved or deleted, and one published or withdrawn; S31-F: the same of a file, and a version's rows removed. What is
+		// only looked at is not recorded.
+		kind := "dataset"
+		if strings.Contains(path, "/files") {
+			kind = "file"
+		}
+		switch {
+		case method == http.MethodPost && strings.HasSuffix(path, "/release"):
+			return "design.release", kind, true
+		case method == http.MethodPost && (strings.HasSuffix(path, "/datasets") || strings.HasSuffix(path, "/files")), method == http.MethodDelete:
+			return "design.change", kind, false
+		}
+		return "", "", false
 	}
 	switch {
 	case method == http.MethodGet && strings.HasSuffix(path, "/artifacts/{id}/content"):
@@ -828,12 +858,17 @@ const cancellationPath = "/api/reporting/v1/issues/{id}/cancellation"
 // (".../release") is a publisher's, an official issue an issuer's and so is its cancellation (S24-A, ADR 0025 decision 2), any other
 // change of a design a designer's; reading, querying, freezing, exporting, previewing and checking are a viewer's, and so is a
 // schedule's every route (S16-A): a schedule submits a viewer's jobs, as its owner, at each run. Every /admin/ route is an
-// administrator's (S18-B). A route added later falls under the same rules.
+// administrator's (S18-B), and every route under /data-sources a modeler's (S31-B). A route added later falls under the same rules.
 func RequiredRole(method, pattern string) string {
 	path := routePath(pattern)
 	// S18-B: every route under /admin/ is an administrator's, reads included.
 	if strings.HasPrefix(path, "/api/reporting/v1/admin/") {
 		return r.RoleAdministrator
+	}
+	// S31-B: every route of the directly read products and their datasets is a modeler's, reads included: they show the names of a business
+	// database's tables and columns.
+	if strings.HasPrefix(path, dataSourcesPath) {
+		return r.RoleModeler
 	}
 	if method == http.MethodGet || method == http.MethodHead {
 		return r.RoleViewer

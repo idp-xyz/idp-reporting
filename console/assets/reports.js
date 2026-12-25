@@ -56,6 +56,11 @@ window.createReportingReports = function (ports) {
     if (className) n.className = className;
     return n;
   };
+  // A name or a text a person gave is not the console's to translate (lang.js).
+  const verbatim = n => {
+    n.setAttribute('translate', 'no');
+    return n;
+  };
   const icon = name => {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('class', 'ic');
@@ -199,8 +204,8 @@ window.createReportingReports = function (ports) {
     const item = node('li', undefined, 'report-item'),
       link = node('a', undefined, 'report-link');
     link.href = hashOf(space, v.id);
-    link.append(node('b', v.name));
-    if (v.description) link.append(node('span', v.description, 'report-about'));
+    link.append(verbatim(node('b', v.name)));
+    if (v.description) link.append(verbatim(node('span', v.description, 'report-about')));
     const marks = node('span', undefined, 'report-marks');
     if (!v.published_version) marks.append(node('span', '未发布', 'pill neutral'));
     else if (v.latest_version > v.published_version)
@@ -664,11 +669,11 @@ window.createReportingReports = function (ports) {
     single.replaceChildren(...back());
     const top = node('div', undefined, 'page-heading'),
       text = node('div'),
-      title = node('h1', c.name);
+      title = verbatim(node('h1', c.name));
     title.id = 'report-name';
     title.tabIndex = -1;
     text.append(title);
-    if (c.description) text.append(node('p', c.description));
+    if (c.description) text.append(verbatim(node('p', c.description)));
     top.append(text);
     top.append(report.release ? manage(report) : node('span', '版本 ' + report.view.version, 'badge neutral'));
 
@@ -1124,7 +1129,7 @@ window.createReportingReports = function (ports) {
       tools = node('div', undefined, 'result-actions');
     const table = c.presentations.find(p => p.kind === 'table'),
       documents = c.presentations.filter(p => p.kind === 'document');
-    const title = node('h2', (table && table.table.title) || c.name);
+    const title = verbatim(node('h2', (table && table.table.title) || c.name));
     title.id = 'report-result-title';
     const scope = [...runWords(job.report), result.total + ' 行'];
     text.append(title, node('p', scope.join(' · ')));

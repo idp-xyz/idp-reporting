@@ -7,6 +7,11 @@ window.createReportingDashboard = function (ports) {
     if (text !== undefined) n.textContent = text;
     return n;
   };
+  // What the data says is never the console's to translate (S17-A, lang.js): a customer called 合计 stays 合计 on the English page.
+  const verbatim = n => {
+    n.setAttribute('translate', 'no');
+    return n;
+  };
   // The charts are SVG built from nodes and attributes (no markup, no style attribute: the page's CSP; colours are CSS classes).
   const SVG = 'http://www.w3.org/2000/svg';
   const shape = (tag, attributes) => {
@@ -584,7 +589,7 @@ window.createReportingDashboard = function (ports) {
           body = node('tbody');
         for (const id of widget.columns) {
           const c = field(id);
-          tr.append(node('th', present().headerOf(c, query.timezone)));
+          tr.append(verbatim(node('th', present().headerOf(c, query.timezone))));
         }
         head.append(tr);
         for (const values of result.rows) {
@@ -596,7 +601,7 @@ window.createReportingDashboard = function (ports) {
             if (value === null) cell.title = '没有值';
             else if (shown !== value) cell.title = value;
             cell.className = 'precise';
-            row.append(cell);
+            row.append(value === null ? cell : verbatim(cell));
           }
           body.append(row);
         }

@@ -145,23 +145,25 @@ func OpenProduction(ctx context.Context, cfg ProductionConfig, opts ...Option) (
 // exist, as issue_numbers); the ledger, the profile and the sweeps ledger (S04-B) it only reads.
 // issue_numbers, S03-G's counters, exists at version 3 only (004 drops it): where it exists it is a data table, and the schemas older than
 // the latest stay serviceable by roles. sweeps exists from version 6.
-var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports"}
+var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports", "direct_reads", "datasets", "files", "file_versions"}
 var readTables = []string{"profile", "schema_migrations", "sweeps"}
 
 // appendTables are the tables the application role inserts into and reads, and never updates or deletes: the audit (012 audit_events,
 // S12-B: an audit is not rewritten by the server that records it) and the cancellations of issued documents (014 issue_cancellations,
 // S24-A: a cancellation is the source product's decision, kept once beside the issue record), and the versions and releases of the reports
-// (017, S28-A: what was saved and what was published are not rewritten).
-var appendTables = []string{"audit_events", "issue_cancellations", "report_versions", "report_releases"}
+// (017, S28-A), of the datasets (019, S31-B) and the releases of the files (020, S31-F): what was saved and what was published are not
+// rewritten. A version of a file is a data table's only because its rows can be removed: its policy admits no other update.
+var appendTables = []string{"audit_events", "issue_cancellations", "report_versions", "report_releases", "dataset_versions", "dataset_releases", "file_releases"}
 
 // requiredTables are the tables a store at the latest version has for the application role; issue_numbers is not one, and sweeps is the
 // sweep role's (the application role never writes it and a store older than 006 still serves the rest).
 var requiredTables = []string{"jobs", "assets", "profile", "schema_migrations"}
 
 // A role's rules are what it may do to each table beyond reading it: the application role writes the data tables (INSERT and UPDATE) and
-// never deletes; the sweep role (S04-B) is the one role that deletes, and only from assets, updates the jobs (it reduces their payload)
-// and writes the sweeps ledger. Nothing else for either: no TRUNCATE, no DDL, no ownership. The sweep role holds UPDATE on assets too
-// because PostgreSQL requires it for the row locks (FOR UPDATE SKIP LOCKED) with which concurrent sweeps take different rows.
+// never deletes; the sweep role (S04-B) is the one role that deletes, and only from assets and (018) the expired reads of the direct
+// sources, updates the jobs (it reduces their payload) and writes the sweeps ledger. Nothing else for either: no TRUNCATE, no DDL, no
+// ownership. The sweep role holds UPDATE on the tables it deletes from too, because PostgreSQL requires it for the row locks (FOR UPDATE
+// SKIP LOCKED) with which concurrent sweeps take different rows.
 type writes struct{ insert, update, delete bool }
 
 type roleRules struct {
@@ -187,7 +189,7 @@ var applicationRules = roleRules{
 var sweepRules = roleRules{
 	tables: func(t string) (writes, bool) {
 		switch t {
-		case "assets":
+		case "assets", "direct_reads":
 			return writes{update: true, delete: true}, true
 		case "jobs":
 			return writes{update: true}, true
@@ -210,7 +212,7 @@ func RoleProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 }
 
 // SweeperProblems is RoleProblems for the sweep role of S04-B (reporting-migrate roles --sweep-role): the same attribute, ownership and
-// schema rules, and on the tables UPDATE and DELETE on assets, UPDATE on jobs and INSERT on sweeps, nothing else beyond SELECT; the
+// schema rules, and on the tables UPDATE and DELETE on assets and direct_reads, UPDATE on jobs and INSERT on sweeps, nothing else beyond SELECT; the
 // sweep role is subject to the row-level policies too, so it has the same row-level security rules.
 func SweeperProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	return roleProblems(ctx, pool, sweepRules)
@@ -367,10 +369,34 @@ func reportChildQual(table string) string {
 	return identityQual + ` AND EXISTS (SELECT 1 FROM reporting_s01.reports p WHERE p.id = ` + table + `.report_id AND p.tenant = ` + table + `.tenant AND p.issuer = ` + table + `.issuer AND p.subject = ` + table + `.subject)`
 }
 
+// directReadsVersion is the schema version that has the reads of the direct sources (018, S31-A), held to the policies of 007: a person's
+// own reads, and the worker scope for the statement that empties the expired ones and for the sweep.
+const directReadsVersion = 18
+
 var reportPolicies = map[string]map[string]policyRule{
 	"reports":         {"identity": {"ALL", identityQual, identityQual}},
 	"report_versions": {"identity": {"SELECT", identityQual, ""}, "report_owner": {"INSERT", "", reportChildQual("report_versions")}},
 	"report_releases": {"identity": {"SELECT", identityQual, ""}, "report_owner": {"INSERT", "", reportChildQual("report_releases")}},
+}
+
+// datasetsVersion is the schema version that has the datasets made in the platform (019, S31-B), held to their own policies: the tenant's shared
+// space reads and changes its datasets, and only adds versions and releases, which the foreign keys hold to a dataset of the same space.
+const datasetsVersion = 19
+
+var datasetPolicies = map[string]map[string]policyRule{
+	"datasets":         {"identity": {"ALL", identityQual, identityQual}},
+	"dataset_versions": {"identity": {"SELECT", identityQual, ""}, "space": {"INSERT", "", identityQual}},
+	"dataset_releases": {"identity": {"SELECT", identityQual, ""}, "space": {"INSERT", "", identityQual}},
+}
+
+// filesVersion is the schema version that has the files people keep in the platform (020, S31-F), held to their own policies: those of the datasets, and
+// one more for a version of a file, whose content can be removed and not replaced.
+const filesVersion = 20
+
+var filePolicies = map[string]map[string]policyRule{
+	"files":         {"identity": {"ALL", identityQual, identityQual}},
+	"file_versions": {"identity": {"SELECT", identityQual, ""}, "space": {"INSERT", "", identityQual}, "emptied": {"UPDATE", identityQual, identityQual + " AND data IS NULL"}},
+	"file_releases": {"identity": {"SELECT", identityQual, ""}, "space": {"INSERT", "", identityQual}},
 }
 
 // rlsTablesAt is the tables with business rows at a schema version.
@@ -381,6 +407,9 @@ func rlsTablesAt(version int) []string {
 	}
 	if version >= schedulesVersion {
 		out = append(out, "schedules", "schedule_runs")
+	}
+	if version >= directReadsVersion {
+		out = append(out, "direct_reads")
 	}
 	return out
 }
@@ -405,7 +434,7 @@ func rlsProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 		return nil, err
 	}
 	// The policies each table with business rows must have at this version: 007's two on jobs, assets and (011) designs; 012's two on the
-	// audit; 014's two on the cancellations of issued documents; 017's on the reports, their versions and their releases.
+	// audit; 014's two on the cancellations of issued documents; 017's on the reports, their versions and their releases; 019's on the datasets'; 020's on the files'.
 	expected := map[string]map[string]policyRule{}
 	for _, table := range rlsTablesAt(version) {
 		expected[table] = map[string]policyRule{}
@@ -421,6 +450,16 @@ func rlsProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	}
 	if version >= reportsVersion {
 		for table, rules := range reportPolicies {
+			expected[table] = rules
+		}
+	}
+	if version >= datasetsVersion {
+		for table, rules := range datasetPolicies {
+			expected[table] = rules
+		}
+	}
+	if version >= filesVersion {
+		for table, rules := range filePolicies {
 			expected[table] = rules
 		}
 	}
@@ -560,7 +599,7 @@ func Grants(ctx context.Context, pool *pgxpool.Pool, migrator, app string) error
 }
 
 // GrantSweeper gives the sweep role of S04-B exactly its privileges (see sweepRules): USAGE on the schema, SELECT on every table, UPDATE and
-// DELETE on assets, UPDATE on jobs and INSERT on the sweeps ledger, nothing else. It is the one role that deletes, and the only deletion the
+// DELETE on assets and direct_reads, UPDATE on jobs and INSERT on the sweeps ledger, nothing else. It is the one role that deletes, and the only deletion the
 // platform's roles hold: the application role of A3 keeps no DELETE. The role must exist, be neither the migrator nor the application
 // role, and the tables must already be the migrator's (run Grants first, as the owner or a superuser). It is idempotent. The migrator
 // can sweep without this role; a deployment that keeps the migrator's credentials off its scheduler creates it.
@@ -589,7 +628,7 @@ func GrantSweeper(ctx context.Context, pool *pgxpool.Pool, migrator, app, sweepe
 	for _, t := range tables {
 		stmts = append(stmts, "GRANT SELECT ON "+table(t)+" TO "+q(sweeper))
 		switch t {
-		case "assets":
+		case "assets", "direct_reads":
 			stmts = append(stmts, "GRANT UPDATE, DELETE ON "+table(t)+" TO "+q(sweeper))
 		case "jobs":
 			stmts = append(stmts, "GRANT UPDATE ON "+table(t)+" TO "+q(sweeper))

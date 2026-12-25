@@ -58,6 +58,7 @@ var dataClasses = map[string]string{
 	r.DataClassSimulator: "合同模拟器 / 合成数据（非真实业务数据）",
 	r.DataClassManual:    "手工录入（非来源产品数据）",
 	r.DataClassBusiness:  "来源产品数据",
+	r.DataClassDirect:    "直连读取（口径与权限由报表平台配置）",
 }
 
 // document is data.json. Every printed string in it was checked against the fonts: the values

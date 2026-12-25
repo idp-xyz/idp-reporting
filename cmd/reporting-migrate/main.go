@@ -240,6 +240,9 @@ func run(args []string, out io.Writer) error {
 		if res.DryRun {
 			verb = "would be deleted"
 		}
+		if res.DirectReads > 0 {
+			fmt.Fprintf(out, "direct reads: %d expired %s\n", res.DirectReads, verb)
+		}
 		switch {
 		case bucket == nil:
 			// The ledger records the files this sweep left, and the next sweep that has the flags then reconciles; when it left none, an

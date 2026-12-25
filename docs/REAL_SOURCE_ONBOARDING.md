@@ -1,7 +1,7 @@
 # 真实产品只读报表接入合同（S02 工作稿）
 
 状态：待来源产品确认与实现；不是已经部署的 API。沿用 docs/s00/INTERFACES.md
-四个操作与现有 Go Adapter，不引入产品私有包或从平台跨库执行产品 SQL。
+四个操作与现有 Go Adapter，不引入产品私有包或从平台跨库执行产品 SQL（没有团队能实现协议的系统走另一条路：平台用只读账号直接读取它的数据库，或自己去问它的接口；没有系统的数据由人粘贴一张表，见 ADR 0032 与 docs/DEPLOYMENT.md “Reading a database directly”；本文说的是按协议接入）。
 
 S19-A 起，来源产品**不再需要平台为它写 Go 适配器**：产品在自己的服务里实现固定的
 HTTPS 协议——报表来源协议第 1 版（docs/SOURCE_HTTP_PROTOCOL.md，机器可读的

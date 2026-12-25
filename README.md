@@ -6,7 +6,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 
 - 2026-12-23（ADR 0030）：平台给谁用、先做什么、不做什么，见 docs/PRODUCT.md；做到哪了，见 docs/ROADMAP.md。下面几条是 2026-11-06 的状态，此后的进度以路线图为准。
 - 最近一轮是 ADR 0011：三个设计器统一版本与发布（S07-G），报表工作台成为首页（S28-C 起首页是报表列表）、数据中心并入数据抽屉（S07-H）。数据库迁移到 010。历次切片见 docs/HISTORY.md。
-- 数据只来自合同模拟器 `adapters/contractsim`：应收账龄、运单与运单时效三套合成数据，数据与授权规则写死在代码里（docs/TEST_SCENARIOS.md）。仓库里没有任何真实来源产品的适配器。
+- 演示的数据来自合同模拟器 `adapters/contractsim`：应收账龄、运单与运单时效三套合成数据，数据与授权规则写死在代码里（docs/TEST_SCENARIOS.md）。真实数据有两条路：来源产品实现协议，或平台用只读账号直接读它的 PostgreSQL 或 MySQL，或自己去问它的 HTTP 接口（docs/DEPLOYMENT.md）；没有系统可取的数据由人粘贴一张表，另一人确认（S31-F）。还没有接入任何真实的产品。
 - 生产服务端 `reporting-server` 已有配置、密钥、健康与就绪、日志、重载、优雅停机与可选的 `/metrics`，但这不是上线准入：`GET /capabilities` 的 `production_approved` 恒为 false。真实发行方（IdP）、真实适配器、数据对账与准入决定仍未完成，见 docs/DEPLOYMENT.md 上线清单第 16–19 项。
 - 当前不承诺自动重试、心跳、跨产品关联或跨系统撤权/提交原子性；出具改为保证每个结果都能与来源产品对账（ADR 0003）。本机的重启、kill -9 与备份恢复演练是一台机器上一次运行的证据，不是资格。
 
@@ -27,6 +27,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 | `storage/` | 平台存储：内存、PostgreSQL（迁移见 docs/OPERATIONS.md）、对象存储 |
 | `transport/httpapi/` | HTTP API（docs/API.md） |
 | `identity/accessjwt/` | RS256 访问令牌（docs/ACCESS_JWT.md） |
+| `adapters/direct/` | 直连读取 `direct`（S31-A，ADR 0032）：平台用只读账号自己读一个业务数据库，数据集由 `modeler` 在平台里定义并由第二个人发布（S31-B），或写在文件里，每个人能看的公司写在绑定文件里；`pgsql` 与 `mysql` 是两种数据库的实现，`api` 是业务系统的 HTTP 接口（S31-E），`files` 是人工维护的数据表（S31-F），`directtest` 是它们共用的测试。docs/DEPLOYMENT.md “Reading a database directly” |
 | `tracecontext/` | W3C Trace Context：`traceparent` 的严格解析、请求的 span、适配器发给来源产品的头（docs/S14A_SCOPE.md）；只依赖标准库 |
 | `export/` | XLSX、PDF（固定版本的 Typst，PDF/A-2b）与条码；`present` 是两种导出共用的表现层（布局的列、标签、格式、小计与标记，ADR 0024） |
 | `doctemplates/`、`issuance/`、`privatedocs/` | 文档模板与样例包、出具的渲染、私有版本目录 |
@@ -51,9 +52,11 @@ export REPORTING_DEMO_TOKEN="$(openssl rand -hex 32)"
 
 浏览器打开 http://127.0.0.1:7810/console/ ，输入令牌。演示只监听回环地址，演示令牌不是 OIDC；`-memory` 重启即清空。PDF 导出与预览要加 `-pdf-typst`、`-pdf-typst-sha256` 与 `-pdf-fonts`（固定版本的 Typst 与字体，`scripts/fetch_pdf_tools.py` 下载并校验）；模板、看板、布局与底图要在重启后保留，加四个私有目录参数（`-template-directory` 等，见 `-h`）。测试模式与造数脚本见 docs/TEST_SCENARIOS.md。
 
+加 `-direct demonstration` 多一个平台直接读取的产品（几张内存里的合成表），用来试“数据集”页：把视图定义成数据集，由同事的令牌（`REPORTING_DEMO_COLLEAGUE_TOKEN`）发布。`-direct 文件` 读一个真实的数据库或接口，文件是连接的 `options`（docs/DEPLOYMENT.md）。加 `-files` 多一个没有外部来源的产品 `manual-files-demo`：在“数据集”页粘贴一张表，由同事确认。
+
 演示也可以用两个受保护的 PostgreSQL 测试库代替 `-memory`（`REPORTING_S01_TEST_DSN`、`REPORTING_S01_SOURCE_DSN`，首次加 `-initialize-fixture`）；它只接受固定的夹具库名与回环地址，拒绝生产库。
 
-生产用 `reporting-server`（docs/DEPLOYMENT.md）与 `reporting-migrate`（docs/OPERATIONS.md）。发行的命令只注册通用来源适配器 `http`（S19-A）：来源产品实现 docs/SOURCE_HTTP_PROTOCOL.md 并通过 `reporting-source-check`；有自己 Go 适配器的宿主仍可用三行 `main` 注册。
+生产用 `reporting-server`（docs/DEPLOYMENT.md）与 `reporting-migrate`（docs/OPERATIONS.md）。发行的命令注册两个适配器：通用来源适配器 `http`（S19-A），来源产品实现 docs/SOURCE_HTTP_PROTOCOL.md 并通过 `reporting-source-check`；直连读取 `direct`（S31-A），平台用只读账号自己读数据库，或自己去问一个接口，或读人工维护的数据表；有自己 Go 适配器的宿主仍可用三行 `main` 注册。
 
 ## 测试
 

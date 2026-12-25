@@ -213,6 +213,9 @@ func colleaguePrincipal(p r.Principal) r.Principal {
 	c.Identity.Subject = colleagueSubject
 	c.Integrations = slices.Clone(p.Integrations)
 	c.Roles = nil // the default roles, whatever -administrator gives user_a
+	if readsItself(p.Integrations) {
+		c.Roles = append(slices.Clone(r.DefaultRoles), r.RoleModeler) // a dataset's second person
+	}
 	return c
 }
 
@@ -245,10 +248,23 @@ func demoAdminView(p r.Principal, people []r.Principal, schedules *r.Schedules, 
 			return v, nil
 		}
 		for _, id := range p.Integrations {
+			if id == directIntegration || id == filesIntegration {
+				v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: id, SourceTenant: "tenant_a", Adapter: "direct", KeptResults: true})
+				continue
+			}
 			v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: id, SourceTenant: "tenant_a", Adapter: "contract-simulator", KeptResults: kept})
 		}
 		for _, q := range people {
-			v.Bindings = append(v.Bindings, httpapi.AdminBinding{Subject: q.Subject, ClientID: "reporting-demo", Integrations: slices.Clone(q.Integrations), Roles: slices.Clone(q.Roles)})
+			b := httpapi.AdminBinding{Subject: q.Subject, ClientID: "reporting-demo", Integrations: slices.Clone(q.Integrations), Roles: slices.Clone(q.Roles)}
+			for _, id := range []string{directIntegration, filesIntegration} {
+				if slices.Contains(q.Integrations, id) {
+					if b.Companies == nil {
+						b.Companies = map[string][]string{}
+					}
+					b.Companies[id] = slices.Clone(directRights[q.Subject])
+				}
+			}
+			v.Bindings = append(v.Bindings, b)
 		}
 		if schedules != nil {
 			v.Schedules = httpapi.AdminSchedules{Enabled: true, PerIdentity: schedules.Limit()}
@@ -320,6 +336,8 @@ func run() error {
 	administrator := flag.Bool("administrator", false, "S18-B: the demo token's person (user_a) also holds the administrator role (the tenant's audit, the 管理 page); the colleague keeps the default roles")
 	scheduleInterval := flag.Duration("schedule-interval", 30*time.Second, "scheduled reports (S16-A): a pass of the scheduler every interval; 0 turns the schedules (routes and scheduler) off")
 	scopeLifetime := flag.Duration("scope-lifetime", 0, "S25-C (ADR 0026): the demo's sources vouch for the scope of each read this long from its preparation, so that scheduled results, export files and issued documents outlive the ten minutes a read lasts (results at most 7 days after it); 0, the default, vouches for nothing; at most 87600h")
+	directSource := flag.String("direct", "", "S31-C (ADR 0032): one more product, "+directIntegration+", that the platform reads itself: \"demonstration\" for synthetic tables in memory, or the path of a file with the options object of a reporting-server direct connection (a real database, its password in the variable the options name); user_a and the colleague may then define datasets")
+	manualFiles := flag.Bool("files", false, "S31-F (ADR 0012): one more product, "+filesIntegration+", whose tables are what people paste into the platform; user_a and the colleague give and confirm them")
 	layoutDir := flag.String("layout-directory", "", "optional private single-process layout directory (0700)")
 	dashboardDir := flag.String("dashboard-directory", "", "optional private single-process dashboard directory (0700)")
 	typst := flag.String("pdf-typst", "", "optional pinned Typst binary; with -pdf-typst-sha256 and -pdf-fonts enables PDF export")
@@ -402,6 +420,15 @@ func run() error {
 	for _, d := range demoSources {
 		p.Integrations = append(p.Integrations, d.integration)
 	}
+	if *directSource != "" {
+		p.Integrations = append(p.Integrations, directIntegration)
+	}
+	if *manualFiles {
+		p.Integrations = append(p.Integrations, filesIntegration)
+	}
+	if readsItself(p.Integrations) {
+		p.Roles = append(slices.Clone(r.DefaultRoles), r.RoleModeler)
+	}
 	if *administrator {
 		p.Roles = slices.Clone(r.AllRoles)
 	}
@@ -465,6 +492,22 @@ func run() error {
 			}
 			connect(d.integration, source)
 		}
+	}
+	if *directSource != "" {
+		source, e := openDirect(ctx, *directSource, repo, p.Identity, started)
+		if e != nil {
+			return e
+		}
+		defer source.Close()
+		connect(directIntegration, source)
+	}
+	if *manualFiles {
+		source, e := openFiles(repo, p.Identity)
+		if e != nil {
+			return e
+		}
+		defer source.Close()
+		connect(filesIntegration, source)
 	}
 	formats := map[string]r.WorkbookWriter{}
 	var renderer *pdf.Writer // table exports and document previews share one Typst
@@ -559,6 +602,11 @@ func run() error {
 	// S28-A: the reports, in the demo's store.
 	if store, ok := repo.(reports.Store); ok {
 		if handler, e = httpapi.WithReports(handler, s, auth, store, templates); e != nil {
+			return e
+		}
+	}
+	if readsItself(p.Integrations) {
+		if handler, e = httpapi.WithDatasets(handler, s, auth, repo.(datasetStore)); e != nil {
 			return e
 		}
 	}

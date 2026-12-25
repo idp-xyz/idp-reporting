@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"idp.local/reporting/adapters/direct"
 	"idp.local/reporting/console"
 	"idp.local/reporting/dashboards"
 	"idp.local/reporting/delivery"
@@ -47,6 +48,12 @@ type Store interface {
 	r.ScheduleStore
 	// The reports of every space (S28-A, migration 017).
 	reports.Store
+	// The reads of the direct sources (S31-A, migration 018).
+	direct.ReadStore
+	// The datasets made in the platform (S31-B, migration 019).
+	direct.DatasetStore
+	// The files people keep in the platform (S31-F, migration 020).
+	direct.FileStore
 	// Designs answers the backend of one of the private stores in this store (S11-B: design_store database).
 	Designs(store string) (privatedocs.Backend, error)
 	Close()
@@ -102,6 +109,7 @@ type options struct {
 	poll          time.Duration
 	sweepTicker   func(time.Duration) (<-chan time.Time, func())
 	scheduleTick  func(time.Duration) (<-chan time.Time, func())
+	clearTick     func(time.Duration) (<-chan time.Time, func())
 	webhookRT     http.RoundTripper
 	hooks         *Hooks
 }
@@ -130,7 +138,8 @@ type Server struct {
 	opts    options
 	version string
 
-	connections []r.Connection // the connections in force, in the configuration's order; they need a restart to change
+	connections []r.Connection     // the connections in force, in the configuration's order; they need a restart to change
+	direct      []directConnection // those the platform reads a database through itself (S31-A)
 	verifier    *accessjwt.Verifier
 	issuer      issuerFiles // the bindings in force and their digest (ADR 0016); replaced by a successful reload under reloadMu
 	store       Store
@@ -213,6 +222,12 @@ func Start(ctx context.Context, cfg Config, reg Registry, getenv func(string) st
 	}
 	if o.sweepTicker == nil {
 		o.sweepTicker = func(d time.Duration) (<-chan time.Time, func()) {
+			t := time.NewTicker(d)
+			return t.C, t.Stop
+		}
+	}
+	if o.clearTick == nil {
+		o.clearTick = func(d time.Duration) (<-chan time.Time, func()) {
 			t := time.NewTicker(d)
 			return t.C, t.Stop
 		}
@@ -370,6 +385,10 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 	if err != nil {
 		return refuse(StepStore, "the ledger's version cannot be read")
 	}
+	// The direct sources (S31-A): each is given the platform it runs in, and its account is held to reading only.
+	if err := s.connectDirect(ctx, verifier, cfg.Issuer.Issuer); err != nil {
+		return refuse(StepAdapters, err.Error())
+	}
 	// 5. The object store: HEAD bucket.
 	if client != nil {
 		if err := objects.CheckAtStart(ctx, client); err != nil {
@@ -510,6 +529,12 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 	// S28-A: the reports, of every deployment: they need nothing but the store.
 	if err := compose(httpapi.WithReports(handler, svc, authenticate, s.store, templates)); err != nil {
 		return err
+	}
+	// S31-B: the datasets of the products the platform reads itself, where there is one.
+	if len(s.direct) > 0 {
+		if err := compose(httpapi.WithDatasets(handler, svc, authenticate, s.store)); err != nil {
+			return err
+		}
 	}
 	if sc := cfg.Schedules; sc != nil {
 		o := r.ScheduleOptions{Store: s.store, Resolve: verifier.Bound, Limit: sc.PerIdentity, Audit: s.store, Reports: reports.Scheduled{Store: s.store, Catalog: svc.Catalog}}
@@ -737,6 +762,11 @@ func (s *Server) Reload() error {
 		s.log.warn("reload", map[string]any{"outcome": "refused", "code": CodeIssuerBindingUnserved})
 		s.metrics.reloaded(CodeIssuerBindingUnserved)
 		return &ReloadError{Code: CodeIssuerBindingUnserved}
+	}
+	if misplacedCompanies(files.bindings, s.cfg.Connections) > 0 {
+		s.log.warn("reload", map[string]any{"outcome": "refused", "code": CodeIssuerBindingCompanies})
+		s.metrics.reloaded(CodeIssuerBindingCompanies)
+		return &ReloadError{Code: CodeIssuerBindingCompanies}
 	}
 	if err := s.verifier.Replace(issuerConfig(s.cfg.Issuer, files)); err != nil {
 		s.log.warn("reload", map[string]any{"outcome": "refused", "code": CodeIssuerConfigRefused})

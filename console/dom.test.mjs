@@ -25,6 +25,8 @@ const boardScript = await readFile(join(root, 'console/assets/board.js'), 'utf8'
 const companiesScript = await readFile(join(root, 'console/assets/companies.js'), 'utf8');
 const filtersScript = await readFile(join(root, 'console/assets/filters.js'), 'utf8');
 const reportsScript = await readFile(join(root, 'console/assets/reports.js'), 'utf8');
+const filesScript = await readFile(join(root, 'console/assets/files.js'), 'utf8');
+const datasetsScript = await readFile(join(root, 'console/assets/datasets.js'), 'utf8');
 const reportEditorScript = await readFile(join(root, 'console/assets/report-editor.js'), 'utf8');
 const presentScript = await readFile(join(root, 'console/assets/present.js'), 'utf8');
 const token = randomBytes(32).toString('hex');
@@ -211,6 +213,8 @@ function app(intercept, options) {
   w.eval(presentScript);
   w.eval(reportEditorScript);
   w.eval(reportsScript);
+  w.eval(filesScript);
+  w.eval(datasetsScript);
   w.eval(script);
   const $ = id => w.document.getElementById(id);
   const input = (id, value) => {
@@ -13732,6 +13736,7 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
         ['BUTTON', 'issue', '正式出具'],
         ['BUTTON', 'panel:tasks', '任务工作区'],
         ['BUTTON', 'schedules', '定时报表'],
+        ['BUTTON', 'datasets', '数据集'],
         ['BUTTON', 'audit', '操作记录'],
         ['BUTTON', 'admin', '管理：数据源与绑定'],
         ['BUTTON', 'system', '能力与环境'],
@@ -14141,6 +14146,7 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
         ['issue', '正式出具', '出具'],
         ['panel:tasks', '任务工作区', '任务'],
         ['schedules', '定时报表', '定时'],
+        ['datasets', '数据集', '数据集'],
         ['audit', '操作记录', '记录'],
         ['admin', '管理：数据源与绑定', '管理'],
         ['system', '能力与环境', '能力'],
@@ -14756,6 +14762,7 @@ test(
           'issue',
           'panel:tasks',
           'schedules',
+          'datasets',
           'audit',
           'admin',
           'system',
@@ -15753,6 +15760,8 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
         client_id: 'console',
         integrations: ['brant-contract-demo'],
         roles: ['viewer', 'administrator'],
+        // What the platform itself limits this binding to in the products it reads itself (S31-A).
+        companies: {'warehouse-direct-demo': ['SH01', 'SH02'], 'stock-direct-demo': ['*']},
       },
       {subject: 'user_b', client_id: 'console', integrations: ['brant-contract-demo'], roles: null},
     ],
@@ -15776,8 +15785,14 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
     assert.equal(admin.$('page-admin').hidden, false);
     await until(() => admin.$('admin-bindings').rows.length === 2, 'the view');
     const cells = (id, n) => [...admin.$(id).rows[n].cells].map(c => c.textContent);
-    assert.deepEqual(cells('admin-bindings', 0), ['user_a', 'console', 'brant-contract-demo', '查看、审计管理']);
-    assert.equal(cells('admin-bindings', 1)[3], '默认（查看、设计、发布、出具）');
+    assert.deepEqual(cells('admin-bindings', 0), [
+      'user_a',
+      'console',
+      'brant-contract-demo',
+      'warehouse-direct-demo：SH01、SH02；stock-direct-demo：全部',
+      '查看、审计管理',
+    ]);
+    assert.deepEqual(cells('admin-bindings', 1).slice(3), ['由来源产品决定', '默认（查看、设计、发布、出具）']);
     assert.deepEqual(cells('admin-connections', 1).slice(3), ['读取过期后仍保留', '未检查（不在您的绑定中）']);
     assert.equal(cells('admin-connections', 0)[3], '随读取一起过期');
     assert.match(admin.$('admin-summary').textContent, /aaaaaaaaaaaa/);

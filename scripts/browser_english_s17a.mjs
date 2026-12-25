@@ -352,6 +352,31 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await click('#report-table-drop');
     await waitFor(`!document.getElementById('reports-edit-view').hidden`, 'the editor again');
     await click('#report-leave');
+    // S31-C: the datasets page: a dataset proposed from a view with every column's settings open, and its preview.
+    await nav('datasets');
+    await waitFor(`!!document.getElementById('datasets-new')`, 'the datasets');
+    await click('#datasets-new');
+    await waitFor(`!!document.getElementById('dataset-relation')`, 'the views of the source');
+    const choose = (id, value) =>
+      evalJs(
+        `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${value};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await choose('dataset-relation', `[...s.options].find(o=>o.textContent.startsWith('warehouse.shipments')).value`);
+    await waitFor(`!!document.getElementById('dataset-columns')`, 'its columns');
+    await choose('dataset-scope', `'warehouse'`);
+    await evalJs(
+      `(()=>{for(const id of ['dataset-c5-more','dataset-c8-more'])document.getElementById(id).click();})()`
+    );
+    await click('#dataset-look');
+    await waitFor(`!!document.getElementById('dataset-preview-table')`, 'the preview');
+    await sleep(200);
+    await shot('en-dataset-1440');
+    await measure('a dataset 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-dataset-390');
+    await measure('a dataset 390');
+    await viewport(1440, 900);
   }
   await viewport(390, 844, true);
   for (const p of ['reports', 'workspace', 'dashboard', 'documents', 'library', 'system']) {

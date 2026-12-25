@@ -1,4 +1,4 @@
-// Takes the user manual's figures (docs/manual/img/01-signin.png … 42-report-schedule.png; the captions of docs/manual/index.html say what each
+// Takes the user manual's figures (docs/manual/img/01-signin.png … 46-table-confirm.png; the captions of docs/manual/index.html say what each
 // must show) from the running console by real mouse and keyboard input over the Chrome DevTools Protocol, so that the manual follows the
 // console (ADR 0014, S09-A/B: the type scale, the 56 px header, the studios' chrome) without anyone taking screenshots by hand.
 // The run is one session of an identity with nothing saved yet (a fresh memory-store demo, as the CI scripts assume): the sign-in card,
@@ -110,6 +110,10 @@ const FIGURES = {
   '40-report-run': DESKTOP,
   '41-report-editor': DESKTOP,
   '42-report-schedule': DESKTOP,
+  '43-dataset': DESKTOP,
+  '44-dataset-preview': DESKTOP,
+  '45-table': DESKTOP,
+  '46-table-confirm': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -740,6 +744,63 @@ async function main() {
     await top();
   } else note('32-issued: the demo offers no official issue (no PDF renderer or issuance); the figure shows the page');
   await shot('32-issued');
+
+  // ---- 43/44 a dataset made over a view of the product that the platform reads itself (S31-C) -----------------------------------------------
+  await nav('datasets');
+  await waitFor(`!!document.getElementById('datasets-new')`, 'the datasets');
+  await click('#datasets-new');
+  await waitFor(`!!document.getElementById('dataset-relation')`, 'the views of the source');
+  const choose = (id, value) =>
+    evalJs(
+      `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${value};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+  await choose('dataset-relation', `[...s.options].find(o=>o.textContent.startsWith('warehouse.shipments')).value`);
+  await waitFor(`!!document.getElementById('dataset-columns')`, 'its columns');
+  await choose('dataset-scope', `'warehouse'`);
+  await top();
+  await shot('43-dataset');
+  await click('#dataset-look');
+  await waitFor(`!!document.getElementById('dataset-preview-table')`, 'the preview');
+  await evalJs(`document.getElementById('dataset-look').scrollIntoView({block:'start'});window.scrollBy(0,-160)`);
+  await sleep(200);
+  await shot('44-dataset-preview');
+
+  // ---- 45/46 a table that people keep (S31-F): given here; the next version, which the colleague saved over the API, is this person's to confirm --
+  const files = '/api/reporting/v1/data-sources/manual-files-demo/files',
+    colleague = readFileSync(args['colleague-token-file'], 'utf8').trim(),
+    budget = (food, more = '') =>
+      '仓库\t月份\t品类\t预算金额\t预算件数\n' +
+      `SH01\t2026/1/31\t日用品\t1,200,500.50\t300\nSH01\t2026/1/31\t食品\t${food}\t1200\nSH02\t2026/1/31\t日用品\t95,000.25\t410\nCD01\t2026/1/31\t食品\t60,300\t95\n${more}`;
+  const post = async (path, who, body) => {
+    const a = await fetch(base + path, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + who},
+      body: JSON.stringify(body),
+    });
+    if (!a.ok) throw new Error('POST ' + path + ' answers ' + a.status);
+  };
+  const saved = (expected_version, text) => ({id: 'budget-2026', name: '2026 年预算', expected_version, text});
+  await post(files, colleague, saved(0, budget('80,000')));
+  await post(files + '/budget-2026/release', token, {action: 'confirm', version: 1, expected_revision: 0});
+  await post(files, colleague, saved(1, budget('82,000', 'CD01\t2026/1/31\t日用品\t41,000\t60\n')));
+  await clickBtn('#page-datasets', '全部数据集');
+  await waitFor(`!!document.getElementById('datasets-product')`, 'the products');
+  await choose('datasets-product', `'manual-files-demo'`);
+  await waitFor(`!!document.getElementById('manual-new')`, 'the tables');
+  await click('#manual-new');
+  await typeInto('#manual-text', budget('80,000'));
+  await click('#manual-check');
+  await waitFor(`!!document.getElementById('manual-save')`, 'what was read');
+  await evalJs(`document.getElementById('manual-text').scrollIntoView({block:'start'});window.scrollBy(0,-170)`);
+  await sleep(200);
+  await shot('45-table');
+  await click('#manual-back');
+  await waitFor(`!!document.querySelector('#manual-table-list .link-button')`, 'the list of tables');
+  await click('#manual-table-list .link-button');
+  await waitFor(`!!document.getElementById('manual-confirm')`, 'the version to confirm');
+  await evalJs(`document.getElementById('manual-confirm').scrollIntoView({block:'end'});window.scrollBy(0,40)`);
+  await sleep(200);
+  await shot('46-table-confirm');
 
   // ---- 33 the system page; 34/35 the dark scheme; 36–38 the phone width ------------------------------------------------------------------
   await nav('system');

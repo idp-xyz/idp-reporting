@@ -62,7 +62,7 @@ func Secured(next http.Handler) http.Handler { return secured(next) }
 //
 // The header says what kind of server answers, on every answer, a 404 included. It does not say where one dataset comes from: that is
 // the data class of a result's evidence and of a catalog entry (S08-A, ADR 0012 decision 6), the word of the connection's adapter, which
-// has a third value, manual-entry. The two meet in one rule: a server whose header says business-data has no connection whose data
+// has two values more, manual-entry and direct-read. The two meet in one rule: a server whose header says business-data has no connection whose data
 // class is contract-simulator (it refuses to start with one); a server whose header says contract-simulator may serve data of any class.
 const (
 	DataClassSimulator = r.DataClassSimulator

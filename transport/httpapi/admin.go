@@ -34,12 +34,14 @@ type AdminConnection struct {
 	KeptResults  bool   `json:"kept_results"`
 }
 
-// AdminBinding is one binding of the tenant: who (the token's subject and client), which products and which roles (null: the default roles).
+// AdminBinding is one binding of the tenant: who (the token's subject and client), which products, which roles (null: the default roles) and,
+// of each product the platform reads directly, which companies (S31-A; ["*"]: everything).
 type AdminBinding struct {
-	Subject      string   `json:"subject"`
-	ClientID     string   `json:"client_id"`
-	Integrations []string `json:"integrations"`
-	Roles        []string `json:"roles"`
+	Subject      string              `json:"subject"`
+	ClientID     string              `json:"client_id"`
+	Integrations []string            `json:"integrations"`
+	Roles        []string            `json:"roles"`
+	Companies    map[string][]string `json:"companies,omitempty"`
 }
 
 // AdminSchedules says whether the scheduled reports run and where their ends are delivered.

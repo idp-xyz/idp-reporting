@@ -25,6 +25,8 @@
   <script src="/console/filters.js" defer></script>
   <script src="/console/report-editor.js" defer></script>
   <script src="/console/reports.js" defer></script>
+  <script src="/console/files.js" defer></script>
+  <script src="/console/datasets.js" defer></script>
   <script src="/console/app.js" defer></script>
 </head>
 <body>
@@ -40,6 +42,7 @@
   <button type="button" class="nav-item needs-issuer" data-page="issue" aria-label="正式出具" title="正式出具"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-stamp"/></svg><small>出具</small></button>
   <button type="button" class="nav-item" data-panel="tasks" aria-label="任务工作区" title="任务工作区" aria-haspopup="dialog" aria-controls="sh-d-tasks" aria-expanded="false"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-history"/></svg><small>任务</small><b id="task-count" aria-hidden="true">0</b></button>
   <button type="button" class="nav-item" data-page="schedules" aria-label="定时报表" title="定时报表"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-clock"/></svg><small>定时</small></button>
+  <button type="button" class="nav-item needs-modeler" data-page="datasets" aria-label="数据集" title="数据集"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-database"/></svg><small>数据集</small></button>
   <span class="flex"></span>
   <button type="button" class="nav-item" data-page="audit" aria-label="操作记录" title="操作记录"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-file"/></svg><small>记录</small></button>
   <button type="button" class="nav-item needs-administrator" data-page="admin" aria-label="管理：数据源与绑定" title="管理：数据源与绑定"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-key"/></svg><small>管理</small></button>
@@ -52,7 +55,7 @@
     <a class="wordmark" href="#reports" aria-label="IDP Reporting 报表"><span class="brand-icon" aria-hidden="true"><svg class="ic" focusable="false"><use href="#s-layers"/></svg></span><span>IDP <b>REPORTING</b><small id="shell-label">报表工作区</small></span></a>
     <span class="flex"></span>
     <button type="button" class="data-chip is-empty" id="sh-data-chip" aria-haspopup="dialog" aria-controls="sh-d-data" title="选择产品连接、数据集、公司范围与时点"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-database"/></svg><span id="sh-data-text">未选择数据</span><span class="pill blue" id="sh-data-kind" hidden></span></button>
-    <div class="lang-switch" role="group" aria-label="界面语言"><button type="button" data-lang="zh" lang="zh-CN" aria-pressed="true">中文</button><button type="button" data-lang="en" lang="en" aria-pressed="false">English</button></div><span class="environment">合同模拟器</span><span id="actor-label" class="actor">未连接</span>
+    <div class="lang-switch" role="group" aria-label="界面语言"><button type="button" data-lang="zh" lang="zh-CN" aria-pressed="true">中文</button><button type="button" data-lang="en" lang="en" aria-pressed="false">English</button></div><span class="environment" id="environment" hidden></span><span id="actor-label" class="actor">未连接</span>
     <button type="button" id="logout" class="btn" disabled><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-logout"/></svg>退出工作区</button>
   </header>
   <div class="console-layout">
@@ -169,11 +172,12 @@
         <article class="panel" id="schedules-panel"><div class="panel-heading"><div><h2>我的定时报表</h2><p id="schedules-lead">当前身份的定时报表，最新在前。</p></div></div><div id="schedules-empty" class="empty"><b>还没有定时报表</b><p>打开一张报表，填好条件后按“设为定时”；或在报表工作台查询后，按结果上方的“设为定时”。</p></div><div class="table-wrap" id="schedules-table-wrap" hidden><table class="tasks-table"><thead><tr><th>名称</th><th>数据</th><th>周期</th><th>下次运行</th><th>状态</th><th>操作</th></tr></thead><tbody id="schedules-body"></tbody></table></div></article>
         <article class="panel" id="schedule-runs-panel" hidden><div class="panel-heading"><div><h2 id="schedule-runs-title">运行记录</h2><p id="schedule-runs-lead">每次运行冻结的快照、导出的文件与推送结果，最新在前；结果保留到所示时间，每次打开或下载仍经来源产品授权。</p></div><button type="button" class="btn small" id="schedule-runs-close">收起</button></div><div id="schedule-runs-empty" class="empty"><b>还没有运行</b><p>到了计划时间，服务器会自动运行；运行后这里会出现记录。</p></div><div class="table-wrap" id="schedule-runs-wrap" hidden><table class="tasks-table"><thead><tr><th>计划时间</th><th>数据时点</th><th>结果</th><th>推送</th><th>操作</th></tr></thead><tbody id="schedule-runs-body"></tbody></table></div></article>
       </section>
+      <section class="page" id="page-datasets" hidden aria-label="数据集"></section>
       <section class="page" id="page-admin" hidden>
         <div class="page-heading"><div><h1>数据源与绑定</h1><p>当前生效的产品连接、身份绑定与推送配置（只读）。它们由平台运营方在配置文件中维护，按变更流程修改，重启或重新加载后生效。</p></div><button type="button" class="btn" id="admin-refresh">刷新</button></div>
         <article class="panel"><div class="panel-heading"><div><h2>生效中的配置</h2><p>与服务器启动、重新加载日志中的摘要一致，可用来核对正在运行的是哪一份配置。</p></div></div><dl class="details" id="admin-summary"></dl></article>
         <article class="panel"><div class="panel-heading"><div><h2>产品连接</h2><p>本租户可读的来源产品。“检查”以您自己的绑定向来源产品读取一次目录；不在您绑定中的产品不检查。</p></div><button type="button" class="btn small" id="admin-check">检查连接</button></div><div class="table-wrap"><table class="tasks-table"><thead><tr><th>产品</th><th>来源租户</th><th>适配器</th><th>导出与定时结果</th><th>状态</th></tr></thead><tbody id="admin-connections"></tbody></table></div></article>
-        <article class="panel"><div class="panel-heading"><div><h2>身份绑定</h2><p>本租户每个访问令牌主体与客户端可用的产品和角色；未写角色的绑定拥有默认角色（查看、设计、发布、出具）。</p></div></div><div class="table-wrap"><table class="tasks-table"><thead><tr><th>主体</th><th>客户端</th><th>产品</th><th>角色</th></tr></thead><tbody id="admin-bindings"></tbody></table></div></article>
+        <article class="panel"><div class="panel-heading"><div><h2>身份绑定</h2><p>本租户每个访问令牌主体与客户端可用的产品和角色；未写角色的绑定拥有默认角色（查看、设计、发布、出具）。</p></div></div><div class="table-wrap"><table class="tasks-table"><thead><tr><th>主体</th><th>客户端</th><th>产品</th><th>公司</th><th>角色</th></tr></thead><tbody id="admin-bindings"></tbody></table></div></article>
         <article class="panel"><div class="panel-heading"><div><h2>定时报表与推送</h2><p>推送地址与签名密钥只在服务器配置与环境变量中；这里只显示是否配置与接收方主机。</p></div></div><dl class="details" id="admin-delivery"></dl></article>
       </section>
       <section class="page" id="page-audit" hidden>
@@ -181,12 +185,11 @@
         <article class="panel"><div class="panel-heading"><div><h2 id="audit-title">我的操作</h2><p id="audit-lead">当前身份的操作，最新在前。</p></div><div class="tasks-filter" role="group" aria-label="范围"><label for="audit-scope" class="needs-administrator">范围</label><select id="audit-scope" class="needs-administrator"><option value="">我的操作</option><option value="tenant">全租户（管理员）</option></select></div></div><div id="audit-empty" class="empty"><b>还没有记录</b><p>保存、发布、出具、导出或下载后，这里会出现记录。</p></div><div class="table-wrap" id="audit-table-wrap" hidden><table class="tasks-table"><thead><tr><th>时间</th><th id="audit-who-head" hidden>人员</th><th>操作</th><th>对象</th><th>结果</th></tr></thead><tbody id="audit-body"></tbody></table></div><div class="tasks-more" id="audit-more" hidden><button type="button" class="btn" id="audit-more-button">加载更多</button></div></article>
       </section>
       <section class="page" id="page-system" hidden>
-        <div class="page-heading"><div><h1>能力与环境</h1><p>以服务端声明的能力为准，明确当前交付范围。</p></div><span class="badge warning">合成数据环境</span></div>
+        <div class="page-heading"><div><h1>能力与环境</h1><p>以服务端声明的能力为准，明确当前交付范围。</p></div><span class="badge warning" id="environment-note" hidden></span></div>
         <div class="system-grid"><article class="panel"><div class="panel-heading"><h2>当前身份</h2></div><dl id="identity-details" class="details"></dl></article><article class="panel"><div class="panel-heading"><h2>当前平台能力</h2></div><dl id="capability-details" class="details"></dl></article></div>
         <article class="panel connections-panel" aria-labelledby="connections-title"><div class="panel-heading"><div><h2 id="connections-title">产品连接</h2><p>当前身份可用的来源产品与它们此刻的回答。连接与授权由平台运营方配置，控制台不能更改。</p></div><button type="button" class="btn small" id="refresh-connections">重新检查</button></div><ul class="connection-list" id="connection-list"></ul></article>
-        <div class="scope-note"><b>后续平台功能</b><p>三类设计器、模板发布与 PDF 及生产运维资格继续推进；嵌入入口已提供（docs/EMBEDDING.md）；真实产品与企业身份接入按当前约定放在最后。</p></div>
       </section>
-      <footer class="console-footer"><span>IDP Reporting · S07-A</span><span>当前为合同模拟器。布局与访问入口不携带业务权限。</span></footer>
+      <footer class="console-footer"><span>IDP Reporting</span><span>每次读取都按你当前的授权。</span></footer>
     </main>
   </div>
 </div>
@@ -205,7 +208,7 @@
     <h1 id="connect-title">进入报表工作区</h1><p>连接当前独立服务，查看授权数据与私有任务。</p>
     <div class="sso" id="sso" hidden><button type="button" id="sso-button" class="btn primary full">使用企业账号登录</button><p class="sso-or" id="sso-or" hidden>或粘贴访问令牌</p></div>
     <form id="connect-form" autocomplete="off"><label for="access-token">访问令牌</label><input type="password" id="access-token" autocomplete="off" placeholder="粘贴当前环境的访问令牌" required spellcheck="false"><p id="connect-error" class="connect-error" role="alert" hidden></p><button type="submit" id="connect-button" class="btn primary full">连接工作区</button></form>
-    <div class="connection-hint"><span class="status-dot"></span><p>当前环境使用合同模拟器。令牌仅在内存中使用，退出后清除。</p><a class="connection-help" id="connect-help" href="manual/" target="_blank" rel="noopener" aria-label="用户手册（新窗口）" title="用户手册（新窗口）"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-help"/></svg></a></div>
+    <div class="connection-hint"><span class="status-dot"></span><p>令牌仅在内存中使用，退出后清除。</p><a class="connection-help" id="connect-help" href="manual/" target="_blank" rel="noopener" aria-label="用户手册（新窗口）" title="用户手册（新窗口）"><svg class="ic" aria-hidden="true" focusable="false"><use href="#s-help"/></svg></a></div>
   </div>
 </div>
 <noscript><div class="noscript">此控制台需要 JavaScript；请启用后重新打开。访问令牌不会通过表单发送。</div></noscript>

@@ -9,7 +9,7 @@
 // S12-D: --tasks team runs instead the three tasks of ADR 0018's team space, which need two people of one tenant: the demo started with
 // REPORTING_DEMO_COLLEAGUE_TOKEN, whose token --colleague-token-file names (docs/UX_BASELINE_S07.md, "团队任务"). Its totals are held apart.
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
-//   [--tasks core|team|reader --colleague-token-file FILE [--reader-token-file FILE]]
+//   [--tasks core|team|reader|modeler|files --colleague-token-file FILE [--reader-token-file FILE]]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
 // S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
 // demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
@@ -19,6 +19,11 @@
 // --reader-token-file) signs in, opens a published report by its name, changes a condition, runs it and takes the workbook. The reports are
 // made over the API before the task (scripts/demo_reports.mjs). Its totals are held apart, like the team's.
 // S28-E adds R2 to it: the same person has the report run by itself and opens what the run left. The demo must run its schedules (-schedule-interval 1s).
+// S31-C: --tasks modeler runs the acceptance task of M2 (ADR 0032): a modeler makes a dataset over a view of a business database (D1), a second one
+// publishes it (D2), a designer makes a report of it that a colleague publishes (D3), and a reader opens that and sees their own warehouse (D4),
+// with no code written anywhere. The demo must read the database itself (-direct FILE, on what scripts/demo_warehouse.sql makes).
+// S31-F: --tasks files does the same for data that no system holds (ADR 0012): a modeler pastes a table (F1), a second one confirms it and makes a
+// dataset over it (F2), the first publishes that and reads it in the workbench (F3). The demo must run with -files.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
@@ -27,7 +32,7 @@ import {demoReports, publishDemoReports} from './demo_reports.mjs';
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader --colleague-token-file FILE [--reader-token-file FILE]]'
+      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files --colleague-token-file FILE [--reader-token-file FILE]]'
   );
   process.exit(2);
 };
@@ -61,14 +66,16 @@ try {
 if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(baseUrl.hostname))
   usage('--base must be an http loopback address');
 const set = args.tasks || 'core';
-if (!['core', 'team', 'reader'].includes(set)) usage('--tasks is core, team or reader');
+if (!['core', 'team', 'reader', 'modeler', 'files'].includes(set))
+  usage('--tasks is core, team, reader, modeler or files');
 if ((set !== 'core') !== !!args['colleague-token-file'])
-  usage('--colleague-token-file goes with --tasks team and --tasks reader, and only with them');
-if ((set === 'reader') !== !!args['reader-token-file'])
-  usage('--reader-token-file goes with --tasks reader, and only with it');
+  usage('--colleague-token-file goes with every --tasks but core, and only with them');
+const reads = ['reader', 'modeler'].includes(set);
+if (reads !== !!args['reader-token-file'])
+  usage('--reader-token-file goes with --tasks reader and --tasks modeler, and only with them');
 const token = readFileSync(args['token-file'], 'utf8').trim();
 const colleagueToken = set !== 'core' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
-const readerToken = set === 'reader' ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
+const readerToken = reads ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function connect(url) {
@@ -1029,6 +1036,192 @@ async function readerTasks() {
   });
 }
 
+// ---- S31-C: what M2 is for (ADR 0032): from a view of a business database to a report that a reader opens, and no code ----------------------
+async function modelerTasks() {
+  const product = 'warehouse-direct-demo',
+    name = '每日发货';
+  // The rows of scripts/demo_warehouse.sql as a person reads them: warehouse, the order's last digits, customer, carrier, pieces, weight, freight.
+  // They are the same on every day it has. One freight is past what a binary floating point number holds. The thousands' commas are the page's.
+  const expected = {
+    SH01: [
+      'SH01 101 华东贸易 顺丰 12 30.5 118.20',
+      'SH01 102 蓉城商贸 德邦 40 210.0 90071992547409.93',
+      'SH01 103 远航电子  3 4.2 ',
+    ],
+    others: [
+      'CD01 301 蓉城商贸 德邦 9 27.3 88.88',
+      'SH02 201 华东贸易 顺丰 7 18.0 64.00',
+      'SH02 202 远航电子 中通 25 96.4 233.10',
+    ],
+  };
+  const rowsOf = async table =>
+    JSON.parse(
+      await evalJs(
+        `JSON.stringify([...document.querySelectorAll('${table} tbody tr')].map(r=>[...r.cells].map(c=>c.textContent)))`
+      )
+    )
+      .map(r => [r[0], r[1].split('-')[1], r[2], r[3], ...r.slice(6).map(n => n.replaceAll(',', ''))].join(' '))
+      .sort();
+  const reads = async (table, rows, who) => {
+    const found = await rowsOf(table);
+    if (JSON.stringify(found) !== JSON.stringify(rows)) throw new Error(who + ' reads ' + JSON.stringify(found));
+  };
+  const leave = async () => {
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+  };
+  await task('D1 建模者：登录 → 新建数据集 → 选视图 → 选公司列 → 预览 → 保存', async () => {
+    await signIn();
+    await openPage('datasets');
+    await waitFor(q('#datasets-new'), 'the datasets', 30000);
+    await click('#datasets-new');
+    await waitFor(q('#dataset-relation'), "the database's views", 30000);
+    const view = await evalJs(
+      `[...document.getElementById('dataset-relation').options].find(o=>o.textContent.startsWith('warehouse.shipments')).value`
+    );
+    await choose(q('#dataset-relation'), view, 'the view');
+    await waitFor(q('#dataset-columns'), 'its columns', 30000);
+    await choose(q('#dataset-scope'), 'warehouse', 'whose a row is');
+    await click('#dataset-look');
+    await waitFor(q('#dataset-preview-table'), 'the preview', 30000);
+    await reads(
+      '#dataset-preview-table',
+      expected.others.slice(0, 1).concat(expected.SH01, expected.others.slice(1)),
+      'the modeler'
+    );
+    await click('#dataset-save');
+    await waitFor(q('#dataset-publish'), 'the saved dataset', 30000);
+    if (!(await evalJs(`document.getElementById('dataset-publish').disabled`)))
+      throw new Error('the one who saved it may publish it');
+  });
+  await task('D2 另一位建模者：登录 → 打开数据集 → 发布', async () => {
+    await leave();
+    await signIn(colleagueToken);
+    await openPage('datasets');
+    await waitFor(q('.dataset-open'), 'the list', 30000);
+    await click('.dataset-open');
+    await waitFor(`${q('#dataset-publish')}&&!${q('#dataset-publish')}.disabled`, 'the dataset', 30000);
+    await click('#dataset-publish');
+    await waitFor(q('#dataset-confirm'), 'the question');
+    await click('#dataset-confirm');
+    await waitFor(`/已发布/.test(document.getElementById('dataset-version').textContent)`, 'published', 30000);
+  });
+  await task('D3 设计者：登录 → 查询新数据集 → 存为报表 → 保存；同事：打开 → 发布', async () => {
+    await leave();
+    await signIn();
+    await openPage('workspace');
+    await choose(q('#query-product'), product, 'the product');
+    await waitFor(`document.getElementById('query-dataset').textContent.includes('发货明细')`, 'the dataset', 30000);
+    const box = `[...document.querySelectorAll('#query-companies-picker .company-option label')].find(l=>l.textContent.includes('上海一号仓'))`;
+    await waitFor(box, 'the warehouses', 30000);
+    await clickExpr(box, '上海一号仓');
+    await click('#preview');
+    await waitFor(`!document.getElementById('result-table-wrap').hidden`, 'the rows', 60000);
+    await click('#report-from-result');
+    await waitFor(q('#report-edit-name'), 'the editor', 30000);
+    await typeInto('#report-edit-name', name);
+    await click('#report-save');
+    await waitFor(
+      `document.getElementById('report-version')?.textContent==='版本 1 · 草稿'`,
+      'the saved report',
+      30000
+    );
+    await leave();
+    await signIn(colleagueToken);
+    await waitFor(`${q('#report-publish')}&&!${q('#report-publish')}.disabled`, 'the report for its approver', 30000);
+    await click('#report-publish');
+    await waitFor(`!document.getElementById('rp-d-publish').hidden`, 'the confirmation', 30000);
+    await click('#rp-publish-confirm');
+    await waitFor(`document.getElementById('report-version')?.textContent==='版本 1 · 已发布'`, 'published', 30000);
+  });
+  await task('D4 只读者：登录 → 打开报表 → 运行，只看到自己的仓库', async () => {
+    await leave();
+    // The person came with the report's address in the browser; a reader of their own starts at the reports.
+    await evalJs(`(()=>{location.hash='';})()`);
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(name)})`;
+    await waitFor(link, 'the published reports', 30000);
+    await clickExpr(link, name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await click('#report-run');
+    await waitFor(q('#report-table'), 'the table of the run', 60000);
+    await reads('#report-table', expected.SH01, 'the reader');
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+}
+
+// ---- S31-F: a table no system holds (ADR 0012): given, confirmed by a second person, a dataset, a result ------------------------------------
+async function filesTasks() {
+  const product = 'manual-files-demo';
+  const leave = async () => {
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+  };
+  await task('F1 建模者：登录 → 新建数据表 → 粘贴 → 检查 → 命名 → 保存', async () => {
+    await signIn();
+    await openPage('datasets');
+    await waitFor(q('#manual-new'), 'the tables', 30000);
+    await click('#manual-new');
+    await typeInto(
+      '#manual-text',
+      '仓库\t月份\t预算金额\nSH01\t2026/1/31\t1,200.50\nSH01\t2026/2/28\t90,071,992,547,409.93\nCD01\t2026/1/31\t80\n'
+    );
+    await click('#manual-check');
+    await waitFor(q('#manual-save'), 'what was read', 30000);
+    const total = await evalJs(`document.getElementById('manual-columns').tBodies[0].rows[2].cells[3].textContent`);
+    if (total !== '90,071,992,548,690.43') throw new Error('the total is ' + total);
+    await typeInto('#manual-name', '2026 年预算');
+    await click('#manual-save');
+    await waitFor(q('#manual-confirm'), 'the saved version', 30000);
+    if (!(await evalJs(`document.getElementById('manual-confirm').disabled`)))
+      throw new Error('the one who saved it may confirm it');
+  });
+  await task('F2 另一位建模者：登录 → 打开数据表 → 确认 → 用它新建数据集 → 选公司列 → 预览 → 保存', async () => {
+    await leave();
+    await signIn(colleagueToken);
+    await openPage('datasets');
+    await waitFor(q('#manual-table-list .link-button'), 'the list', 30000);
+    await click('#manual-table-list .link-button');
+    await waitFor(`${q('#manual-confirm')}&&!${q('#manual-confirm')}.disabled`, 'the version', 30000);
+    await click('#manual-confirm');
+    await waitFor(q('#manual-sure'), 'the question');
+    await click('#manual-sure');
+    await waitFor(q('#manual-define'), 'in force', 30000);
+    await click('#manual-define');
+    await waitFor(q('#dataset-columns'), 'the proposal', 30000);
+    await choose(q('#dataset-scope'), '仓库', 'whose a row is');
+    await click('#dataset-look');
+    await waitFor(q('#dataset-preview-table'), 'the preview', 30000);
+    await click('#dataset-save');
+    await waitFor(q('#dataset-publish'), 'the saved dataset', 30000);
+  });
+  await task('F3 第一位建模者：登录 → 打开数据集 → 发布 → 在工作台查询', async () => {
+    await leave();
+    await signIn();
+    await openPage('datasets');
+    await waitFor(q('.dataset-open'), 'the list', 30000);
+    await click('.dataset-open');
+    await waitFor(`${q('#dataset-publish')}&&!${q('#dataset-publish')}.disabled`, 'the dataset', 30000);
+    await click('#dataset-publish');
+    await waitFor(q('#dataset-confirm'), 'the question');
+    await click('#dataset-confirm');
+    await waitFor(`/已发布/.test(document.getElementById('dataset-version').textContent)`, 'published', 30000);
+    await openPage('workspace');
+    await choose(q('#query-product'), product, 'the product');
+    await waitFor(`document.getElementById('query-dataset').textContent.includes('2026 年预算')`, 'the dataset', 30000);
+    await sleep(500);
+    await click('#preview');
+    await waitFor(`!document.getElementById('result-table-wrap').hidden`, 'the rows', 60000);
+    const rows = await evalJs(
+      `[...document.querySelectorAll('#result-table-wrap tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' ')).join(' | ')`
+    );
+    if (rows !== 'CD01 2026-01-31 80.00 | SH01 2026-01-31 1200.50 | SH01 2026-02-28 90071992547409.93')
+      throw new Error('the workbench reads ' + rows);
+  });
+}
+
 async function main() {
   const list = await (await fetch(`http://127.0.0.1:${cdp}/json/list`)).json();
   const target = list.find(t => t.type === 'page');
@@ -1047,6 +1240,8 @@ async function main() {
 
   if (set === 'team') await teamTasks();
   else if (set === 'reader') await readerTasks();
+  else if (set === 'modeler') await modelerTasks();
+  else if (set === 'files') await filesTasks();
   else await coreTasks();
 
   const meterState = await read();

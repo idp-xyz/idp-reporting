@@ -76,7 +76,7 @@ func (s *Store) ResetFixture(ctx context.Context) error {
 	if !s.fixture {
 		return r.ErrDenied
 	}
-	_, e := s.pool.Exec(ctx, "TRUNCATE reporting_s01.assets, reporting_s01.jobs, reporting_s01.sweeps, reporting_s01.designs, reporting_s01.audit_events, reporting_s01.schedule_runs, reporting_s01.schedules, reporting_s01.issue_cancellations, reporting_s01.report_releases, reporting_s01.report_versions, reporting_s01.reports")
+	_, e := s.pool.Exec(ctx, "TRUNCATE reporting_s01.file_releases, reporting_s01.file_versions, reporting_s01.files, reporting_s01.assets, reporting_s01.jobs, reporting_s01.sweeps, reporting_s01.designs, reporting_s01.audit_events, reporting_s01.schedule_runs, reporting_s01.schedules, reporting_s01.issue_cancellations, reporting_s01.report_releases, reporting_s01.report_versions, reporting_s01.reports, reporting_s01.direct_reads, reporting_s01.dataset_releases, reporting_s01.dataset_versions, reporting_s01.datasets")
 	return e
 }
 

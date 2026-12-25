@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"idp.local/reporting/internal/capacity"
@@ -77,7 +78,7 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 	if e := postgres.InitProfile(ctx, admin, postgres.ProfileFixture); e != nil {
 		t.Fatal(e)
 	}
-	_, app, sweep := rlsRoles(t, admin)
+	mig, app, sweep := rlsRoles(t, admin)
 	sweepPool, e := pgxpool.New(ctx, dsnFor(sweep, ""))
 	if e != nil {
 		t.Fatal(e)
@@ -140,6 +141,10 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 		if e := postgres.Up(ctx, admin, 0, "test"); e != nil {
 			t.Fatal(e)
 		}
+		// The steps made tables again that the roles hold no right on until they are given them, as after any upgrade.
+		if e := errors.Join(postgres.Grants(ctx, admin, mig, app), postgres.GrantSweeper(ctx, admin, mig, app, sweep)); e != nil {
+			t.Fatal(e)
+		}
 		if _, e := admin.Exec(ctx, "ANALYZE reporting_s01.jobs; ANALYZE reporting_s01.assets"); e != nil {
 			t.Fatal(e)
 		}
@@ -195,14 +200,14 @@ func sweepPlans(t *testing.T, sweep *pgxpool.Pool) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if _, e = tx.Exec(ctx, "SELECT set_config('reporting.scope','worker',true)"); e != nil {
-			t.Fatal(e)
-		}
 		var raw []byte
-		if e = tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+st.SQL, st.Args(86400*1e6, 500)...).Scan(&raw); e != nil {
+		if _, e = tx.Exec(ctx, "SELECT set_config('reporting.scope','worker',true)"); e == nil {
+			e = tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+st.SQL, st.Args(86400*1e6, 500)...).Scan(&raw)
+		}
+		tx.Rollback(ctx) // before a failure ends the test: the pool waits for its connections to close
+		if e != nil {
 			t.Fatal(st.Name, e)
 		}
-		tx.Rollback(ctx)
 		var doc []map[string]any
 		if e = json.Unmarshal(raw, &doc); e != nil || len(doc) != 1 {
 			t.Fatal(string(raw), e)

@@ -25,6 +25,8 @@ export const SCRIPTS = [
   'filters.js',
   'report-editor.js',
   'reports.js',
+  'files.js',
+  'datasets.js',
   'present.js',
 ];
 export const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];

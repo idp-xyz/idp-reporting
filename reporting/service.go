@@ -127,6 +127,14 @@ func (s *Service) sourceOwner(o Owner) (Connection, SourceContext, error) {
 	}
 	return c, SourceContext{Owner: o, SourceTenant: c.SourceTenant}, nil
 }
+
+// Source is the adapter of one of the principal's products and the context it is asked in, resolved as Catalog resolves it, with the same
+// refusal for a product the principal does not hold. It is for the routes of a product the platform reads itself (S31-B), which has more to
+// answer than an adapter does; what a query reads goes through the service.
+func (s *Service) Source(p Principal, integration string) (Adapter, SourceContext, error) {
+	c, sc, e := s.source(p, integration)
+	return c.Adapter, sc, e
+}
 func (s *Service) Catalog(ctx context.Context, p Principal, integration string) ([]Dataset, error) {
 	c, sc, e := s.source(p, integration)
 	if e != nil {

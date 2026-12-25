@@ -162,6 +162,9 @@ func composedForProbing(t *testing.T) (http.Handler, *string) {
 			return httpapi.WithReports(next, service, auth, memory.New(time.Now), templates)
 		},
 		func(next http.Handler) (http.Handler, error) {
+			return httpapi.WithDatasets(next, service, auth, memory.New(time.Now))
+		},
+		func(next http.Handler) (http.Handler, error) {
 			schedules, e := r.NewSchedules(service, r.ScheduleOptions{Store: memory.New(time.Now), Resolve: func(r.Identity) (r.Principal, bool) { return r.Principal{}, false }})
 			if e != nil {
 				return nil, e

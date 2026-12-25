@@ -70,6 +70,10 @@
     {
       "name": "reports",
       "description": "Reports (S28-A, ADR 0031, WithReports): what to ask of one dataset, what of it the reader chooses, and how the answer is shown. One's own under /reports and the tenant's shared ones under /team/reports."
+    },
+    {
+      "name": "datasets",
+      "description": "The datasets of the products the platform reads itself (S31-B, ADR 0032, WithDatasets): what can be read, the definitions over it, their versions and publications; and, of a product whose tables are files people keep in the platform (S31-F), those files. Mounted when a connection is direct; every route is a modeler's (403 AUTH_ROLE_DENIED for others)."
     }
   ],
   "paths": {
@@ -5088,6 +5092,1900 @@
           }
         }
       }
+    },
+    "/api/reporting/v1/data-sources": {
+      "get": {
+        "operationId": "listDataSources",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "The caller's products that the platform reads itself",
+        "description": "`datasets` says where the product's datasets are kept: `platform`, here; `file`, beside the server's configuration, where only the operator changes them.",
+        "x-reporting-mount": "datasets",
+        "responses": {
+          "200": {
+            "description": "The products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data_sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "integration_id": {
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "type": "string",
+                            "enum": [
+                              "platform",
+                              "file"
+                            ]
+                          },
+                          "files": {
+                            "type": "boolean",
+                            "description": "Present and true when the product's tables are files that people keep in the platform (S31-F)."
+                          },
+                          "keeper": {
+                            "type": "boolean",
+                            "description": "Present and true when the caller may see the rows of those files and change them."
+                          }
+                        },
+                        "required": [
+                          "integration_id",
+                          "datasets"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "data_sources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/relations": {
+      "get": {
+        "operationId": "listDataSourceRelations",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "What a dataset can be made over",
+        "description": "The tables and views of the schemas the connection allows that its account may read, at most 2000, and the operator's own queries by name.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The relations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "relations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SourceRelation"
+                      }
+                    }
+                  },
+                  "required": [
+                    "relations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/columns": {
+      "get": {
+        "operationId": "listDataSourceColumns",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "The columns of a relation",
+        "description": "Either `schema` and `name`, or `query`. 404 when the relation is not one the connection allows or the account may read.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The columns, in the source's order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SourceColumn"
+                      }
+                    }
+                  },
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/checks": {
+      "post": {
+        "operationId": "checkDataset",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "What is wrong with a definition",
+        "description": "Of the definition itself or, when that is well formed, between it and the source as it is now. Nothing is kept.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "definition": {
+                    "$ref": "#/components/schemas/DatasetDefinition"
+                  }
+                },
+                "required": [
+                  "definition"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The problems; none when a publication would be accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DatasetProblem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "problems"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/previews": {
+      "post": {
+        "operationId": "previewDataset",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "The first rows of a definition",
+        "description": "At most 50 rows, read with the companies the bindings give the caller and no others (403 for one that is not the caller's). Required filters are not asked for. Nothing is kept. A value that does not fit the definition is a `problem` of the answer; a definition that is not well formed is 400 with `problems`.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "definition": {
+                    "$ref": "#/components/schemas/DatasetDefinition"
+                  },
+                  "companies": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "[\"*\"] is every row, for a person the bindings give everything."
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "required": [
+                  "definition",
+                  "companies",
+                  "as_of"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rows, or what stopped the reading.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/datasets": {
+      "get": {
+        "operationId": "listDatasets",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "The datasets of a product",
+        "description": "The latest version of each, with the published versions.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The datasets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveDataset",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Save a new immutable version of a dataset",
+        "description": "The dataset is the one its definition's `id` names: a new one with `expected_version` 0 (409 when the id was ever used), else the version after the latest one read (409 when that is stale). Refused with `problems` when the definition is not well formed; that it fits the source is asked at the publication. 422 for a product whose datasets are its file's. At most 200 datasets of a product and 50 versions of each (413 BUDGET_EXCEEDED).",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "definition": {
+                    "$ref": "#/components/schemas/DatasetDefinition"
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "definition"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The saved version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/datasets/{id}": {
+      "get": {
+        "operationId": "getDataset",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "A version of a dataset",
+        "description": "The latest without `version`.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The dataset's id, as its definition says it."
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDataset",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Delete a dataset of which nothing is published",
+        "description": "409 while a version is published. The id is not given again, because kept results name it.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The dataset's id, as its definition says it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/datasets/{id}/release": {
+      "get": {
+        "operationId": "getDatasetRelease",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Which versions are published, and the history",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The dataset's id, as its definition says it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "releaseDataset",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Publish a version or withdraw a published one",
+        "description": "A publication is another modeler's: 409 APPROVAL_REQUIRED for whoever saved the version. The version must fit the source as it is now (400 with `problems`). Several versions may be published at once. A withdrawal asks the source nothing and takes effect at the next request: reports on the version can no longer be run, and results made from it can no longer be opened, until it is published again. At most 100 published versions of a product and 200 releases of a dataset (413 BUDGET_EXCEEDED).",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products that the platform reads itself: 403 for one that is not the caller's, 404 for one a source product answers for."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The dataset's id, as its definition says it."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "publish",
+                      "withdraw"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "action",
+                  "version",
+                  "expected_revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The release state after the action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/file-checks": {
+      "post": {
+        "operationId": "checkFile",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "What a table holds, or everything wrong with it",
+        "description": "Nothing of it is kept. For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+                    "description": "The file it is to be a version of."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The table with its header line: cells separated by tabs, as a spreadsheet copies them, or by commas (CSV)."
+                  },
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "string",
+                        "integer",
+                        "decimal",
+                        "date",
+                        "time",
+                        "boolean"
+                      ]
+                    },
+                    "description": "What a person says the columns hold, by the column's name. Without a word a column keeps its type of the file's latest version, or gets the one all its values fit."
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The table as the platform reads it. With no problems it is laid beside the version in force of `file_id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SourceColumn"
+                      }
+                    },
+                    "sample": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "maxItems": 20,
+                      "description": "The first rows."
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KeptFileProblem"
+                      },
+                      "description": "The first 100."
+                    },
+                    "problem_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "notes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KeptFileNote"
+                      }
+                    },
+                    "look": {
+                      "$ref": "#/components/schemas/KeptFileLook"
+                    },
+                    "current": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "look": {
+                          "$ref": "#/components/schemas/KeptFileLook"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "look"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The version in force, when it is another one."
+                    },
+                    "change": {
+                      "$ref": "#/components/schemas/KeptFileChange",
+                      "description": "Against the version in force; absent when the columns are not the same."
+                    },
+                    "dataset_problems": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KeptFileDatasetProblem"
+                      },
+                      "description": "Of the published datasets over the file. Not empty: the version cannot be confirmed."
+                    }
+                  },
+                  "required": [
+                    "columns",
+                    "sample",
+                    "problems",
+                    "problem_count",
+                    "notes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/files": {
+      "get": {
+        "operationId": "listFiles",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "The files of a product",
+        "description": "Every modeler of the product sees which files there are; the rows are for those who may read everything.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The files, by id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KeptFile"
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "files"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveFile",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Save a version of a file",
+        "description": "`expected_version` 0 makes a new file under `id`; else it is the latest version that was read (409 when stale). A version is never changed, and nobody reads it until another person confirms it. 400 with `file_problems` for a table that cannot be read. At most 100 files of a product, 500 versions of a file, 10,000 rows, 200 columns (413 BUDGET_EXCEEDED for the first two). For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The table with its header line: cells separated by tabs, as a spreadsheet copies them, or by commas (CSV)."
+                  },
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "string",
+                        "integer",
+                        "decimal",
+                        "date",
+                        "time",
+                        "boolean"
+                      ]
+                    },
+                    "description": "What a person says the columns hold, by the column's name. Without a word a column keeps its type of the file's latest version, or gets the one all its values fit."
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "expected_version",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptFileVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/files/{id}": {
+      "get": {
+        "operationId": "getFile",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "A version of a file beside the one in force",
+        "description": "The latest without `version`. No rows but those that change. For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The file's id."
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "The latest without it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version. Of an emptied one only `file` and no columns.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "$ref": "#/components/schemas/KeptFileVersion"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SourceColumn"
+                      }
+                    },
+                    "look": {
+                      "$ref": "#/components/schemas/KeptFileLook"
+                    },
+                    "current": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "look": {
+                          "$ref": "#/components/schemas/KeptFileLook"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "look"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The version in force, when it is another one."
+                    },
+                    "change": {
+                      "$ref": "#/components/schemas/KeptFileChange",
+                      "description": "Against the version in force; absent when the columns are not the same."
+                    },
+                    "dataset_problems": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KeptFileDatasetProblem"
+                      },
+                      "description": "Of the published datasets over the file. Not empty: the version cannot be confirmed."
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "columns"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteFile",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Delete a file that is not in force",
+        "description": "The rows of all its versions are removed for good; the id is not given again, because kept results name it. 409 while a version is in force, or with `used_by` while a published dataset is read from it. For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The file's id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/files/{id}/rows": {
+      "get": {
+        "operationId": "listFileRows",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "A page of a version's rows",
+        "description": "At most 100, in the order they were given. For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The file's id."
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "The latest without it."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "The first row of the page; 1 without it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "from": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SourceColumn"
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "from",
+                    "total",
+                    "columns",
+                    "rows"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/files/{id}/versions": {
+      "get": {
+        "operationId": "listFileVersions",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "The versions of a file",
+        "description": "The latest first. For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The file's id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/KeptFileVersion"
+                      }
+                    }
+                  },
+                  "required": [
+                    "versions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/files/{id}/versions/{version}": {
+      "delete": {
+        "operationId": "emptyFileVersion",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Remove the rows of a version for good",
+        "description": "For a table that should not have been given. 409 for the version in force. That the version was there, who saved it and how many rows it had is kept. For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The file's id."
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Emptied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "emptied"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/data-sources/{integration}/files/{id}/release": {
+      "get": {
+        "operationId": "getFileRelease",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Which version is in force, and the history",
+        "description": "For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The file's id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptFileRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "releaseFile",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Put a version in force or take the file out of force",
+        "description": "`confirm` is another person's: 409 APPROVAL_REQUIRED for whoever saved the version. Every published dataset over the file must be able to read it (400 with `dataset_problems`). It takes the place of the version in force at the next read; confirming an earlier version goes back to it. `suspend` names the version in force and needs no second person; until the next confirmation what is read from the file is 409 INTEGRITY_FAILURE. At most 2000 releases of a file (413 BUDGET_EXCEEDED). For a modeler who may read everything of the product; 403 AUTH_SCOPE_DENIED for another.",
+        "x-reporting-mount": "datasets",
+        "parameters": [
+          {
+            "name": "integration",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One of the caller's products whose tables are files kept in the platform: 403 for one that is not the caller's, 404 for any other."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "description": "The file's id."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "confirm",
+                      "suspend"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "action",
+                  "version",
+                  "expected_revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The release state after the action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptFileRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5359,6 +7257,43 @@
               "queries_in_flight"
             ],
             "description": "Present only with QUOTA_EXCEEDED: the quota that was reached."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatasetProblem"
+            },
+            "minItems": 1,
+            "description": "Present only when a dataset's definition is refused (S31-B): everything that is wrong with it."
+          },
+          "file_problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeptFileProblem"
+            },
+            "minItems": 1,
+            "description": "Present only when a table is refused (S31-F): the first 100 things wrong with it."
+          },
+          "problem_count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "With `file_problems`: how many there are."
+          },
+          "dataset_problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeptFileDatasetProblem"
+            },
+            "minItems": 1,
+            "description": "Present only when a version of a file is not confirmed because published datasets could not be read from it (S31-F)."
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "minItems": 1,
+            "description": "Present only when a file is not deleted because published datasets are read from it (S31-F)."
           }
         },
         "required": [
@@ -5661,6 +7596,14 @@
           "data_class": {
             "$ref": "#/components/schemas/DataClass",
             "description": "S08-A (ADR 0012 decision 6): where the data of this dataset comes from, the word of the adapter of the connection it is read through. It is the platform's word about the connection, not a field the source publishes; the evidence of every result of the dataset says the same word."
+          },
+          "name": {
+            "type": "string",
+            "description": "S31-B: the dataset's name, of a product the platform reads itself; absent for every other product."
+          },
+          "description": {
+            "type": "string",
+            "description": "S31-B: what the dataset's modelers say of it; absent when nothing is said, and for a product the platform does not read itself."
           }
         },
         "required": [
@@ -5679,9 +7622,10 @@
         "enum": [
           "contract-simulator",
           "manual-entry",
-          "business-data"
+          "business-data",
+          "direct-read"
         ],
-        "description": "S08-A (ADR 0012 decision 6): where data comes from, in the word of the adapter it is read through. `contract-simulator`: a contract simulator's synthetic data, never real business data. `manual-entry`: data people typed in or pasted (the manual source), not a source product's. `business-data`: a source product's data, which is what every adapter that says nothing serves (the generic `http` adapter among them). The set is closed. It is not the `X-Reporting-Data-Class` header, which says what kind of server answers."
+        "description": "S08-A (ADR 0012 decision 6): where data comes from, in the word of the adapter it is read through. `contract-simulator`: a contract simulator's synthetic data, never real business data. `manual-entry`: data people typed in or pasted (the manual source), not a source product's. `business-data`: a source product's data, which is what every adapter that says nothing serves (the generic `http` adapter among them). `direct-read` (S31-A, ADR 0032 decision 9): what the platform read of a business database itself, by dataset definitions and rights that are configured in the platform and that no source product vouches for. The set is closed. It is not the `X-Reporting-Data-Class` header, which says what kind of server answers."
       },
       "FilterSpec": {
         "type": "object",
@@ -7780,7 +9724,9 @@
               "artifact",
               "route",
               "schedule",
-              "report"
+              "report",
+              "dataset",
+              "file"
             ]
           },
           "object_id": {
@@ -8262,6 +10208,16 @@
               "type": "string"
             },
             "description": "null: the binding names no role and has the default roles (viewer, designer, publisher, issuer)."
+          },
+          "companies": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "By product, the companies the person may read of each product the platform reads directly (S31-A, ADR 0032 decision 5); [\"*\"] is every row. Absent when the binding has no such product."
           }
         },
         "required": [
@@ -8994,6 +10950,843 @@
         ],
         "additionalProperties": false,
         "description": "The report a schedule names (S28-E, reporting.ScheduledReport). Each run takes the version published at that time; of one's own space, the latest."
+      },
+      "DatasetRelation": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "description": "What a dataset is read from: a table or view of a schema the connection allows (`schema` and `name`), or one of the operator's own queries (`query`), never both."
+      },
+      "DatasetColumn": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "dimension",
+              "metric"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "date",
+              "datetime",
+              "boolean",
+              "integer",
+              "decimal"
+            ]
+          },
+          "scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "nullable": {
+            "type": "boolean",
+            "description": "The source may hold no value. Without it a missing value refuses the read."
+          },
+          "aggregation": {
+            "type": "string",
+            "enum": [
+              "sum",
+              "none"
+            ],
+            "description": "Of a metric: whether its values may be added."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The source's column. Only the count of a group's rows has none."
+          },
+          "fold": {
+            "type": "string",
+            "enum": [
+              "sum",
+              "count"
+            ],
+            "description": "Of a metric of a grouped dataset: how it is made of the source's rows."
+          },
+          "clock": {
+            "type": "string",
+            "enum": [
+              "local",
+              "utc"
+            ],
+            "description": "What a source's time without a zone means: the wall clock of the dataset's timezone, or UTC. Needed for such a column and refused for any other."
+          },
+          "cut_fraction": {
+            "type": "boolean",
+            "description": "Fractions of a second are cut off. Without it a time that has one refuses the read."
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "role",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "DatasetDefinition": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "relation": {
+            "$ref": "#/components/schemas/DatasetRelation"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "An IANA timezone: the calendar of the dataset's dates."
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The source column that says whose a row is. Without it only a person who may read everything reads anything of the dataset."
+          },
+          "as_of": {
+            "type": "object",
+            "properties": {
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "match": {
+                "type": "string",
+                "enum": [
+                  "on",
+                  "up_to"
+                ]
+              },
+              "clock": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "utc"
+                ],
+                "description": "What a source's time without a zone means: the wall clock of the dataset's timezone, or UTC. Needed for such a column and refused for any other."
+              }
+            },
+            "required": [
+              "column",
+              "match"
+            ],
+            "additionalProperties": false,
+            "description": "The business date of a row, and whether a query's date takes the rows of that day or those up to it. Without it the dataset is the state at the moment of the read."
+          },
+          "grouped": {
+            "type": "boolean",
+            "description": "One row for each combination of the dimensions."
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DatasetColumn"
+            },
+            "description": "The dimensions, then the metrics."
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/FilterSpec"
+            }
+          },
+          "sorts": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/SortSpec"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "relation",
+          "timezone",
+          "columns"
+        ],
+        "additionalProperties": false,
+        "description": "One version of a dataset over one relation of a directly read product (S31-A, S31-B; ADR 0032 decision 4)."
+      },
+      "DatasetProblem": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The field of the definition: `columns[2].type`."
+          },
+          "column": {
+            "type": "string",
+            "description": "The dataset's column id, when the problem is of one."
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code"
+        ],
+        "additionalProperties": false,
+        "description": "One thing wrong with a definition, or between it and the source. Never a value of the data."
+      },
+      "DatasetEntry": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "definition": {
+            "$ref": "#/components/schemas/DatasetDefinition"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "saved_by_me": {
+            "type": "boolean",
+            "description": "true: the caller saved the version and cannot be the one who publishes it."
+          }
+        },
+        "required": [
+          "version",
+          "definition",
+          "saved_at",
+          "saved_by_me"
+        ],
+        "additionalProperties": false
+      },
+      "DatasetSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "latest_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "published_versions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "latest_version",
+          "published_versions",
+          "revision",
+          "saved_at"
+        ],
+        "additionalProperties": false
+      },
+      "DatasetListing": {
+        "type": "object",
+        "properties": {
+          "kept_in": {
+            "type": "string",
+            "enum": [
+              "platform",
+              "file"
+            ]
+          },
+          "datasets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatasetSummary"
+            },
+            "description": "The datasets made in the platform, by id; empty for a product whose datasets are its file's."
+          },
+          "file_datasets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "definition": {
+                  "$ref": "#/components/schemas/DatasetDefinition"
+                }
+              },
+              "required": [
+                "version",
+                "definition"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The versions of the operator's file, all published; empty otherwise."
+          }
+        },
+        "required": [
+          "kept_in",
+          "datasets",
+          "file_datasets"
+        ],
+        "additionalProperties": false
+      },
+      "DatasetRelease": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "published_versions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Ascending. Several versions may be published at once: a report names the version it was made on."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "publish",
+                    "withdraw"
+                  ]
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "revision",
+                "action",
+                "version",
+                "at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "published_versions",
+          "history"
+        ],
+        "additionalProperties": false
+      },
+      "DatasetPreview": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "description": "The first rows the database answers, in no order that means anything."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "The source has more rows than are shown."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/DatasetProblem",
+            "description": "What stopped the reading; `rows` is then empty."
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "more",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "SourceRelation": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "table",
+              "view",
+              "query",
+              "request",
+              "file"
+            ],
+            "description": "`query` is one the operator wrote for a database, `request` one of an API (S31-E), `file` one that people keep in the platform (S31-F); all three are named by `query`."
+          },
+          "comment": {
+            "type": "string"
+          },
+          "as_of": {
+            "type": "object",
+            "description": "The business date a dataset over this request must have (S31-E): the API is asked for it. Absent for a relation that is read whole.",
+            "properties": {
+              "column": {
+                "type": "string"
+              },
+              "match": {
+                "type": "string",
+                "enum": [
+                  "on"
+                ],
+                "description": "Present when a dataset can only have the rows on the day, and not those up to it."
+              }
+            },
+            "required": [
+              "column"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "SourceColumn": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "The source's word for the type."
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "string",
+              "integer",
+              "decimal",
+              "date",
+              "time",
+              "instant",
+              "boolean",
+              "other"
+            ],
+            "description": "What kind of values the column holds: `time` is a date and time without a zone, `instant` one that says which instant it is; `other` cannot be read."
+          },
+          "nullable": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "family",
+          "nullable"
+        ],
+        "additionalProperties": false
+      },
+      "KeptFile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "latest_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "current_version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The version readers see; 0 when none is in force."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Of the latest version."
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "latest_version",
+          "current_version",
+          "revision",
+          "rows",
+          "saved_at"
+        ],
+        "additionalProperties": false,
+        "description": "A file people keep in the platform (S31-F)."
+      },
+      "KeptFileVersion": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "saved_by_me": {
+            "type": "boolean",
+            "description": "true: the caller saved the version and cannot be the one who confirms it."
+          },
+          "emptied": {
+            "type": "boolean",
+            "description": "Its rows were removed for good; that it was there is kept."
+          }
+        },
+        "required": [
+          "version",
+          "name",
+          "rows",
+          "saved_at",
+          "saved_by_me",
+          "emptied"
+        ],
+        "additionalProperties": false,
+        "description": "A version of a file, without its rows."
+      },
+      "KeptFileProblem": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line of the table as it was given, the header being 1; absent when the problem is of the whole table."
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false,
+        "description": "One thing wrong with a table, by its place. Never a value."
+      },
+      "KeptFileNote": {
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "code": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The first of the lines."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false,
+        "description": "Something in a table that is accepted and that a person should look at."
+      },
+      "KeptFileLook": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "family": {
+                  "type": "string"
+                },
+                "filled": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many rows have a value."
+                },
+                "total": {
+                  "type": "string",
+                  "description": "The exact sum of a column of numbers."
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "family",
+                "filled"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "rows",
+          "columns"
+        ],
+        "additionalProperties": false,
+        "description": "What a person can hold against the table it came from."
+      },
+      "KeptFileChange": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "added_rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "maxItems": 50
+          },
+          "removed_rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "added",
+          "removed",
+          "added_rows",
+          "removed_rows"
+        ],
+        "additionalProperties": false,
+        "description": "Rows the version in force does not have, and rows only it has. A changed row is one of each."
+      },
+      "KeptFileDatasetProblem": {
+        "type": "object",
+        "properties": {
+          "dataset": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/DatasetProblem"
+          }
+        },
+        "required": [
+          "dataset",
+          "version",
+          "problem"
+        ],
+        "additionalProperties": false,
+        "description": "A published dataset over the file that could not be read if the version were in force."
+      },
+      "KeptFileRelease": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "current_version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "confirm",
+                    "suspend"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "revision",
+                "action",
+                "version",
+                "at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "current_version",
+          "history"
+        ],
+        "additionalProperties": false
       }
     }
   }

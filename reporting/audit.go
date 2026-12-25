@@ -23,7 +23,7 @@ type AuditEvent struct {
 // S16-A; 014 the cancellation of an issued document, S24-A; 017 the kind of a report, S28-A).
 var (
 	AuditActions     = []string{"design.change", "design.release", "issue.submit", "export.submit", "artifact.download", "role.refused", "schedule.change", "schedule.run", AuditIssueCancel}
-	AuditObjectKinds = []string{"layout", "dashboard", "template", "background", "image", "issue", "export", "artifact", "route", "schedule", "report"}
+	AuditObjectKinds = []string{"layout", "dashboard", "template", "background", "image", "issue", "export", "artifact", "route", "schedule", "report", "dataset", "file"}
 	AuditOutcomes    = []string{"requested", "succeeded", "refused", "failed"}
 )
 

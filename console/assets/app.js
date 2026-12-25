@@ -1,6 +1,7 @@
 'use strict';
 (function () {
   const base = '/api/reporting/v1';
+  const EVERY_COMPANY = '*'; // alone in a binding's list of companies
   // Embed mode (S03-N, ADR 0006, docs/EMBEDDING.md): the page served under /embed/ runs this same script for one view, with no token form. The
   // access token arrives from the parent page by postMessage (embed.js) and lives in state.token like the console's: in memory only, and sent only
   // as the Bearer header of requests to this origin.
@@ -17,12 +18,14 @@
     issue: '正式出具',
     tasks: '任务工作区',
     schedules: '定时报表',
+    datasets: '数据集',
     audit: '操作记录',
     admin: '数据源与绑定',
     system: '能力与环境',
   };
   let issuePage = null; // the issue page (issue.js, S09-G): the console only
   let reports = null; // the reports (reports.js, S28-C): the console's first page
+  let datasets = null; // the datasets of the products the platform reads itself (datasets.js, S31-C): the console only
   // The shell's wordmark names the page (S06-C) in the page's own words (S09-C, ADR 0014 decision 7); the studios and the centre carry
   // their own wordmarks, hidden inside the console.
   let board = null;
@@ -451,6 +454,32 @@
           open: (page, detail) => openPage(page, detail),
         })
       : null;
+  datasets =
+    !embedded && window.createReportingDatasets && $('page-datasets')
+      ? window.createReportingDatasets({
+          call: async (path, options) => {
+            const m = always();
+            const value = await request(path, options);
+            if (!current(m)) throw new Stale();
+            return value;
+          },
+          stale: error => error instanceof Stale,
+          message: error => errorMessage(error),
+          notify,
+          directory: id => askCompanies(id),
+          table: (element, table) => tableInto(element, table),
+          today: zone => dateInZone(zone),
+          types: type => typeName(type),
+          // What was published or withdrawn is in the catalogue at the next request: the console asks again, for the workbench too when it is
+          // on that product.
+          changed: id => {
+            state.catalogs.delete(id);
+            state.connections.delete(id);
+            if (state.product === id) loadProduct(id, true).catch(error => fail(error, null, {label: '数据目录'}));
+            else checkConnections();
+          },
+        })
+      : null;
   // The roles of ADR 0018 in the console's words (S12-A2).
   const roleNames = {
     viewer: '查看',
@@ -458,6 +487,35 @@
     publisher: '发布',
     issuer: '正式出具',
     administrator: '审计管理',
+    modeler: '数据建模',
+  };
+  // The roles whose absence hides what they would do (styles.css); everybody the console serves reads.
+  const shownRoles = Object.keys(roleNames).filter(role => role !== 'viewer');
+  // S31-C: what the deployment says it is (GET /capabilities), before anybody takes its numbers for a business's. The products say what
+  // their data is one by one (the list of connections).
+  function showEnvironment(caps) {
+    const simulators = !!caps && caps.profile === 'S01-B-contract-simulators',
+      word = !caps
+        ? ''
+        : simulators
+          ? '合同模拟器'
+          : /^simulated:/.test(caps.profile)
+            ? '含模拟来源'
+            : caps.production_approved === true
+              ? ''
+              : '尚未准入生产';
+    for (const id of ['environment', 'environment-note'])
+      if ($(id)) {
+        $(id).textContent = id === 'environment-note' && simulators ? '合成数据环境' : word;
+        $(id).hidden = !word;
+      }
+  }
+  // Where the data of a product comes from (reporting.DataClasses), in the user's words.
+  const dataClasses = {
+    'contract-simulator': '合同模拟器 / 合成数据',
+    'manual-entry': '人工录入',
+    'business-data': '来源产品',
+    'direct-read': '平台直接读取业务系统',
   };
   // S07-E: the most jobs the console keeps (the list, the pages read with 加载更多) and the size of a page of the server's listing.
   const maxKnownJobs = 500,
@@ -472,11 +530,13 @@
   };
   // detail is a layout or binding refusal's reason and place (S03-J), when the server named them and the shape is the known one.
   class Failure extends Error {
-    constructor(status, code, detail) {
+    constructor(status, code, detail, problems, file) {
       super(code);
       this.status = status;
       this.code = code;
       if (detail !== undefined) this.detail = detail;
+      if (problems !== undefined) this.problems = problems; // what is wrong with a dataset's definition (S31-B)
+      if (file !== undefined) this.file = file; // what is wrong with a table somebody gave, or stands in the way of it (S31-F)
     }
   }
   class Stale extends Error {}
@@ -484,6 +544,11 @@
     const n = document.createElement(tag);
     if (text !== undefined) n.textContent = text;
     if (className) n.className = className;
+    return n;
+  }
+  // What the data says is never the console's to translate (S17-A, lang.js): a customer called 合计 stays 合计 on the English page.
+  function verbatim(n) {
+    n.setAttribute('translate', 'no');
     return n;
   }
   function button(text, fn, className) {
@@ -889,8 +954,9 @@
     narrowing.clear();
     state.connections.clear();
     state.roles = null;
-    for (const role of ['designer', 'publisher', 'issuer', 'administrator'])
-      document.body.classList.remove('no-' + role);
+    for (const role of shownRoles) document.body.classList.remove('no-' + role);
+    showEnvironment(null);
+    if (datasets) datasets.clear();
     state.audit = {events: [], more: '', scope: ''};
     if ($('audit-scope')) $('audit-scope').value = '';
     if ($('audit-body')) renderAudit();
@@ -986,7 +1052,7 @@
     if (error.code === 'APPROVAL_REQUIRED')
       return '团队模板需要另一位发布者审批：保存这一版本的人不能发布它，请同事发布。';
     if (error.status === 403 && error.code === 'AUTH_ROLE_DENIED')
-      return '当前身份没有执行此操作的角色（设计、发布或正式出具），请联系平台运营方在身份绑定中授予。';
+      return '当前身份没有执行此操作的角色，请联系平台运营方在身份绑定中授予。';
     if (error.status === 403)
       return error.code === 'INSUFFICIENT_TOKEN_SCOPE'
         ? '令牌缺少报表访问范围。'
@@ -1109,6 +1175,8 @@
       if (!response.ok) {
         let code = 'REQUEST_FAILED',
           detail,
+          problems,
+          file,
           problem;
         try {
           problem = JSON.parse(new TextDecoder().decode(bytes));
@@ -1116,6 +1184,9 @@
           if (window.reportingRefusal.valid(problem.detail)) detail = problem.detail;
           else if (window.reportingReportRefusal && window.reportingReportRefusal.valid(problem.detail))
             detail = problem.detail;
+          if (window.reportingDatasetProblems && window.reportingDatasetProblems.valid(problem.problems))
+            problems = problem.problems;
+          if (window.reportingFileRefusal) file = window.reportingFileRefusal.read(problem);
         } catch (_) {}
         if (response.status === 401) throw new Unauthorized();
         // A quota refusal (S04-D) is exactly {error:'QUOTA_EXCEEDED',quota:<one of the three>} with status 429; the code in any other shape, or a
@@ -1147,7 +1218,7 @@
             throw new Failure(0, 'INVALID_RESPONSE');
           throw new Failure(503, 'OVERLOADED');
         }
-        throw new Failure(response.status, code, detail);
+        throw new Failure(response.status, code, detail, problems, file);
       }
       if (settings.binary) {
         if (response.headers.get('Content-Type') !== settings.binary) throw new Failure(409, 'INTEGRITY_FAILURE');
@@ -1290,6 +1361,7 @@
     if (page === 'dashboard' && board) board.show();
     if (page === 'audit' && state.session) loadAudit(false).catch(error => fail(error, mark(), {label: '操作记录'}));
     if (page === 'schedules' && state.session) loadSchedules().catch(error => fail(error, mark(), {label: '定时报表'}));
+    if (page === 'datasets' && datasets && state.session) datasets.show();
     if (page === 'admin' && state.session) loadAdmin().catch(error => fail(error, mark(), {label: '数据源与绑定'}));
     if (page === 'issue' && issuePage && state.session)
       issuePage.show(detail && typeof detail === 'object' && typeof detail.id === 'string' ? detail : null);
@@ -1302,6 +1374,7 @@
     return state.datasets.find(d => d.dataset.id + '@' + d.dataset.version === $('query-dataset').value);
   }
   function datasetTitle(d) {
+    if (d.name) return d.name; // S31-B: a dataset made in the platform has one
     const labels = d.columns.filter(c => ['decimal', 'integer'].includes(c.type)).map(c => c.label);
     return labels.length ? labels.join(' / ') : d.dataset.id;
   }
@@ -1318,6 +1391,8 @@
       Array.isArray(d.metrics) &&
       Array.isArray(d.dimensions) &&
       typeof d.timezone === 'string' &&
+      (d.name === undefined || (typeof d.name === 'string' && d.name.length <= 200)) &&
+      (d.data_class === undefined || Object.hasOwn(dataClasses, d.data_class)) &&
       narrowing.check(d) !== null
     );
   }
@@ -1446,7 +1521,9 @@
           ? node('span', '可用 · ' + known.count + ' 个数据集', 'badge')
           : node('span', known.state.text, 'badge ' + known.state.tone)
         : node('span', '检查中…', 'badge neutral');
-      row.append(name, badge);
+      row.append(name);
+      if (known && known.data) row.append(node('span', dataClasses[known.data], 'connection-data'));
+      row.append(badge);
       list.append(row);
     }
     if (state.admin) renderAdmin();
@@ -1469,7 +1546,7 @@
           throw new Failure(0, 'INVALID_RESPONSE');
         if (epoch !== state.epoch) return;
         if (!state.catalogs.has(id)) state.catalogs.set(id, datasets);
-        entry = {ok: true, count: datasets.length};
+        entry = {ok: true, count: datasets.length, data: datasets.length ? datasets[0].data_class : undefined};
       } catch (error) {
         if (error instanceof Stale || epoch !== state.epoch) return;
         entry = {ok: false, state: connectionState(error)};
@@ -1502,8 +1579,12 @@
     route: '操作',
     schedule: '定时报表',
     report: '报表',
+    dataset: '数据集',
+    file: '数据表',
   };
   const auditOutcomes = {requested: '已申请', succeeded: '成功', refused: '被拒绝', failed: '失败'};
+  const datasetID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, // direct.ValidID: the name a modeler gave a dataset or a table
+    namedKinds = ['dataset', 'file'];
   function checkAudit(list) {
     if (!Array.isArray(list) || list.length > 200) throw new Failure(0, 'INVALID_RESPONSE');
     for (const e of list)
@@ -1515,7 +1596,8 @@
         !auditKinds[e.object_kind] ||
         !auditOutcomes[e.outcome] ||
         (e.subject !== undefined && (typeof e.subject !== 'string' || e.subject.length > 256)) ||
-        (e.object_id !== undefined && !isID(e.object_id))
+        (e.object_id !== undefined &&
+          !(namedKinds.includes(e.object_kind) ? datasetID.test(e.object_id) : isID(e.object_id)))
       )
         throw new Failure(0, 'INVALID_RESPONSE');
   }
@@ -1539,7 +1621,10 @@
       if (tenant) row.append(node('td', e.subject || ''));
       row.append(node('td', auditActions[e.action]));
       const what = node('td', auditKinds[e.object_kind]);
-      if (e.object_id) what.append(node('small', ' ' + e.object_id.slice(0, 8), 'task-id'));
+      if (e.object_id)
+        what.append(
+          node('small', ' ' + (namedKinds.includes(e.object_kind) ? e.object_id : e.object_id.slice(0, 8)), 'task-id')
+        );
       row.append(what);
       const result = node('td');
       result.append(
@@ -2036,10 +2121,15 @@
       const roles = Array.isArray(b.roles)
         ? b.roles.map(r => roleNames[r] || r).join('、')
         : '默认（查看、设计、发布、出具）';
+      // S31-A: whose rows the person may read of each product the platform reads itself.
+      const companies = Object.entries(b.companies || {})
+        .map(([id, list]) => id + '：' + (list[0] === EVERY_COMPANY ? '全部' : list.join('、')))
+        .join('；');
       row.append(
         node('td', b.subject),
         node('td', b.client_id),
         node('td', b.integrations.join('、') || '—'),
+        node('td', companies || '由来源产品决定'),
         node('td', roles)
       );
       $('admin-bindings').append(row);
@@ -2416,13 +2506,17 @@
       // S12-A2 (ADR 0018): the roles the server enforces, so that the console does not offer what it would refuse. A session without the
       // field is a server before roles: the rights every identity had then.
       const roles = session.roles === undefined ? ['viewer', 'designer', 'publisher', 'issuer'] : session.roles;
-      if (!Array.isArray(roles) || roles.length > 5 || !roles.every(role => roleNames[role]))
+      if (
+        !Array.isArray(roles) ||
+        roles.length > Object.keys(roleNames).length ||
+        !roles.every(role => Object.hasOwn(roleNames, role))
+      )
         throw new Failure(0, 'INVALID_RESPONSE');
-      for (const role of ['designer', 'publisher', 'issuer', 'administrator'])
-        document.body.classList.toggle('no-' + role, !roles.includes(role));
+      for (const role of shownRoles) document.body.classList.toggle('no-' + role, !roles.includes(role));
       state.roles = roles;
       state.session = session;
       state.capabilities = caps;
+      showEnvironment(caps);
       $('export-pdf').hidden = !caps.formats.includes('pdf');
       if ($('schedule-from-result')) $('schedule-from-result').hidden = state.schedules.off || embedded;
       // The embed shows a report but makes none: the editor is the console's (S28-D).
@@ -2446,7 +2540,6 @@
       ]);
       addDetails('capability-details', [
         ['来源配置', caps.profile],
-        ['数据类别', '合同模拟器 / 合成数据'],
         ['查询组合', caps.query_shapes],
         ['导出格式', caps.formats.join('、')],
         [
@@ -2713,7 +2806,7 @@
     if (!layout || layout.schema_version !== '1.1') {
       for (const entry of visibleColumns(result)) {
         const c = result.columns.find(c => c.id === entry.id);
-        header.append(node('th', present.headerOf(c, state.query.timezone)));
+        header.append(verbatim(node('th', present.headerOf(c, state.query.timezone))));
       }
       $('result-table').tHead.replaceChildren(header);
       for (const values of result.rows) {
@@ -2728,7 +2821,7 @@
             entry.align === 'right' ? 'layout-right' : 'layout-left'
           );
           cell.title = absent ? '没有值' : values[i];
-          row.append(cell);
+          row.append(absent ? cell : verbatim(cell));
         }
         body.append(row);
       }
@@ -2741,9 +2834,9 @@
     }
     const table = present.build(result, state.query, layout);
     tableInto($('result-table'), table);
-    title.textContent = table.title;
+    verbatim(title).textContent = table.title;
     title.hidden = !table.title;
-    footnote.textContent = table.footnote;
+    verbatim(footnote).textContent = table.footnote;
     footnote.hidden = !table.footnote;
     note.hidden = !table.subtotalBy;
   }
@@ -2753,7 +2846,7 @@
       body = element.tBodies[0];
     body.replaceChildren();
     for (const c of table.columns) {
-      const th = node('th', c.header, 'layout-' + c.align);
+      const th = verbatim(node('th', c.header, 'layout-' + c.align));
       // A label replaces the dataset's label and its currency or unit (S23-A); the dataset's stays as the title.
       if (c.label)
         th.title =
@@ -2768,7 +2861,7 @@
         const td = node('td', cell.text, 'layout-' + table.columns[k].align + (cell.mark ? ' mark-' + cell.mark : ''));
         if (cell.absent) td.title = '没有值';
         else if (cell.unsummed) td.title = '来源没有声明这个指标可以相加，所以没有小计';
-        else if (cell.exact !== '') td.title = cell.exact;
+        else if (cell.exact !== '') verbatim(td).title = cell.exact;
         row.append(td);
       });
       body.append(row);
@@ -3743,7 +3836,12 @@
     if (!result.rows.length) {
       $('result-empty').replaceChildren(node('b', '当前授权范围没有结果'), node('p', '请检查数据时点与公司选择。'));
     }
-    $('result-title').textContent = datasetTitle({columns: result.columns, dataset: query.dataset});
+    $('result-title').textContent = datasetTitle(
+      state.datasets.find(d => d.dataset.id === query.dataset.id && d.dataset.version === query.dataset.version) || {
+        columns: result.columns,
+        dataset: query.dataset,
+      }
+    );
     $('result-kind').textContent = meta ? '冻结快照' : '查询预览';
     $('result-kind').className = 'badge' + (meta ? '' : ' neutral');
     const subtitle = meta

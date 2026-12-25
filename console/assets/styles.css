@@ -4855,6 +4855,7 @@ body.no-publisher #st-ver-publish,
 body.no-issuer #doc-issue,
 body.no-issuer #st-tool-issue,
 body.no-issuer .needs-issuer,
+body.no-modeler .needs-modeler,
 body.no-administrator .needs-administrator {
   display: none !important;
 }
@@ -4913,4 +4914,190 @@ body.no-administrator .needs-administrator {
 }
 #page-admin .details > div {
   grid-template-columns: 150px 1fr;
+}
+
+/* S31-C: the datasets page. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sel-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
+#page-datasets h1:focus {
+  outline: none;
+}
+/* What is only read aloud in a wide table stays inside the box that scrolls. */
+#page-datasets .table-wrap {
+  position: relative;
+}
+#page-datasets > .btn:first-child {
+  margin-bottom: 10px;
+}
+#page-datasets td .help {
+  margin: 4px 0 0;
+}
+.dataset-product,
+.dataset-unsaved {
+  margin-bottom: 14px;
+}
+.dataset-wrong {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--err);
+}
+#dataset-note.report-wrong,
+.report-line > .report-wrong {
+  color: var(--err);
+}
+#page-datasets [aria-invalid="true"],
+.dataset-bad td:first-child {
+  border-color: var(--err);
+}
+.dataset-columns td {
+  vertical-align: middle;
+}
+.dataset-columns td > input[type="text"] {
+  width: 100%;
+  min-width: 150px;
+}
+.dataset-columns td > select {
+  min-width: 84px;
+}
+.dataset-tools {
+  display: flex;
+  gap: 2px;
+}
+.dataset-detail td {
+  background: var(--soft);
+}
+.dataset-detail .report-check {
+  align-self: center;
+}
+.dataset-detail .report-wrong {
+  margin: 0;
+  font-size: 12px;
+  color: var(--err);
+}
+.dataset-preview {
+  max-height: 60vh;
+}
+.dataset-preview thead th {
+  position: sticky;
+  top: 0;
+  background: var(--soft);
+}
+.dataset-versions,
+.dataset-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dataset-versions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.dataset-history summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.dataset-history li {
+  padding: 4px 0;
+  font-size: 12px;
+}
+.dataset-ask {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--tag-line);
+  border-radius: 6px;
+  background: var(--tag-bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.dataset-ask p {
+  margin: 0 0 10px;
+}
+/* S31-F: the tables people keep in the platform (files.js), on the datasets page. */
+.manual-tables {
+  margin-bottom: 18px;
+}
+.manual-tables > div > .manual-note {
+  margin: 0;
+  padding: 12px 20px;
+}
+.manual-tables .manual-note.report-wrong,
+.manual-wrong > .report-wrong {
+  color: var(--err);
+}
+.manual-text {
+  min-height: 150px;
+  resize: vertical;
+  font-family: var(--mono, monospace);
+  white-space: pre;
+  overflow: auto;
+}
+.manual-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.manual-result > p,
+.manual-change,
+.manual-wrong > p {
+  margin: 0;
+  font-size: 13px;
+}
+.manual-read {
+  font-weight: 600;
+  color: var(--ink);
+}
+.manual-wrong ul,
+.manual-notes {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.manual-wrong ul {
+  max-height: 40vh;
+  overflow: auto;
+}
+.manual-notes {
+  color: var(--tag);
+}
+#page-datasets .manual-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.manual-columns td {
+  vertical-align: middle;
+}
+.manual-rows summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.manual-save {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.connection-data {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
 }

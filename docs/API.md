@@ -89,13 +89,14 @@ subtotals, a template's group sums, the carried sums of a document's table and a
 metric, which for one that is no sum is not the sum of its rows.
 
 **Data class** (S08-A, ADR 0012 decision 6, docs/S08A_SCOPE.md). `evidence.data_class` of every result says where its data comes from, in
-the word of the adapter the connection reads through, one of a closed set of three:
+the word of the adapter the connection reads through, one of a closed set of four:
 
 | `data_class` | What it says | PDF footer | Workbook `Metadata`, row `data_class` |
 |---|---|---|---|
 | `contract-simulator` | a contract simulator's synthetic data, never real business data | `合同模拟器 / 合成数据（非真实业务数据）` | `CONTRACT SIMULATOR / NOT REAL BUSINESS DATA` |
 | `manual-entry` | data people typed in or pasted (the manual source, ADR 0012), not a source product's | `手工录入（非来源产品数据）` | `MANUAL ENTRY / NOT FROM A SOURCE PRODUCT` |
 | `business-data` | a source product's data: what every adapter that says nothing serves, the generic `http` adapter among them | `来源产品数据` | `SOURCE PRODUCT DATA` |
+| `direct-read` | what the platform read of a business database, or of a system's API, itself (the `direct` adapter, S31-A, ADR 0032): what the columns mean and whose rows a person may read are configured in the platform, and no source product vouches for either | `直连读取（口径与权限由报表平台配置）` | `DIRECT READ / MEANING AND ACCESS CONFIGURED IN THE REPORTING PLATFORM` |
 
 The word says where the data comes from and nothing of whether it is true: the platform cannot know that, so a source product's data is
 called that and nothing more. A client learns it before it reads a row from `data_class` on each entry of `GET /catalog`
@@ -110,7 +111,7 @@ cell for cell.
 (below): `contract-simulator` for the demo and for a production server whose configuration allows simulators, `business-data` for a
 production server. `data_class` says where **one connection's data** comes from. They meet in one rule: a server whose header says
 `business-data` has no connection whose data class is `contract-simulator` (it refuses to start with one), so its results are
-`business-data` or `manual-entry`; a server whose header says `contract-simulator` may serve data of any class.
+`business-data`, `manual-entry` or `direct-read`; a server whose header says `contract-simulator` may serve data of any class.
 
 The workbook has Data/Totals/Metadata sheets. Since S23-A (ADR 0024 decision 3) a `decimal` or
 `integer` column of the Data sheet is numeric cells with an Excel number format derived from the
@@ -971,6 +972,66 @@ for a snapshot that is not a run of this report, and 422 `FORMAT` for a format t
 with `report_name | <name>`, `report_id | <id>`, `report_version | <n>` and a row `report_parameter | <id> | <label> | <value>…` per parameter; every workbook of a
 run's snapshot has them. The PDF's meta line ends with `报表 <id>@<n>`.
 
+## Datasets of directly read products (S31-B, docs/S31B_SCOPE.md, ADR 0032)
+
+Mounted when a connection of the server is `"adapter": "direct"`. Every route needs the `modeler` role (else 403 `AUTH_ROLE_DENIED`). `{p}` is one of the caller's products:
+403 for one that is not, 404 for one that a source product answers for. The bodies' definition is `DatasetDefinition` of docs/openapi.json; its fields are described in
+docs/DEPLOYMENT.md "Reading a database directly".
+
+| Route | Meaning |
+|---|---|
+| GET /data-sources | `{data_sources: [{integration_id, datasets, files?, keeper?}]}`: the caller's directly read products; `datasets` is `platform`, or `file` for one whose datasets only the operator changes. `files` is true for a product whose tables are files people keep in the platform, `keeper` when the caller may see and change their rows ("Files kept in the platform" below) |
+| GET /data-sources/{p}/relations | `{relations: [{schema, name, kind, comment?} \| {query, kind, comment?, as_of?}]}`: the tables and views the account may read in the allowed schemas, at most 2000, and the operator's own queries; of an API, the operator's requests (`kind` `request`, S31-E); of a product of files, those in force (`kind` `file`, S31-F). `as_of` `{column, match?}` is the business date that a dataset over a request must have, because the API is asked for it; with `match` `on` it cannot be `up_to` |
+| GET /data-sources/{p}/columns?schema=&name= or ?query= | `{columns: [{name, type, family, nullable, comment?}]}`; 404 for a relation that is not allowed or not readable |
+| POST /data-sources/{p}/checks | `{definition}` → `{problems: [{path, column?, code}]}`: everything wrong with it, of itself or else with the source as it is now. None: a publication would be accepted |
+| POST /data-sources/{p}/previews | `{definition, companies, as_of}` → `{columns, rows, more, at, problem?}`: at most 50 rows, of companies the bindings give the caller (403 otherwise). Nothing is kept |
+| GET /data-sources/{p}/datasets | `{kept_in, datasets: [{id, name, description, latest_version, published_versions, revision, saved_at}], file_datasets: [{version, definition}]}` |
+| POST /data-sources/{p}/datasets | `{expected_version, definition}` → 201 `{version, definition, saved_at, saved_by_me}`. `expected_version` 0 makes the dataset the definition's `id` names; else it is the latest version that was read (409 when stale) |
+| GET /data-sources/{p}/datasets/{id}?version=N | A version, the latest without `version` |
+| DELETE /data-sources/{p}/datasets/{id} | 409 while a version is published. The id is not given again |
+| GET /data-sources/{p}/datasets/{id}/release | `{revision, published_versions, history: [{revision, action, version, at}]}` |
+| POST /data-sources/{p}/datasets/{id}/release | `{action: publish\|withdraw, version, expected_revision}` → the release state. 409 `APPROVAL_REQUIRED` for a publication by whoever saved the version |
+
+A definition that is refused is 400 `{"error":"INVALID_REQUEST","problems":[{"path":"columns[2].type","column":"qty","code":"SOURCE_TYPE_DOES_NOT_FIT"}]}`, all of the problems at once. A
+save is held to the definition's own rules; a publication also to the source, and is 503 when the source does not answer. A withdrawal asks the source nothing.
+A preview that meets data that does not fit is 200 with `problem` and no rows. A product whose datasets are its file's answers 422 to every route that opens or changes one.
+Saves and deletions are recorded in the audit as `design.change`, publications and withdrawals as `design.release` before they run, of kind `dataset`.
+
+A source's time without a zone is read on the clock the definition names, the dataset's (`local`) or `utc`. Where the zone's clocks are put back, the hour they show twice is the
+second one; where they are put forward, a time they skip is read on the clock from before the change. The business date of a row is its date on that clock.
+
+In `GET /catalog` an entry of such a product has the dataset's `name`, and its `description` when there is one. No name of the source is in the catalogue.
+
+## Files kept in the platform (S31-F, docs/S31F_SCOPE.md, ADR 0012)
+
+A product whose connection says `"engine": "files"` has no source outside the platform: its tables are what people give it. The routes stand beside the datasets of the
+same product, need the `modeler` role, and are 404 for any other product. Every modeler sees which files there are and, through `/relations` and `/columns`, what columns
+those in force have. **All the other routes are for a modeler who may read everything of the product** (`*`, or the scope `All`): 403 `AUTH_SCOPE_DENIED` for another,
+because a file holds the rows of every company.
+
+| Route | Meaning |
+|---|---|
+| POST /data-sources/{p}/file-checks | `{file_id?, text, types?}` → `{columns, sample, problems, problem_count, notes, look?, current?, change?, dataset_problems?}`: what the table holds, or the first 100 things wrong with it by row and column. Nothing is kept. `look` counts the rows and the values of each column and has the exact sum of every column of numbers; `current` is the same of the version in force, `change` the rows that come and go, `dataset_problems` the published datasets that could not be read from it |
+| GET /data-sources/{p}/files | `{files: [{id, name, latest_version, current_version, revision, rows, saved_at}]}`; `current_version` 0: none is in force |
+| POST /data-sources/{p}/files | `{id, name, expected_version, text, types?}` → 201 `{version, name, rows, saved_at, saved_by_me, emptied}`. `expected_version` 0 makes a new file; else it is the latest version that was read (409 when stale). Nobody reads a version until another person confirms it |
+| GET /data-sources/{p}/files/{id}?version=N | `{file, columns, look, current?, change?, dataset_problems}`: a version, the latest without `version`, beside the one in force |
+| GET /data-sources/{p}/files/{id}/rows?version=N&from=M | `{version, from, total, columns, rows}`: at most 100 rows from the M-th |
+| GET /data-sources/{p}/files/{id}/versions | `{versions: [{version, name, rows, saved_at, saved_by_me, emptied}]}`, the latest first |
+| DELETE /data-sources/{p}/files/{id}/versions/{version} | Removes the rows of a version for good; 409 for the one in force. That it was there is kept |
+| DELETE /data-sources/{p}/files/{id} | Removes the file and the rows of all its versions; 409 while a version is in force, or with `used_by` while a published dataset is read from it. The id is not given again |
+| GET /data-sources/{p}/files/{id}/release | `{revision, current_version, history: [{revision, action, version, at}]}` |
+| POST /data-sources/{p}/files/{id}/release | `{action: confirm\|suspend, version, expected_revision}` → the release state. `confirm` is 409 `APPROVAL_REQUIRED` for whoever saved the version, and 400 with `dataset_problems` when a published dataset could not be read from it. An earlier version is confirmed again to go back to it. `suspend` needs no second person |
+
+**A table** is text with a header line: cells separated by tabs, as a spreadsheet copies them, or by commas (CSV, RFC 4180). At most 10,000 rows, 200 columns and 4 MiB of
+values; the body at most 1 MiB. A column is text, whole numbers, decimals, dates, times or true/false: what `types` says, else what it was in the file's latest version, else
+what all its values fit. Numbers may be grouped by thousands. A percentage, a currency sign, a negative in parentheses, a date without the year first, a spreadsheet's error
+value and a number its spreadsheet had already cut to scientific notation are refused, not guessed. `notes` are what was accepted and is worth a look, such as a last row that
+looks like a total.
+
+A table that is refused is 400 `{"error":"INVALID_REQUEST","file_problems":[{"row":7,"column":3,"code":"NOT_A_NUMBER"}],"problem_count":1}`; no value is in the answer. While
+no version of a file is in force, what is read from it is 409 `INTEGRITY_FAILURE`. The evidence of a result names the version it was made from: `source_watermark`
+`budget-2026@3`. Saves, removals and deletions are recorded in the audit as `design.change`, confirmations and suspensions as `design.release` before they run, of kind `file`.
+
 ## The configuration in force (S18-B, docs/S18_SCOPE.md)
 
 `GET /api/reporting/v1/admin/configuration` answers an administrator (the `administrator` role, else 403 `AUTH_ROLE_DENIED`, recorded as
@@ -986,6 +1047,8 @@ run's snapshot has them. The PDF's meta line ends with `报表 <id>@<n>`.
 ```
 
 `kept_results` says whether the connection declares kept results (S25-C, ADR 0026; false for an adapter that has no such option).
+A binding with a product the platform reads directly (`"adapter": "direct"`, S31-A) also has `companies`: by product, the companies the person may read,
+`{"wms": ["1000", "1100"]}` or `{"wms": ["*"]}`, every row.
 `roles: null` is a binding that names none (the default roles). The digests are the ones the start and reload log lines give. Nothing of an
 adapter's options, no secret, no key and of the webhook only its host. No route writes a connection or a binding (ADR 0016; ADR 0021 proposes
 what could change). A query string is 400.

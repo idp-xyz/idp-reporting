@@ -128,22 +128,24 @@ type Principal struct {
 	Roles []string
 }
 
-// The roles of ADR 0018.
+// The roles of ADR 0018, and the modeler of ADR 0032 decision 6: who defines and publishes the datasets of the products the platform reads
+// directly. Like the administrator, it is never implied.
 const (
 	RoleViewer        = "viewer"
 	RoleDesigner      = "designer"
 	RolePublisher     = "publisher"
 	RoleIssuer        = "issuer"
 	RoleAdministrator = "administrator"
+	RoleModeler       = "modeler"
 )
 
-// AllRoles are the five role names, in their order.
-var AllRoles = []string{RoleViewer, RoleDesigner, RolePublisher, RoleIssuer, RoleAdministrator}
+// AllRoles are the six role names, in their order.
+var AllRoles = []string{RoleViewer, RoleDesigner, RolePublisher, RoleIssuer, RoleAdministrator, RoleModeler}
 
 // DefaultRoles are a binding's roles when it names none: what every bound identity could do before roles (ADR 0018 Q1).
 var DefaultRoles = []string{RoleViewer, RoleDesigner, RolePublisher, RoleIssuer}
 
-// ValidRoles says whether a binding's roles are 1..5 distinct known names.
+// ValidRoles says whether a binding's roles are distinct known names, at least one.
 func ValidRoles(roles []string) bool {
 	if len(roles) == 0 || len(roles) > len(AllRoles) {
 		return false
@@ -275,6 +277,10 @@ type Dataset struct {
 	Timezone       string       `json:"timezone"`
 	Filters        []FilterSpec `json:"filters,omitempty"`
 	Sorts          []SortSpec   `json:"sorts,omitempty"`
+	// Name and Description are what the people who choose the dataset read (S31-B). Only an adapter of the platform's own process can say
+	// them: they are no field of the source protocol, of a stored result or of a digest, and decide nothing.
+	Name        string `json:"-"`
+	Description string `json:"-"`
 }
 
 // FilterSpec is one filter a dataset version publishes (ADR 0023 decision 1): Field a column of the dataset; Operators a non-empty subset

@@ -5,7 +5,9 @@
 #   3. scripts/ux_baseline_s07.mjs       – the core-task baseline (T8 出具 since S09-G, T9 筛选后冻结并导出 since S20-B, T11 格式与小计 since S23-B, T12 定时报表的结果 since S25-C, T13 按时刻筛选 since S26-C), held to the numbers of docs/UX_BASELINE_S07.md
 #   4. the same script with --tasks team – the three team-space tasks of two people (S12-D), held to their own numbers there
 #      and with --tasks reader – what somebody who may only read pays for a published report (S28-C, the acceptance task of M1) and for having
-#      it run by itself (R2, S28-E)
+#      it run by itself (R2, S28-E), and with --tasks modeler – from a view of a real PostgreSQL to a report that a reader opens, four people's
+#      tasks and no code (D1–D4, S31-C, the acceptance task of M2), and with --tasks files – a table that no system holds, from a paste to a result
+#      (F1–F3, S31-F)
 #   5. scripts/browser_english_s17a.mjs  – the English console (S17-A) at 1440 and 390: overflow, cut-off controls, Chinese left
 #   6. scripts/browser_embed_s03n.mjs    – the embed pages in a product's sandboxed frame (S03-N; one report since S28-E): what the frame may do,
 #      who may not frame it, and that the token and the values stay where they belong. Only a real browser enforces a frame's sandbox.
@@ -14,6 +16,9 @@
 #
 # Usage: scripts/ci_browser_evidence.sh OUT_DIR
 # It also uses the two ports after PORT, for the product pages of the embed run (python3 -m http.server).
+# The modeler's tasks need a database: scripts/demo_warehouse.sql on an empty one, and REPORTING_WAREHOUSE_OPTIONS, the path of the connection's
+#   options (the object of docs/DEPLOYMENT.md "Connecting a database directly") for the account that file makes, with the environment variable
+#   its auth_env names. Without them the script stops at the start: nothing is skipped silently.
 # Environment: REPORTING_TYPST, REPORTING_TYPST_SHA256, REPORTING_PDF_FONTS (scripts/fetch_pdf_tools.py), GO (default go),
 #   CHROME (default google-chrome), CDP_PORT (default 9347). With CHROME_RUNNING=1 a Chrome already listening on CDP_PORT is used
 #   (a local run against Windows Chrome from WSL) and none is started or stopped. The held numbers have no override: changing
@@ -22,7 +27,8 @@ set -euo pipefail
 out=${1:?usage: scripts/ci_browser_evidence.sh OUT_DIR}
 root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out"; out=$(cd "$out" && pwd)
-: "${REPORTING_TYPST:?}" "${REPORTING_TYPST_SHA256:?}" "${REPORTING_PDF_FONTS:?}"
+: "${REPORTING_TYPST:?}" "${REPORTING_TYPST_SHA256:?}" "${REPORTING_PDF_FONTS:?}" "${REPORTING_WAREHOUSE_OPTIONS:?}"
+[ -r "$REPORTING_WAREHOUSE_OPTIONS" ] || { echo "REPORTING_WAREHOUSE_OPTIONS names no readable file" >&2; exit 2; }
 GO=${GO:-go}; CHROME=${CHROME:-google-chrome}; CDP_PORT=${CDP_PORT:-9347}; PORT=${PORT:-7860}
 work=$(mktemp -d); server=; chrome=; hosts=()
 cleanup() { for h in ${hosts[@]+"${hosts[@]}"}; do kill "$h" 2>/dev/null || true; done; [ -n "$server" ] && kill "$server" 2>/dev/null || true; [ -n "$chrome" ] && kill "$chrome" 2>/dev/null || true; rm -rf "$work"; }
@@ -56,7 +62,8 @@ stop() {
 }
 
 failed=0
-demo_flags=()
+# S31-C: the product the platform reads itself, on synthetic tables in memory, for the looks of its page.
+demo_flags=(-direct demonstration)
 run() { # name script args...
   local name=$1; shift
   start "$name"
@@ -64,6 +71,7 @@ run() { # name script args...
   stop
 }
 run console scripts/browser_console_s06c.mjs --out "$out/console" --colleague-token-file "$work/colleague"
+demo_flags=()
 run library scripts/browser_library_s06b.mjs --out "$out/library"
 # S25-C: T12 opens what a scheduled report left, so this demo looks for due reports every second and its sources vouch for a day.
 demo_flags=(-schedule-interval 1s -scope-lifetime 24h)
@@ -72,6 +80,13 @@ run baseline scripts/ux_baseline_s07.mjs --out "$out/baseline.json" --label ci
 run baseline-reader scripts/ux_baseline_s07.mjs --out "$out/baseline-reader.json" --label ci --tasks reader --colleague-token-file "$work/colleague" --reader-token-file "$work/reader"
 demo_flags=()
 run baseline-team scripts/ux_baseline_s07.mjs --out "$out/baseline-team.json" --label ci --tasks team --colleague-token-file "$work/colleague"
+# S31-C: the acceptance task of M2, on a real database read with a read-only account.
+demo_flags=(-direct "$REPORTING_WAREHOUSE_OPTIONS")
+run baseline-modeler scripts/ux_baseline_s07.mjs --out "$out/baseline-modeler.json" --label ci --tasks modeler --colleague-token-file "$work/colleague" --reader-token-file "$work/reader"
+# S31-F: a table people give the platform, confirmed by a second person.
+demo_flags=(-files)
+run baseline-files scripts/ux_baseline_s07.mjs --out "$out/baseline-files.json" --label ci --tasks files --colleague-token-file "$work/colleague"
+demo_flags=(-direct demonstration -files)
 # S17-A: the English console, last (it leaves the profile with no stored language choice, so a Chinese run after it would not see one).
 run english scripts/browser_english_s17a.mjs --out "$out/english" --colleague-token-file "$work/colleague"
 
@@ -121,4 +136,8 @@ hold "$out/baseline-team.json" 36 11 0 1 || failed=1
 # S28-C: the acceptance task of M1. A person who holds the viewer role alone: sign in, open the report, change a condition, run, download.
 # S28-E added R2 (设为定时 → 运行记录 → 打开那次结果): its own 4 clicks and 2 page switches are in these totals.
 hold "$out/baseline-reader.json" 9 2 0 0 || failed=1
+# S31-C: the acceptance task of M2: the dataset (7 / 1), its publication (5 / 0), the report and its publication (12 / 2), the reader (4 / 0).
+hold "$out/baseline-modeler.json" 28 3 0 0 || failed=1
+# S31-F: a table no system holds: given (F1), confirmed and made a dataset (F2), published and read (F3).
+hold "$out/baseline-files.json" 22 2 0 0 || failed=1
 exit $failed

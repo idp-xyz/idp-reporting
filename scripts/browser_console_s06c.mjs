@@ -420,9 +420,9 @@ async function main() {
     {geo, protoGeo}
   );
   check(
-    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role; S28-C puts 报表 first), the workbench active, the task count",
+    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role; S28-C puts 报表 first; S31-C adds a modeler's 数据集), the workbench active, the task count",
     await evalJs(
-      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','报表工作台','看板工作室','模板中心','文档工作室','正式出具','任务工作区','定时报表','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
+      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','报表工作台','看板工作室','模板中心','文档工作室','正式出具','任务工作区','定时报表','数据集','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
     )
   );
   // S07-C: the task count is the server's listing of the identity's jobs (at most 50), not this session's; it rises by one with the snapshot below.
@@ -1049,15 +1049,15 @@ async function main() {
       `document.getElementById('shell-label').textContent==='能力与环境'&&document.querySelectorAll('#identity-details dt').length===5&&document.querySelectorAll('#capability-details dt').length>=5`
     )
   );
-  // ADR 0016 (S10-B): the session's products, each with the state its catalog answered; on the demo all three sources answer.
+  // ADR 0016 (S10-B): the session's products, each with the state its catalog answered; on the demo all of them answer (S31-C: the fourth is the one the platform reads itself).
   await waitFor(
-    `document.querySelectorAll('#connection-list li .badge').length===3&&[...document.querySelectorAll('#connection-list li .badge')].every(b=>b.textContent.startsWith('可用'))`,
+    `document.querySelectorAll('#connection-list li .badge').length===4&&[...document.querySelectorAll('#connection-list li .badge')].every(b=>b.textContent.startsWith('可用'))`,
     'the product connections checked'
   );
   check(
-    'the system page lists the three products of the session, each 可用 with its number of datasets',
+    'the system page lists the four products of the session, each 可用 with its number of datasets',
     await evalJs(
-      `JSON.stringify([...document.querySelectorAll('#connection-list li code')].map(c=>c.textContent))===JSON.stringify(['brant-contract-demo','shipment-contract-demo','transit-contract-demo'])`
+      `JSON.stringify([...document.querySelectorAll('#connection-list li code')].map(c=>c.textContent))===JSON.stringify(['brant-contract-demo','shipment-contract-demo','transit-contract-demo','warehouse-direct-demo'])`
     )
   );
   await shot('console-13-system');
@@ -1436,6 +1436,60 @@ async function main() {
     await contrast('the history of a report 1440 light', 3);
     await shot('report-versions');
     await clickBtn('#rp-d-versions', '关闭');
+
+    // ---- S31-C: the datasets page: the first words, a dataset proposed from a view, what is wrong said at its column, the preview, the versions ----
+    await nav('datasets');
+    await waitFor(q('#datasets-new'), 'the datasets');
+    await look('the datasets before the first', 'datasets-empty');
+    await click('#datasets-new');
+    await waitFor(q('#dataset-relation'), 'the views of the source');
+    const choose = (id, value) =>
+      evalJs(
+        `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${value};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await choose('dataset-relation', `[...s.options].find(o=>o.textContent.startsWith('warehouse.shipments')).value`);
+    await waitFor(q('#dataset-columns'), 'its columns');
+    await choose('dataset-scope', `'warehouse'`);
+    await click('[data-column="weight_kg"] button[id$="more"]');
+    await choose('dataset-c7-scale', `'0'`);
+    await click('#dataset-look');
+    await waitFor(q('.dataset-bad'), 'what does not fit');
+    await sleep(200);
+    check(
+      'what does not fit is said under its column (S31-C), and the control that puts it right is open there',
+      await evalJs(
+        `(()=>{const r=document.querySelector('[data-column="weight_kg"]').getBoundingClientRect(),w=document.querySelector('tr.dataset-wrong').getBoundingClientRect(),s=document.getElementById('dataset-c7-scale').getBoundingClientRect();return Math.abs(w.top-r.bottom)<=2&&s.top>=w.bottom-1&&s.height>=28;})()`
+      )
+    );
+    await look('a dataset that does not fit its source', 'datasets-wrong');
+    await choose('dataset-c7-scale', `'1'`);
+    await click('#dataset-look');
+    await waitFor(q('#dataset-preview-table'), 'the preview');
+    await sleep(200);
+    check(
+      'the definition: every control at least 28 px high and inside its part, the save in sight at the end of the page',
+      await evalJs(
+        `[...document.querySelectorAll('#page-datasets .report-part')].every(p=>{const f=p.getBoundingClientRect();return [...p.querySelectorAll('input:not([type=checkbox]),select')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.left>=f.left-1&&r.right<=f.right+1;});})`
+      ),
+      await evalJs(
+        `[...document.querySelectorAll('#page-datasets input:not([type=checkbox]),#page-datasets select')].filter(c=>c.offsetParent).map(c=>[c.id,Math.round(c.getBoundingClientRect().height)]).filter(c=>c[1]<28)`
+      )
+    );
+    await look('a dataset with its preview', 'datasets-preview');
+    await click('#dataset-save');
+    await waitFor(q('#dataset-publish'), 'the saved dataset');
+    check(
+      'the one who saved a dataset cannot publish it, and the page says who can',
+      await evalJs(
+        `document.getElementById('dataset-publish').disabled&&document.getElementById('dataset-approval').textContent.includes('另一位建模者')`
+      )
+    );
+    await click('#dataset-delete');
+    await waitFor(q('#dataset-confirm'), 'the question');
+    await look('a dataset with its versions and a question', 'datasets-versions');
+    await click('#dataset-back');
+    await waitFor(q('#datasets-table'), 'the list');
+    await look('the list of datasets', 'datasets-list');
   }
 
   // ---- sign out --------------------------------------------------------------------------------------------------------------------------

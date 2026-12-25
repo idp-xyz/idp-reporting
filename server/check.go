@@ -1,12 +1,14 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"syscall"
 	"time"
 
+	"idp.local/reporting/adapters/direct"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/storage/objects"
 	"idp.local/reporting/storage/postgres"
@@ -37,6 +39,8 @@ type Report struct {
 	DesignStore                       string
 	// S15-A: the console's browser sign-in, and whether a confidential client's secret is in the environment.
 	SignIn, SignInSecretSet bool
+	// Direct counts the connections the platform reads a database through itself (S31-A).
+	Direct int
 }
 
 // Print writes the report as lines of `name: value`.
@@ -48,6 +52,9 @@ func (p Report) Print(w io.Writer) {
 		fmt.Fprintf(w, "adapters: %d registered, every connection's adapter name found\n", p.Adapters)
 	} else {
 		fmt.Fprintln(w, "adapters: none registered in this binary; the names are not checked")
+	}
+	if p.Direct > 0 {
+		fmt.Fprintf(w, "direct sources: %d, their options and datasets files read; check-connections asks the sources themselves\n", p.Direct)
 	}
 	fmt.Fprintf(w, "cursor keys: %d\n", p.CursorKeys)
 	fmt.Fprintf(w, "trusted kids: %d\n", len(p.TrustedKIDs))
@@ -142,6 +149,23 @@ func Check(cfg Config, reg Registry, getenv func(string) string) (Report, error)
 		}
 		if info, err := os.Stat(p.Fonts); err != nil || !info.IsDir() {
 			return rep, &fileProblem{"pdf.fonts", "the directory does not exist"}
+		}
+	}
+	for _, c := range cfg.Connections {
+		if factory := reg[c.Adapter]; c.Adapter == DirectAdapter && factory != nil {
+			// The options and the datasets file, offline: the password is whatever the environment has, and no connection is made.
+			a, err := factory(c.Options, func(string) string { return "unread" })
+			var refused *direct.ConfigError
+			if errors.As(err, &refused) {
+				return rep, fmt.Errorf("the direct connection of integration %q: %s", c.Integration, refused.Text)
+			}
+			if err != nil {
+				return rep, fmt.Errorf("the direct connection of integration %q is refused (its text is not shown)", c.Integration)
+			}
+			if s, ok := a.(*direct.Source); ok {
+				rep.Direct++
+				s.Close()
+			}
 		}
 	}
 	for field, dir := range map[string]string{"layout_directory": cfg.LayoutDir, "dashboard_directory": cfg.DashboardDir, "template_directory": cfg.TemplateDir, "background_directory": cfg.BackgroundDir} {

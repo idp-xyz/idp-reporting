@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"slices"
 	"time"
@@ -34,7 +35,7 @@ func (s *Server) adminView(_ context.Context, tenant string) (httpapi.AdminConfi
 	}
 	for _, b := range bindings {
 		if b.Tenant == tenant {
-			v.Bindings = append(v.Bindings, httpapi.AdminBinding{Subject: b.Subject, ClientID: b.ClientID, Integrations: slices.Clone(b.Integrations), Roles: slices.Clone(b.Roles)})
+			v.Bindings = append(v.Bindings, httpapi.AdminBinding{Subject: b.Subject, ClientID: b.ClientID, Integrations: slices.Clone(b.Integrations), Roles: slices.Clone(b.Roles), Companies: maps.Clone(b.Companies)})
 		}
 	}
 	if sc := c.Schedules; sc != nil && s.schedules != nil {
