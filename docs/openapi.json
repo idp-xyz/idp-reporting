@@ -8363,6 +8363,711 @@
       }
     },
     "schemas": {
+      "LabelField": {
+        "type": "object",
+        "description": "A value the label needs when it is printed.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "integer",
+              "decimal",
+              "date"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "max_length": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most characters of a value; a date has none."
+          },
+          "sample": {
+            "type": "string",
+            "description": "What the preview shows. Typed by the designer, and not sent to PHI with the label. Only an optional field may be without one."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "LabelCondition": {
+        "type": "object",
+        "description": "The element is printed only when it holds. Which operators a field has depends on its type.",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "ne",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "empty",
+              "not_empty"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "operator"
+        ],
+        "additionalProperties": false
+      },
+      "LabelElement": {
+        "type": "object",
+        "description": "One thing on the label. `x`, `y`, `width` and `height` are its box in millimetres before it is turned about its centre. A text or a code shows either `text` or the value of `field`. What an element of another type has is refused.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^e([1-9][0-9]{0,3})$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "barcode",
+              "matrix",
+              "image",
+              "line",
+              "rect"
+            ]
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "From the left edge."
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "From the top edge."
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the box."
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the box."
+          },
+          "rotation": {
+            "type": "integer",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
+          },
+          "when": {
+            "$ref": "#/components/schemas/LabelCondition"
+          },
+          "text": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "font_size": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Points."
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "symbology": {
+            "type": "string",
+            "description": "A name of `symbologies` in GET /labels/capabilities. The box of a bar code holds the white space it needs."
+          },
+          "human_readable": {
+            "type": "boolean"
+          },
+          "ecc": {
+            "type": "string",
+            "description": "Of a QR code."
+          },
+          "border": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of a rectangle: the thickness of its outline."
+          },
+          "image": {
+            "$ref": "#/components/schemas/BackgroundRef"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "LabelTemplate": {
+        "type": "object",
+        "description": "One version of a label. Lengths are millimetres with at most one digit after the point.",
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "1.0"
+          },
+          "kind": {
+            "type": "string",
+            "const": "label"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the label."
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the label."
+          },
+          "dpi": {
+            "type": "integer",
+            "description": "The resolution it is designed for, one of `dpi` in GET /labels/capabilities."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelField"
+            }
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelElement"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "width",
+          "height",
+          "dpi",
+          "fields",
+          "elements"
+        ],
+        "additionalProperties": false
+      },
+      "LabelSave": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "string",
+                "const": ""
+              }
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50
+          },
+          "template": {
+            "$ref": "#/components/schemas/LabelTemplate"
+          }
+        },
+        "required": [
+          "id",
+          "expected_version",
+          "template"
+        ],
+        "additionalProperties": false
+      },
+      "LabelEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "template": {
+            "$ref": "#/components/schemas/LabelTemplate"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "saved_by_me": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "template",
+          "saved_at",
+          "saved_by_me"
+        ],
+        "additionalProperties": false
+      },
+      "LabelVersion": {
+        "type": "object",
+        "description": "Where a version stands that was published.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "in_phi",
+              "refused",
+              "withdrawing",
+              "withdrawn"
+            ],
+            "description": "`waiting`: published here, and PHI does not have it yet, so nobody can print it. `in_phi`: it can be printed. `refused`: PHI does not take it. `withdrawing`: withdrawn here, and PHI may still print it. `withdrawn`: PHI does not print it any more."
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "PHI_UNAVAILABLE",
+              "PHI_DENIED",
+              "PHI_ANSWER",
+              "PHI_NOT_CONFIGURED",
+              "PHI_REFUSED",
+              "PHI_CONFLICT",
+              "INTEGRITY_FAILURE"
+            ],
+            "description": "Why it waits or was refused. `PHI_CONFLICT`: PHI has this version with another content, or the name belongs to another label there; nothing was overwritten."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "With a refusal: PHI's own words."
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How often PHI was asked since the action."
+          },
+          "checksum": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "Of what PHI is sent."
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settled_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "attempts",
+          "checksum",
+          "asked_at"
+        ],
+        "additionalProperties": false
+      },
+      "LabelSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "latest_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelVersion"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "latest_version",
+          "revision",
+          "saved_at",
+          "versions"
+        ],
+        "additionalProperties": false
+      },
+      "LabelListing": {
+        "type": "object",
+        "properties": {
+          "phi": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelSummary"
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "phi",
+          "labels"
+        ],
+        "additionalProperties": false
+      },
+      "LabelRelease": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelVersion"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 200
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "publish",
+                    "withdraw"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "by_me": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "revision",
+                "action",
+                "version",
+                "at",
+                "by_me"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "versions",
+          "history"
+        ],
+        "additionalProperties": false
+      },
+      "LabelReleaseAction": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "withdraw"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "`revision` as last read; another is 409."
+          }
+        },
+        "required": [
+          "action",
+          "version",
+          "expected_revision"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "$ref": "#/components/schemas/LabelTemplate"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The value of each field, as text. Without it the samples are used."
+          },
+          "output_format": {
+            "type": "string",
+            "description": "One of `output_formats` in GET /labels/capabilities."
+          }
+        },
+        "required": [
+          "template",
+          "output_format"
+        ],
+        "additionalProperties": false
+      },
+      "LabelCapabilities": {
+        "type": "object",
+        "description": "What PHI prints, as far as a label can use it.",
+        "properties": {
+          "source_format": {
+            "type": "string"
+          },
+          "compiler_version": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "dpi": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "rotations": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "output_formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_image_bytes": {
+            "type": "integer"
+          },
+          "node_types": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "output_formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "output_formats"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "symbologies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "data": {
+                  "type": "string",
+                  "description": "What it can hold, in words."
+                },
+                "output_formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "data",
+                "output_formats"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "source_format",
+          "compiler_version",
+          "unit",
+          "dpi",
+          "rotations",
+          "output_formats",
+          "max_image_bytes",
+          "node_types",
+          "symbologies"
+        ],
+        "additionalProperties": false
+      },
+      "LabelDetail": {
+        "type": "object",
+        "description": "Why a label is refused, and at which element or field.",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SHAPE",
+              "DUPLICATE",
+              "FIELD_NAME",
+              "LENGTH",
+              "SAMPLE",
+              "ROTATION",
+              "OUTSIDE",
+              "CONTENT",
+              "PLACEHOLDER",
+              "UNKNOWN_FIELD",
+              "CONDITION",
+              "DOES_NOT_FIT",
+              "NAME",
+              "PHI_INCOMPATIBLE",
+              "NOT_PRINTED",
+              "IMAGE",
+              "NO_PHI"
+            ],
+            "description": "`NO_PHI`: this tenant has no PHI that prints its labels."
+          },
+          "element": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPHI": {
+        "type": "object",
+        "description": "What PHI said.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "PHI_UNAVAILABLE",
+              "PHI_DENIED",
+              "PHI_ANSWER",
+              "PHI_REFUSED",
+              "PHI_CONFLICT"
+            ],
+            "description": "`PHI_UNAVAILABLE`: it does not answer. `PHI_DENIED`: it does not accept this server. `PHI_ANSWER`: what answers is not PHI, or not one this platform understands."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "With a refusal: PHI's own words."
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      },
       "Id": {
         "type": "string",
         "pattern": "^[0-9a-f]{32}$",
@@ -13720,711 +14425,6 @@
           "revision",
           "current_version",
           "history"
-        ],
-        "additionalProperties": false
-      },
-      "LabelField": {
-        "type": "object",
-        "description": "A value the label needs when it is printed.",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$"
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 40
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "text",
-              "integer",
-              "decimal",
-              "date"
-            ]
-          },
-          "required": {
-            "type": "boolean"
-          },
-          "max_length": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "The most characters of a value; a date has none."
-          },
-          "sample": {
-            "type": "string",
-            "description": "What the preview shows. Typed by the designer, and not sent to PHI with the label. Only an optional field may be without one."
-          }
-        },
-        "required": [
-          "name",
-          "label",
-          "type"
-        ],
-        "additionalProperties": false
-      },
-      "LabelCondition": {
-        "type": "object",
-        "description": "The element is printed only when it holds. Which operators a field has depends on its type.",
-        "properties": {
-          "field": {
-            "type": "string"
-          },
-          "operator": {
-            "type": "string",
-            "enum": [
-              "eq",
-              "ne",
-              "gt",
-              "gte",
-              "lt",
-              "lte",
-              "empty",
-              "not_empty"
-            ]
-          },
-          "value": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "operator"
-        ],
-        "additionalProperties": false
-      },
-      "LabelElement": {
-        "type": "object",
-        "description": "One thing on the label. `x`, `y`, `width` and `height` are its box in millimetres before it is turned about its centre. A text or a code shows either `text` or the value of `field`. What an element of another type has is refused.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^e([1-9][0-9]{0,3})$"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "text",
-              "barcode",
-              "matrix",
-              "image",
-              "line",
-              "rect"
-            ]
-          },
-          "x": {
-            "type": "number",
-            "minimum": 0,
-            "multipleOf": 0.1,
-            "description": "From the left edge."
-          },
-          "y": {
-            "type": "number",
-            "minimum": 0,
-            "multipleOf": 0.1,
-            "description": "From the top edge."
-          },
-          "width": {
-            "type": "number",
-            "minimum": 0,
-            "multipleOf": 0.1,
-            "description": "Of the box."
-          },
-          "height": {
-            "type": "number",
-            "minimum": 0,
-            "multipleOf": 0.1,
-            "description": "Of the box."
-          },
-          "rotation": {
-            "type": "integer",
-            "enum": [
-              0,
-              90,
-              180,
-              270
-            ]
-          },
-          "when": {
-            "$ref": "#/components/schemas/LabelCondition"
-          },
-          "text": {
-            "type": "string"
-          },
-          "field": {
-            "type": "string"
-          },
-          "font_size": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Points."
-          },
-          "bold": {
-            "type": "boolean"
-          },
-          "align": {
-            "type": "string",
-            "enum": [
-              "left",
-              "center",
-              "right"
-            ]
-          },
-          "symbology": {
-            "type": "string",
-            "description": "A name of `symbologies` in GET /labels/capabilities. The box of a bar code holds the white space it needs."
-          },
-          "human_readable": {
-            "type": "boolean"
-          },
-          "ecc": {
-            "type": "string",
-            "description": "Of a QR code."
-          },
-          "border": {
-            "type": "number",
-            "minimum": 0,
-            "multipleOf": 0.1,
-            "description": "Of a rectangle: the thickness of its outline."
-          },
-          "image": {
-            "$ref": "#/components/schemas/BackgroundRef"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "x",
-          "y",
-          "width",
-          "height"
-        ],
-        "additionalProperties": false
-      },
-      "LabelTemplate": {
-        "type": "object",
-        "description": "One version of a label. Lengths are millimetres with at most one digit after the point.",
-        "properties": {
-          "schema_version": {
-            "type": "string",
-            "const": "1.0"
-          },
-          "kind": {
-            "type": "string",
-            "const": "label"
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 100
-          },
-          "width": {
-            "type": "number",
-            "minimum": 0,
-            "multipleOf": 0.1,
-            "description": "Of the label."
-          },
-          "height": {
-            "type": "number",
-            "minimum": 0,
-            "multipleOf": 0.1,
-            "description": "Of the label."
-          },
-          "dpi": {
-            "type": "integer",
-            "description": "The resolution it is designed for, one of `dpi` in GET /labels/capabilities."
-          },
-          "fields": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelField"
-            }
-          },
-          "elements": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelElement"
-            },
-            "minItems": 1
-          }
-        },
-        "required": [
-          "schema_version",
-          "kind",
-          "width",
-          "height",
-          "dpi",
-          "fields",
-          "elements"
-        ],
-        "additionalProperties": false
-      },
-      "LabelSave": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Id"
-              },
-              {
-                "type": "string",
-                "const": ""
-              }
-            ]
-          },
-          "expected_version": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 50
-          },
-          "template": {
-            "$ref": "#/components/schemas/LabelTemplate"
-          }
-        },
-        "required": [
-          "id",
-          "expected_version",
-          "template"
-        ],
-        "additionalProperties": false
-      },
-      "LabelEntry": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "template": {
-            "$ref": "#/components/schemas/LabelTemplate"
-          },
-          "saved_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "saved_by_me": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "template",
-          "saved_at",
-          "saved_by_me"
-        ],
-        "additionalProperties": false
-      },
-      "LabelVersion": {
-        "type": "object",
-        "description": "Where a version stands that was published.",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "waiting",
-              "in_phi",
-              "refused",
-              "withdrawing",
-              "withdrawn"
-            ],
-            "description": "`waiting`: published here, and PHI does not have it yet, so nobody can print it. `in_phi`: it can be printed. `refused`: PHI does not take it. `withdrawing`: withdrawn here, and PHI may still print it. `withdrawn`: PHI does not print it any more."
-          },
-          "code": {
-            "type": "string",
-            "enum": [
-              "PHI_UNAVAILABLE",
-              "PHI_DENIED",
-              "PHI_ANSWER",
-              "PHI_NOT_CONFIGURED",
-              "PHI_REFUSED",
-              "PHI_CONFLICT",
-              "INTEGRITY_FAILURE"
-            ],
-            "description": "Why it waits or was refused. `PHI_CONFLICT`: PHI has this version with another content, or the name belongs to another label there; nothing was overwritten."
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 500,
-            "description": "With a refusal: PHI's own words."
-          },
-          "attempts": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "How often PHI was asked since the action."
-          },
-          "checksum": {
-            "type": "string",
-            "pattern": "^sha256:[0-9a-f]{64}$",
-            "description": "Of what PHI is sent."
-          },
-          "asked_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "settled_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "version",
-          "status",
-          "attempts",
-          "checksum",
-          "asked_at"
-        ],
-        "additionalProperties": false
-      },
-      "LabelSummary": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 100
-          },
-          "latest_version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 200
-          },
-          "saved_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "versions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelVersion"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "latest_version",
-          "revision",
-          "saved_at",
-          "versions"
-        ],
-        "additionalProperties": false
-      },
-      "LabelListing": {
-        "type": "object",
-        "properties": {
-          "phi": {
-            "type": "boolean"
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelSummary"
-            },
-            "maxItems": 500
-          }
-        },
-        "required": [
-          "phi",
-          "labels"
-        ],
-        "additionalProperties": false
-      },
-      "LabelRelease": {
-        "type": "object",
-        "properties": {
-          "revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 200
-          },
-          "versions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LabelVersion"
-            }
-          },
-          "history": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "revision": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 200
-                },
-                "action": {
-                  "type": "string",
-                  "enum": [
-                    "publish",
-                    "withdraw"
-                  ]
-                },
-                "version": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 50
-                },
-                "at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "by_me": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "revision",
-                "action",
-                "version",
-                "at",
-                "by_me"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "revision",
-          "versions",
-          "history"
-        ],
-        "additionalProperties": false
-      },
-      "LabelReleaseAction": {
-        "type": "object",
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "publish",
-              "withdraw"
-            ]
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "expected_revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 200,
-            "description": "`revision` as last read; another is 409."
-          }
-        },
-        "required": [
-          "action",
-          "version",
-          "expected_revision"
-        ],
-        "additionalProperties": false
-      },
-      "LabelPreviewRequest": {
-        "type": "object",
-        "properties": {
-          "template": {
-            "$ref": "#/components/schemas/LabelTemplate"
-          },
-          "values": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "The value of each field, as text. Without it the samples are used."
-          },
-          "output_format": {
-            "type": "string",
-            "description": "One of `output_formats` in GET /labels/capabilities."
-          }
-        },
-        "required": [
-          "template",
-          "output_format"
-        ],
-        "additionalProperties": false
-      },
-      "LabelCapabilities": {
-        "type": "object",
-        "description": "What PHI prints, as far as a label can use it.",
-        "properties": {
-          "source_format": {
-            "type": "string"
-          },
-          "compiler_version": {
-            "type": "string"
-          },
-          "unit": {
-            "type": "string"
-          },
-          "dpi": {
-            "type": "array",
-            "items": {
-              "type": "integer"
-            }
-          },
-          "rotations": {
-            "type": "array",
-            "items": {
-              "type": "integer"
-            }
-          },
-          "output_formats": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "max_image_bytes": {
-            "type": "integer"
-          },
-          "node_types": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "type": "string"
-                },
-                "output_formats": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "type",
-                "output_formats"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "symbologies": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "kind": {
-                  "type": "string"
-                },
-                "data": {
-                  "type": "string",
-                  "description": "What it can hold, in words."
-                },
-                "output_formats": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "id",
-                "kind",
-                "data",
-                "output_formats"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "source_format",
-          "compiler_version",
-          "unit",
-          "dpi",
-          "rotations",
-          "output_formats",
-          "max_image_bytes",
-          "node_types",
-          "symbologies"
-        ],
-        "additionalProperties": false
-      },
-      "LabelDetail": {
-        "type": "object",
-        "description": "Why a label is refused, and at which element or field.",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "enum": [
-              "SHAPE",
-              "DUPLICATE",
-              "FIELD_NAME",
-              "LENGTH",
-              "SAMPLE",
-              "ROTATION",
-              "OUTSIDE",
-              "CONTENT",
-              "PLACEHOLDER",
-              "UNKNOWN_FIELD",
-              "CONDITION",
-              "DOES_NOT_FIT",
-              "NAME",
-              "PHI_INCOMPATIBLE",
-              "NOT_PRINTED",
-              "IMAGE",
-              "NO_PHI"
-            ],
-            "description": "`NO_PHI`: this tenant has no PHI that prints its labels."
-          },
-          "element": {
-            "type": "string"
-          },
-          "field": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "LabelPHI": {
-        "type": "object",
-        "description": "What PHI said.",
-        "properties": {
-          "code": {
-            "type": "string",
-            "enum": [
-              "PHI_UNAVAILABLE",
-              "PHI_DENIED",
-              "PHI_ANSWER",
-              "PHI_REFUSED",
-              "PHI_CONFLICT"
-            ],
-            "description": "`PHI_UNAVAILABLE`: it does not answer. `PHI_DENIED`: it does not accept this server. `PHI_ANSWER`: what answers is not PHI, or not one this platform understands."
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 500,
-            "description": "With a refusal: PHI's own words."
-          }
-        },
-        "required": [
-          "code"
         ],
         "additionalProperties": false
       }

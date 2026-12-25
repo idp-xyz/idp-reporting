@@ -99,6 +99,7 @@ func New(c Config) (*Client, error) {
 	if transport == nil {
 		t := http.DefaultTransport.(*http.Transport).Clone()
 		t.MaxIdleConns, t.MaxIdleConnsPerHost = 4, 4
+		t.Proxy = nil // a proxy is the host's network, not an environment variable the process inherits
 		if c.CA != "" {
 			pem, e := os.ReadFile(c.CA)
 			pool := x509.NewCertPool()

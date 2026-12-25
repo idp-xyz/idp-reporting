@@ -290,3 +290,27 @@ func TestTheConfiguration(t *testing.T) {
 		}
 	}
 }
+
+// A proxy is the host's network. One in the environment of the process is not asked, as with the source products (adapters/httpsource).
+func TestNoProxyOfTheEnvironment(t *testing.T) {
+	asked := make(chan struct{}, 8)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked <- struct{}{}
+		w.WriteHeader(502)
+	}))
+	defer proxy.Close()
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
+		t.Setenv(name, proxy.URL)
+	}
+	c, e := phi.New(phi.Config{URL: "https://phi.invalid", Key: "k", Timeout: 2 * time.Second, Tenants: map[string]string{"t": "p"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.Close()
+	if _, e = c.Capabilities(t.Context(), "t"); !errors.Is(e, r.ErrUnavailable) {
+		t.Errorf("no PHI at the address: %v", e)
+	}
+	if len(asked) != 0 {
+		t.Error("the proxy of the environment was asked")
+	}
+}

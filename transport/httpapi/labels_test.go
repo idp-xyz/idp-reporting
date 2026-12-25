@@ -261,16 +261,16 @@ func TestWhatIsNotPublished(t *testing.T) {
 		status             int
 		code, said, reason string
 	}{
-		"PHI is away":     {&labels.Outage{Code: labels.CodeUnavailable}, 503, "SOURCE_UNAVAILABLE", "PHI_UNAVAILABLE", ""},
-		"PHI's key":       {&labels.Outage{Code: labels.CodeDenied}, 503, "SOURCE_UNAVAILABLE", "PHI_DENIED", ""},
-		"PHI refuses it":  {&labels.Refused{Code: labels.CodeRefused, Reason: "nodes[0]: x"}, 422, "UNSUPPORTED_REQUEST", "PHI_REFUSED", "nodes[0]: x"},
-		"PHI has another": {&labels.Refused{Code: labels.CodeConflict, Reason: "taken"}, 409, "CONFLICT", "PHI_CONFLICT", "taken"},
+		"PHI is away":     {&labels.Outage{Code: labels.CodeUnavailable}, 503, "AUTHORITY_UNAVAILABLE", "PHI_UNAVAILABLE", ""},
+		"PHI's key":       {&labels.Outage{Code: labels.CodeDenied}, 503, "AUTHORITY_UNAVAILABLE", "PHI_DENIED", ""},
+		"PHI refuses it":  {&labels.Refused{Code: labels.CodeRefused, Reason: "nodes[0]: x"}, 422, "UNSUPPORTED_COMBINATION", "PHI_REFUSED", "nodes[0]: x"},
+		"PHI has another": {&labels.Refused{Code: labels.CodeConflict, Reason: "taken"}, 409, "IDEMPOTENCY_CONFLICT", "PHI_CONFLICT", "taken"},
 	} {
 		v.phi.answer = c.answer
 		for path, body := range map[string]string{release: releaseLabel("publish", 1, 0), labelRoute + "/previews": `{"template":` + fmt.Sprintf(labelJSON, "n") + `,"output_format":"zpl"}`} {
 			var got problem
 			v.into(&got, "POST", path, body, c.status)
-			if got.PHI.Code != c.said || got.PHI.Reason != c.reason || got.Code == "" {
+			if got.PHI.Code != c.said || got.PHI.Reason != c.reason || got.Code != c.code {
 				t.Errorf("%s, %s: %+v", name, path, got)
 			}
 		}
