@@ -165,7 +165,8 @@ func tryRequests(ctx context.Context, c directConnection, out io.Writer) int {
 }
 
 // CheckConnections asks the database of every direct connection whether its account can only read, sends the requests of an API once, and
-// holds each dataset of the connection's file to the source as it is now. It prints names and codes, never a value, and returns an error
+// holds each dataset of the connection's file to the source as it is now. PHI is asked what it prints for each tenant of the phi section
+// (L2). It prints names and codes, never a value, and returns an error
 // when anything is wrong.
 func CheckConnections(ctx context.Context, cfg Config, reg Registry, getenv func(string) string, out io.Writer) error {
 	if err := cfg.Validate(); err != nil {
@@ -176,12 +177,16 @@ func CheckConnections(ctx context.Context, cfg Config, reg Registry, getenv func
 		return err
 	}
 	defer closeAll(closers)
+	wrong := 0
+	if cfg.PHI != nil {
+		if wrong, err = checkPHI(ctx, cfg.PHI, getenv, out); err != nil {
+			return err
+		}
+	}
 	list := directOf(connections)
 	if len(list) == 0 {
 		fmt.Fprintln(out, "no direct connection is configured")
-		return nil
 	}
-	wrong := 0
 	for i, err := range checkAccounts(ctx, list) {
 		c := list[i]
 		switch {

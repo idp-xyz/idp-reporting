@@ -26,6 +26,8 @@ import (
 	"idp.local/reporting/identity/accessjwt"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/issuance"
+	"idp.local/reporting/labels"
+	"idp.local/reporting/labels/phi"
 	"idp.local/reporting/layouts"
 	"idp.local/reporting/privatedocs"
 	r "idp.local/reporting/reporting"
@@ -54,6 +56,9 @@ type Store interface {
 	direct.DatasetStore
 	// The files people keep in the platform (S31-F, migration 020).
 	direct.FileStore
+	// The labels, and what PHI is to be told of them (L2, migration 025).
+	labels.Store
+	labels.Outbox
 	// Designs answers the backend of one of the private stores in this store (S11-B: design_store database).
 	Designs(store string) (privatedocs.Backend, error)
 	Close()
@@ -111,6 +116,7 @@ type options struct {
 	scheduleTick  func(time.Duration) (<-chan time.Time, func())
 	clearTick     func(time.Duration) (<-chan time.Time, func())
 	webhookRT     http.RoundTripper
+	labelTick     func(time.Duration) (<-chan time.Time, func())
 	hooks         *Hooks
 }
 
@@ -128,6 +134,8 @@ type Hooks struct {
 	Swept chan struct{}
 	// Scheduled receives (buffered) after each pass of the scheduler (S16-A).
 	Scheduled chan struct{}
+	// Labelled receives (buffered) after each pass of the labels' sender (L2).
+	Labelled chan struct{}
 }
 
 // Server is a running (or draining) server.
@@ -149,9 +157,12 @@ type Server struct {
 	schedules      *r.Schedules
 	webhook, email bool
 	attempts       attempts
-	objects        *objects.S3
-	srv            *http.Server
-	listener       net.Listener
+	// labels sends what PHI is to be told, when the configuration has a phi section (L2); nil otherwise. labelWake starts a pass at once.
+	labels    *labels.Sender
+	labelWake chan struct{}
+	objects   *objects.S3
+	srv       *http.Server
+	listener  net.Listener
 	// metricsListener is the loopback listener of GET /metrics, when metrics_listen is set.
 	metricsListener net.Listener
 	tls             bool
@@ -238,10 +249,16 @@ func Start(ctx context.Context, cfg Config, reg Registry, getenv func(string) st
 			return t.C, t.Stop
 		}
 	}
+	if o.labelTick == nil {
+		o.labelTick = func(d time.Duration) (<-chan time.Time, func()) {
+			t := time.NewTicker(d)
+			return t.C, t.Stop
+		}
+	}
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
-	s := &Server{cfg: cfg, now: o.now, opts: o, version: Version(), done: make(chan struct{}), metrics: newMetrics()}
+	s := &Server{cfg: cfg, now: o.now, opts: o, version: Version(), done: make(chan struct{}), metrics: newMetrics(), labelWake: make(chan struct{}, 1)}
 	s.log = newLogger(logOut, o.now)
 	if err := s.start(ctx, reg, getenv); err != nil {
 		s.unwind()
@@ -326,6 +343,14 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 		if err != nil {
 			return refuse(StepSecrets, email.PasswordEnv+" must hold 1 to 1024 bytes without control characters (the password is not shown)")
 		}
+	}
+	// PHI, which prints the labels (L2): its key is the environment's. It is not asked anything here: a server starts while PHI is away.
+	var printing *phi.Client
+	if p := cfg.PHI; p != nil {
+		if printing, err = openPHI(p, getenv); err != nil {
+			return refuse(StepSecrets, err.Error())
+		}
+		s.defer_(printing.Close)
 	}
 	var tlsConfig *tls.Config
 	if cfg.TLSCertFile != "" {
@@ -572,6 +597,20 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 			return err
 		}
 	}
+	// L2: the labels, of every deployment: one without PHI says so and still shows what is there.
+	parts := httpapi.LabelParts{Store: s.store, Wake: s.wakeLabels}
+	if assets != nil {
+		parts.Images = assets.Images
+	}
+	if printing != nil {
+		parts.PHI = printing
+		if s.labels, err = labels.NewSender(s.store, printing); err != nil {
+			return refuse(StepService, "the labels could not be composed")
+		}
+	}
+	if err := compose(httpapi.WithLabels(handler, authenticate, parts)); err != nil {
+		return err
+	}
 	label := cfg.Label()
 	if cfg.AllowSimulator {
 		label = "simulated:" + label
@@ -713,6 +752,7 @@ func (s *Server) logStart(ledger, ring, connections int, embed bool) {
 		"schedules":          s.schedules != nil,
 		"webhook":            s.webhook,
 		"email":              s.email,
+		"phi":                s.labels != nil,
 	})
 }
 

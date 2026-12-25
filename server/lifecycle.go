@@ -65,6 +65,10 @@ func (s *Server) startWorkers() {
 		s.workers.Add(1)
 		go s.clearLoop()
 	}
+	if s.labels != nil {
+		s.workers.Add(1)
+		go s.labelLoop()
+	}
 }
 
 // scheduleLoop runs a pass of the scheduler every schedules.poll_interval seconds (S16-A): it starts the runs that are due and advances the

@@ -30,6 +30,7 @@ export const SCRIPTS = [
   'reports.js',
   'files.js',
   'datasets.js',
+  'labels.js',
   'present.js',
 ];
 export const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];

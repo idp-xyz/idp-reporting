@@ -148,6 +148,13 @@ the rule and never repeats a value of the file.
 | `schedules.email.starttls`, `.loopback_plain` | `true`, `false` | STARTTLS is required: a server that does not offer it gets no mail (the attempt is `unreachable`), and the certificate is checked against the host's roots for `host`. `starttls: false` sends in the clear and is accepted only with `loopback_plain: true` and a loopback IP `host`, for tests. |
 | `schedules.email.timeout` | 10 | 0 (default) or 1..30 seconds for one attempt, the connection to the server's last reply. |
 | `schedules.email.console_url` | required with the section | The console's base the mail links to (`<console_url>/console/#schedules`, where the owner downloads the file with their own access): `https://host[:port][/path]`, no user information, query or fragment; `http://` only to a loopback IP address, with `loopback_plain`. |
+| `phi` | none (off) | L2 (docs/L2_SCOPE.md, ADR 0035; "Labels and PHI" below): the PHI that draws and prints the labels designed here. Without the section nobody has labels, and the page says so. |
+| `phi.url` | required with the section | PHI Control's address: `https://` without user information, query or fragment (`loopback_http` allows `http://` to a loopback IP address, for tests only). |
+| `phi.auth_env` | required with the section | The **name** of the environment variable that holds PHI's key (`A-Z 0-9 _`). A name this server uses for another secret is refused. |
+| `phi.ca_file` | none (the system's roots) | PEM file of the CA that vouches for PHI; it replaces the system's roots for this connection. |
+| `phi.timeout` | 10 | 0 (default) or 1..30 seconds for one request. |
+| `phi.loopback_http` | `false` | Allows `http://` to a loopback IP address, for tests only. |
+| `phi.tenants` | required with the section | `[{tenant, phi_tenant}]`: under which name PHI knows a tenant. Each tenant once, and one the connections name; `phi_tenant` is 1..128 printable ASCII characters without a space. A tenant that is not listed has no labels. |
 
 ## Secrets
 
@@ -165,6 +172,7 @@ tenant, cursor key, connection-string password and object store keys and looks f
 | Source credential (S19-A) | environment variable named by a connection's `options.auth_env` (one per product, e.g. `REPORTING_SOURCE_ERP_AUTH`), and/or the client key file `options.client_key_file` | Set and 1..4096 printable characters without a space; sent only as `Authorization: Bearer` to that connection's `base_url`. The key file: regular, not a link, mode 0600 or 0400, at most 64 KiB. |
 | Database account's password (S31-A) | environment variable named by a direct connection's `options.auth_env` (one per connection) | Set; sent only to that connection's database, over TLS or to a loopback address. Rotating it is a restart, rolled. The key of an API (S31-E) is the same variable: printable ASCII, sent in one header to that connection's `base_url` alone. |
 | Webhook signing secret (S16-A) | environment `REPORTING_WEBHOOK_SECRET`, required when `schedules.webhook` is configured | 32..1024 bytes (generate with `openssl rand -hex 32`); give the receiver the same value. Never shown; rotating it is a restart, rolled, with the receiver accepting both for the while. |
+| PHI's key (L2) | environment variable named by `phi.auth_env` | Set; 1..1024 printable ASCII characters without a space; sent as `X-API-Key` to `phi.url` alone. Rotating it is a restart, rolled. |
 | SMTP password (S16-B) | environment `REPORTING_SMTP_PASSWORD`, required when `schedules.email.username` is set, refused when it is not | 1..1024 bytes without control characters; sent as SASL PLAIN only over TLS or to a loopback IP address, to `schedules.email.host` alone. Never shown; rotating it is a restart, rolled. |
 
 A symbolic link is refused for the file itself (it is opened with `O_NOFOLLOW`); a link in a directory above it is the operator's layout and is not checked.
@@ -431,13 +439,42 @@ webhook's secret and the SMTP password when their sections ask for them, the TLS
 (`OpenProduction`; its own refusals keep their text, any other error, a connection failure, is reduced to a fixed text because it may name the host or the user) → **adapters** again (S31-A: a directly read database whose account can write; one that does not answer is logged and does not stop the start) → **object store**
 (`HEAD bucket`) → **pdf**, **private directories** → **service** → workers and sweep → **listen** (`the listen address cannot be bound`). A refused start releases everything it
 opened and stops the workers it started. The start line (`start`) carries the binary's version, the ledger's version, the number of cursor keys, the connections and workers, the trusted `kid`s,
-and whether TLS, an object store, PDF, issuance, embedding, the browser sign-in (`sign_in`), the scheduled reports (`schedules`) and their deliverers (`webhook`, `email`) are on, and (ADR 0016) `connections_sha256`, `bindings` and `bindings_sha256`: the digests of
+and whether TLS, an object store, PDF, issuance, embedding, the browser sign-in (`sign_in`), the scheduled reports (`schedules`) and their deliverers (`webhook`, `email`) and PHI (`phi`) are on, and (ADR 0016) `connections_sha256`, `bindings` and `bindings_sha256`: the digests of
 what is in force, the same that `check-config` prints, so that a reviewed file can be matched to a running server.
 
 **Adding a product** (ADR 0016): add the connection to the configuration file and restart (rolled), then add the product to the bindings and reload. A
 binding that names a product no connection of its tenant serves is refused, at start and in `check-config` with the number of such products, at reload with
 `ISSUER_BINDING_UNSERVED`. `GET /session` lists only the products the server serves. Removing a product goes the other way: the bindings first, then the
 connection.
+
+## Labels and PHI (L2)
+
+Labels are designed here and printed by PHI (ADR 0035). A published version is sent to PHI once; from then on the systems on the floor, PHI's own portal and
+its integrations print it from there, also while this platform is down. Nothing about a print comes back here.
+
+```json
+"phi": {
+  "url": "https://phi.internal:8443",
+  "auth_env": "REPORTING_PHI_KEY",
+  "ca_file": "/etc/reporting/tls/phi-ca.pem",
+  "tenants": [ { "tenant": "acme", "phi_tenant": "acme-dc" } ]
+}
+```
+
+**In order:** have PHI's operator give you a key and PHI's name of each tenant; add the section and the variable; `check-config`; `check-connections`, which asks PHI
+as each tenant what it prints and says `answers, and prints N kinds of bar code` or a code (`PHI_UNAVAILABLE`, `PHI_DENIED`, `PHI_ANSWER`, `PHI_INCOMPATIBLE`:
+another version of PHI's label format); restart, rolled. A person needs `designer` to save a label and `publisher` to publish or withdraw one; one person may have
+both.
+
+- **PHI is asked as `idp-reporting` with the role `designer`.** Who published a label is in this platform's audit, not in PHI's. The key is as good as a designer in
+  every tenant PHI lets it into.
+- **PHI need not be up for this server to start or to be ready.** While it is away nothing can be previewed or published; what was published or withdrawn before goes
+  out when it answers.
+- No proxy from the environment is used and no redirect followed.
+- **Changing `phi_tenant` or the address** makes this platform talk to another PHI, which does not have what was published to the first. The labels go on being shown
+  as in PHI. Withdraw them before, and publish new versions after.
+- **Taking the section out** leaves the labels where they are and in PHI, where they go on being printed. A version can still be withdrawn on the page; the message
+  waits until there is a PHI again. Withdraw first, wait until PHI has heard of it, then take the section out.
 
 ## Browser sign-in (S15-A)
 
@@ -490,6 +527,7 @@ authentication, so a scraper on another host reaches them through an agent or a 
 | `reporting_sweeps_total`, `reporting_reloads_total` | counter | `outcome`: `ok` or the code of the failure or refusal |
 | `reporting_schedule_passes_total` | counter | `outcome`: `ok` or the code of a failed pass of the scheduler (S16-A) |
 | `reporting_deliveries_total` | counter | `outcome`: `delivered`, `rejected`, `redirected`, `throttled`, `server_error`, `unreachable` (one per attempt as a whole: with a webhook and an email both configured, the fan-out's result) |
+| `reporting_label_messages_total` | counter | `outcome` (L2), one per attempt to tell PHI: `done`, or the code of docs/API.md "Labels" |
 | `reporting_http_in_flight`, `reporting_workers_busy`, `reporting_draining` | gauge | none |
 | `reporting_ready` | gauge | `reason`: `none`, or the word `/readyz` would answer |
 | `reporting_build_info` | gauge | `version` |
@@ -502,7 +540,7 @@ who uses it. Counters start at zero with the process. Alert on `reporting_ready 
 
 One JSON object per line on stderr (the journal): `ts`, `level`, `event` and counts and codes only. Events: `start`, `start_refused`, `reload` (outcome `ok` with the trusted `kid`s and the binding count, or `refused` with a code),
 `sweep` (counts) and `sweep_failed` (a code), `direct_source` (S31-A, one per direct connection at the start: `outcome` `read_only`, `requests` with their number for an API, whose key nobody can ask what it may do, or `unchecked` when the database did not answer), `direct_read_failed` (the integration, the dataset and its version, a code and the column; never a value), `direct_reads_cleared` (a count) and `direct_reads_clear_failed` (a code), `schedule` (counts of runs started, advanced and whose lease was lost) and `schedule_failed` (a code), `delivery` (S16-A, S16-B: one line per deliverer and attempt: `deliverer` (`webhook` or `email`), its outcome word and status (an HTTP status, an SMTP reply code), the attempt's number, the delivery's state after the attempt as a whole and the run's and schedule's platform ids; never the endpoint, the secret, an address, a schedule's name or a mail's body), `sign_in` (one per code exchange, S15-A: `outcome` `ok` at info, else `replayed`, `busy`, `provider_refused`, `provider_client_refused`, `provider_status`, `timeout`, `unreachable`, `oversized`, `malformed` or `nonce_mismatch` at warn; never the code, the verifier, a token or the provider's text), `worker_failed` (a code: the platform's own, else `EXECUTION_FAILED`), `drain_begin`, `drain_end`, `http_server_error` (a panic in a handler or a failed handshake, with
-neither the panic's value nor the client's address), and one `access` line per request: `method`, `route` (the mux pattern, e.g. `GET /api/reporting/v1/jobs/{id}`, `unmatched` for a 404), `status`, `duration_ms` and a random
+neither the panic's value nor the client's address), `label_message` (L2, one per attempt to tell PHI: `label_id`, `version`, `action`, `attempt`, `state`, `code`, and `lost` when another server settled it; never a name, a content or PHI's words) and `labels_failed` (a code: the store could not be asked what waits), and one `access` line per request: `method`, `route` (the mux pattern, e.g. `GET /api/reporting/v1/jobs/{id}`, `unmatched` for a 404), `status`, `duration_ms` and a random
 `request_id` (also the `X-Request-Id` of the answer), and the request's `trace_id` and `span_id`. No query string, body, header, subject, tenant, path or error text is logged.
 
 Tracing (S14-A, docs/S14A_SCOPE.md) follows W3C Trace Context. Every request, health and console included, gets a server span: when it carries exactly one `traceparent` header that parses

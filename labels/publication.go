@@ -172,8 +172,12 @@ func Convert(t Template, c Capabilities, images ImageSource) (Publication, error
 	if e != nil {
 		return Publication{}, e
 	}
+	return Publication{Source: string(source), Checksum: checksum(source), CompilerVersion: CompilerVersion, Schema: schema}, nil
+}
+
+func checksum(source []byte) string {
 	sum := sha256.Sum256(source)
-	return Publication{Source: string(source), Checksum: "sha256:" + hex.EncodeToString(sum[:]), CompilerVersion: CompilerVersion, Schema: schema}, nil
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 func convertElement(t Template, el Element, c Capabilities, optional map[string]bool, images ImageSource) (node, error) {

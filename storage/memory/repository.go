@@ -35,6 +35,7 @@ type Store struct {
 	directReads   map[string]*storedRead        // S31-A, by id; made by the first read
 	datasets      map[datasetKey]*storedDataset // S31-B; made by the first dataset
 	files         map[datasetKey]*storedFile    // S31-F; made by the first file
+	labels        map[labelKey]*storedLabel     // L2; made by the first label
 	directOrder   uint64                        // counts the reads kept, which is their order
 	parts         map[partKey]*storedPart       // S29-A; made by the first part
 	auditDown     error

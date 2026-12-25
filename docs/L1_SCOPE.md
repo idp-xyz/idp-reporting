@@ -26,7 +26,7 @@
 
 - Sending anything to PHI, storing a label, or an API for it (L2). A canvas and the preview (L3).
 - **How wide a text is, and whether a code fits its box with the longest value.** Only PHI knows, and it draws the preview.
-- **The white space around a code.** PHI makes a code as wide as its box allows, so a short value gets wider bars and needs more white around it than a long one. A code next to a frame can look right in the preview and not scan. The designer cannot know the width beforehand; PHI would have to keep the white space inside the box. Until it does, L3 has to say so where a code is placed.
+- **The white space around a code.** (Closed the same day on PHI's side: PHI now keeps the white space inside the node and refuses a node that is too narrow for the code with it. What follows was true when this slice was written.) PHI makes a code as wide as its box allows, so a short value gets wider bars and needs more white around it than a long one. A code next to a frame can look right in the preview and not scan. The designer cannot know the width beforehand; PHI would have to keep the white space inside the box. Until it does, L3 has to say so where a code is placed.
 - PHI's portal builds its form from the names of the fields and does not show their labels yet, nor a date picker for an optional date. That is PHI's to change.
 
 ## Checked

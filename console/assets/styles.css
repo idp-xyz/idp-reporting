@@ -5478,6 +5478,7 @@ body.no-publisher #rp-release-withdraw,
 body.no-publisher #st-publish,
 body.no-publisher #st-tool-publish,
 body.no-publisher #st-ver-publish,
+body.no-publisher .needs-publisher,
 body.no-issuer #doc-issue,
 body.no-issuer #st-tool-issue,
 body.no-issuer .needs-issuer,
@@ -5655,6 +5656,53 @@ body.no-administrator .needs-administrator {
 }
 .dataset-ask p {
   margin: 0 0 10px;
+}
+/* L2: the labels page (labels.js). PHI's picture stands beside the values it was drawn with, and under them where it is narrow. */
+#page-labels h1:focus {
+  outline: none;
+}
+#page-labels > .btn:first-child {
+  margin-bottom: 10px;
+}
+#page-labels > .panel {
+  margin-bottom: 16px;
+}
+.label-body {
+  padding: 0 20px 20px;
+}
+.label-look .label-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+#label-picture {
+  flex: 3 1 320px;
+  min-width: 0;
+  min-height: 160px;
+}
+#label-image {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+#label-trouble {
+  margin: 0 0 10px;
+  color: var(--err);
+}
+.label-values {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+#label-standings {
+  margin-bottom: 14px;
+}
+#label-standings code {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
 }
 /* S31-F: the tables people keep in the platform (files.js), on the datasets page. */
 .manual-tables {

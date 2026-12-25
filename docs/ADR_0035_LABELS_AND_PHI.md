@@ -117,6 +117,10 @@ Note, 2026-12-25. PHI's side is no longer proposed: the product owner accepted A
 frozen until labels can be designed here. The four gaps under "What must exist in PHI first" are closed on PHI's main branch. There are
 therefore not two designers for a while but none: until L3 a label can only be written by hand.
 
+Note, 2026-12-25 (L2, docs/L2_SCOPE.md). The states of decision 6 are on a page of the labels' own and not in the template centre, which finds a
+template by its dataset and kind; a label has neither. The sites of decision 9 are not in the configuration yet: a label names none, and M4,
+which hands documents over to be printed, is the first to need them.
+
 ## Rejected
 
 - **Labels as PDF through M4.** No new contract, but every label would need this platform online, the batch limits of M4 would become

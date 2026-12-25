@@ -30,6 +30,7 @@ const printsScript = await readFile(join(root, 'console/assets/prints.js'), 'utf
 const reportsScript = await readFile(join(root, 'console/assets/reports.js'), 'utf8');
 const filesScript = await readFile(join(root, 'console/assets/files.js'), 'utf8');
 const datasetsScript = await readFile(join(root, 'console/assets/datasets.js'), 'utf8');
+const labelsScript = await readFile(join(root, 'console/assets/labels.js'), 'utf8');
 const reportEditorScript = await readFile(join(root, 'console/assets/report-editor.js'), 'utf8');
 const presentScript = await readFile(join(root, 'console/assets/present.js'), 'utf8');
 const token = randomBytes(32).toString('hex');
@@ -221,6 +222,7 @@ function app(intercept, options) {
   w.eval(reportsScript);
   w.eval(filesScript);
   w.eval(datasetsScript);
+  w.eval(labelsScript);
   w.eval(script);
   const $ = id => w.document.getElementById(id);
   const input = (id, value) => {
@@ -13750,6 +13752,7 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
         ['BUTTON', 'dashboard', '看板工作室'],
         ['BUTTON', 'library', '模板中心'],
         ['BUTTON', 'documents', '文档工作室'],
+        ['BUTTON', 'labels', '标签'],
         ['BUTTON', 'issue', '正式出具'],
         ['BUTTON', 'panel:tasks', '任务工作区'],
         ['BUTTON', 'schedules', '定时报表'],
@@ -14160,6 +14163,7 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
         ['dashboard', '看板工作室', '看板'],
         ['library', '模板中心', '模板'],
         ['documents', '文档工作室', '文档'],
+        ['labels', '标签', '标签'],
         ['issue', '正式出具', '出具'],
         ['panel:tasks', '任务工作区', '任务'],
         ['schedules', '定时报表', '定时'],
@@ -14776,6 +14780,7 @@ test(
           'dashboard',
           'library',
           'documents',
+          'labels',
           'issue',
           'panel:tasks',
           'schedules',

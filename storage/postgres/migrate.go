@@ -426,6 +426,15 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("%d files that people keep in the platform, with every version of their rows (the datasets made on them can no longer be read), and the audit's events of files", n), nil
 		}
+	case labelsVersion:
+		// The labels are people's work (L2). What PHI has of them it goes on printing, and nothing here could withdraw it any more.
+		var there int64
+		if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM reporting_s01.labels WHERE state='active'), (SELECT count(*) FROM reporting_s01.label_messages WHERE state='waiting' OR (action='publish' AND state='done'))").Scan(&n, &there); err != nil {
+			return "", err
+		}
+		if n > 0 || there > 0 {
+			return fmt.Sprintf("%d labels with their versions and releases, the knowledge of %d versions that PHI has or is to be told of (it goes on printing what it has, and nothing here can withdraw it), and the audit's events of labels", n, there), nil
+		}
 	case keptResultsVersion:
 		// The ledger's word on which sweeps reconciled the object store, on the objects each left behind and on since when the bucket is
 		// settled (S25-B1) goes with the step; the counts of what each sweep deleted stay. A row that says since when the bucket is

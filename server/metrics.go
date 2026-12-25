@@ -25,6 +25,7 @@ type metrics struct {
 	reloads   map[string]uint64 // "ok" or the code -> count
 	schedules map[string]uint64 // a scheduler pass: "ok" or the code -> count (S16-A)
 	delivers  map[string]uint64 // a delivery attempt's outcome word -> count (S16-A)
+	labels    map[string]uint64 // what came of one message to PHI -> count (L2)
 	jobsRun   atomic.Uint64
 }
 
@@ -38,7 +39,7 @@ type histogram struct {
 }
 
 func newMetrics() *metrics {
-	return &metrics{requests: map[[2]string]uint64{}, durations: map[string]*histogram{}, workerErr: map[string]uint64{}, sweeps: map[string]uint64{}, reloads: map[string]uint64{}, schedules: map[string]uint64{}, delivers: map[string]uint64{}}
+	return &metrics{requests: map[[2]string]uint64{}, durations: map[string]*histogram{}, workerErr: map[string]uint64{}, sweeps: map[string]uint64{}, reloads: map[string]uint64{}, schedules: map[string]uint64{}, delivers: map[string]uint64{}, labels: map[string]uint64{}}
 }
 
 // statusClass is 2xx, 3xx, 4xx or 5xx.
@@ -96,6 +97,9 @@ func (m *metrics) scheduled(code string) {
 }
 func (m *metrics) delivered(outcome string) {
 	m.count(func(m *metrics) map[string]uint64 { return m.delivers }, outcome)
+}
+func (m *metrics) labelSent(outcome string) {
+	m.count(func(m *metrics) map[string]uint64 { return m.labels }, outcome)
 }
 func (m *metrics) jobRan() {
 	if m != nil {
@@ -161,6 +165,7 @@ func (m *metrics) write(g gauges, version string) []byte {
 		{"reporting_reloads_total", "Issuer reloads (SIGHUP), by outcome: ok or the refusal's code.", "outcome", m.reloads},
 		{"reporting_schedule_passes_total", "Passes of this process's scheduler, by outcome: ok or the failure's code.", "outcome", m.schedules},
 		{"reporting_deliveries_total", "Delivery attempts of scheduled runs' ends, by outcome word.", "outcome", m.delivers},
+		{"reporting_label_messages_total", "Messages to PHI about labels, by outcome: done, or the code of what it waits for or was refused with.", "outcome", m.labels},
 	} {
 		family(f.name, "counter", f.help)
 		names := make([]string, 0, len(f.values))

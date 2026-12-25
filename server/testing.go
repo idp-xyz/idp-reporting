@@ -48,6 +48,11 @@ func WithScheduleTickerForTests(f func(time.Duration) (<-chan time.Time, func())
 	return func(o *options) { o.scheduleTick = f }
 }
 
+// WithLabelTickerForTests replaces the ticker of the labels' sender (L2).
+func WithLabelTickerForTests(f func(time.Duration) (<-chan time.Time, func())) Option {
+	return func(o *options) { o.labelTick = f }
+}
+
 // WithWebhookTransportForTests gives the webhook client a transport of the test's (a TLS server with its own certificate).
 func WithWebhookTransportForTests(rt http.RoundTripper) Option {
 	return func(o *options) { o.webhookRT = rt }
