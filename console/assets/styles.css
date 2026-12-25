@@ -5704,6 +5704,385 @@ body.no-administrator .needs-administrator {
   flex-basis: 100%;
   overflow-wrap: anywhere;
 }
+/* L3: the label canvas (label-editor.js): what is on the label, the canvas, and the settings of what is selected. PHI's picture is black on
+   white in every theme; what the page draws itself until PHI has is blue. */
+.le-new {
+  max-width: 520px;
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+.le-new > p {
+  margin: 0;
+}
+.le-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.le-grid {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 268px;
+  gap: 16px;
+  align-items: start;
+}
+.le-side {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  min-width: 0;
+}
+#page-labels .le-side h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.le-side h2 code {
+  font-size: 12px;
+  color: var(--faint);
+}
+.le-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.le-section h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.le-section > .help,
+.le-field-form > .help,
+.le-side > .help,
+.le-middle > .help {
+  margin: 0;
+  font-size: 11px;
+}
+.le-section > .btn {
+  justify-self: start;
+}
+.le-section + .le-section {
+  padding-top: 14px;
+  border-top: 1px solid var(--line2);
+}
+.le-section textarea {
+  width: 100%;
+  resize: vertical;
+}
+.le-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.le-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.le-adds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.le-adds .btn {
+  justify-content: flex-start;
+}
+.le-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.le-line {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.le-line:hover {
+  background: var(--hover);
+}
+.le-line[aria-pressed="true"] {
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+}
+.le-line code,
+.le-field code {
+  font-size: 11px;
+  color: var(--faint);
+}
+.le-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.le-line.bad,
+.le-field.bad {
+  border-color: var(--err);
+}
+.le-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 0 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.le-field > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.le-field small {
+  color: var(--faint);
+}
+.le-tools {
+  display: flex;
+  flex: none;
+}
+.le-tools .btn {
+  padding: 4px;
+}
+.le-field-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+.le-field-form > p {
+  margin: 0;
+}
+.le-new .report-wrong,
+.le-field-form .report-wrong,
+#le-trouble .report-wrong {
+  color: var(--err);
+}
+.le-new .report-wrong:empty,
+.le-field-form .report-wrong:empty {
+  display: none;
+}
+.le-middle {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.le-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+}
+.le-bar .field label {
+  margin-bottom: 4px;
+}
+.le-group {
+  display: flex;
+  gap: 4px;
+}
+.le-desk {
+  max-height: 78vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--desk);
+}
+.le-desk:focus {
+  outline: none;
+}
+.le-desk:focus-visible {
+  outline: 2px solid var(--focus);
+}
+#le-canvas {
+  display: block;
+  margin: 0 auto;
+  user-select: none;
+}
+.le-paper rect,
+.le-patch {
+  fill: #fff;
+}
+.le-paper rect {
+  stroke: #b9c4d3;
+  vector-effect: non-scaling-stroke;
+}
+.le-sketch {
+  fill: #3f63c4;
+  font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.le-stroke {
+  fill: none;
+  stroke: #3f63c4;
+}
+.le-unframe {
+  fill: none;
+  stroke: #fff;
+}
+.le-item {
+  cursor: move;
+  touch-action: none;
+}
+.le-item:focus {
+  outline: none;
+}
+.le-item rect {
+  fill: transparent;
+  stroke: #4261df55;
+  vector-effect: non-scaling-stroke;
+}
+.le-item:hover rect {
+  stroke: #4261df;
+}
+.le-item.maybe rect {
+  stroke: #8a5a0c;
+  stroke-dasharray: 5 4;
+}
+.le-item.on rect {
+  stroke: #0b57d0;
+  stroke-width: 2;
+}
+.le-item.bad rect {
+  stroke: #c62828;
+  stroke-width: 2;
+}
+.le-item:focus-visible rect {
+  fill: #0b57d01a;
+}
+.le-guides line {
+  stroke: #d6246e;
+  vector-effect: non-scaling-stroke;
+}
+.le-handle {
+  fill: #fff;
+  stroke: #0b57d0;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  touch-action: none;
+}
+.le-n,
+.le-s {
+  cursor: ns-resize;
+}
+.le-e,
+.le-w {
+  cursor: ew-resize;
+}
+.le-nw,
+.le-se {
+  cursor: nwse-resize;
+}
+.le-ne,
+.le-sw {
+  cursor: nesw-resize;
+}
+.le-status {
+  margin: 0;
+  min-height: 1.6em;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#le-said {
+  font-variant-numeric: tabular-nums;
+}
+#le-trouble:empty {
+  display: none;
+}
+#le-trouble {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--err-line);
+  border-radius: 8px;
+  background: var(--err-bg);
+  font-size: 13px;
+}
+#le-trouble p {
+  margin: 0;
+}
+#le-trouble code {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.le-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+  max-height: 300px;
+  overflow: auto;
+}
+.le-image {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.le-thumb {
+  width: 100%;
+  height: 64px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+.le-thumb[aria-pressed="true"] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+.le-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* The canvas stays in sight while somebody goes down the settings. */
+@media (min-width: 1181px) {
+  .le-middle {
+    position: sticky;
+    top: 72px;
+  }
+}
+@media (max-width: 1180px) {
+  .le-grid {
+    grid-template-columns: minmax(0, 1fr) 268px;
+  }
+  .le-middle {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}
+@media (max-width: 700px) {
+  .le-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .le-middle {
+    grid-row: auto;
+    order: -1;
+  }
+  .le-side:last-child {
+    order: 0;
+  }
+}
 /* S31-F: the tables people keep in the platform (files.js), on the datasets page. */
 .manual-tables {
   margin-bottom: 18px;

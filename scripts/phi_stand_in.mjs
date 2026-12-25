@@ -1,4 +1,4 @@
-// A stand-in for PHI (L2, docs/L2_SCOPE.md) for the console's tests: it answers what the labels page's steps need and is not PHI. Its picture
+// A stand-in for PHI (L2, L3, docs/L2_SCOPE.md) for the console's tests: it answers what the labels page's steps need and is not PHI. Its picture
 // is a frame with some bars whatever the label says. How a label looks and whether PHI takes it, only a real PHI knows
 // (scripts/check_labels_phi.py asks one).
 //
@@ -14,15 +14,21 @@ const CAPABILITIES = {
   dpi: [203, 300],
   rotations: [0, 90, 180, 270],
   output_formats: LANGUAGES,
-  max_image_bytes: 1024,
-  node_types: ['text', 'barcode', 'qr', 'group'].map(type => ({type, output_formats: LANGUAGES})),
-  symbologies: Object.entries({ean13: 'linear', code128: 'linear', code39: 'linear', datamatrix: 'matrix'}).map(
-    ([id, kind]) => ({
-      id,
-      kind,
-      output_formats: LANGUAGES,
-    })
-  ),
+  max_image_bytes: 1 << 20,
+  node_types: ['text', 'barcode', 'qr', 'image', 'line', 'rect', 'group'].map(type => ({
+    type,
+    output_formats: LANGUAGES,
+  })),
+  // One that only one of the languages has, and one that the console has no name for.
+  symbologies: [
+    ['ean13', 'linear', '12 digits, or 13 with the right check digit'],
+    ['code128', 'linear', 'printable ASCII'],
+    ['code39', 'linear', 'capital letters and digits'],
+    ['codabar', 'linear', 'digits', ['zpl']],
+    ['newcode', 'linear', 'words of the stand-in'],
+    ['qrcode', 'matrix', 'any text'],
+    ['datamatrix', 'matrix', 'printable ASCII'],
+  ].map(([id, kind, data, output_formats = LANGUAGES]) => ({id, kind, data, output_formats})),
 };
 
 function picture(width, height) {
@@ -55,10 +61,10 @@ function picture(width, height) {
   ]);
 }
 
-// state steers it: away (no answer of use), refuse (its words for a publication), slow and look (how long a publication or a withdrawal, and
+// state steers it: away (no answer of use), refuse and deny (its words for a publication, and for a picture), slow and look (how long a publication or a withdrawal, and
 // a picture, take). drawn lists the pictures that were asked for.
 export function standIn(key) {
-  const state = {away: false, refuse: '', slow: 0, look: 0, drawn: []},
+  const state = {away: false, refuse: '', deny: '', slow: 0, look: 0, drawn: []},
     kept = new Map(),
     png = picture(480, 400),
     sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -76,6 +82,7 @@ export function standIn(key) {
       const asked = JSON.parse(body);
       state.drawn.push(asked.output_format + ' ' + JSON.stringify(asked.parameters));
       await sleep(state.look);
+      if (state.deny) return answer(422, {error: {code: 'REFUSED', message: state.deny}});
       res.writeHead(200, {'Content-Type': 'image/png'});
       return res.end(png);
     }

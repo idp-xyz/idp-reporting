@@ -524,6 +524,9 @@
           stale: error => error instanceof Stale,
           message: error => errorMessage(error),
           notify,
+          quiet: () => {
+            $('notice').hidden = true;
+          },
         })
       : null;
   // The roles of ADR 0018 in the console's words (S12-A2).

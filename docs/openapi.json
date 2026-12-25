@@ -8687,15 +8687,13 @@
           },
           "x": {
             "type": "number",
-            "minimum": 0,
             "multipleOf": 0.1,
-            "description": "From the left edge."
+            "description": "From the left edge, before the element is turned. What must lie on the label is the turned box: a long text turned by 90 or 270 degrees may begin left of the label, with a negative number."
           },
           "y": {
             "type": "number",
-            "minimum": 0,
             "multipleOf": 0.1,
-            "description": "From the top edge."
+            "description": "From the top edge, before the element is turned. What must lie on the label is the turned box: a long text turned by 90 or 270 degrees may begin above the label, with a negative number."
           },
           "width": {
             "type": "number",
