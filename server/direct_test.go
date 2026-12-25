@@ -453,20 +453,20 @@ func TestCheckConfigReadsTheDirectConnections(t *testing.T) {
 func TestTheServerEmptiesExpiredReads(t *testing.T) {
 	d := newDirectWorld(t)
 	tick, asked := make(chan time.Time), time.Duration(0)
-	now := time.Now()
-	store := NewMemoryStoreForTests(func() time.Time { return now })
+	clock := newFakeClock() // the server reads it while the test moves it
+	store := NewMemoryStoreForTests(clock.Now)
 	s := startWith(t, d.world, WithStoreForTests(store), WithPollIntervalForTests(5*time.Millisecond), WithClearTickForTests(func(every time.Duration) (<-chan time.Time, func()) { asked = every; return tick, func() {} }))
 	if status, _, body := s.do(t, "POST", api+"/queries", mint(t, d.keys[0], claims{}), d.query("1000")); status != 200 {
 		t.Fatalf("%d %s", status, body)
 	}
-	tick <- now
-	tick <- now // the first tick was served before the second was taken
+	tick <- clock.Now()
+	tick <- clock.Now() // the first tick was served before the second was taken
 	if ev := s.log.events(t, "direct_reads_cleared"); len(ev) != 0 {
 		t.Fatalf("a read in force was emptied: %v", ev)
 	}
-	now = now.Add(direct.ReadLifetime + time.Second)
-	tick <- now
-	tick <- now
+	clock.Advance(direct.ReadLifetime + time.Second)
+	tick <- clock.Now()
+	tick <- clock.Now()
 	if ev := s.log.events(t, "direct_reads_cleared"); len(ev) != 1 || fmt.Sprint(ev[0]["reads"]) != "1" || asked != time.Minute {
 		t.Fatalf("%v every %s", ev, asked)
 	}
