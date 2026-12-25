@@ -22,6 +22,8 @@
 6. **A label prints on every kind of printer PHI has or is refused here.** A template does not say what it will be printed on. A symbology that only one printer language has is not offered.
 7. **One field, one line.** A control character in a value is refused, line breaks included: PHI drops the former without a word and does not wrap. An address is several fields. A fixed text may have several lines.
 
+Changed by L3 (docs/L3_SCOPE.md, decision 6): an x or a y may be below zero; what counts is where the turned element is seen.
+
 ## Not in this slice
 
 - Sending anything to PHI, storing a label, or an API for it (L2). A canvas and the preview (L3).

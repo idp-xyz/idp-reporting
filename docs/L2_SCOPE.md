@@ -1,6 +1,6 @@
 # L2 · Publishing labels to PHI (ADR 0035)
 
-2026-12-25. The second slice of labels. A label is kept here in versions; a version is published, and PHI has it a moment later and prints it for the systems that ask PHI, also while this platform is down. The canvas is L3: until then a label is written by hand and given to the page as a file.
+2026-12-25. The second slice of labels. A label is kept here in versions; a version is published, and PHI has it a moment later and prints it for the systems that ask PHI, also while this platform is down. The canvas came with L3 (docs/L3_SCOPE.md); what follows is this slice as it was, when a label was written by hand and given to the page as a file.
 
 ## What a person can do
 

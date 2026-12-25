@@ -121,6 +121,9 @@ Note, 2026-12-25 (L2, docs/L2_SCOPE.md). The states of decision 6 are on a page 
 template by its dataset and kind; a label has neither. The sites of decision 9 are not in the configuration yet: a label names none, and M4,
 which hands documents over to be printed, is the first to need them.
 
+Note, 2026-12-25 (L3, docs/L3_SCOPE.md). Labels can be designed here. All three slices are done; the acceptance above, on real printers and with a
+scanner, is not.
+
 ## Rejected
 
 - **Labels as PDF through M4.** No new contract, but every label would need this platform online, the batch limits of M4 would become

@@ -1,4 +1,4 @@
-// Takes the user manual's figures (docs/manual/img/01-signin.png … 52-dashboard-groups.png; the captions of docs/manual/index.html say what each
+// Takes the user manual's figures (docs/manual/img/01-signin.png … 55-label-published.png; the captions of docs/manual/index.html say what each
 // must show) from the running console by real mouse and keyboard input over the Chrome DevTools Protocol, so that the manual follows the
 // console (ADR 0014, S09-A/B: the type scale, the 56 px header, the studios' chrome) without anyone taking screenshots by hand.
 // The run is one session of an identity with nothing saved yet (a fresh memory-store demo, as the CI scripts assume): the sign-in card,
@@ -18,7 +18,9 @@
 // aborts, one screenshot of the failure state into the OS temp directory, whose path it prints); it removes nothing.
 // S28-E: the published reports, one of them run, its editor and its schedule (39–42). --colleague-token-file is the person who approves them
 // (REPORTING_DEMO_COLLEAGUE_TOKEN).
-// Usage: node scripts/manual_screens.mjs --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]
+// L3: --labels says that the demo has a real PHI: the label canvas, a code that does not fit, and a published label (53–55). What the figures
+// show is PHI's drawing, so the stand-in of the tests is not used here; without the flag these three are left as they are.
+// Usage: node scripts/manual_screens.mjs --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img] [--labels]
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
@@ -28,7 +30,7 @@ import {demoReports, publishDemoReports, publishStatementTemplate, summaryReport
 const usage = why => {
   console.error(
     why +
-      '\nusage: --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]'
+      '\nusage: --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img] [--labels]'
   );
   process.exit(2);
 };
@@ -41,6 +43,7 @@ try {
       base: {type: 'string'},
       cdp: {type: 'string'},
       out: {type: 'string'},
+      labels: {type: 'boolean'},
     },
     strict: true,
   }));
@@ -120,6 +123,9 @@ const FIGURES = {
   '50-report-summary': DESKTOP,
   '51-report-cross-tab': DESKTOP,
   '52-dashboard-groups': DESKTOP,
+  '53-label-canvas': DESKTOP,
+  '54-label-no-room': DESKTOP,
+  '55-label-published': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -969,6 +975,57 @@ async function main() {
   await sleep(300);
   await shot('52-dashboard-groups');
 
+  // ---- 53 to 55 a label: on the canvas, with a code that has no room, and in PHI (L3) ------------------------------------------------------------
+  if (args.labels) {
+    const drawnByPHI = `/^PHI 画的/.test(document.getElementById('le-state')?.textContent||'')`;
+    // The sample without its image, which this demo does not have.
+    const carton = JSON.parse(readFileSync(new URL('../labels/testdata/carton.json', import.meta.url), 'utf8'));
+    carton.elements = carton.elements.filter(e => e.type !== 'image');
+    const label = JSON.stringify(carton);
+    await nav('labels');
+    await waitFor(`!!document.getElementById('labels-new')`, 'the labels');
+    await evalJs(
+      `(()=>{const t=new DataTransfer(),i=document.getElementById('labels-new-file');t.items.add(new File([${JSON.stringify(label)}],'label.json'));i.files=t.files;i.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+    await waitFor(`!!document.getElementById('label-image')`, "PHI's picture");
+    await click('#label-save');
+    await waitFor(`!!document.getElementById('label-publish')`, 'the saved label');
+    await click('#label-edit');
+    await waitFor(drawnByPHI, "PHI's picture on the canvas");
+    const code = carton.elements.find(e => e.type === 'barcode').id;
+    await evalJs(`document.getElementById('le-item-${code}').click()`);
+    await top();
+    await sleep(300);
+    await shot('53-label-canvas');
+    await setTo('le-width', '30');
+    await setTo('le-mode', 'longest');
+    await waitFor(`document.getElementById('le-trouble').textContent!==''`, 'the refusal');
+    await evalJs(`window.scrollTo(0,130)`);
+    await sleep(300);
+    await shot('54-label-no-room');
+    await click('#le-undo');
+    await click('#label-back');
+    await waitFor(`!!document.querySelector('#labels-table [data-label]')`, 'the list');
+    await click('#labels-table [data-label]');
+    await waitFor(
+      `document.getElementById('label-publish')&&!document.getElementById('label-publish').disabled`,
+      'the label'
+    );
+    await click('#label-publish');
+    await click('#label-confirm');
+    await waitFor(
+      `/PHI 可以打印/.test(document.getElementById('label-standings')?.textContent||'')`,
+      'PHI has it',
+      30000
+    );
+    await sleep(300);
+    await evalJs(
+      `document.getElementById('label-standings').closest('.panel').scrollIntoView({block:'end'});window.scrollBy(0,60)`
+    );
+    await sleep(200);
+    await shot('55-label-published');
+  }
+
   // ---- 10 a company the source refuses, last because it needs a session of its own: the demo lists its one company whole, so nothing else can
   // be typed. The figure is of a product whose list is not whole (the answer of /companies says so here); the refusal is the server's. ---------
   await nav('workspace');
@@ -994,7 +1051,7 @@ async function main() {
   await top();
   await shot('10-refused-company');
 
-  const missing = Object.keys(FIGURES).filter(n => !taken.has(n));
+  const missing = Object.keys(FIGURES).filter(n => !taken.has(n) && (args.labels || !/-label-/.test(n)));
   if (missing.length) throw new Error('figures not taken: ' + missing.join(', '));
 }
 

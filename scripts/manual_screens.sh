@@ -9,8 +9,10 @@
 #   Chromium that has no sandbox helper), CDP_PORT (default 9370), PORT (default 7880). REPORTING_TYPST, REPORTING_TYPST_SHA256
 #   and REPORTING_PDF_FONTS (scripts/fetch_pdf_tools.py) give the demo its PDF renderer: the figures of the PDF preview, the
 #   edge-sample check and the official issue need it; without them the demo runs without PDF and those figures show the console
-#   without one. With CHROME_RUNNING=1 a Chrome already listening on CDP_PORT is used and none is started or stopped (start it in
-#   the zh-CN locale, as below, or its date fields come out in the browser's own format).
+#   without one. PHI_URL and PHI_API_KEY name a PHI Control on this machine that draws the labels (http:// on a loopback IP;
+#   docs/L3_SCOPE.md): a fresh one, because it keeps the label the run publishes and refuses another of that name. Without them the
+#   figures of the labels are not taken and the old ones stay. With CHROME_RUNNING=1 a Chrome already listening on CDP_PORT is used
+#   and none is started or stopped (start it in the zh-CN locale, as below, or its date fields come out in the browser's own format).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$root/docs/manual/img}
@@ -36,9 +38,16 @@ if [ -n "${REPORTING_TYPST:-}" ]; then
 else
   echo "== note: REPORTING_TYPST is not set; the demo runs without a PDF renderer and the PDF figures show its refusals" >&2
 fi
+phi=(); shots=()
+if [ -n "${PHI_URL:-}" ]; then
+  export REPORTING_DEMO_PHI_KEY="${PHI_API_KEY:?PHI_API_KEY goes with PHI_URL}"
+  phi=(-phi "$PHI_URL"); shots=(--labels)
+else
+  echo "== note: PHI_URL is not set; the figures of the labels stay as they are" >&2
+fi
 REPORTING_DEMO_TOKEN=$(cat "$work/token") REPORTING_DEMO_COLLEAGUE_TOKEN=$(cat "$work/colleague") "$work/reporting-demo" -profile contract-simulator -memory -direct demonstration -files -lines 6300 -listen "127.0.0.1:$PORT" \
   -layout-directory "$data/layouts" -dashboard-directory "$data/dashboards" -template-directory "$data/templates" -background-directory "$data/backgrounds" \
-  ${pdf[@]+"${pdf[@]}"} > "$work/server.log" 2>&1 &
+  ${pdf[@]+"${pdf[@]}"} ${phi[@]+"${phi[@]}"} > "$work/server.log" 2>&1 &
 server=$!
 for _ in $(seq 1 100); do curl -fsS -o /dev/null "http://127.0.0.1:$PORT/console/" && break; sleep 0.2; done
 curl -fsS -o /dev/null "http://127.0.0.1:$PORT/console/"
@@ -52,6 +61,6 @@ if [ "${CHROME_RUNNING:-0}" != 1 ]; then
 fi
 curl -fsS -o /dev/null "http://127.0.0.1:$CDP_PORT/json/version"
 
-(cd "$root" && node scripts/manual_screens.mjs --token-file "$work/token" --colleague-token-file "$work/colleague" --base "http://127.0.0.1:$PORT" --cdp "$CDP_PORT" --out "$out")
+(cd "$root" && node scripts/manual_screens.mjs --token-file "$work/token" --colleague-token-file "$work/colleague" --base "http://127.0.0.1:$PORT" --cdp "$CDP_PORT" --out "$out" ${shots[@]+"${shots[@]}"})
 status=0
 echo "== manual figures written to $out"
