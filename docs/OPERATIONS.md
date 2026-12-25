@@ -32,9 +32,10 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 021 | asset_parts | `asset_parts` with row-level security, and the `parts` count of the `sweeps` ledger (S29, "Large results") | the rows of large results and of large reads, and the bytes of large files (refused while one is in force, unless accepted) |
 | 022 | issue_batches | `jobs.batch` with its check, and the partial index `jobs_identity_batch` (S24-B, "Batches of issues") | nothing; an older server reads the jobs that carry a label as corrupt (refused while there are any, unless accepted) |
 | 023 | report_prints | the audit's action `report.print` (S32-A, "Prints") | the audit's events of prints; an older server reads the print jobs as corrupt (refused while there are any of either, unless accepted) |
+| 024 | erasures | `erasures` with row-level security (S33-A, "Erasing before the time") | the record of what was erased, when and by whom (refused while there is any, unless accepted) |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022) and "Prints" (023).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023) and "Erasing before the time" (024).
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -100,7 +101,7 @@ Two roles, created by the DBA with their own login and password policy, and an o
 
 - the sweep role (optional, `roles --sweep-role NAME`) is what the scheduled retention sweep connects as: USAGE on
   the schema, SELECT on every table, UPDATE and DELETE on `assets`, (018) `direct_reads` and (021) `asset_parts` (UPDATE because PostgreSQL requires it for the row
-  locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, and every
+  locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, INSERT and UPDATE on (024) `erasures`, and every
   other rule of the application role (no TRUNCATE, no DDL, no ownership, no attributes, no memberships). It is the
   one role that deletes. Without it the migrator runs the sweep; the server's role never can. `status` reports the
   connected role against both rule sets (`role:` and `sweeper:`).
@@ -359,13 +360,54 @@ It reads `data` of every kept row; where the files are inline (no object store) 
   until their time.
 - **A product goes away**, for good or for an hour: nothing of its kept results can be read while it does not answer (503), and none
   after its connection is removed (403). They are deleted at their own time all the same.
-- **Earlier than their time.** There is no command that deletes kept results before their time, by person, product or tenant. Lowering
-  `retention.results` does not reach what is stored. A deployment that must be able to erase one customer's data on request needs that
-  command before it keeps results; it is on docs/ROADMAP.md under the admission to production. Until then, do not delete rows of
-  `assets` or objects by hand: an issue record must stay, and a row whose object is gone is
-  what `verify-objects` reports as missing.
+- **Earlier than their time.** `reporting-migrate erase`, by person, product or tenant (the next section). Lowering `retention.results`
+  does not reach what is stored. Do not delete rows of `assets` or objects by hand: an issue record must stay, and a row whose object is
+  gone is what `verify-objects` reports as missing.
 
 Not covered: deleting private configuration stores, legal holds, an archive of issued documents beyond `retention.issued`.
+
+### Erasing before the time (S33-A)
+
+```bash
+# one person's results; --integration alone is one product's, both together one person's from one product
+reporting-migrate erase --tenant T --issuer https://issuer.example --subject S --dry-run
+reporting-migrate erase --tenant T --issuer https://issuer.example --subject S --accept-data-loss \
+  --object-store-endpoint URL --object-store-bucket NAME      # as for sweep, where the files are objects
+# everything of a tenant, the files of its issued documents too
+reporting-migrate erase --tenant T --issuer https://issuer.example --whole-tenant --issued-documents --accept-data-loss …
+```
+
+The names are those of the bindings file, and `--integration` is the name of the product's connection. It runs as the sweep role or the migrator. After the upgrade that brings migration
+024 run `reporting-migrate roles` with `--sweep-role`, or the sweep role is refused for the record; the server and the sweep need nothing new.
+
+| It deletes | It leaves |
+|---|---|
+| snapshots, export files and prints, with their parts and objects | the issue records, always (the number, the group's key values, the digest of the file) |
+| the rows the platform read itself (at most 15 minutes old) | the files of issued documents that are kept beyond their read, unless `--issued-documents` is given: nobody can make them again |
+| of every finished job, the query, the read and what a report was asked with | the jobs themselves (state, times, which report, which template), the audit |
+| | designs, reports, schedules, datasets, and the tables people gave the platform: they are not results, and are removed on their pages |
+
+**The order.** (1) Take the right away: the person or the product in the bindings file, or the right in the source product. Their schedules then make nothing new: every run is refused ("Scheduled reports"). Somebody who keeps the right goes on making results, and has to delete the
+schedules themselves. (2) `erase --dry-run`, and look at the counts. (3) `erase`. It exits non-zero while something of the scope is left: a queued or running job keeps what it uses, so wait for the jobs to end and run it again. An object store that fails stops it too, and running it again goes on; between the two runs `verify-objects` may report rows whose file is already gone.
+
+A large tenant takes its time: `--timeout` (5 minutes by default) ends a run part way, which does no harm, and `--batch` says how many rows go in one transaction, whose files are deleted while it is open.
+
+**The record.** A row of `erasures` for every run that began:
+
+```sql
+SET reporting.scope = 'worker';   -- as the sweep role or the application role; the table's owner needs no scope
+SELECT at, finished_at, complete, run_by, tenant, issuer, subject, integration, issued, artifacts, snapshots, jobs, objects FROM reporting_s01.erasures ORDER BY id DESC LIMIT 20;
+```
+
+`complete` says that nothing of the scope was left; a row without `finished_at` is a run that was cut short. The record names the person it is about: it is personal data of its own, and for the deployment to remove when the proof is no longer needed (as the migrator).
+
+**What it does not reach.**
+
+- **Backups.** The data is in every backup taken before, until the backup's own end. **After a restore from an older backup, run the erasures again** that came after it: the restored database has the results, and its `erasures` does not know that they were erased. Keep the list outside the
+  database for that (the command's exit and the row above, in the ticket that asked for it).
+- **A versioned bucket** keeps the old version of a deleted object, and a replicated one may keep its copy. Give the bucket a rule that ends old versions, and count its days into what is promised.
+- **The database's files** keep the bytes of a deleted row until VACUUM has reused them, and its write-ahead log until it is recycled.
+- **What people have downloaded** or a schedule has delivered to them, and the source product's own data.
 
 ## Row-level security (S04-C)
 
@@ -1031,7 +1073,8 @@ gives the command that checks it, and gives the order of a restore (docs/S04F_SC
 4. Restore the bucket (or point the platform at the replica) so that its state is **not older than the database's**.
 5. `reporting-migrate status` (clean; apply `up` if steps are pending).
 6. `reporting-migrate verify-objects --deep --object-store-endpoint … --object-store-bucket …` (below). It must exit 0.
-7. Only then start the server (`reporting-server run`, docs/DEPLOYMENT.md; `/readyz` is 200 once the store and the bucket answer and the schema is right). The workers claim the jobs whose leases have run out.
+7. Run again every erasure that is younger than the backup ("Erasing before the time"): the restored database has those results again.
+8. Only then start the server (`reporting-server run`, docs/DEPLOYMENT.md; `/readyz` is 200 once the store and the bucket answer and the schema is right). The workers claim the jobs whose leases have run out.
 
 ### `verify-objects`
 
@@ -1167,7 +1210,7 @@ single token (docs/S04H_SCOPE.md).
 | Issuer JWKS (`accessjwt.Config.JWKS`, public keys; integrity, not secrecy) | which signatures the platform trusts as the issuer's | the host's protected configuration, obtained out of band from the issuer; handed to `Verifier.Replace` | the issuer's key management | an attacker who can *change* it (not read it) makes the platform trust a key of their own: protect it like code | `Replace` with old and new keys, then with the new one: **no restart, no downtime** (proved) | the issuer's policy; a suggestion is 180 days for a signing key |
 | The issuer's private signing key (not held by the platform) | everything the JWKS verifies | the issuer | the issuer | mint tokens for any bound subject until the key is removed from the JWKS | remove it with `Replace`; exposure ends at the next authentication (proved) | the issuer's policy |
 | Database password of the application role | the server's reads and writes of platform rows | the server's DSN, from the host's secret store | the DBA (`ALTER ROLE ... PASSWORD`) | read and write every identity's rows (the row-level policies key on session settings the connection sets itself), never delete or change the schema | change on the server, then a rolling restart; **a window, not zero downtime** (below) | 90 days |
-| Database password of the sweep role | the retention sweep's deletes | the DSN of `reporting-migrate sweep` (`REPORTING_STORE_DSN`) | the DBA | delete expired assets and reduce finished jobs, write the sweeps ledger | change on the server, use the new DSN at the next sweep; **a window** (below) | 90 days |
+| Database password of the sweep role | the retention sweep's deletes | the DSN of `reporting-migrate sweep` (`REPORTING_STORE_DSN`) | the DBA | delete any stored result and reduce finished jobs, write the sweeps ledger and the record of erasures | change on the server, use the new DSN at the next sweep; **a window** (below) | 90 days |
 | Database password of the migrator role | the schema and every table | `REPORTING_STORE_DSN` of `reporting-migrate up/down/roles` | the DBA | everything in the platform schema: rewrite the ledger, drop tables, disable row-level security | change on the server, use the new DSN at the next run; **a window** (below) | 90 days; keep it out of the server's environment altogether |
 | PostgreSQL TLS trust (`sslmode=verify-full`, the CA: the system store or `sslrootcert`) | the server's identity, so that the password and the data go to the real server | the host's trust store or the file `sslrootcert` names | the PKI | with the CA's private key: impersonate the database and read the password and the data | a CA overlap and a rolling restart; **no downtime claim is made** | the PKI's policy |
 | Object store key pair (`REPORTING_OBJECT_STORE_ACCESS_KEY`, `_SECRET_KEY`) | the artifact files (workbooks and issued PDFs) | the process environment, from the host's secret store; a flag for either is refused | the object store's own key management | read every artifact file, replace or delete them (a replaced file is refused at download: the row's SHA-256 and length are checked, 409 `INTEGRITY_FAILURE`) | the store's own procedure: create the new pair, rolling restart, delete the old pair; **the failure side is proved, "no downtime" is not claimed** | 90 days |

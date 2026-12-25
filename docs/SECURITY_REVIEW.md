@@ -244,7 +244,8 @@
 - 代码：`reporting/service.go`（`currentScope`、`validScope`、`authorizeJob`、`snapshot`、`artifact`、`Download`）、`reporting/repository_contract.go`（`ValidateAdmission`、`ValidatePublication`）、`adapters/httpsource/httpsource.go`（`PrepareRead` 对 `scope_expires_at` 的核对）、`storage/postgres` 的清理与 `jobs.source_expires_at`。
 - 测试：`TestMemoryLifetimeContract`、`TestMemoryLifetimeContractOverTheProtocol` 与 PostgreSQL 上的同一套（`integration/lifetime_test.go`），其中 `after_the_scope_the_source_is_not_asked`、`a_kept_snapshot_is_read_and_exported_after_its_read_and_not_issued_from`、`a_kept_issued_document_that_is_cancelled_is_no_longer_handed_out`；`TestAKeptFileWhoseRowDoesNotAgreeWithItsBasisIsNotServed`、`TestAKeptFileIsMadeOnlyFromTheSnapshotOfTheReadItsJobFroze`、`TestAConnectionThatDoesNotDeclareKeptResultsTakesNoVouchedRead`、`TestAConnectionThatDeclaresKeptResultsServesAnExportAfterItsRead`（整个服务端、真实时钟）、`TestAScopeThatDoesNotVerifyIsAnIntegrityFailure`。
 - 审查时看：每条披露路径是否都经过 `snapshot` 或 `artifact`，没有新的旁路；产品交付的“自己的测试”（读取过期后撤权即拒绝）是否真的做了——平台的检查器等不到读取过期，这一点只有产品能证明（docs/REAL_SOURCE_ONBOARDING.md，上线清单第 20 项）。
-- 已知不覆盖：没有按人、按产品或按租户提前清除保留结果的命令，撤权能立即挡住读取，数据仍留到期限；静态加密靠运营方的数据库与对象存储；备份里的数据按备份自己的期限留存；人员离开后，他名下保留的正式单据没有别人能在平台上读到（ADR 0026 决定 9）；法律保留（legal hold）没有做。
+- 提前清除（S33-A）：`reporting-migrate erase` 以清理角色运行，应用角色仍然不能删除。范围必须写明租户、发行方，以及人、产品或“整个租户”；SQL 里每条语句都带同一段范围条件（`storage/postgres/erase.go` 的 `eraseIn`）。五个只差一个名字的归属者各自剩下什么，由 `TestDurablePostgresContract/erasures` 用写死的数目核对。输出与拒绝信息不带人名或编号；记录 `erasures` 带人名，只有工作者范围能看见。审查时看：以后新增保存业务数据的表，是否也进了清除。
+- 已知不覆盖：提前清除够不到备份、对象存储的旧版本和人们已经下载的文件，从旧备份恢复后要重做；静态加密靠运营方的数据库与对象存储；备份里的数据按备份自己的期限留存；人员离开后，他名下保留的正式单据没有别人能在平台上读到（ADR 0026 决定 9）；法律保留（legal hold）没有做。
 
 ## 报表（S28，ADR 0031）
 

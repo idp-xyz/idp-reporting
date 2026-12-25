@@ -23,7 +23,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 | `adapters/httpsource/` | 通用来源适配器 `http`（S19-A）：来源产品实现固定的 HTTPS 协议（docs/SOURCE_HTTP_PROTOCOL.md；1.1 版加入可选的公司目录路由（ADR 0015，S19-B）与数据集的筛选/排序声明（ADR 0023，S20-A），其后的修订加入可选的单据作废路由（ADR 0025，S24-A），再其后加入读取的可选范围到期时间 `scope_expires_at`，来源以此担保读取过期后继续回答授权，平台才把结果保留到读取之后（ADR 0026，S25-B2））即可接入；`sourcetest` 是协议的参考实现，`conformance` 与 `cmd/reporting-source-check` 是产品方自检工具 |
 | `server/`、`cmd/reporting-server/` | 生产组合：配置文件、密钥、健康与就绪、日志、重载、停机、指标（docs/DEPLOYMENT.md） |
 | `cmd/reporting-demo/` | 本机演示：合同模拟器、回环地址、随机令牌 |
-| `cmd/reporting-migrate/` | 运维的存储工具：迁移、角色、profile、保留期清理、`verify-objects`（docs/OPERATIONS.md） |
+| `cmd/reporting-migrate/` | 运维的存储工具：迁移、角色、profile、保留期清理、提前清除、`verify-objects`（docs/OPERATIONS.md） |
 | `storage/` | 平台存储：内存、PostgreSQL（迁移见 docs/OPERATIONS.md）、对象存储 |
 | `transport/httpapi/` | HTTP API（docs/API.md） |
 | `identity/accessjwt/` | RS256 访问令牌（docs/ACCESS_JWT.md） |

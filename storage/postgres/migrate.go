@@ -437,6 +437,13 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("the record of which sweeps reconciled the object store and of the objects they left behind (%d rows of the sweeps ledger say one or the other; the counts of what each sweep deleted stay)", n), nil
 		}
+	case erasuresVersion:
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.erasures").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("the record of %d erasures (whose results were deleted before their time, when and by whom)", n), nil
+		}
 	case reportPrintsVersion:
 		// The audit's events of prints (S32-A) are the only record of who printed what once the jobs are reduced; the jobs themselves stay and a
 		// binary older than the step does not know what they are.

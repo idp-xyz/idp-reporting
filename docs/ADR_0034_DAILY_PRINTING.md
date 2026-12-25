@@ -58,6 +58,11 @@ M4 is accepted when this passes in the real browser in CI: a person on the floor
 - A deployment without the PDF renderer prints nothing, and says so, as for previews.
 - Sizes follow the samples on one machine. A slower one may need smaller prints: the bounds are constants, and a print that runs out of its time fails with `BUDGET_EXCEEDED`.
 
+Note, 2026-12-25. ADR 0035 (labels are designed here and printed by PHI; accepted by the owner on 2026-12-24, on the branch `docs/adr-0035-labels-and-phi`) was written beside this one and leaves to it what "a document that is neither a preview nor an issue" is: decisions 1 to 8 above. How the two fit:
+
+- **What is built is one PDF that a person prints with the browser.** ADR 0035 leaves that way as it is. It asks for more where a document goes to PHI: one job for each document and never the merged file, so that a print that breaks off can be continued. That hand-over is not built; it needs PHI's side first and is a slice after M4.
+- **A label printed here is one of the four label presets of schema 2.x**, as a page of a PDF. ADR 0035 has another kind of template for what the floor prints by the hundred every morning. Until it exists, and in a deployment without PHI, the presets are what there is.
+
 ## Questions for the product owner
 
 1. **May whoever can open a report print the documents its author allowed, without a number and without another right?** Recommended: yes; a second person publishes the report.

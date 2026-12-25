@@ -220,6 +220,11 @@ Amended 2026-12-24, with S25-D (docs/S25D_SCOPE.md). No decision changed. The do
 does not bring it: it says plainly that there is none, what a revocation does instead, and what must exist before a deployment promises
 to erase one customer's data on request (docs/ROADMAP.md, the admission to production).
 
+Amended 2026-12-25, with S33-A (docs/S33A_SCOPE.md). No decision changed. `reporting-migrate erase` deletes what is kept before its time, by
+person, product or tenant, and records it. It leaves the issue records, as the sweep does, and the files of issued documents unless
+it is told to take them. Built under the owner's delegation of 2026-12-24; whether that is the right default is Q4 below, which waits for
+the owner's own answer.
+
 ## Questions for the product owner
 
 - **Q1, the model.** (a) The source vouches for the scope and the platform keeps by class, as above (recommended). (b) After
@@ -230,6 +235,11 @@ to erase one customer's data on request (docs/ROADMAP.md, the admission to produ
   answer). When a source's read carries `scope_expires_at`: (a) the platform takes it only from a connection whose options
   declare `kept_results: true` and refuses the read otherwise, so that the operator decides for each connection whether the
   product's data is kept (recommended). (b) No declaration: a source that sends the field is taken, as decision 2's words say.
+
+- **Q4, erasing on request** (asked on 2026-12-25, with S33-A; not answered yet). When an operator erases a customer's or a person's results before
+  their time: (a) the files of issued documents stay unless the operator says otherwise, and the issue record always stays (recommended, and
+  what was built: the document is the customer's own evidence, and nobody can make it again). (b) The files go with everything else. (c) The
+  record goes too, and the platform can no longer say that the number was ever printed.
 
 ## The owner's answers (2026-11-11)
 

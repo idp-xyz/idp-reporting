@@ -1,6 +1,6 @@
 // reporting-migrate is the operator's schema tool for the platform store (S04-A): status, plan,
-// up, down, roles and init-profile on the store named by REPORTING_STORE_DSN, and the retention
-// sweep (S04-B). It never runs inside the server and never touches a source product database.
+// up, down, roles and init-profile on the store named by REPORTING_STORE_DSN, the retention
+// sweep (S04-B) and the deletion before the time (S33-A). It never runs inside the server and never touches a source product database.
 package main
 
 import (
@@ -29,13 +29,15 @@ func main() {
 }
 
 func usage() error {
-	return errors.New(`usage: reporting-migrate <status|plan [--to N]|up [--to N]|down --to N [--accept-data-loss]|roles --migrator-role NAME --app-role NAME [--sweep-role NAME]|init-profile <production|contract-simulator-only>|sweep [--grace D] [--batch N] [--dry-run] [--object-store-endpoint URL --object-store-bucket NAME [--object-store-region R] [--object-store-ca FILE] [--object-store-loopback-http] [--reconcile-every D]]|verify-objects [--deep] [--ids] --object-store-endpoint URL --object-store-bucket NAME [...as for sweep]>
+	return errors.New(`usage: reporting-migrate <status|plan [--to N]|up [--to N]|down --to N [--accept-data-loss]|roles --migrator-role NAME --app-role NAME [--sweep-role NAME]|init-profile <production|contract-simulator-only>|sweep [--grace D] [--batch N] [--dry-run] [--object-store-endpoint URL --object-store-bucket NAME [--object-store-region R] [--object-store-ca FILE] [--object-store-loopback-http] [--reconcile-every D]]|verify-objects [--deep] [--ids] --object-store-endpoint URL --object-store-bucket NAME [...as for sweep]|erase --tenant T --issuer URL <[--subject S] [--integration I]|--whole-tenant> [--issued-documents] <--dry-run|--accept-data-loss> [--batch N] [...the object store flags as for sweep]>
 the store is REPORTING_STORE_DSN; up/down/roles/init-profile run as the migrator role (or an owner); sweep runs as the sweep role or the migrator;
 sweep deletes the objects of the artifacts it deletes when the object store flags are given (the keys are in
 REPORTING_OBJECT_STORE_ACCESS_KEY and REPORTING_OBJECT_STORE_SECRET_KEY, never flags), and reconciles the bucket unless the ledger says a
 reconciliation within --reconcile-every (default 23h; 0 reconciles at every sweep) left nothing behind; without the flags it deletes rows only;
 import-designs --issuer URL --bindings FILE [--layout-directory D] [--dashboard-directory D] [--template-directory D] [--background-directory D] [--replace]
 copies the designs of the bound identities from the server's private directories into the store (design_store database, S11-C), the server stopped;
+erase deletes a tenant's stored results before their time, or one person's or one product's of them, and records it (S33-A); it runs as the
+sweep role or the migrator, keeps the issue records, and the files of issued documents unless --issued-documents is given;
 verify-objects only reads (it needs the object store flags and prints counts; --deep reads every object, --ids also prints the artifact ids that fail)`)
 }
 
@@ -71,18 +73,18 @@ func run(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(out)
 	to := fs.Int("to", 0, "target version (up: 0 means the latest)")
-	accept := fs.Bool("accept-data-loss", false, "down: discard the rows a step cannot keep")
+	accept := fs.Bool("accept-data-loss", false, "down: discard the rows a step cannot keep; erase: delete what cannot be brought back")
 	migrator := fs.String("migrator-role", "", "roles: the role that owns the schema and runs migrations")
 	app := fs.String("app-role", "", "roles: the role the server connects as")
 	sweeper := fs.String("sweep-role", "", "roles: optional third role that runs the retention sweep (the only one that deletes; the application role never does)")
 	grace := fs.Duration("grace", r.DefaultSweepGrace, "sweep: how long after its expiry an artifact or a snapshot is kept")
-	batch := fs.Int("batch", r.DefaultSweepBatch, "sweep: rows per transaction")
-	dryRun := fs.Bool("dry-run", false, "sweep: count what would be deleted, delete nothing")
+	batch := fs.Int("batch", r.DefaultSweepBatch, "sweep, erase: rows per transaction")
+	dryRun := fs.Bool("dry-run", false, "sweep, erase: count what would be deleted, delete nothing")
 	reconcileEvery := fs.Duration("reconcile-every", r.DefaultReconcileInterval, "sweep, with the object store flags: how long a reconciliation that left nothing behind settles the bucket for; until then, and unless a sweep leaves objects, the bucket is not listed again (0: reconcile at every sweep; at most 720h)")
 	deep := fs.Bool("deep", false, "verify-objects: read every object once and compare its length and SHA-256 with the row's (slow)")
 	ids := fs.Bool("ids", false, "verify-objects: also print the artifact ids of the missing, mismatched and invalid rows (identifiers on stdout)")
 	objectStore := objects.Register(fs)
-	importIssuer := fs.String("issuer", "", "import-designs: the https issuer of the bindings (issuer.issuer of the server's configuration)")
+	importIssuer := fs.String("issuer", "", "import-designs, erase: the https issuer of the bindings (issuer.issuer of the server's configuration)")
 	importBindings := fs.String("bindings", "", "import-designs: the server's issuer.bindings_file (the identities whose designs are imported)")
 	importDirs := map[string]*string{
 		"layouts":     fs.String("layout-directory", "", "import-designs: the server's layout_directory"),
@@ -91,6 +93,11 @@ func run(args []string, out io.Writer) error {
 		"backgrounds": fs.String("background-directory", "", "import-designs: the server's background_directory (its images/ too)"),
 	}
 	importReplace := fs.Bool("replace", false, "import-designs: overwrite a document already in the store")
+	eraseTenant := fs.String("tenant", "", "erase: the tenant whose results are deleted, as the bindings file has it")
+	eraseSubject := fs.String("subject", "", "erase: only the results of this person, as the bindings file has it")
+	eraseIntegration := fs.String("integration", "", "erase: only the results of this product (the integration of its connection)")
+	eraseWhole := fs.Bool("whole-tenant", false, "erase: the results of everybody of the tenant, from every product")
+	eraseIssued := fs.Bool("issued-documents", false, "erase: the files of issued documents too, which nobody can make again; their records stay")
 	timeout := fs.Duration("timeout", 5*time.Minute, "the whole run's time limit (002 rewrites every row; size it for the store)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -203,7 +210,7 @@ func run(args []string, out io.Writer) error {
 			if err := postgres.GrantSweeper(ctx, pool, *migrator, *app, *sweeper); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "%s may read every table, delete expired assets, reduce finished jobs and write the sweeps ledger, nothing else\n", *sweeper)
+			fmt.Fprintf(out, "%s may read every table, delete expired assets, reduce finished jobs and write the sweeps ledger and the record of erasures, nothing else\n", *sweeper)
 		}
 		return nil
 	case "sweep":
@@ -263,6 +270,9 @@ func run(args []string, out io.Writer) error {
 			fmt.Fprintf(out, "objects: %d %s, %d orphans %s, %d left for the next reconciliation; the sweep failed before the bucket was reconciled to the end of its listing\n", res.Objects, verb, res.Orphans, verb, res.ObjectsLeft)
 		}
 		return err
+	case "erase":
+		scope := postgres.EraseScope{Tenant: *eraseTenant, Issuer: *importIssuer, Subject: *eraseSubject, Integration: *eraseIntegration, WholeTenant: *eraseWhole, Issued: *eraseIssued}
+		return erase(ctx, pool, scope, objectStore, *batch, *dryRun, *accept, by, out)
 	case "verify-objects":
 		// Read-only (S04-F): the rows against the bucket after a restore. Without the object store there is nothing to compare, so it refuses.
 		client, err := objectStore.Client(os.Getenv)

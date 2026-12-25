@@ -57,6 +57,11 @@ const jobReducible = `j.state IN ('succeeded','failed','cancelled') AND j.source
 AND jsonb_typeof(j.data) = 'object' AND NOT (j.data ? 'Reduced')
 AND j.data_sha256 = encode(sha256(convert_to(j.data::text,'UTF8')),'hex')`
 
+// reducePicked reduces the jobs a CTE named picked has: it keeps every key of the payload but the frozen read (Query, Prepared, Columns) and what
+// a report was asked with, and marks it; the digest is that of the new canonical text, as every writer of the store makes it.
+const reducePicked = `reduced AS (SELECT j.id, ((j.data - 'Query' - 'Prepared' - 'Columns') #- '{Report,parameters}') || '{"Reduced": true}'::jsonb AS d FROM reporting_s01.jobs j JOIN picked ON picked.id = j.id)
+UPDATE reporting_s01.jobs u SET data = reduced.d, data_sha256 = encode(sha256(convert_to(reduced.d::text,'UTF8')),'hex') FROM reduced WHERE u.id = reduced.id`
+
 var (
 	deleteArtifacts = `WITH ` + cutoff + `, picked AS (
 SELECT a.id FROM ` + artifactFrom("a") + ` WHERE ` + artifactGoes("a") + `
@@ -69,15 +74,12 @@ SELECT a.id FROM reporting_s01.assets a, c WHERE ` + snapshotGoes("a") + `
 ORDER BY a.expires_at, a.id FOR UPDATE OF a SKIP LOCKED LIMIT $2)
 DELETE FROM reporting_s01.assets d USING picked WHERE d.id = picked.id AND d.kind = 'snapshot'`
 
-	// The reduction keeps every key of the payload but the frozen read (Query, Prepared, Columns) and marks it; the digest is that of the
-	// new canonical text, as every writer of the store makes it.
 	reduceJobs = `WITH ` + cutoff + `, picked AS (
 SELECT j.id FROM reporting_s01.jobs j, c WHERE ` + jobReducible + `
 AND (j.snapshot_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets s WHERE s.id = j.snapshot_id))
 AND (j.artifact_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets a WHERE a.id = j.artifact_id))
 ORDER BY j.created_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT $2),
-reduced AS (SELECT j.id, ((j.data - 'Query' - 'Prepared' - 'Columns') #- '{Report,parameters}') || '{"Reduced": true}'::jsonb AS d FROM reporting_s01.jobs j JOIN picked ON picked.id = j.id)
-UPDATE reporting_s01.jobs u SET data = reduced.d, data_sha256 = encode(sha256(convert_to(reduced.d::text,'UTF8')),'hex') FROM reduced WHERE u.id = reduced.id`
+` + reducePicked
 
 	// The expired reads of the direct sources (018) go without a grace: nothing can be served from them. The grace is a parameter of
 	// every statement of a sweep and has no part in this one.

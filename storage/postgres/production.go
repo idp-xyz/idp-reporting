@@ -143,10 +143,11 @@ func OpenProduction(ctx context.Context, cfg ProductionConfig, opts ...Option) (
 
 // dataTables are the tables the application role reads and writes (designs, from 011, and the schedules and their runs, from 013, where they
 // exist, as issue_numbers); the ledger, the profile and the sweeps ledger (S04-B) it only reads.
+// The erasures (024) are the sweep role's too; their policy shows them to the worker scope alone, because they name people.
 // issue_numbers, S03-G's counters, exists at version 3 only (004 drops it): where it exists it is a data table, and the schemas older than
 // the latest stay serviceable by roles. sweeps exists from version 6.
 var dataTables = []string{"jobs", "assets", "issue_numbers", "designs", "schedules", "schedule_runs", "reports", "direct_reads", "datasets", "files", "file_versions", "asset_parts"}
-var readTables = []string{"profile", "schema_migrations", "sweeps"}
+var readTables = []string{"profile", "schema_migrations", "sweeps", "erasures"}
 
 // appendTables are the tables the application role inserts into and reads, and never updates or deletes: the audit (012 audit_events,
 // S12-B: an audit is not rewritten by the server that records it) and the cancellations of issued documents (014 issue_cancellations,
@@ -195,6 +196,8 @@ var sweepRules = roleRules{
 			return writes{update: true}, true
 		case "sweeps":
 			return writes{insert: true}, true
+		case "erasures":
+			return writes{insert: true, update: true}, true
 		}
 		_, known := applicationRules.tables(t)
 		return writes{}, known
@@ -212,7 +215,7 @@ func RoleProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 }
 
 // SweeperProblems is RoleProblems for the sweep role of S04-B (reporting-migrate roles --sweep-role): the same attribute, ownership and
-// schema rules, and on the tables UPDATE and DELETE on assets, direct_reads and asset_parts, UPDATE on jobs and INSERT on sweeps, nothing else beyond SELECT; the
+// schema rules, and on the tables UPDATE and DELETE on assets, direct_reads and asset_parts, UPDATE on jobs, INSERT on sweeps and INSERT and UPDATE on erasures, nothing else beyond SELECT; the
 // sweep role is subject to the row-level policies too, so it has the same row-level security rules.
 func SweeperProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	return roleProblems(ctx, pool, sweepRules)
@@ -397,6 +400,9 @@ const filesVersion = 20
 // business rows.
 const partsVersion = 21
 
+// erasuresVersion is the schema version that has the record of the erasures (024, S33-A): it names people, so only the worker scope sees it.
+const erasuresVersion = 24
+
 var filePolicies = map[string]map[string]policyRule{
 	"files":         {"identity": {"ALL", identityQual, identityQual}},
 	"file_versions": {"identity": {"SELECT", identityQual, ""}, "space": {"INSERT", "", identityQual}, "emptied": {"UPDATE", identityQual, identityQual + " AND data IS NULL"}},
@@ -469,6 +475,9 @@ func rlsProblems(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 		for table, rules := range filePolicies {
 			expected[table] = rules
 		}
+	}
+	if version >= erasuresVersion {
+		expected["erasures"] = map[string]policyRule{"worker": {"ALL", workerQual, workerQual}}
 	}
 	var problems []string
 	enabled := map[string]bool{}
@@ -606,7 +615,8 @@ func Grants(ctx context.Context, pool *pgxpool.Pool, migrator, app string) error
 }
 
 // GrantSweeper gives the sweep role of S04-B exactly its privileges (see sweepRules): USAGE on the schema, SELECT on every table, UPDATE and
-// DELETE on assets, direct_reads and asset_parts, UPDATE on jobs and INSERT on the sweeps ledger, nothing else. It is the one role that deletes, and the only deletion the
+// DELETE on assets, direct_reads and asset_parts, UPDATE on jobs, INSERT on the sweeps ledger and, for an erasure (024), INSERT and UPDATE on
+// its record, nothing else. It is the one role that deletes, and the only deletion the
 // platform's roles hold: the application role of A3 keeps no DELETE. The role must exist, be neither the migrator nor the application
 // role, and the tables must already be the migrator's (run Grants first, as the owner or a superuser). It is idempotent. The migrator
 // can sweep without this role; a deployment that keeps the migrator's credentials off its scheduler creates it.
@@ -641,6 +651,8 @@ func GrantSweeper(ctx context.Context, pool *pgxpool.Pool, migrator, app, sweepe
 			stmts = append(stmts, "GRANT UPDATE ON "+table(t)+" TO "+q(sweeper))
 		case "sweeps":
 			stmts = append(stmts, "GRANT INSERT ON "+table(t)+" TO "+q(sweeper))
+		case "erasures":
+			stmts = append(stmts, "GRANT INSERT, UPDATE ON "+table(t)+" TO "+q(sweeper))
 		}
 	}
 	return execAll(ctx, tx, stmts)
