@@ -34,6 +34,8 @@ const (
 	ReasonCondition = "CONDITION"
 	// ReasonDoesNotFit: a text is taller than its box.
 	ReasonDoesNotFit = "DOES_NOT_FIT"
+	// ReasonName: a label that is kept has no name, or another than the one PHI has it under.
+	ReasonName = "NAME"
 
 	// ReasonIncompatible: PHI speaks another version of the format than this platform.
 	ReasonIncompatible = "PHI_INCOMPATIBLE"
@@ -41,6 +43,8 @@ const (
 	ReasonNotPrinted = "NOT_PRINTED"
 	// ReasonImage: the image is not there any more, is not the one the template names, or is larger than PHI takes.
 	ReasonImage = "IMAGE"
+	// ReasonNoPHI: the tenant has no PHI in this deployment, and so nobody to print a label.
+	ReasonNoPHI = "NO_PHI"
 )
 
 // Detail says why and where a template was refused.

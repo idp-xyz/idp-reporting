@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"idp.local/reporting/doctemplates"
+	"idp.local/reporting/labels"
 	"idp.local/reporting/layouts"
 	"idp.local/reporting/privatedocs"
 	r "idp.local/reporting/reporting"
@@ -816,6 +817,19 @@ func problem(w http.ResponseWriter, e error, status int) {
 			body[name] = v
 		}
 	}
+	// A label's refusal (L2) says why and at which element or field; PHI's own says so in PHI's words, and its silence by a code, so that a page
+	// does not take PHI for a source product that is away.
+	if detail, found := labels.DetailOf(e); found && ok {
+		body["detail"] = detail
+	}
+	var refused *labels.Refused
+	if errors.As(e, &refused) && ok {
+		body["phi"] = refused
+	}
+	var outage *labels.Outage
+	if errors.As(e, &outage) && ok {
+		body["phi"] = outage
+	}
 	// A plan's refusal (S24-B) says which item of the selection it is about, by its position, or how many documents the selection is
 	// when that is more than a batch: an index and a count, never a value.
 	var item *planItemError
@@ -866,7 +880,7 @@ func auditLogOf(ctx context.Context) r.AuditLog {
 func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 	path := routePath(pattern)
 	designKind := func() string {
-		for prefix, k := range map[string]string{"/layouts": "layout", "/dashboards": "dashboard", "/document-templates": "template", "/document-backgrounds": "background", "/document-images": "image", "/reports": "report"} {
+		for prefix, k := range map[string]string{"/layouts": "layout", "/dashboards": "dashboard", "/document-templates": "template", "/document-backgrounds": "background", "/document-images": "image", "/reports": "report", "/labels": "label"} {
 			if strings.Contains(path, "/api/reporting/v1"+prefix) {
 				return k
 			}
@@ -969,8 +983,8 @@ func routePath(pattern string) string {
 }
 
 // designPaths are the routes of the private design stores (layouts, dashboards, templates, page backgrounds, images) and of the reports
-// (S28-A): a change of any of them is a designer's (S12-A).
-var designPaths = []string{"/layouts", "/dashboards", "/document-templates", "/document-backgrounds", "/document-images", "/reports"}
+// (S28-A) and labels (L2): a change of any of them is a designer's (S12-A).
+var designPaths = []string{"/layouts", "/dashboards", "/document-templates", "/document-backgrounds", "/document-images", "/reports", "/labels"}
 
 // The paths of a report that are a reader's (S28-B, S32-A).
 const (

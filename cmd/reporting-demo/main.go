@@ -339,6 +339,8 @@ func run() error {
 	directSource := flag.String("direct", "", "S31-C (ADR 0032): one more product, "+directIntegration+", that the platform reads itself: \"demonstration\" for synthetic tables in memory, or the path of a file with the options object of a reporting-server direct connection (a real database, its password in the variable the options name); user_a and the colleague may then define datasets")
 	lines := flag.Int("lines", 0, "S29 (ADR 0033): one more product, "+contractsim.LinesIntegration+", whose one dataset has so many lines and declares a large read; 0 is none, 1001..1000000")
 	manualFiles := flag.Bool("files", false, "S31-F (ADR 0012): one more product, "+filesIntegration+", whose tables are what people paste into the platform; user_a and the colleague give and confirm them")
+	printing := flag.String("phi", "", "L2 (ADR 0035): the address of a local PHI Control that draws and prints labels, http:// on a loopback IP or https://; its key is read from "+phiKeyEnv)
+	printingTenant := flag.String("phi-tenant", "default", "with -phi: PHI's name of the demo's tenant")
 	layoutDir := flag.String("layout-directory", "", "optional private single-process layout directory (0700)")
 	dashboardDir := flag.String("dashboard-directory", "", "optional private single-process dashboard directory (0700)")
 	typst := flag.String("pdf-typst", "", "optional pinned Typst binary; with -pdf-typst-sha256 and -pdf-fonts enables PDF export")
@@ -632,6 +634,11 @@ func run() error {
 			return e
 		}
 	}
+	// L2: the labels, in the demo's store. Without -phi the page says that there is no PHI.
+	sender, handler, e := withLabels(handler, auth, repo, assets, p.Tenant, *printing, *printingTenant)
+	if e != nil {
+		return e
+	}
 	if len(embed.Integrations()) > 0 {
 		if handler, e = httpapi.WithEmbedding(handler, s, auth, embed); e != nil {
 			return e
@@ -706,6 +713,13 @@ func run() error {
 		go func() {
 			defer workers.Done()
 			sweepLoop(ctx, s, *sweepInterval, log.Printf)
+		}()
+	}
+	if !*pauseWorkers && sender != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			sender.run(ctx)
 		}()
 	}
 	if !*pauseWorkers && schedules != nil {

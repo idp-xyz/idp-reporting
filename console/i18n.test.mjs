@@ -267,6 +267,7 @@ function english(intercept, search = '?lang=en') {
     'reports.js',
     'files.js',
     'datasets.js',
+    'labels.js',
     'present.js',
     'app.js',
   ])

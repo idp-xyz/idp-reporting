@@ -31,7 +31,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 | `tracecontext/` | W3C Trace Context：`traceparent` 的严格解析、请求的 span、适配器发给来源产品的头（docs/S14A_SCOPE.md）；只依赖标准库 |
 | `export/` | XLSX、PDF（固定版本的 Typst，PDF/A-2b）与条码；`present` 是两种导出共用的表现层（布局的列、标签、格式、小计与标记，ADR 0024） |
 | `doctemplates/`、`issuance/`、`privatedocs/` | 文档模板与样例包、出具的渲染、私有版本目录 |
-| `labels/` | 标签模板与到 PHI 的转换（ADR 0035，docs/L1_SCOPE.md） |
+| `labels/` | 标签模板、它的版本与发布，到 PHI 的转换和与 PHI 的连接（ADR 0035，docs/L1_SCOPE.md、docs/L2_SCOPE.md） |
 | `layouts/`、`dashboards/` | 报表列布局、看板 |
 | `reports/` | 报表：问什么、读者选什么、怎样呈现（ADR 0031，S28） |
 | `embedding/` | 谁可以在框架里显示平台的页面（ADR 0006） |
@@ -55,6 +55,8 @@ export REPORTING_DEMO_TOKEN="$(openssl rand -hex 32)"
 
 加 `-direct demonstration` 多一个平台直接读取的产品（几张内存里的合成表），用来试“数据集”页：把视图定义成数据集，由同事的令牌（`REPORTING_DEMO_COLLEAGUE_TOKEN`）发布。`-direct 文件` 读一个真实的数据库或接口，文件是连接的 `options`（docs/DEPLOYMENT.md）。加 `-files` 多一个没有外部来源的产品 `manual-files-demo`：在“数据集”页粘贴一张表，由同事确认。加 `-lines 23456` 多一个有这么多行的产品 `lines-contract-demo`，用来试大结果；`-lines 6300` 用来试一个波次的标签（S32）。
 
+加 `-phi http://127.0.0.1:端口` 让“标签”页用本机运行的一个 PHI 预览和发布标签；它的密钥放在环境变量 `REPORTING_DEMO_PHI_KEY`，`-phi-tenant` 是演示的租户在 PHI 的名称（默认 `default`）。`labels/testdata/shelf.json` 是一张现成的标签文件。不加时页面说明没有连接 PHI。
+
 演示也可以用两个受保护的 PostgreSQL 测试库代替 `-memory`（`REPORTING_S01_TEST_DSN`、`REPORTING_S01_SOURCE_DSN`，首次加 `-initialize-fixture`）；它只接受固定的夹具库名与回环地址，拒绝生产库。
 
 生产用 `reporting-server`（docs/DEPLOYMENT.md）与 `reporting-migrate`（docs/OPERATIONS.md）。发行的命令注册两个适配器：通用来源适配器 `http`（S19-A），来源产品实现 docs/SOURCE_HTTP_PROTOCOL.md 并通过 `reporting-source-check`；直连读取 `direct`（S31-A），平台用只读账号自己读数据库，或自己去问一个接口，或读人工维护的数据表；有自己 Go 适配器的宿主仍可用三行 `main` 注册。
@@ -77,7 +79,7 @@ export REPORTING_DEMO_TOKEN="$(openssl rand -hex 32)"
 go vet ./... && go test ./...
 npm ci --ignore-scripts --no-audit --no-fund
 npm run lint
-node --test console/dom.test.mjs console/embed.dom.test.mjs   # 会构建并启动真实的 Go 演示服务
+npm run test:console                                          # 会构建并启动真实的 Go 演示服务
 npm run format:check                                           # Prettier（ADR 0014）；npm run format 写回
 ```
 

@@ -15,6 +15,7 @@
     dashboard: '看板工作室',
     library: '模板中心',
     documents: '文档工作室',
+    labels: '标签',
     issue: '正式出具',
     tasks: '任务工作区',
     schedules: '定时报表',
@@ -26,6 +27,7 @@
   let issuePage = null; // the issue page (issue.js, S09-G): the console only
   let reports = null; // the reports (reports.js, S28-C): the console's first page
   let datasets = null; // the datasets of the products the platform reads itself (datasets.js, S31-C): the console only
+  let labels = null; // the labels that PHI prints (labels.js, L2): the console only
   // The shell's wordmark names the page (S06-C) in the page's own words (S09-C, ADR 0014 decision 7); the studios and the centre carry
   // their own wordmarks, hidden inside the console.
   let board = null;
@@ -508,6 +510,20 @@
             if (state.product === id) loadProduct(id, true).catch(error => fail(error, null, {label: '数据目录'}));
             else checkConnections();
           },
+        })
+      : null;
+  labels =
+    !embedded && window.createReportingLabels && $('page-labels')
+      ? window.createReportingLabels({
+          call: async (path, options) => {
+            const m = always();
+            const value = await request(path, options);
+            if (!current(m)) throw new Stale();
+            return value;
+          },
+          stale: error => error instanceof Stale,
+          message: error => errorMessage(error),
+          notify,
         })
       : null;
   // The roles of ADR 0018 in the console's words (S12-A2).
@@ -998,6 +1014,7 @@
     for (const role of shownRoles) document.body.classList.remove('no-' + role);
     showEnvironment(null);
     if (datasets) datasets.clear();
+    if (labels) labels.clear();
     state.audit = {events: [], more: '', scope: ''};
     if ($('audit-scope')) $('audit-scope').value = '';
     if ($('audit-body')) renderAudit();
@@ -1278,6 +1295,9 @@
           throw new Failure(503, 'OVERLOADED');
         }
         const refusal = new Failure(response.status, code, detail, problems, file);
+        // L2: why a label was refused, in the words of the platform or of PHI.
+        if (path.startsWith('/labels') && window.reportingLabelRefusal)
+          refusal.label = window.reportingLabelRefusal.read(problem);
         // S24-B: which document of a plan the refusal is about, by its place, and how many a plan that is too large would have.
         for (const k of ['item', 'count'])
           if (problem && Number.isSafeInteger(problem[k]) && problem[k] >= 0) refusal[k] = problem[k];
@@ -1425,6 +1445,7 @@
     if (page === 'audit' && state.session) loadAudit(false).catch(error => fail(error, mark(), {label: '操作记录'}));
     if (page === 'schedules' && state.session) loadSchedules().catch(error => fail(error, mark(), {label: '定时报表'}));
     if (page === 'datasets' && datasets && state.session) datasets.show();
+    if (page === 'labels' && labels && state.session) labels.show();
     if (page === 'admin' && state.session) loadAdmin().catch(error => fail(error, mark(), {label: '数据源与绑定'}));
     if (page === 'issue' && issuePage && state.session)
       issuePage.show(detail && typeof detail === 'object' && typeof detail.id === 'string' ? detail : null);
@@ -1643,6 +1664,7 @@
     route: '操作',
     schedule: '定时报表',
     report: '报表',
+    label: '标签',
     dataset: '数据集',
     file: '数据表',
   };

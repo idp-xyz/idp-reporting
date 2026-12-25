@@ -426,9 +426,9 @@ async function main() {
     {geo, protoGeo}
   );
   check(
-    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role; S28-C puts 报表 first; S31-C adds a modeler's 数据集), the workbench active, the task count",
+    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role; S28-C puts 报表 first; S31-C adds a modeler's 数据集; L2 puts 标签 after the documents), the workbench active, the task count",
     await evalJs(
-      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','报表工作台','看板工作室','模板中心','文档工作室','正式出具','任务工作区','定时报表','数据集','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
+      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','报表工作台','看板工作室','模板中心','文档工作室','标签','正式出具','任务工作区','定时报表','数据集','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
     )
   );
   // S07-C: the task count is the server's listing of the identity's jobs (at most 50), not this session's; it rises by one with the snapshot below.
@@ -1667,6 +1667,38 @@ async function main() {
     await click('#dataset-back');
     await waitFor(q('#datasets-table'), 'the list');
     await look('the list of datasets', 'datasets-list');
+
+    // ---- L2: the labels, with a stand-in for PHI: a file looked at, saved, published ----
+    await nav('labels');
+    await waitFor(q('#labels-new'), 'the labels');
+    await look('the labels before the first', 'labels-empty');
+    const label = readFileSync(new URL('../labels/testdata/shelf.json', import.meta.url), 'utf8');
+    await evalJs(
+      `(()=>{const t=new DataTransfer(),i=document.getElementById('labels-new-file');t.items.add(new File([${JSON.stringify(label)}],'label.json'));i.files=t.files;i.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+    await waitFor(q('#label-image'), 'the picture');
+    await sleep(200);
+    check(
+      "the label as PHI draws it: the picture is there in its own proportions, inside its part, and nothing asked for an address that is none (a real browser asks for an image's empty address)",
+      await evalJs(
+        `(()=>{const i=document.getElementById('label-image'),r=i.getBoundingClientRect(),p=i.closest('.panel').getBoundingClientRect();return i.complete&&i.naturalWidth===480&&Math.abs(r.width/r.height-480/400)<0.02&&r.left>=p.left&&r.right<=p.right&&!performance.getEntriesByType('resource').some(e=>/undefined|null/.test(e.name));})()`
+      )
+    );
+    await click('#label-save');
+    await waitFor(`${q('#label-publish')}&&!document.getElementById('label-publish').disabled`, 'the saved label');
+    await click('#label-publish');
+    await waitFor(q('#label-confirm'), 'the question');
+    await look('a label and the question before it is published', 'labels-publish');
+    await click('#label-confirm');
+    await waitFor(
+      `/PHI 可以打印/.test(document.getElementById('label-standings')?.textContent||'')`,
+      'PHI has it',
+      20000
+    );
+    await look('a label that PHI has', 'labels-published');
+    await click('#label-back');
+    await waitFor(q('#labels-table'), 'the list');
+    await look('the list of labels', 'labels-list');
   }
 
   // ---- sign out --------------------------------------------------------------------------------------------------------------------------

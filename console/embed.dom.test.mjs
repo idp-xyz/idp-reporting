@@ -1189,10 +1189,11 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
   // Everything the shared scripts look up is there, except what the embed must not have: the token form, the logout, the navigation of the pages it leaves out.
   const notInEmbed = [
     'logout',
-    // The console says what its deployment is and defines datasets (S31-C); a product's page does neither.
+    // The console says what its deployment is, defines datasets (S31-C) and keeps labels (L2); a product's page does none of these.
     'environment',
     'environment-note',
     'page-datasets',
+    'page-labels',
     'page-audit',
     'audit-refresh',
     'audit-title',

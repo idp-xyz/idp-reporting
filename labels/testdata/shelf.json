@@ -1,6 +1,7 @@
 {
   "schema_version": "1.0",
   "kind": "label",
+  "name": "货架标签",
   "width": 60,
   "height": 50,
   "dpi": 300,
