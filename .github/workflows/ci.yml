@@ -286,6 +286,7 @@ jobs:
           node --check scripts/browser_english_s17a.mjs
           node --check scripts/ux_baseline_s07.mjs
           node --check scripts/seed_demo_data.mjs
+          node --check scripts/phi_stand_in.mjs
           bash -n scripts/ci_browser_evidence.sh
       # The rules that find bugs (an undefined name, an unused variable, markup written from a string); eslint.config.mjs says which and why.
       - name: JavaScript lint

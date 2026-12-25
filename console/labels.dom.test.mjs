@@ -1,14 +1,14 @@
-// L2 (docs/L2_SCOPE.md): the labels page in jsdom against the real Go server, whose demo talks to a stand-in for PHI written here: it
-// answers what the page's steps need and is not PHI (scripts/check_labels_phi.py asks a real one). Software DOM tests, not browser QA.
+// L2 (docs/L2_SCOPE.md): the labels page in jsdom against the real Go server, whose demo talks to the stand-in for PHI of
+// scripts/phi_stand_in.mjs. Software DOM tests, not browser QA.
 import {test, before, after, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {createServer} from 'node:http';
 import {spawn, execFileSync} from 'node:child_process';
 import {randomBytes, webcrypto} from 'node:crypto';
 import {JSDOM, VirtualConsole} from 'jsdom';
+import {standIn} from '../scripts/phi_stand_in.mjs';
 
 const root = resolve(import.meta.dirname, '..'),
   assets = join(root, 'console/assets');
@@ -18,10 +18,6 @@ const scripts = {};
 for (const name of ORDER) scripts[name] = await readFile(join(assets, name), 'utf8');
 const people = {maker: randomBytes(32).toString('hex'), reader: randomBytes(32).toString('hex')};
 const KEY = 'key-of-the-stand-in';
-const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==',
-  'base64'
-);
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 async function until(fn, label, limit = 8000) {
   const end = Date.now() + limit;
@@ -32,55 +28,14 @@ async function until(fn, label, limit = 8000) {
   throw new Error('DOM condition not reached: ' + label);
 }
 
-// ---- the stand-in for PHI -------------------------------------------------------------------------------------------------------------------
-// slow: how long it takes to answer a publication or a withdrawal; look: to draw.
-const phi = {away: false, refuse: '', slow: 0, look: 0, drawn: [], kept: new Map()};
+const printer = standIn(KEY),
+  phi = printer.state,
+  PNG = printer.png;
 beforeEach(() => Object.assign(phi, {away: false, refuse: '', slow: 0, look: 0, drawn: []}));
-const BOTH = ['zpl', 'tspl'];
-const CAPABILITIES = {
-  source_format: 'phi-node-ir',
-  compiler_version: 'phi-node-ir/v1',
-  unit: '0.01mm',
-  dpi: [203],
-  rotations: [0],
-  output_formats: BOTH,
-  max_image_bytes: 1024,
-  node_types: ['text', 'group'].map(type => ({type, output_formats: BOTH})),
-  symbologies: [],
-};
-const printer = createServer(async (req, res) => {
-  let body = '';
-  for await (const chunk of req) body += chunk;
-  const answer = (status, value) => {
-    res.writeHead(status, {'Content-Type': 'application/json'});
-    res.end(JSON.stringify(value));
-  };
-  if (phi.away) return answer(503, {});
-  if (req.headers['x-api-key'] !== KEY) return answer(401, {});
-  if (req.url === '/v1/label-capabilities') return answer(200, CAPABILITIES);
-  if (req.url === '/v1/previews') {
-    const asked = JSON.parse(body);
-    phi.drawn.push(asked.output_format + ' ' + JSON.stringify(asked.parameters));
-    await sleep(phi.look);
-    res.writeHead(200, {'Content-Type': 'image/png'});
-    return res.end(PNG);
-  }
-  await sleep(phi.slow);
-  const [, id, version, withdraw] = /^\/v1\/templates\/([^/]+)\/versions\/(\d+)(\/withdraw)?$/.exec(req.url),
-    key = id + '/' + version;
-  if (!withdraw && phi.refuse) return answer(422, {error: {code: 'REFUSED', message: phi.refuse}});
-  if (!withdraw) phi.kept.set(key, JSON.parse(body).source_checksum);
-  answer(200, {
-    template_id: id,
-    version: Number(version),
-    status: withdraw ? 'withdrawn' : 'published',
-    source_checksum: phi.kept.get(key),
-  });
-});
 
 let temporary, child, url;
 before(async () => {
-  await new Promise(done => printer.listen(0, '127.0.0.1', done));
+  const port = await printer.listen(0);
   temporary = await mkdtemp(join(tmpdir(), 'reporting-l2-dom-'));
   execFileSync(
     process.env.REPORTING_GO || 'go',
@@ -91,7 +46,7 @@ before(async () => {
     join(temporary, 'reporting-demo'),
     [
       ...['-profile', 'contract-simulator', '-memory', '-listen', '127.0.0.1:0'],
-      ...['-phi', 'http://127.0.0.1:' + printer.address().port, '-phi-tenant', 'demo'],
+      ...['-phi', 'http://127.0.0.1:' + port, '-phi-tenant', 'demo'],
     ],
     {
       cwd: root,
@@ -129,7 +84,6 @@ after(async () => {
     await new Promise(done => child.once('exit', done));
   }
   printer.close();
-  printer.closeAllConnections();
   if (temporary) await rm(temporary, {recursive: true});
 });
 

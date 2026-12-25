@@ -16,6 +16,7 @@ On the page 标签 (its own entry in the navigation): give the page a label file
 | `server/labels.go`, the section `phi` of the configuration | Composition, the sending loop, the log, the metric, `check-connections`. |
 | `console/assets/labels.js` | The page. |
 | `reporting-demo -phi URL` | The demo with a PHI on this machine. |
+| `scripts/phi_stand_in.mjs` | A stand-in for PHI for the tests of the page. It is not PHI: its picture is the same whatever the label says. |
 
 ## Decisions of this slice
 
@@ -43,6 +44,6 @@ On the page 标签 (its own entry in the navigation): give the page a label file
 ## Checked
 
 - The store by one contract, in memory and in PostgreSQL, the latter also as the application role under row-level security; two senders and a lease that runs out; migration 025 up, down and up again, with its catalogue.
-- The client against servers that refuse, redirect, answer something else, too much, too late or for another version. The routes, the roles and the sending loop, a drain included. The page in jsdom against the demo's server, in Chinese and in English, and in headless Chromium at 1280 and 760 pixels.
+- The client against servers that refuse, redirect, answer something else, too much, too late or for another version. The routes, the roles and the sending loop, a drain included. The page in jsdom against the demo's server and the stand-in for PHI, in Chinese and in English; and in a real browser (the CI job "browser"), from 1440 to 390 pixels, light and dark: nothing wider than the page, every text readable, no control cut off in English, the picture in its own proportions.
 - **Against PHI Control** (its main branch of 2026-12-25, standalone, on this machine): published and found there with the same checksum; a second version beside the first; a bar code that does not fit refused in PHI's words before anything was recorded; a name another label has, and a version PHI had with other content, refused and left as they were; PHI stopped: no picture, no publication, a withdrawal recorded and waiting; PHI started again: withdrawn there without anybody doing anything.
 - **No printer and no scanner was involved.** What the ADR asks for before labels are accepted stays open: a label printed on a ZPL and on a TSPL printer, every code read back, and the same with this platform stopped.

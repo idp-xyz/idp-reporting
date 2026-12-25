@@ -344,7 +344,7 @@ window.createReportingLabels = function (ports) {
   // PHI's picture of what is on show, with the samples or with the values somebody typed.
   async function draw(v) {
     if (!v.phi) return;
-    v.picture = '';
+    v.picture = null;
     v.trouble = null;
     renderPicture(v);
     try {
@@ -360,7 +360,17 @@ window.createReportingLabels = function (ports) {
       const bytes = await ports.call('/labels/previews', {method: 'POST', body: asked, binary: 'image/png'});
       let raw = '';
       for (const b of bytes) raw += String.fromCharCode(b);
-      v.picture = 'data:image/png;base64,' + btoa(raw);
+      const img = node('img');
+      img.id = 'label-image';
+      img.alt = 'PHI 画出的标签';
+      img.src = 'data:image/png;base64,' + btoa(raw);
+      // Shown when it can be seen at once, in its size: what is below it, the buttons above all, does not move under somebody's hand. What is
+      // no picture is not published on.
+      if (img.decode)
+        await img.decode().catch(() => {
+          throw refused();
+        });
+      v.picture = img;
     } catch (error) {
       if (ports.stale(error)) return;
       v.trouble = error;
@@ -373,6 +383,7 @@ window.createReportingLabels = function (ports) {
   function renderPicture(v) {
     const box = document.getElementById('label-picture');
     if (!box || !v.phi) return;
+    box.style.minHeight = v.picture || v.trouble ? '' : room(v.template, box);
     if (!v.picture && !v.trouble) box.replaceChildren(node('p', 'PHI 正在画…', 'help'));
     else if (v.trouble) {
       // PHI's own words stand by themselves: they are not the console's to translate.
@@ -383,12 +394,14 @@ window.createReportingLabels = function (ports) {
       if (l && l.reason) box.append(verbatim(node('code', l.reason)));
       box.append(button('再试一次', () => draw(v), 'btn small', 'refresh', 'label-redraw'));
     } else {
-      const img = node('img');
-      img.id = 'label-image';
-      img.alt = 'PHI 画出的标签';
-      img.src = v.picture;
-      box.replaceChildren(img);
+      box.replaceChildren(v.picture);
     }
+  }
+  // The height the picture will have, kept free for it: PHI draws a dot of the printer as a pixel, and the style bounds it.
+  function room(t, box) {
+    const [w, h] = [t.width, t.height].map(mm => (mm / 25.4) * t.dpi),
+      height = h * Math.min(1, box.clientWidth / w, (0.6 * window.innerHeight) / h);
+    return height > 0 && height < 10000 ? Math.round(height) + 'px' : '';
   }
   function picturePanel(v) {
     const panel = node('article', undefined, 'panel label-look'),
