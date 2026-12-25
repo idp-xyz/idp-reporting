@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "kind": "label",
+  "width": 60,
+  "height": 50,
+  "dpi": 300,
+  "fields": [
+    {
+      "name": "location",
+      "label": "库位",
+      "type": "text",
+      "required": true,
+      "max_length": 12,
+      "sample": "A-01-02"
+    },
+    {
+      "name": "ean",
+      "label": "商品条码",
+      "type": "text",
+      "required": true,
+      "max_length": 13,
+      "sample": "4006381333931"
+    }
+  ],
+  "elements": [
+    {
+      "id": "e1",
+      "type": "text",
+      "x": 0,
+      "y": 14,
+      "width": 36,
+      "height": 12,
+      "rotation": 270,
+      "field": "location",
+      "font_size": 20,
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "e2",
+      "type": "barcode",
+      "x": 25,
+      "y": 4,
+      "width": 33,
+      "height": 12,
+      "field": "ean",
+      "symbology": "ean13",
+      "human_readable": true
+    },
+    {
+      "id": "e3",
+      "type": "matrix",
+      "x": 28,
+      "y": 22,
+      "width": 14,
+      "height": 14,
+      "field": "location",
+      "symbology": "datamatrix"
+    },
+    {
+      "id": "e4",
+      "type": "barcode",
+      "x": 36,
+      "y": 27,
+      "width": 30,
+      "height": 8,
+      "rotation": 90,
+      "text": "SHELF",
+      "symbology": "code39"
+    }
+  ]
+}

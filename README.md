@@ -31,6 +31,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 | `tracecontext/` | W3C Trace Context：`traceparent` 的严格解析、请求的 span、适配器发给来源产品的头（docs/S14A_SCOPE.md）；只依赖标准库 |
 | `export/` | XLSX、PDF（固定版本的 Typst，PDF/A-2b）与条码；`present` 是两种导出共用的表现层（布局的列、标签、格式、小计与标记，ADR 0024） |
 | `doctemplates/`、`issuance/`、`privatedocs/` | 文档模板与样例包、出具的渲染、私有版本目录 |
+| `labels/` | 标签模板与到 PHI 的转换（ADR 0035，docs/L1_SCOPE.md） |
 | `layouts/`、`dashboards/` | 报表列布局、看板 |
 | `reports/` | 报表：问什么、读者选什么、怎样呈现（ADR 0031，S28） |
 | `embedding/` | 谁可以在框架里显示平台的页面（ADR 0006） |
