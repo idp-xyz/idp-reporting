@@ -34,13 +34,21 @@ window.reportingReportRefusal = (() => {
     'DATASET_ABSENT',
     'SUPERSEDED',
     'NOT_PRINTED',
+    // Of a summary (S30, summaries.js), which says the bound too that was passed.
+    'NOT_A_DIMENSION',
+    'NOT_A_DATE',
+    'NOT_SUMMED',
+    'TOO_MANY_GROUPS',
+    'TOO_MANY_ACROSS',
+    'TOO_MANY_LINES',
   ];
   return {
     valid: v =>
       !!v &&
       typeof v === 'object' &&
       !Array.isArray(v) &&
-      Object.keys(v).every(k => ['reason', 'entry'].includes(k)) &&
+      Object.keys(v).every(k => ['reason', 'entry', 'limit'].includes(k)) &&
+      (v.limit === undefined || (Number.isSafeInteger(v.limit) && v.limit > 0)) &&
       reasons.includes(v.reason) &&
       (v.entry === undefined || (typeof v.entry === 'string' && v.entry.length <= 200)),
   };
@@ -48,7 +56,8 @@ window.reportingReportRefusal = (() => {
 window.createReportingReports = function (ports) {
   const root = document.getElementById('page-reports');
   if (!root) return null;
-  const present = window.reportingPresent;
+  const present = window.reportingPresent,
+    summing = window.reportingSummaries;
   // S28-E: the embed page shows one report, which the product page chose: no list, no way back to one, nobody's drafts.
   const framed = !!ports.embedded;
   const node = (tag, text, className) => {
@@ -313,7 +322,9 @@ window.createReportingReports = function (ports) {
           !!p &&
           (p.kind === 'table'
             ? !!p.table && Array.isArray(p.table.columns) && p.table.columns.length > 0
-            : p.kind === 'document' && !!p.template && isID(p.template.id) && whole(p.template.version, 1))
+            : p.kind === 'summary'
+              ? words(p.label, 200) && !!p.label && summing.valid(p.summary)
+              : p.kind === 'document' && !!p.template && isID(p.template.id) && whole(p.template.version, 1))
       ) &&
       (c.export_formats === undefined || Array.isArray(c.export_formats)) &&
       (v.defaults === undefined || (Array.isArray(v.defaults) && v.defaults.every(validArgument)))
@@ -1049,6 +1060,7 @@ window.createReportingReports = function (ports) {
       halt();
       shown.job = job;
       shown.result = result;
+      shown.summaries = summariesOf(shown);
       renderResult();
       working(false, '');
       return;
@@ -1264,14 +1276,16 @@ window.createReportingReports = function (ports) {
       text = node('div'),
       tools = node('div', undefined, 'result-actions');
     const table = c.presentations.find(p => p.kind === 'table'),
-      documents = c.presentations.filter(p => p.kind === 'document');
+      documents = c.presentations.filter(p => p.kind === 'document'),
+      summaries = report.summaries;
     const title = verbatim(node('h2', (table && table.table.title) || c.name));
     title.id = 'report-result-title';
     const scope = [...runWords(job.report), result.total + ' 行'];
     text.append(title, node('p', scope.join(' · ')));
     for (const format of c.export_formats || []) {
       const kind = ports.formats[format];
-      if (!kind || !table || (result.number && format !== 'xlsx')) continue;
+      // Of a large result a PDF is of the summaries alone (S30-C).
+      if (!kind || !(table || summaries.length) || (result.number && format !== 'xlsx' && !summaries.length)) continue;
       const b = button('下载 ' + kind.label, () => save(format), 'btn', 'download', 'report-export-' + format);
       tools.append(b);
     }
@@ -1291,7 +1305,12 @@ window.createReportingReports = function (ports) {
       const empty = node('div', undefined, 'empty');
       empty.append(node('b', '没有符合条件的数据'), node('p', '请核对条件；也可能是你的数据范围里没有。'));
       box.append(empty);
-    } else if (table) {
+    } else {
+      if (summaries.length) box.append(summaryBox(report));
+      if (table) tablePart();
+      else if (result.number) box.append(largeNote(null, documents));
+    }
+    function tablePart() {
       const wrap = node('div', undefined, 'table-wrap'),
         view = node('table');
       view.id = 'report-table';
@@ -1301,6 +1320,7 @@ window.createReportingReports = function (ports) {
       wrap.tabIndex = 0;
       wrap.setAttribute('role', 'region');
       wrap.setAttribute('aria-labelledby', title.id);
+      if (summaries.length) box.append(node('h3', '明细', 'report-rows-title'));
       if (result.number) {
         const pager = pagerOf(view);
         box.append(largeNote(table, documents), wrap, pager);
@@ -1327,19 +1347,167 @@ window.createReportingReports = function (ports) {
   }
   // What is another with a large result, in the words of this report.
   function largeNote(table, documents) {
-    const {result, dataset, view} = shown,
-      said = ['结果超过 ' + MAX_ROWS + ' 行，按页显示；合计是全部 ' + result.total + ' 行的。'];
+    const {result, dataset, view, summaries} = shown,
+      said = table ? ['结果超过 ' + MAX_ROWS + ' 行，按页显示；合计是全部 ' + result.total + ' 行的。'] : [];
     const files = (view.config.export_formats || []).filter(f => ports.formats[f]);
-    if (table.table.subtotals) {
+    if (table && table.table.subtotals) {
       const by = dataset.columns.find(c => c.id === table.table.subtotals.by);
       said.push('按“' + (by ? by.label : table.table.subtotals.by) + '”的小计不在屏幕上，在下载的 Excel 里。');
     }
-    if (files.includes('pdf')) said.push('PDF 只用于不超过 ' + MAX_ROWS + ' 行的结果。');
+    if (files.includes('pdf') && !summaries.length) said.push('PDF 只用于不超过 ' + MAX_ROWS + ' 行的结果。');
+    if (files.includes('pdf') && summaries.length && table) said.push('PDF 里只有汇总，逐行明细在下载的 Excel 里。');
     if (documents.length) said.push('单据只能从不超过 ' + MAX_ROWS + ' 行的结果预览。');
     const p = node('p', undefined, 'help report-large');
     p.id = 'report-large';
     p.append(...said.map(text => node('span', text)));
+    p.hidden = !said.length;
     return p;
+  }
+  // ---- the summaries of the run (S30-B) -----------------------------------------------------------------------------------------------
+  // What the reader has on the page: the report's summaries, each as it was published or as the reader turned it. It is of this run and is
+  // kept nowhere; a file has what is on the page.
+  const summariesOf = report =>
+    report.view.config.presentations
+      .filter(p => p.kind === 'summary')
+      .map(p => ({
+        label: p.label,
+        own: p.summary,
+        now: p.summary,
+        turned: false,
+        open: false,
+        answer: null,
+        error: '',
+        serial: 0,
+      }));
+  const labelOf = (report, v) => (v.turned ? summing.named(v.now, report.dataset) : v.label);
+  function summaryBox(report) {
+    const box = node('div', undefined, 'report-summaries');
+    box.id = 'report-summaries';
+    report.summaries.forEach((v, i) => {
+      v.at = 'report-summary-' + i;
+      v.el = node('section', undefined, 'report-summary');
+      v.el.id = v.at;
+      v.el.setAttribute('aria-labelledby', v.at + '-title');
+      box.append(v.el);
+      drawSummary(report, v);
+    });
+    askSummaries(report, report.summaries.slice());
+    return box;
+  }
+  // The summary on the page: its name and its settings stay the elements they are, so that the keyboard stays where it is.
+  function drawSummary(report, v) {
+    const head = node('div', undefined, 'report-summary-head'),
+      title = verbatim(node('h3', labelOf(report, v))),
+      tools = node('div', undefined, 'result-actions');
+    title.id = v.at + '-title';
+    v.title = title;
+    v.back = button(
+      '恢复报表的设置',
+      () => {
+        Object.assign(v, {now: v.own, turned: false});
+        settings();
+        turnSummary(report, v);
+        turn.focus();
+      },
+      'btn small',
+      '',
+      v.at + '-back'
+    );
+    const turn = button(
+      '换一种看法',
+      () => {
+        v.open = !v.open;
+        settings();
+      },
+      'btn small',
+      '',
+      v.at + '-turn'
+    );
+    const place = node('div', undefined, 'report-summary-settings');
+    turn.setAttribute('aria-controls', (place.id = v.at + '-settings'));
+    function settings() {
+      turn.setAttribute('aria-expanded', String(v.open));
+      v.back.hidden = !v.turned;
+      place.hidden = !v.open;
+      place.replaceChildren();
+      if (!v.open) return;
+      place.append(
+        summing.form({
+          id: v.at + '-form',
+          dataset: report.dataset,
+          summary: v.now,
+          changed: next => {
+            v.now = next;
+            v.turned = JSON.stringify(next) !== JSON.stringify(v.own);
+            v.back.hidden = !v.turned;
+            turnSummary(report, v);
+          },
+        }),
+        node('p', '只改变你自己看到和下载的，不改变报表。', 'help')
+      );
+    }
+    tools.append(v.back, turn);
+    head.append(title, tools);
+    v.body = node('div', undefined, 'report-summary-body');
+    v.el.replaceChildren(head, place, v.body);
+    settings();
+  }
+  function turnSummary(report, v) {
+    v.title.textContent = labelOf(report, v);
+    askSummaries(report, [v]);
+  }
+  // Asks for some of the summaries in one request. One that is refused says so in its place, and the others are asked for without it.
+  async function askSummaries(report, some) {
+    const job = report.job,
+      serials = some.map(v => ++v.serial),
+      list = some.map(v => v.now),
+      still = i => shown === report && report.job === job && some[i].serial === serials[i];
+    for (const v of some) {
+      v.error = '';
+      v.body.setAttribute('aria-busy', 'true');
+      if (!v.answer) v.body.replaceChildren(node('p', '正在汇总…', 'help'));
+    }
+    const answers = await summing.askEach(ports.call, job.snapshot_id, list, report.result.total, () =>
+      some.some((v, i) => still(i))
+    );
+    let told = false;
+    answers.forEach(({result, error, why}, i) => {
+      if (!still(i) || (!result && !error) || (error && ports.stale(error))) return;
+      if (error && !why && !told) {
+        told = true;
+        ports.refused(error);
+      }
+      some[i].answer = result ? {asked: list[i], result} : null;
+      some[i].error = result ? '' : why || '汇总没有算出来。' + refusal(error, report);
+      fillSummary(report, some[i]);
+    });
+  }
+  function fillSummary(report, v) {
+    v.body.removeAttribute('aria-busy');
+    if (!v.answer) {
+      const note = node('div', undefined, 'report-summary-failed');
+      note.setAttribute('role', 'status');
+      note.append(
+        node('p', v.error, 'report-wrong'),
+        button('重试', () => turnSummary(report, v), 'btn small', 'refresh', v.at + '-again')
+      );
+      v.body.replaceChildren(note);
+      return;
+    }
+    const {asked, result} = v.answer,
+      m = summing.model(asked, result, report.dataset),
+      wrap = node('div', undefined, 'table-wrap'),
+      view = node('table', undefined, 'summary-table');
+    view.id = v.at + '-table';
+    view.setAttribute('aria-labelledby', v.at + '-title');
+    summing.table(view, m);
+    wrap.append(view);
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-labelledby', v.at + '-title');
+    const picture = summing.chart(asked.chart, m);
+    v.body.replaceChildren(summing.facts(asked, m), ...(picture ? [picture] : []), wrap);
+    if (asked.footnote) v.body.append(verbatim(node('p', asked.footnote, 'layout-footnote')));
   }
   // The documents of the report: a preview of the pinned template version over one row of the run (a banded template takes the row's group).
   function documentBox(documents) {
@@ -1496,6 +1664,9 @@ window.createReportingReports = function (ports) {
       const job = await submit(pathOf(report.space) + '/' + report.id + '/exports', {
         snapshot_id: report.job.snapshot_id,
         format,
+        ...(report.summaries.some(v => v.turned)
+          ? {summaries: report.summaries.map(v => ({label: labelOf(report, v), summary: v.now}))}
+          : {}),
       });
       if (!alive(mine)) return;
       if (job.kind !== 'export' || (job.format || 'xlsx') !== format || !job.report || job.report.id !== report.id)

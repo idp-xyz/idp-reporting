@@ -109,6 +109,15 @@
 - 每人每个标签至多 500 份，与入队在同一步里计数，并发请求也越不过；第 501 份是 413。每一份仍各自受配额约束、各自写审计。
 - 测试：`transport/httpapi/issue_plans_test.go`、`transport/httpapi/issue_batch_test.go`、`integration/batch_test.go`（`TestMemoryBatchBound`、`TestDurablePostgresContract` 的 `batches`、`TestPostgresMigrations`）。
 
+**汇总（S30，ADR 0036，docs/S30A_SCOPE.md）。** 平台把已经冻结的行分组相加。**报表能不能把这些数字当作自己的还等负责人确认**，目前按 ADR 0036 的建议做。
+
+- 汇总不多给任何数据：它只用调用者自己快照里的行（他人的一律 404），检查与读一页行相同；大结果读完以后、回答之前再问一次来源。换分组不能看到明细里没有的东西。
+- 只加目录里声明 `sum` 的指标，精确十进制，不经浮点数；所有分组之和必须等于来源给的合计，不等就是 409 `INTEGRITY_FAILURE`，一个数字也不给。来源把不能相加的指标错标成可相加，会在这里暴露。
+- 上限在分组时就生效：一次请求 12 份、100,000 组、横向 60 组、5,000 行答案；一个进程同时两个大结果，每人受 `queries_in_flight` 限制。拒绝信息只有位置、代码与上限，没有数据。
+- 导出文件里读者改过的汇总由服务端重新核对形状与数据集，不采信页面算出的任何数字。
+- 什么都不保存，没有新的表。不写审计，与读一页行相同；导出照旧写。
+- 测试：`reporting/summary_test.go`（独立用有理数核对、权限中途撤回、每个上限）、`transport/httpapi/summaries_test.go`、`export/xlsx/summary_test.go`、`export/pdf/typst_summary_test.go`。
+
 **不带编号的打印（S32-A，ADR 0034，docs/S32A_SCOPE.md）。** 拣货单、箱标这类没有编号的单据，从报表的一次运行成批打成一个 PDF。它是一次导出，不是出具：不向来源要号，出具登记簿里没有它。**谁能打、纸上印什么两个问题还等负责人确认**，目前按 ADR 0034 的建议做。
 
 - 能打印什么由报表决定（`presentations[].print`），没有“直接打印某个模板”的路由。共享空间的报表要由第二个人发布才生效。带出具编号的模板标不成可打印，保存、计划、打印、渲染四处都拒绝。
@@ -263,7 +272,7 @@
 - **存了什么**：读出的行在平台库里至多 15 分钟（`direct_reads`，行级安全，表自己限制时长），到期由服务器清空、由清理任务删除。测试：`runDirectReadContract`（内存、PostgreSQL、以应用角色在行级安全下）、`TestTheServerEmptiesExpiredReads`。
 - **凭据**：密码只从环境变量读；必须 TLS 且校验名字，没有跳过校验的选项，明文只允许回环 IP。测试：`TestThePasswordNeedsTLS`、`TestTheOptions`。
 - **负载**：每条语句的时限、同时语句数、1000 行与 1 MiB 的上限；声明了 `max_rows` 的数据集至多 100,000 行、2,000,000 个单元格、64 MiB，每个连接同时两次这样的读取（S29-C）。每台服务器各算各的。
-- **大结果**（S29，ADR 0033，`reporting/parts.go`、`storage/postgres/parts.go`、迁移 021）：超过一千行的结果分块存在 `asset_parts`，同样按人做行级安全，同样到期；未发布的块至多 15 分钟。快照的摘要覆盖每一块的摘要，页面与文件逐块核对后才发出，发送途中发现不符就断开连接，不会成为一个完整的下载。看板、单据、出具与 PDF 对大结果一律拒绝，不会当成空的。每人能占多少由 `stored_rows` 限定。一次披露的数据比以前多得多（整张导出至多 100 万行），授权仍是同一套，在开始发送前核对一次。测试：`runPartContract`（内存、PostgreSQL、以应用角色在行级安全下）、`TestALargeResultIsExportedThroughALayoutAndThroughItsReport`。审查时看：`stored_rows` 与数据库容量是否相称；下载日志是否足以回答“谁在什么时候取走了整张表”。
+- **大结果**（S29，ADR 0033，`reporting/parts.go`、`storage/postgres/parts.go`、迁移 021）：超过一千行的结果分块存在 `asset_parts`，同样按人做行级安全，同样到期；未发布的块至多 15 分钟。快照的摘要覆盖每一块的摘要，页面与文件逐块核对后才发出，发送途中发现不符就断开连接，不会成为一个完整的下载。单据、出具与明细的 PDF 对大结果一律拒绝，不会当成空的。每人能占多少由 `stored_rows` 限定。一次披露的数据比以前多得多（整张导出至多 100 万行），授权仍是同一套，在开始发送前核对一次。测试：`runPartContract`（内存、PostgreSQL、以应用角色在行级安全下）、`TestALargeResultIsExportedThroughALayoutAndThroughItsReport`。审查时看：`stored_rows` 与数据库容量是否相称；下载日志是否足以回答“谁在什么时候取走了整张表”。
 - **审查时看**：绑定文件的 `companies` 由谁维护、人员调岗后多久更新——这是直连与协议最大的差别，平台不会知道业务系统里的变动；数据集的范围列是否真的是“这一行属于谁”；命名查询的文字（它以只读账号执行，平台不解析它）；账号是否指向副本。
 - **谁定义数据集**（S31-B，`transport/httpapi/datasets.go`、`storage/postgres/datasets.go`）：`/data-sources` 下每条路由（含读取）都要求 `modeler` 角色，默认没有任何绑定带它；发布必须是保存者之外的第二个 modeler，并且先记审计；来源的表名、列名、注释只给 modeler，读者的目录里没有。定义数据不等于能看数据：预览按 modeler 自己名单里的公司读，至多 50 行，不保存。撤回对已经做出的结果同样立即生效。定义在库里带摘要，被人改过就整个产品停读。测试：`TestADatasetIsMadePublishedReadAndWithdrawn`、`TestWhoMayWorkOnDatasetsAndOnWhich`、`TestAPreviewShowsRowsOrWhatStoppedThem`、`runDatasetContract`（内存、PostgreSQL、以应用角色在行级安全下）、`TestTheShippedServerServesTheDatasetsItsModelersPublish`。审查时看：两个 modeler 是否真的互相看过范围列选得对不对，这是平台判断不了的。
 - **人工维护的数据表**（S31-F，`adapters/direct/files.go`、`adapters/direct/files`、`transport/httpapi/files.go`、`storage/postgres/files.go`）：这里平台自己保存业务数据，不过期，所以多了三件事。**谁能看到整张表**：上传、查看行、比较、确认、清空、删除都要 `modeler` 且名单是 `*`；其他建模者只看到有哪些表和列，读者按名单只看到自己的行。**一个人不能让自己的数字生效**：确认者必须不是保存者，平台按保存者的摘要核对，配置里没有关掉它的选项；确认与停用先记审计再执行。**存下的不能改**：一版的行带摘要，数据库的策略只许把行清空，不许改写；手工改过的一版读取时拒绝。粘贴的文字在服务端解析：正文至多 1 MiB，耗时只随长度增长（`TestTheLargestTextIsReadInItsLength`），只有制表符与逗号两种分隔，没有公式求值，没有压缩包；拒绝只带行、列与代码，不带值，日志也没有。测试：`runFileContract`（内存、PostgreSQL、以应用角色在行级安全下）、`TestWhatIsNotExactIsRefused`、`TestAVersionThatWouldStopAReportIsFound`、`TestWhoKeepsTheFiles`、`TestATableIsGivenConfirmedReadAndReplaced`、`TestWhoMayWorkOnFilesAndOnWhich`、`TestTheRolesAndTheAuditOfFiles`、`TestTheShippedServerKeepsTheTablesPeopleGiveIt`。审查时看：名单为 `*` 的建模者是哪几位，两人是否真的互相核对过合计；表里有没有个人信息，用完是否清空；有没有人用它重抄某个系统已有的数据。

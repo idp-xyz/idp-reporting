@@ -22,7 +22,8 @@ window.createReportingReportEditor = function (ports) {
     MAX_FIXED = 16,
     MAX_NAME = 120, // bytes of a name or a folder, as the server counts them
     MAX_SORT = 3,
-    MAX_DOCUMENTS = 7;
+    MAX_SHOWN = 8; // reports.MaxPresentations: the table, the summaries and the documents
+  const summing = window.reportingSummaries;
   const drafts = new Map(); // what is being written, by key: 'new', or <space>:<id>
   let draft = null, // the one on the page
     waiting = null, // {query, layout}: 存为报表 pressed while another new report is not saved
@@ -130,6 +131,7 @@ window.createReportingReportEditor = function (ports) {
       conditions: [],
       sort: copy(query.sort || []),
       table: layout ? tableOf(layout) : plainTable(dataset),
+      summaries: [],
       documents: [],
       formats: ports.makes().filter(f => ports.formats[f]),
       dirty: true,
@@ -189,6 +191,7 @@ window.createReportingReportEditor = function (ports) {
         conditions: [],
         sort: copy(c.sort || []),
         table: null,
+        summaries: [],
         documents: [],
         formats: (c.export_formats || []).slice(),
         dirty: view !== latest,
@@ -222,6 +225,7 @@ window.createReportingReportEditor = function (ports) {
       for (const f of c.fixed.filters || []) fixed('filter', f.field, f.operator, f.value);
       for (const p of c.presentations)
         if (p.kind === 'table') draft.table = Object.assign({}, copy(p.table), p.label ? {label: p.label} : {});
+        else if (p.kind === 'summary') draft.summaries.push({label: p.label, summary: copy(p.summary), named: true});
         else
           draft.documents.push({
             label: p.label,
@@ -262,11 +266,19 @@ window.createReportingReportEditor = function (ports) {
       if (t.marks && !t.marks.length) delete t.marks;
       if (!t.columns.length) draft.table = plainTable(dataset);
     }
+    // A summary whose groups are gone is gone with them; one that has lost a metric keeps the others.
+    draft.summaries = draft.summaries.filter(v => {
+      const s = v.summary;
+      if (s.metrics) s.metrics = s.metrics.filter(m => summing.metricsOf(dataset).some(c => c.id === m.id));
+      const kept = summing.fits(s, dataset);
+      if (!kept) gone.push('汇总“' + v.label + '”');
+      return kept;
+    });
     draft.sort = draft.sort.filter(s =>
       draft.spec.sorts.some(o => o.field === s.field && o.directions.includes(s.direction))
     );
     draft.moved = gone.length
-      ? '已改用数据集版本 ' + dataset.dataset.version + '。新版本没有的列已去掉：' + gone.join('、') + '。'
+      ? '已改用数据集版本 ' + dataset.dataset.version + '。新版本没有的已去掉：' + gone.join('、') + '。'
       : '已改用数据集版本 ' + dataset.dataset.version + '。';
     draft.dirty = true;
   }
@@ -296,7 +308,7 @@ window.createReportingReportEditor = function (ports) {
       else filters.push(Object.assign({field: c.field, operator: c.operator}, c.value ? {value: copy(c.value)} : {}));
     if (filters.length) config.fixed.filters = filters;
     if (d.sort.length) config.sort = copy(d.sort);
-    config.presentations = [];
+    config.presentations = d.summaries.map(v => ({kind: 'summary', label: v.label.trim(), summary: copy(v.summary)}));
     if (d.table) {
       const {label, ...table} = d.table;
       config.presentations.push(Object.assign({kind: 'table'}, label ? {label} : {}, {table: copy(table)}));
@@ -308,7 +320,7 @@ window.createReportingReportEditor = function (ports) {
           p.print ? {print: true} : {}
         )
       );
-    const formats = d.table ? d.formats.filter(f => ports.makes().includes(f)) : [];
+    const formats = d.table || d.summaries.length ? d.formats.filter(f => ports.makes().includes(f)) : [];
     if (formats.length) config.export_formats = formats;
     return config;
   }
@@ -440,7 +452,7 @@ window.createReportingReportEditor = function (ports) {
       line.setAttribute('role', 'status');
       root.append(line);
     }
-    root.append(identityPart(), conditionPart(), sortPart(), tablePart(), documentPart(), actionPart());
+    root.append(identityPart(), conditionPart(), sortPart(), summaryPart(), tablePart(), documentPart(), actionPart());
     const target = active && document.getElementById(active);
     if (target) target.focus();
     else title.focus({preventScroll: true});
@@ -749,9 +761,85 @@ window.createReportingReportEditor = function (ports) {
     if (body.children.length) p.append(body);
     return p;
   }
+  const room = d => d.summaries.length + (d.table ? 1 : 0) + d.documents.length < MAX_SHOWN;
+  // The summaries (S30-B), in the order they stand on the page and in the files, before the table.
+  function summaryPart() {
+    const d = draft,
+      p = panel(
+        '汇总',
+        '按客户、按月等分组加总，显示在明细表上面。每个和都与来源的合计核对。读者可以换一种看法，不影响报表。'
+      ),
+      body = node('div', undefined, 'report-part-body');
+    d.summaries.forEach((v, i) => {
+      const at = 'report-summary-' + i,
+        part = node('section', undefined, 'report-summary-edit'),
+        head = node('div', undefined, 'report-line'),
+        name = textField(at + '-label', '汇总的名称', v.label, 64, text => {
+          v.label = text;
+          v.named = true;
+        });
+      head.append(name);
+      if (d.summaries.length > 1) {
+        const move = step => {
+          d.summaries.splice(i + step, 0, ...d.summaries.splice(i, 1));
+          touched();
+          render('report-summary-' + (i + step) + (step < 0 ? '-up' : '-down'));
+        };
+        const up = quiet('up', '上移：' + v.label, () => move(-1)),
+          down = quiet('down', '下移：' + v.label, () => move(1));
+        up.id = at + '-up';
+        down.id = at + '-down';
+        up.disabled = i === 0;
+        down.disabled = i === d.summaries.length - 1;
+        head.append(up, down);
+      }
+      head.append(
+        quiet('close', '移除汇总：' + v.label, () => {
+          d.summaries.splice(i, 1);
+          touched();
+          render(d.summaries.length ? 'report-summary-0-label' : 'report-summary-add');
+        })
+      );
+      part.setAttribute('aria-label', '汇总 ' + (i + 1));
+      part.append(
+        head,
+        summing.form({
+          id: at + '-form',
+          dataset: d.dataset,
+          summary: v.summary,
+          names: true,
+          changed: next => {
+            v.summary = next;
+            // A name that nobody wrote follows what the summary is of.
+            if (!v.named) name.querySelector('input').value = v.label = summing.named(next, d.dataset);
+            touched();
+          },
+        })
+      );
+      body.append(part);
+    });
+    const first = summing.fresh(d.dataset);
+    if (!first) body.append(node('p', '这个数据集没有可以分组的维度。', 'help'));
+    else if (room(d))
+      body.append(
+        button(
+          '添加汇总',
+          () => {
+            d.summaries.push({label: summing.named(first, d.dataset), summary: first, named: false});
+            touched();
+            render('report-summary-' + (d.summaries.length - 1) + '-label');
+          },
+          'btn small',
+          'plus',
+          'report-summary-add'
+        )
+      );
+    p.append(body);
+    return p;
+  }
   function tablePart() {
     const d = draft,
-      p = panel('表格与文件', '屏幕上的表格与下载的文件是同一张表。'),
+      p = panel('表格与文件', '屏幕上看到的与下载的文件是同样的数据。'),
       body = node('div', undefined, 'report-part-body');
     if (d.table) {
       const t = d.table,
@@ -800,7 +888,47 @@ window.createReportingReportEditor = function (ports) {
         ),
         node('span', '列、次序、名称、数字格式、小计与标记在工作台的布局设计器里改，看着真实数据改。', 'help')
       );
+      if (d.summaries.length)
+        line.append(
+          button(
+            '不要明细表',
+            () => {
+              d.table = null;
+              touched();
+              render('report-table-add');
+            },
+            'btn',
+            undefined,
+            'report-table-off'
+          )
+        );
       body.append(line);
+    } else
+      body.append(
+        node(
+          'p',
+          d.summaries.length
+            ? '这张报表没有明细表，页面和文件里只有汇总。'
+            : '这张报表没有表格，只有单据，所以也没有文件可以下载。',
+          'help'
+        ),
+        ...(room(d)
+          ? [
+              button(
+                '加上表格',
+                () => {
+                  d.table = plainTable(d.dataset);
+                  touched();
+                  render('report-design-table');
+                },
+                'btn',
+                'plus',
+                'report-table-add'
+              ),
+            ]
+          : [])
+      );
+    if (d.table || d.summaries.length) {
       const files = node('fieldset', undefined, 'report-files');
       files.append(node('legend', '读者可以下载'));
       for (const f of ports.makes()) {
@@ -821,21 +949,7 @@ window.createReportingReportEditor = function (ports) {
         files.append(box);
       }
       body.append(files);
-    } else
-      body.append(
-        node('p', '这张报表没有表格，只有单据，所以也没有文件可以下载。', 'help'),
-        button(
-          '加上表格',
-          () => {
-            d.table = plainTable(d.dataset);
-            touched();
-            render('report-design-table');
-          },
-          'btn',
-          'plus',
-          'report-table-add'
-        )
-      );
+    }
     p.append(body);
     return p;
   }
@@ -886,7 +1000,7 @@ window.createReportingReportEditor = function (ports) {
       );
       body.append(line);
     });
-    if (d.documents.length < MAX_DOCUMENTS) {
+    if (room(d)) {
       if (!d.templates)
         body.append(button('添加单据', () => readTemplates(), 'btn small', 'plus', 'report-documents-read'));
       else {
@@ -1021,7 +1135,10 @@ window.createReportingReportEditor = function (ports) {
     }
     if (d.conditions.filter(c => c.by === 'author' && c.kind === 'filter').length > MAX_FIXED)
       return ['固定的条件最多 ' + MAX_FIXED + ' 个。', at('report-conditions')];
-    if (!d.table && !d.documents.length) return ['报表至少要有一张表格或一张单据。', at('report-table-add')];
+    if (!d.table && !d.summaries.length && !d.documents.length)
+      return ['报表至少要有一张表格、一份汇总或一张单据。', at('report-table-add')];
+    const nameless = d.summaries.findIndex(v => !v.label.trim());
+    if (nameless >= 0) return ['请写汇总的名称。', at('report-summary-' + nameless + '-label')];
     const unnamed = d.documents.findIndex(x => !x.label.trim());
     if (unnamed >= 0) return ['请写单据给读者看的名字。', at('report-document-' + unnamed)];
     return null;
@@ -1056,9 +1173,9 @@ window.createReportingReportEditor = function (ports) {
         case 'FORMAT':
           return '这台服务器不生成其中一种文件。';
         case 'NOT_PRINTED': {
-          // The table, when there is one, is the first of the presentations (build).
+          // The summaries and the table are the first of the presentations (build).
           const at = /^presentations\.(\d+)$/.exec(entry),
-            doc = at && draft && draft.documents[Number(at[1]) - (draft.table ? 1 : 0)];
+            doc = at && draft && draft.documents[Number(at[1]) - draft.summaries.length - (draft.table ? 1 : 0)];
           return (
             (doc && doc.label ? '单据“' + doc.label + '”' : '一张单据') +
             ' 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。'
@@ -1066,6 +1183,13 @@ window.createReportingReportEditor = function (ports) {
         }
         case 'TABLE':
           return '表格与数据集不相符：请在工作台调整表格。';
+        case 'NOT_A_DIMENSION':
+        case 'NOT_A_DATE':
+        case 'NOT_SUMMED': {
+          const at = /^presentations\.(\d+)\./.exec(entry),
+            of = at && draft && draft.summaries[Number(at[1])];
+          return (of ? '汇总“' + of.label + '”' : '一份汇总') + ' 与这个版本的数据集不相符：请重新选择它的分组和数字。';
+        }
         case 'SHAPE':
           if (entry === 'name') return '名称不被接受：只能是一行文字，最多 40 个汉字或 120 个字母。';
           if (entry === 'folder') return '文件夹不被接受：只能是一行文字，最多 40 个汉字或 120 个字母。';

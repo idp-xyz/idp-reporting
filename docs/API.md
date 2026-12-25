@@ -32,6 +32,7 @@ it does not change the simulator data classification or qualify a real issuer.
 | GET /jobs/{id} | Owner-scoped status; current source authority even after success. A job that succeeded and whose source read has expired is not re-authorized (there is no result left to authorize): it answers 200 with `expired: true`, its own state and ids, and, for an issue, the number from its record; the same after retention deleted its snapshot and artifact (S04-B, "Retention" below). While the result is served the view says until when: `result_expires_at` (S25-C, "Until when a result is served" below) |
 | POST /jobs/{id}/cancel | Empty body; idempotent cleanup; no output references returned. A running issue job is not cancelled (the source product may already hold a reservation for it): it is returned unchanged, and a queued one is cancelled |
 | GET /snapshots/{id}/rows?limit=1&cursor=… or &from=N | Frozen rows; total_row_count; `from`, how many rows come before the page's first; `from=N` asks for the page after the first N rows and goes with no cursor (S29-A); `timezone`, the frozen query's, which the instants of a `datetime` column are shown in (S26-C); HMAC cursor bound to owner/product/query/snapshot; limits 1..100 |
+| POST /snapshots/{id}/summaries | S30-A. `{summaries: [{rows, across?, metrics?, order?, top?}…]}` → the rows of the snapshot in groups, with exact sums ("Summaries" below) |
 | POST /exports | `{ "snapshot_id": "…", "format": "pdf", "layout_id": "…" }` + one Idempotency-Key; asynchronous. `format` is optional: absent or `xlsx` is the workbook, `pdf` needs a server started with PDF (listed in capabilities `formats`); other values are 422 UNSUPPORTED_COMBINATION. The job view carries `format` for non-workbook exports. `layout_id` (S23-A, ADR 0024, "Layouts and presented exports" below) is optional: the export is rendered through the latest saved version of that layout and the job view carries `layout: {id, version}`. The file of a snapshot whose query has filters or a sort says so (S20-C, "The exports say the scope" below) |
 | GET /artifacts/{id}/content | Current whole-scope authority, expiry, private XLSX (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `report-{id}.xlsx`) or PDF (`application/pdf`, `report-{id}.pdf`), exact byte length and SHA-256; an issued PDF is named `issued-<issue id>.pdf` (the console saves it as `issued-<number>.pdf`). The file of an issue that was cancelled is not handed out: 409 `{"error":"ISSUE_CANCELLED"}` (S24-A, ADR 0025 decision 4). The workbook of a large result is up to 256 MiB, sent as it is read (S29-B): a part that is not what it was ends the connection before the length is reached |
 
@@ -515,7 +516,7 @@ PDF writer implements all three.
 **Results of more than 1000 rows** (S29, docs/ADR_0033_LARGE_RESULTS.md). A dataset of the catalog that has `max_rows` (1001..1000000) may be read for as
 many rows. `POST /queries` of it answers the first rows with the totals of all of them (`completeness: "preview"`). A snapshot of it with more than 1000
 rows or 1 MiB is a *large* one: its pages are asked for by cursor or by `from`, and it is exported as XLSX. Everything that needs all of its rows
-at once refuses it with 409 `{"error":"RESULT_TOO_LARGE"}`: the PDF, dashboards, document previews and checks, and issues. An export with subtotals by a
+at once refuses it with 409 `{"error":"RESULT_TOO_LARGE"}`: the PDF (but for one of summaries, S30-C), document previews and checks, and issues. An export with subtotals by a
 column that is not the first sort of the snapshot's query is 409 `{"error":"SUBTOTAL_NEEDS_ORDER"}`. A snapshot that stays within 1000 rows and 1 MiB is
 like any other, whatever its dataset declares.
 
@@ -852,7 +853,7 @@ HTTP/1.1 413 Request Entity Too Large
 
 | Routes | Bound |
 |---|---|
-| `POST /queries`, `POST /snapshot-jobs` | 64 KiB |
+| `POST /queries`, `POST /snapshot-jobs`, `POST /snapshots/{id}/summaries` | 64 KiB |
 | `POST /exports`, `POST /issues`, `POST /issues/{id}/cancellation`, `POST /layouts/{id}/release`, `POST /dashboards/{id}/release`, `POST /document-templates/{id}/release`, `PUT /document-templates/{id}/catalog`, `POST /document-templates/samples/{kind}/previews` | 4 KiB |
 | `POST /layouts`, `POST /dashboards`, `POST /document-templates`, `POST /document-templates/samples/{kind}/copy`, `POST /document-templates/{id}/previews`, `POST /document-previews`, `POST /document-checks`, `POST /document-backgrounds`, `POST /document-images` | 1 MiB (`MaxResultBytes`; an image or a background is base64 of at most 512 KiB, which fits) |
 | `POST /jobs/{id}/cancel` | no body: one byte is read and a body is 400 |
@@ -872,7 +873,7 @@ Retry-After: 1
 This 503 is the process's own; it is not the 503 of an unavailable authorization source or object store (those carry other codes and the object
 store's has `Retry-After: 10`). The console shows "服务繁忙，请稍后再试" for it.
 
-**Queries in flight.** `POST /queries` and `GET /snapshots/{id}/rows` share one per-identity bound in the service, `queries_in_flight` (default 4,
+**Queries in flight.** `POST /queries`, `GET /snapshots/{id}/rows` and `POST /snapshots/{id}/summaries` share one per-identity bound in the service, `queries_in_flight` (default 4,
 1..64; `-quota-queries`), counted per process. Beyond it:
 
 ```
@@ -882,6 +883,28 @@ Retry-After: 1
 ```
 
 Nothing was run (the source product was not asked). Unlike the three durable quotas this one is not shared between processes.
+
+## Summaries (S30-A, docs/S30A_SCOPE.md, ADR 0036)
+
+`POST /snapshots/{id}/summaries` gives the rows of a frozen snapshot of the caller's in groups. It is no job: the answer comes with the request, and nothing is kept. The checks are those of `GET /snapshots/{id}/rows`; for a large result the source is asked again before the answer.
+
+```json
+{"summaries": [{"rows": [{"field": "customer"}, {"field": "shipped_at", "by": "month"}], "metrics": ["charge"], "order": {"by": "metric", "metric": 0, "direction": "desc"}}]}
+```
+
+- `rows` are one to three dimensions, one inside the other, and `across` is one more for a cross-tab. A `date` or `datetime` may have `by`: `day`, `week` (ISO), `month`, `quarter` or `year`, in the dataset's timezone.
+- `metrics` are up to eight metrics that the catalogue calls `"aggregation": "sum"`. The number of rows is always there.
+- `order` is by `key` (the default, ascending), `count` or `metric`, in every level. `top` (1..100, one level only) keeps the first groups and adds one line for the rest.
+
+The answer is `{snapshot_id, summaries: [{rows, across?, lines, total}]}`, in the order asked. A line is `{kind, key, count, sums, across?}`: `kind` is `group`, `subtotal` (after the groups it is of, with the key of its level), `rest` (with `groups`, how many) or `total`; a `key` or a sum without a value is `null`; the periods read `2026-12-25`,
+`2026-W52`, `2026-12`, `2026-Q4`, `2026`. The `across` of a line has the figures of each group of the summary's `across`, in its order.
+
+**The sums over all groups are held to the totals the source gave.** If one differs the answer is 409 `INTEGRITY_FAILURE` and no summary: the source has called something a sum that is none, or the rows are not what it totalled.
+
+**A chart of a dashboard** (S30-D) may have `groups` beside its `category` and `field`: `{"by": "month"}` for a date or an instant, `{"top": 5}` or `{}` for another dimension. The console then draws the answer of this route and not the rows of the page. A save or a publication is 400 when the category is no dimension, `by` is missing for a date or given
+for another, or the field may not be added.
+
+A refusal has `detail: {reason, entry, limit?}`, the entry as `0.rows.1`: 400 for `SHAPE` and `TWICE`; 422 for `NOT_A_DIMENSION`, `NOT_A_DATE` and `NOT_SUMMED`; 413 for `TOO_MANY_GROUPS` (100,000 in one request), `TOO_MANY_ACROSS` (60) and `TOO_MANY_LINES` (5,000 lines, fewer when each has many figures).
 
 ## Browser sign-in (S15-A, ADR 0019, docs/S15A_SCOPE.md)
 
@@ -965,7 +988,7 @@ no row and gives no right. The routes are the same in both spaces; `/reports` is
 | GET, POST /reports/{id}/release | The history; `{action, version, expected_revision}` publishes or withdraws. In the shared space whoever saved the version, or a template version it pins, cannot publish it (409 `APPROVAL_REQUIRED`). |
 | DELETE /reports/{id} | No body → `{id, state: "deleted"}`. A published report is 409: withdraw it first. |
 | POST /reports/{id}/runs | S28-B. `{version?, parameters?: [{id, values} or {id, relative}]}` with an `Idempotency-Key` → 202 a snapshot job, `Location`. A `viewer`'s. |
-| POST /reports/{id}/exports | S28-B. `{snapshot_id, format?}` with an `Idempotency-Key` → 202 an export job of a run through the report's table. A `viewer`'s. |
+| POST /reports/{id}/exports | S28-B. `{snapshot_id, format?, summaries?}` with an `Idempotency-Key` → 202 an export job of a run through the report's summaries and table. A `viewer`'s. |
 | POST /reports/{id}/print-plans | S32-A. `{snapshot_id, presentation}` → the documents a run is, how large each is and which cannot be printed. A `viewer`'s. |
 | POST /reports/{id}/prints | S32-A. `{snapshot_id, presentation, documents: [n…]}` with an `Idempotency-Key` → 202 an export job of format `pdf`: those documents as one file, without a number. A `viewer`'s; audited as `report.print`. |
 
@@ -989,6 +1012,9 @@ most 128 KiB.
 - A presentation is `{kind: "table", label?, table}`, at most one, whose `table` is what a layout 1.1 says of its columns, subtotals and marks ("Layouts and
   presented exports"), or `{kind: "document", label, template: {id, version}, print?}`, a template version of the same space bound to the same dataset version. `print: true`
   lets whoever opens the report print it (below): 400 on a table, 422 `NOT_PRINTED` for a template of schema 1.x or one that shows an issue number.
+- Or (S30-B) `{kind: "summary", label, summary}`, whose `summary` is what "Summaries" below asks for, with how it is shown: `rows: [{field, by?, label?}]`, `across?`, `metrics: [{id, label?, format?}]`,
+  `count?` (the heading of the number of rows; needed without metrics), `order?`, `top?`, `chart?` (`bar`, `line` or `pie`, with one level of groups; a pie with nothing across) and `footnote?`. A report has at most eight presentations. Its refusals add
+  `NOT_A_DIMENSION`, `NOT_A_DATE` and `NOT_SUMMED`.
 
 **A refusal says where.** `detail` is `{reason, entry}`, the entry as a path of the document (`parameters.period`, `fixed.filters.1`, `presentations.0`) and never a
 value. Reasons: `SHAPE`, `NOT_PUBLISHED` (the dataset does not publish the field, operator, direction), `NOT_COVERED` (something a query needs is not decided),
@@ -1005,10 +1031,13 @@ The job view of a run, and of its export, has `report`: `{id, version, space?, n
 retention has cleared the job's query the parameters are gone and the rest stays. The rows are read from `/snapshots/{id}/rows`, a document from the template's
 `previews`.
 
-**An export of a run** shows the table of the version that was run, over the same frozen rows, with the report's name as title when the table has none. It is 422
+**An export of a run** shows the summaries and the table of the version that was run, over the same frozen rows, with the report's name as title when the table has none. It is 422
 for a snapshot that is not a run of this report, and 422 `FORMAT` for a format the report does not offer. The workbook's `Metadata` ends, after the query's scope,
 with `report_name | <name>`, `report_id | <id>`, `report_version | <n>` and a row `report_parameter | <id> | <label> | <value>…` per parameter; every workbook of a
 run's snapshot has them. The PDF's meta line ends with `报表 <id>@<n>`.
+
+`summaries: [{label, summary}]` in the request (S30-C) are shown in place of the report's, as the reader has them on the page; an empty list is a file without any. They are held to the run's columns: 422 with the entry `summaries.<n>.…`. The workbook has a sheet for each before `Data`, and in `Metadata`
+`summary_<n> | <sheet> | rows | … | across | … | metrics | …`. The PDF of a large result has the summaries alone; without any it is 409 `RESULT_TOO_LARGE`.
 
 **A print of a run** (S32-A, docs/S32A_SCOPE.md, ADR 0034) is one PDF of documents that have no number: the pick lists of a wave, the labels of its cartons. `presentation` is the place, from 0, of a `document` with `print: true` among the report's
 `presentations`. The run must be of the version that is published now, in one's own space too: 409 `SUPERSEDED` otherwise, and when the report was withdrawn.

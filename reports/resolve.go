@@ -200,6 +200,14 @@ func Check(d Document, set r.Dataset) error {
 			return Refuse(r.ErrInvalid, ReasonTableDoesNot, "presentations")
 		}
 	}
+	for i, p := range d.Presentations {
+		if p.Summary == nil {
+			continue
+		}
+		if e := p.Summary.Presented(p.Label).Summary.Fits(set.Columns, set.Dimensions); e != nil {
+			return refusedSummary(e, r.ErrInvalid, fmt.Sprintf("presentations.%d", i))
+		}
+	}
 	return nil
 }
 

@@ -97,13 +97,14 @@ type FixedFilter struct {
 	Value    *Value `json:"value,omitempty"`
 }
 
-// Presentation is one way a run is shown: the table, whose columns the report carries itself, or a document template pinned by id and
-// version, of the same space as the report.
+// Presentation is one way a run is shown: the table, whose columns the report carries itself, a document template pinned by id and
+// version, of the same space as the report, or a summary of the rows (S30-B).
 type Presentation struct {
 	Kind     string       `json:"kind"`
 	Label    string       `json:"label,omitempty"`
 	Table    *Table       `json:"table,omitempty"`
 	Template *TemplateRef `json:"template,omitempty"`
+	Summary  *Grouped     `json:"summary,omitempty"`
 	// Print says that readers may print the document, without a number and without the preview's banner (S32-A, ADR 0034 decision 2).
 	Print bool `json:"print,omitempty"`
 }
@@ -112,6 +113,7 @@ type Presentation struct {
 const (
 	KindTable    = "table"
 	KindDocument = "document"
+	KindSummary  = "summary"
 )
 
 // Table is what a layout 1.1 says of a table (ADR 0024), inside the report.
@@ -142,19 +144,22 @@ func (d Document) Layout() (layouts.Document, bool) {
 
 // The reasons a report or a run of one is refused (Detail.Reason). They and the place are names, never a value of the data or of a filter.
 const (
-	ReasonShape         = "SHAPE"          // the entry is not whole: a name, a label, an id or a count outside its bounds
-	ReasonNotPublished  = "NOT_PUBLISHED"  // the dataset does not publish the field, the operator, the direction or the column
-	ReasonNotCovered    = "NOT_COVERED"    // the companies, the date or a filter the dataset requires is neither a parameter nor fixed
-	ReasonTwice         = "TWICE"          // two entries decide the same thing
-	ReasonValue         = "VALUE"          // a value is not well formed for what it is given for
-	ReasonRequired      = "REQUIRED"       // a run has no value for a required parameter
-	ReasonUnknown       = "UNKNOWN"        // a run names a parameter the report does not have
-	ReasonTemplate      = "TEMPLATE"       // a pinned template version is not there, or is bound to another dataset
-	ReasonFormat        = "FORMAT"         // the deployment does not make the export format
-	ReasonTableDoesNot  = "TABLE"          // the table does not fit the dataset
-	ReasonDatasetAbsent = "DATASET_ABSENT" // the reader's catalogue does not hold the dataset version
-	ReasonNotPrinted    = "NOT_PRINTED"    // the report does not say that the presentation may be printed, or its template cannot be
-	ReasonSuperseded    = "SUPERSEDED"     // another version was published since the reader was shown the one to run
+	ReasonShape         = "SHAPE"           // the entry is not whole: a name, a label, an id or a count outside its bounds
+	ReasonNotPublished  = "NOT_PUBLISHED"   // the dataset does not publish the field, the operator, the direction or the column
+	ReasonNotCovered    = "NOT_COVERED"     // the companies, the date or a filter the dataset requires is neither a parameter nor fixed
+	ReasonTwice         = "TWICE"           // two entries decide the same thing
+	ReasonValue         = "VALUE"           // a value is not well formed for what it is given for
+	ReasonRequired      = "REQUIRED"        // a run has no value for a required parameter
+	ReasonUnknown       = "UNKNOWN"         // a run names a parameter the report does not have
+	ReasonTemplate      = "TEMPLATE"        // a pinned template version is not there, or is bound to another dataset
+	ReasonFormat        = "FORMAT"          // the deployment does not make the export format
+	ReasonTableDoesNot  = "TABLE"           // the table does not fit the dataset
+	ReasonDatasetAbsent = "DATASET_ABSENT"  // the reader's catalogue does not hold the dataset version
+	ReasonNotPrinted    = "NOT_PRINTED"     // the report does not say that the presentation may be printed, or its template cannot be
+	ReasonNotADimension = "NOT_A_DIMENSION" // a summary's groups are of a column that is no dimension of the dataset
+	ReasonNotADate      = "NOT_A_DATE"      // a summary's period is of a column that holds no dates
+	ReasonNotSummed     = "NOT_SUMMED"      // a summary adds a metric whose source does not say that it may be added
+	ReasonSuperseded    = "SUPERSEDED"      // another version was published since the reader was shown the one to run
 )
 
 // Detail says why and where: the reason and the entry, as a path of the document (`parameters.period`, `fixed.filters.1`,
@@ -302,7 +307,7 @@ func Validate(d Document) error {
 		}
 		sorted[s.Field] = true
 	}
-	tables := 0
+	tables, summaries := 0, 0
 	for i, p := range d.Presentations {
 		at := fmt.Sprintf("presentations.%d", i)
 		if p.Label != "" && !printed(p.Label, MaxLabelRunes) {
@@ -310,13 +315,21 @@ func Validate(d Document) error {
 		}
 		switch p.Kind {
 		case KindTable:
-			if tables++; tables > 1 || p.Table == nil || p.Template != nil || p.Print {
+			if tables++; tables > 1 || p.Table == nil || p.Template != nil || p.Summary != nil || p.Print {
 				return bad(at)
 			}
 		case KindDocument:
 			// A document is offered by its name, so it has one.
-			if p.Table != nil || p.Template == nil || p.Label == "" || !layouts.ValidID(p.Template.ID) || p.Template.Version < 1 {
+			if p.Table != nil || p.Summary != nil || p.Template == nil || p.Label == "" || !layouts.ValidID(p.Template.ID) || p.Template.Version < 1 {
 				return bad(at)
+			}
+		case KindSummary:
+			// Its label is what stands above it, on the page and on the sheet.
+			if summaries++; p.Table != nil || p.Template != nil || p.Print || p.Summary == nil || p.Label == "" {
+				return bad(at)
+			}
+			if e = p.Summary.validate(p.Label); e != nil {
+				return refusedSummary(e, r.ErrInvalid, at)
 			}
 		default:
 			return bad(at)
@@ -334,8 +347,8 @@ func Validate(d Document) error {
 		}
 		formats[f] = true
 	}
-	// An export is of the table: a report without one offers none.
-	if len(d.Formats) > 0 && tables == 0 {
+	// An export is of the summaries and the table: a report without either offers none.
+	if len(d.Formats) > 0 && tables == 0 && summaries == 0 {
 		return bad("export_formats")
 	}
 	return nil

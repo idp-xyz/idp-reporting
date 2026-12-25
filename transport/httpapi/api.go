@@ -388,6 +388,20 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 		}
 		return send(w, 200, v)
 	})
+	// S30-A (ADR 0036): the frozen rows in groups, with exact sums. It writes nothing.
+	bind("POST "+base+"/snapshots/{id}/summaries", func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
+		var input struct {
+			Summaries []r.Summary `json:"summaries"`
+		}
+		if e := decode(w, req, &input, bodyQuery); e != nil {
+			return e
+		}
+		v, e := service.Summaries(req.Context(), p, req.PathValue("id"), input.Summaries)
+		if e != nil {
+			return e
+		}
+		return send(w, 200, map[string]any{"snapshot_id": req.PathValue("id"), "summaries": v})
+	})
 	bind("POST "+base+"/exports", func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 		var input struct {
 			SnapshotID string `json:"snapshot_id"`
@@ -611,7 +625,7 @@ func capabilities(service *r.Service, p r.Principal, embedding bool) map[string]
 //
 // template_routes names POST /issue-plans beside POST /issues (S24-B): a client that finds it there plans a batch on the server.
 func capabilitiesLabelled(service *r.Service, p r.Principal, embedding bool, profile string) map[string]any {
-	view := map[string]any{"profile": profile, "production_approved": false, "query_shapes": "published catalog only", "formats": service.Formats(), "source_interfaces": []string{"DescribeCatalog", "PrepareRead", "ReadPage", "AuthorizeCurrent"}, "issuance": service.CanIssue(), "printing": service.CanPrint(), "issue_cancellation": service.CanCancel(p), "routes": []string{"GET /catalog", "GET /companies", "POST /queries", "POST /snapshot-jobs", "GET /jobs/{id}", "POST /jobs/{id}/cancel", "GET /snapshots/{id}/rows", "POST /exports", "GET /artifacts/{id}/content", "GET /issues", "GET /issues/{id}", "POST /issues/{id}/cancellation"}, "template_routes": []string{"POST /issues", "POST /issue-plans", "GET, POST /document-templates", "GET /document-templates/{id}", "GET, POST /document-templates/{id}/release", "GET /document-templates/{id}/published", "POST /document-templates/{id}/previews"}}
+	view := map[string]any{"profile": profile, "production_approved": false, "query_shapes": "published catalog only", "formats": service.Formats(), "source_interfaces": []string{"DescribeCatalog", "PrepareRead", "ReadPage", "AuthorizeCurrent"}, "issuance": service.CanIssue(), "printing": service.CanPrint(), "issue_cancellation": service.CanCancel(p), "routes": []string{"GET /catalog", "GET /companies", "POST /queries", "POST /snapshot-jobs", "GET /jobs/{id}", "POST /jobs/{id}/cancel", "GET /snapshots/{id}/rows", "POST /snapshots/{id}/summaries", "POST /exports", "GET /artifacts/{id}/content", "GET /issues", "GET /issues/{id}", "POST /issues/{id}/cancellation"}, "template_routes": []string{"POST /issues", "POST /issue-plans", "GET, POST /document-templates", "GET /document-templates/{id}", "GET, POST /document-templates/{id}/release", "GET /document-templates/{id}/published", "POST /document-templates/{id}/previews"}}
 	view["embedding"] = embedding
 	q := service.Quotas()
 	view["quotas"] = map[string]int{r.QuotaJobsInFlight: q.JobsInFlight, r.QuotaStoredResults: q.StoredResults, r.QuotaAdmissionsPerHour: q.AdmissionsPerHour, r.QuotaQueriesInFlight: q.QueriesInFlight, r.QuotaStoredRows: q.StoredRows}
@@ -681,7 +695,7 @@ func secured(next http.Handler) http.Handler {
 // document, MaxResultBytes; the small requests are bounded where they are small.
 const (
 	bodySmall    = 4 << 10          // exports, issues, the release and publish actions
-	bodyQuery    = 64 << 10         // POST /queries and /snapshot-jobs
+	bodyQuery    = 64 << 10         // POST /queries, /snapshot-jobs, the summaries, and what is asked of a report or a schedule
 	bodyDocument = r.MaxResultBytes // the documents and the uploads
 	// bodyPlan bounds POST /issue-plans (S24-B): a selection names up to 500 groups by their key values, which are cells of one frozen
 	// snapshot, and a snapshot's result is at most MaxResultBytes. A list of row indices is far below it.
@@ -784,6 +798,11 @@ func problem(w http.ResponseWriter, e error, status int) {
 	// A report's refusal says why and at which entry (S28-A), under the same rule.
 	if detail, found := reports.DetailOf(e); found && ok {
 		body["detail"] = detail
+	}
+	// A summary's says why, at which entry of the request, and which bound was passed (S30-A).
+	var summary *r.SummaryRefusal
+	if errors.As(e, &summary) && ok {
+		body["detail"] = summary
 	}
 	// A dataset's names every problem at once (S31-B): a field, a column's id and a code each.
 	var dataset *datasetRefusal

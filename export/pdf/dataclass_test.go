@@ -49,7 +49,7 @@ func TestTheFooterPrintsTheDataClassOfTheSnapshot(t *testing.T) {
 		}
 		// Through a presentation, and with a narrowed query (S20-C): the class's text, then the snapshot with its mark.
 		p := presentation()
-		if d, err = buildTable(s, &p, fakeMetrics(), created); err != nil || d.Footer != text+rest {
+		if d, err = buildTable(s, &p, nil, fakeMetrics(), created); err != nil || d.Footer != text+rest {
 			t.Errorf("%s, presented: footer %v (%v)", class, d.Footer, err)
 		}
 		s.Query.Filters = []r.Filter{{Field: "d0", Operator: "eq", Value: "华东"}}
@@ -74,7 +74,7 @@ func TestTheFooterPrintsTheDataClassOfTheSnapshot(t *testing.T) {
 			t.Errorf("a snapshot whose data class is %q: %v; want an integrity failure", class, err)
 		}
 		p := presentation()
-		if _, err := buildTable(s, &p, fakeMetrics(), created); !errors.Is(err, r.ErrIntegrity) {
+		if _, err := buildTable(s, &p, nil, fakeMetrics(), created); !errors.Is(err, r.ErrIntegrity) {
 			t.Errorf("a snapshot whose data class is %q, presented: %v; want an integrity failure", class, err)
 		}
 	}

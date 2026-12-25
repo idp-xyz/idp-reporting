@@ -124,6 +124,47 @@ export const largeReport = {
   export_formats: ['xlsx', 'pdf'],
 };
 
+// The report of S30's acceptance task (M5, ADR 0036): the same lines added up by service and country, above the lines themselves.
+export const summaryReport = {
+  ...largeReport,
+  name: '运单收费汇总',
+  description: '按服务和目的国加总的件数、重量和运费，下面是每一行收费。',
+  presentations: [
+    {
+      kind: 'summary',
+      label: '按服务与目的国',
+      summary: {
+        rows: [{field: 'line.service_code'}, {field: 'line.destination_country'}],
+        metrics: [{id: 'line.charge'}, {id: 'line.pieces'}],
+        count: '行数',
+      },
+    },
+    {
+      kind: 'summary',
+      label: '每天各服务的运费',
+      summary: {
+        rows: [{field: 'line.booked_on', by: 'day'}],
+        across: {field: 'line.service_code'},
+        metrics: [{id: 'line.charge'}],
+        chart: 'line',
+      },
+    },
+    {
+      kind: 'summary',
+      label: '运费最高的目的国',
+      summary: {
+        rows: [{field: 'line.destination_country'}],
+        metrics: [{id: 'line.charge'}, {id: 'line.weight_kg'}],
+        order: {by: 'metric', metric: 0, direction: 'desc'},
+        top: 5,
+        chart: 'bar',
+        footnote: '其余目的国合为一行。',
+      },
+    },
+    ...largeReport.presentations,
+  ],
+};
+
 // The report of S32's acceptance task: the lines of one service and one country, each with a label that may be printed (ADR 0034). The label's
 // template is saved in the team space before the report that names it.
 const labelText = (id, source, value, x, y, width, font_size) => ({

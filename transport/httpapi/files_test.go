@@ -139,7 +139,7 @@ func TestATableIsGivenConfirmedReadAndReplaced(t *testing.T) {
 	v.want("after it", "GET", manual+"/files/budget-2026", nil, 404, "NOT_FOUND")
 
 	v.as("root", r.RoleViewer, r.RoleAdministrator)
-	text := v.want("the audit", "GET", "/api/reporting/v1/audit?scope=tenant&limit=200", nil, 200, "!SH01", "!1200")
+	text := v.want("the audit", "GET", "/api/reporting/v1/audit?scope=tenant&limit=200", nil, 200, "!SH01", "!1200.50")
 	var log []r.AuditEvent
 	if e := json.Unmarshal([]byte(text), &log); e != nil {
 		t.Fatal(e)

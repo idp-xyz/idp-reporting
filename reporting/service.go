@@ -30,6 +30,7 @@ type Service struct {
 	objects     ObjectStore   // nil: artifact content stays inline in the row (S04-E)
 	gate        queryGate     // the reads running per identity (S04-G)
 	large       chan struct{} // the places for jobs whose result may be large (S29-A)
+	summing     chan struct{} // the places for requests that sum up a large result (S30-A)
 	stall       time.Duration // how long such a job may go without a step forward, and how often it renews its lease
 	renew       time.Duration
 }
@@ -55,6 +56,7 @@ func NewService(c Config) (*Service, error) {
 		return nil, ErrInvalid
 	}
 	s.large, s.stall, s.renew = make(chan struct{}, max(c.LargeJobs, 1)), WorkTimeout, renewEvery
+	s.summing = make(chan struct{}, summariesAtOnce)
 	if c.Writer != nil {
 		s.writers[""] = c.Writer
 	}
@@ -603,7 +605,11 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		if _, ok := w.(LargeWriter); !ok {
 			return JobView{}, ErrTooLarge
 		}
-		if o := presentation; o != nil && o.SubtotalBy != "" && (len(snap.Query.Sort) == 0 || snap.Query.Sort[0].Field != o.SubtotalBy) {
+		_, summariesOnly := w.(SummaryFile)
+		if summariesOnly && (presentation == nil || len(presentation.Summaries) == 0) {
+			return JobView{}, ErrTooLarge
+		}
+		if o := presentation; !summariesOnly && o != nil && o.SubtotalBy != "" && (len(snap.Query.Sort) == 0 || snap.Query.Sort[0].Field != o.SubtotalBy) {
 			return JobView{}, ErrSubtotalOrder
 		}
 		// A result of few long rows is large too.
@@ -621,7 +627,7 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		if run = snap.Report.Clone(); run == nil {
 			return JobView{}, fmt.Errorf("the snapshot is not the run of a report: %w", ErrUnsupported)
 		}
-		hash = ExportRequestHashOfReport(id, format, *run)
+		hash = ExportRequestHashOfReport(id, format, *run, presentation.Summaries)
 	}
 	// An export file is a kept result (ADR 0026 decision 3): it lives the results' time after the read it came from, within the read's
 	// scope; with a source that vouches for no scope it lives as long as its read, as it always did.

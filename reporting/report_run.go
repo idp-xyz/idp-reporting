@@ -83,12 +83,20 @@ func SnapshotRequestHash(q QuerySpec, run *ReportRun) string {
 	}{Normalize(q), *run})
 }
 
-// ExportRequestHashOfReport binds an export of a run through its report's table: the snapshot, the format and the report's version.
-func ExportRequestHashOfReport(snapshotID, format string, run ReportRun) string {
-	return Digest(struct {
+// ExportRequestHashOfReport binds an export of a run through its report's table: the snapshot, the format, the report's version and, when the
+// file has any, the summaries, which the reader may have made others than the report's (S30-C).
+func ExportRequestHashOfReport(snapshotID, format string, run ReportRun, summaries []PresentedSummary) string {
+	plain := struct {
 		SnapshotID, Format, ReportID, ReportSpace string
 		ReportVersion                             int
-	}{snapshotID, format, run.ID, run.Space, run.Version})
+	}{snapshotID, format, run.ID, run.Space, run.Version}
+	if len(summaries) == 0 {
+		return Digest(plain)
+	}
+	return Digest(struct {
+		Export    any
+		Summaries []PresentedSummary
+	}{plain, summaries})
 }
 
 func sameRun(a, b *ReportRun) bool { return reflect.DeepEqual(a, b) }

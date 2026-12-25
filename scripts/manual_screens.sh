@@ -36,7 +36,7 @@ if [ -n "${REPORTING_TYPST:-}" ]; then
 else
   echo "== note: REPORTING_TYPST is not set; the demo runs without a PDF renderer and the PDF figures show its refusals" >&2
 fi
-REPORTING_DEMO_TOKEN=$(cat "$work/token") REPORTING_DEMO_COLLEAGUE_TOKEN=$(cat "$work/colleague") "$work/reporting-demo" -profile contract-simulator -memory -direct demonstration -files -listen "127.0.0.1:$PORT" \
+REPORTING_DEMO_TOKEN=$(cat "$work/token") REPORTING_DEMO_COLLEAGUE_TOKEN=$(cat "$work/colleague") "$work/reporting-demo" -profile contract-simulator -memory -direct demonstration -files -lines 6300 -listen "127.0.0.1:$PORT" \
   -layout-directory "$data/layouts" -dashboard-directory "$data/dashboards" -template-directory "$data/templates" -background-directory "$data/backgrounds" \
   ${pdf[@]+"${pdf[@]}"} > "$work/server.log" 2>&1 &
 server=$!

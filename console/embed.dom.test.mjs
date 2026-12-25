@@ -28,6 +28,7 @@ const [
   companiesScript,
   filtersScript,
   presentScript,
+  summariesScript,
   printsScript,
   reportsScript,
 ] = await Promise.all(
@@ -47,6 +48,7 @@ const [
     'companies.js',
     'filters.js',
     'present.js',
+    'summaries.js',
     'prints.js',
     'reports.js',
   ].map(read)
@@ -346,6 +348,7 @@ async function embedPage({
   w.eval(companiesScript);
   w.eval(filtersScript);
   w.eval(presentScript);
+  w.eval(summariesScript);
   w.eval(printsScript);
   w.eval(reportsScript);
   w.eval(appScript);
@@ -1154,6 +1157,7 @@ test('the console page loads none of the embed code, and answers no message', as
   w.eval(companiesScript);
   w.eval(filtersScript);
   w.eval(presentScript);
+  w.eval(summariesScript);
   w.eval(printsScript);
   w.eval(reportsScript);
   w.eval(appScript);
@@ -1341,6 +1345,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     ['versions.js', versionsScript],
     ['lang.js', languageScript],
     ['filters.js', filtersScript],
+    ['summaries.js', summariesScript],
     ['prints.js', printsScript],
     ['reports.js', reportsScript],
   ]) {
@@ -1372,6 +1377,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     ['en.js', englishScript],
     ['lang.js', languageScript],
     ['filters.js', filtersScript],
+    ['summaries.js', summariesScript],
     ['prints.js', printsScript],
     ['reports.js', reportsScript],
   ]) {

@@ -2890,7 +2890,7 @@
           "core"
         ],
         "summary": "A page of a snapshot's frozen rows",
-        "description": "Counts against `queries_in_flight`. `limit` and `cursor` each at most once; any other key is 400.",
+        "description": "Counts against `queries_in_flight`. `limit`, `cursor` and `from` each at most once, and not `cursor` with `from`; any other key is 400.",
         "x-reporting-mount": "core",
         "parameters": [
           {
@@ -2913,6 +2913,15 @@
               "type": "string"
             },
             "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The page after the first so many rows (S29-A)."
           }
         ],
         "responses": {
@@ -2940,6 +2949,103 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/QuotaExceeded"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/snapshots/{id}/summaries": {
+      "post": {
+        "operationId": "summarizeSnapshot",
+        "tags": [
+          "core"
+        ],
+        "summary": "The frozen rows in groups, with exact sums",
+        "description": "S30-A (ADR 0036). Every row of the snapshot, of a large result too, is counted and added in the groups asked for; several summaries are made in one pass. Only metrics whose source says that they may be added are summed, and the sums over all groups are held to the totals the source gave. Writes nothing. Counts against `queries_in_flight`.",
+        "x-reporting-mount": "core",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 64 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummariesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The summaries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummariesResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST: a malformed body, or with `detail` a summary that is not whole (SHAPE, TWICE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "INTEGRITY_FAILURE: the snapshot does not agree with itself, or its groups do not add up to the source's total.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "BUDGET_EXCEEDED with `detail`: TOO_MANY_GROUPS, TOO_MANY_ACROSS or TOO_MANY_LINES. Without: it took longer than the 20 seconds a request has. REQUEST_TOO_LARGE: the body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UNSUPPORTED_COMBINATION with `detail`: the snapshot has no such dimension (NOT_A_DIMENSION), a period of what is no date (NOT_A_DATE), or a metric that it does not have or that may not be added (NOT_SUMMED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/QuotaExceeded"
@@ -7864,6 +7970,9 @@
               },
               {
                 "$ref": "#/components/schemas/ReportDetail"
+              },
+              {
+                "$ref": "#/components/schemas/SummaryDetail"
               }
             ]
           },
@@ -8025,11 +8134,19 @@
               "type": "string"
             },
             "description": "The principal's integrations that the server has a connection for (ADR 0016), in the principal's order."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "S12-A: the roles in force for this session, those a binding without roles has by default included (viewer, designer, publisher, issuer)."
           }
         },
         "required": [
           "identity",
-          "integrations"
+          "integrations",
+          "roles"
         ],
         "additionalProperties": false
       },
@@ -8236,6 +8353,12 @@
           "data_class": {
             "$ref": "#/components/schemas/DataClass",
             "description": "S08-A (ADR 0012 decision 6): where the data of this dataset comes from, the word of the adapter of the connection it is read through. It is the platform's word about the connection, not a field the source publishes; the evidence of every result of the dataset says the same word."
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1001,
+            "maximum": 1000000,
+            "description": "S29-A: how many rows one read of the dataset may have. Absent: 1000 rows and 1 MiB."
           },
           "name": {
             "type": "string",
@@ -8638,6 +8761,11 @@
           "total_row_count": {
             "type": "integer"
           },
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many rows come before the page's first (S29-A)."
+          },
           "timezone": {
             "type": "string",
             "description": "The timezone of the frozen query, an IANA name: what the values of a datetime column, which are in UTC, are shown in (S26-C)."
@@ -8721,6 +8849,7 @@
         "required": [
           "snapshot_id",
           "total_row_count",
+          "from",
           "timezone",
           "columns",
           "rows",
@@ -8732,6 +8861,292 @@
         ],
         "additionalProperties": false,
         "description": "A page of frozen snapshot rows (reporting.RowsPage). The source is not read again."
+      },
+      "SummaryGroupBy": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "A dimension of the snapshot's query."
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "description": "For a date or an instant: the period it falls in, an instant's in the snapshot's timezone. Absent, every value is a group."
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "additionalProperties": false
+      },
+      "SummarySpec": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SummaryGroupBy"
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "description": "The groups, one inside the other."
+          },
+          "across": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SummaryGroupBy"
+              }
+            ],
+            "description": "The groups across, at most 60: a cross-tab."
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "maxItems": 8,
+            "uniqueItems": true,
+            "description": "Metrics of the snapshot's query whose column declares `aggregation: sum`. The number of rows is always answered."
+          },
+          "order": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string",
+                "enum": [
+                  "key",
+                  "count",
+                  "metric"
+                ]
+              },
+              "metric": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7,
+                "description": "With `metric`: the place in `metrics`."
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "asc",
+                  "desc"
+                ]
+              }
+            },
+            "required": [
+              "by",
+              "direction"
+            ],
+            "additionalProperties": false,
+            "description": "The order of the groups at every level; absent, by their keys, ascending. A group without a value, in its key or in the sum it is ordered by, comes last in either direction."
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Only with groups by one field: the first so many, and one line for the rest."
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false,
+        "description": "One summary of a frozen result (S30-A, ADR 0036)."
+      },
+      "SummariesRequest": {
+        "type": "object",
+        "properties": {
+          "summaries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SummarySpec"
+            },
+            "minItems": 1,
+            "maxItems": 12
+          }
+        },
+        "required": [
+          "summaries"
+        ],
+        "additionalProperties": false
+      },
+      "SummaryLine": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "group",
+              "subtotal",
+              "rest",
+              "total"
+            ]
+          },
+          "key": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The group's value in each field of `rows`, a period as `2026-12-25`, `2026-W52`, `2026-12`, `2026-Q4` or `2026`; of a subtotal in the fields it is of; none of the rest and the total. null is the group of the rows without a value."
+          },
+          "groups": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Of the rest: how many groups it is."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many rows."
+          },
+          "sums": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The exact sum of each metric asked for, in its column's type; null where none of the rows has a value."
+          },
+          "across": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "sums": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "count",
+                "sums"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The same of each group across, in their order."
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "count",
+          "sums"
+        ],
+        "additionalProperties": false
+      },
+      "SummaryResult": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many rows it was made from: all of the snapshot's."
+          },
+          "across": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The keys of the groups across, in their order."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SummaryLine"
+            },
+            "maxItems": 5000,
+            "description": "In print order: after the groups inside one of a level above comes its subtotal."
+          },
+          "total": {
+            "$ref": "#/components/schemas/SummaryLine"
+          }
+        },
+        "required": [
+          "rows",
+          "lines",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "SummariesResult": {
+        "type": "object",
+        "properties": {
+          "snapshot_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "summaries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SummaryResult"
+            }
+          }
+        },
+        "required": [
+          "snapshot_id",
+          "summaries"
+        ],
+        "additionalProperties": false,
+        "description": "The summaries in the order they were asked for. Nothing is kept of them."
+      },
+      "SummaryDetail": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SHAPE",
+              "TWICE",
+              "NOT_A_DIMENSION",
+              "NOT_A_DATE",
+              "NOT_SUMMED",
+              "TOO_MANY_GROUPS",
+              "TOO_MANY_ACROSS",
+              "TOO_MANY_LINES"
+            ]
+          },
+          "entry": {
+            "type": "string",
+            "description": "Where in the request: the summary's place, and the entry in it (`0.rows.1`)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "With TOO_MANY_…: the bound that was passed."
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false,
+        "description": "Why a summary is refused (S30-A). It holds no value of the data."
       },
       "IssueGroup": {
         "type": "object",
@@ -9408,6 +9823,40 @@
                 "minLength": 1,
                 "maxLength": 128
               },
+              "groups": {
+                "description": "S30-D: the chart draws the groups of the whole frozen result (POST /snapshots/{id}/summaries) and not the rows of the page. An empty object is every group. The category is a dimension, `by` is there for a date or an instant and only then, and the field is a metric that may be added.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "by": {
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "quarter",
+                          "year"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "top": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      }
+                    },
+                    "required": [
+                      "top"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
               "title": {
                 "$ref": "#/components/schemas/DashboardWidgetTitle"
               },
@@ -9421,7 +9870,7 @@
               "category"
             ],
             "additionalProperties": false,
-            "description": "A chart over the current page's rows: a bar (S03-C4), a line or a pie (S21-A), of a category column and a numeric field. The console draws them; the server keeps the binding."
+            "description": "A chart, of a category column and a numeric field: a bar (S03-C4), a line or a pie (S21-A). It draws the rows of the current page or, with `groups` (S30-D), the groups of the whole snapshot. The console draws it; the server keeps the binding."
           },
           {
             "type": "object",
@@ -11179,6 +11628,89 @@
         "additionalProperties": false,
         "description": "What the author decided. It is a convenience and no restriction: a reader who may query the dataset can ask for the rest."
       },
+      "ReportSummaryGroup": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "A dimension of the dataset."
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "description": "For a date or an instant: the period it falls in, an instant's in the snapshot's timezone. Absent, every value is a group."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Replaces the dataset's label in the heading."
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "additionalProperties": false
+      },
+      "ReportSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version the texts are of: the published one, or the latest with view=all."
+          },
+          "latest_version": {
+            "type": "integer"
+          },
+          "published_version": {
+            "type": "integer",
+            "description": "0 when nothing is published."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/Binding"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "latest_version",
+          "published_version",
+          "name",
+          "description",
+          "folder",
+          "binding",
+          "saved_at",
+          "available"
+        ],
+        "additionalProperties": false
+      },
       "ReportPresentation": {
         "type": "object",
         "properties": {
@@ -11186,14 +11718,15 @@
             "type": "string",
             "enum": [
               "table",
-              "document"
+              "document",
+              "summary"
             ]
           },
           "label": {
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Required of a document."
+            "description": "Required of a document and of a summary."
           },
           "table": {
             "type": "object",
@@ -11301,13 +11834,16 @@
           "print": {
             "type": "boolean",
             "description": "S32-A (ADR 0034). Of a document: whoever may open the report may print it from a run, without an issue number, many documents at a time. Absent or false: a run of it is only looked at. 400 on a table; 422 with `detail` NOT_PRINTED for a template of schema 1.x and for one that shows an issue number."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReportSummary"
           }
         },
         "required": [
           "kind"
         ],
         "additionalProperties": false,
-        "description": "One way a run is shown (reports.Presentation): `table` with `kind` table, `template` with `kind` document."
+        "description": "One way a run is shown (reports.Presentation): `table` with `kind` table, `template` with `kind` document, `summary` with `kind` summary."
       },
       "ReportDocument": {
         "type": "object",
@@ -11466,57 +12002,6 @@
         "additionalProperties": false,
         "description": "A version of a report."
       },
-      "ReportSummary": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "version": {
-            "type": "integer",
-            "description": "The version the texts are of: the published one, or the latest with view=all."
-          },
-          "latest_version": {
-            "type": "integer"
-          },
-          "published_version": {
-            "type": "integer",
-            "description": "0 when nothing is published."
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "folder": {
-            "type": "string"
-          },
-          "binding": {
-            "$ref": "#/components/schemas/Binding"
-          },
-          "saved_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "available": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "latest_version",
-          "published_version",
-          "name",
-          "description",
-          "folder",
-          "binding",
-          "saved_at",
-          "available"
-        ],
-        "additionalProperties": false
-      },
       "ReportListing": {
         "type": "object",
         "properties": {
@@ -11578,7 +12063,10 @@
               "TABLE",
               "DATASET_ABSENT",
               "SUPERSEDED",
-              "NOT_PRINTED"
+              "NOT_PRINTED",
+              "NOT_A_DIMENSION",
+              "NOT_A_DATE",
+              "NOT_SUMMED"
             ]
           },
           "entry": {
@@ -11621,6 +12109,29 @@
           "format": {
             "type": "string",
             "description": "One of the report's `export_formats`; `xlsx` when absent."
+          },
+          "summaries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "summary": {
+                  "$ref": "#/components/schemas/ReportSummary"
+                }
+              },
+              "required": [
+                "label",
+                "summary"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 12,
+            "description": "The summaries as the reader has them on the page (S30-C), in place of the report's; absent, the report's own. An empty list leaves them out, which a report without a table refuses."
           }
         },
         "required": [

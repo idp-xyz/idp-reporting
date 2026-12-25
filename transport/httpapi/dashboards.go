@@ -68,7 +68,8 @@ func WithDashboards(fallback http.Handler, service *r.Service, authenticate Auth
 		return nil
 	}
 	// The slices of a pie are shares of the sum of its rows: only a metric its source declares may be added is drawn as one (S26-C, ADR 0028
-	// decision 3). A board that was saved before is still its owner's to open, and says so where the pie would be.
+	// decision 3). A board that was saved before is still its owner's to open, and says so where the pie would be. A chart of the whole result
+	// (S30-D, ADR 0036 decision 9) is such a metric by a dimension, and a date by a period.
 	accept := func(req *http.Request, p r.Principal, d dashboards.Document) error {
 		dataset, e := describeBinding(req, p, d.Binding)
 		if e != nil {
@@ -77,6 +78,19 @@ func WithDashboards(fallback http.Handler, service *r.Service, authenticate Auth
 		for _, w := range d.Widgets {
 			if w.Type == "pie" && !slices.ContainsFunc(dataset.Columns, func(c r.Column) bool { return c.ID == *w.Field && c.Summed() }) {
 				return fmt.Errorf("a pie of a field that is not a sum: %w", r.ErrInvalid)
+			}
+			if w.Groups == nil {
+				continue
+			}
+			at := slices.IndexFunc(dataset.Columns, func(c r.Column) bool { return c.ID == *w.Category })
+			if at < 0 || !slices.Contains(dataset.Dimensions, *w.Category) {
+				return fmt.Errorf("groups by a field that is not a dimension: %w", r.ErrInvalid)
+			}
+			if kind := dataset.Columns[at].Type; (kind == "date" || kind == "datetime") != (w.Groups.By != "") {
+				return fmt.Errorf("a period belongs to a date and to nothing else: %w", r.ErrInvalid)
+			}
+			if !slices.ContainsFunc(dataset.Columns, func(c r.Column) bool { return c.ID == *w.Field && c.Summed() }) {
+				return fmt.Errorf("groups of a field that is not a sum: %w", r.ErrInvalid)
 			}
 		}
 		return nil

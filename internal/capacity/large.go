@@ -36,7 +36,7 @@ func Large(ctx context.Context, cfg Config, sizes []int) error {
 	}
 	defer store.Close()
 	hostLines(ctx, admin, cfg.Out)
-	fmt.Fprintln(cfg.Out, "| Rows | read and store | memory | a page: p50 / p95 | workbook | memory | file | sent in | rows in the database | file in the database |\n|---|---|---|---|---|---|---|---|---|---|")
+	fmt.Fprintln(cfg.Out, "| Rows | read and store | memory | a page: p50 / p95 | a summary: p50 / p95 | memory | four of up to 651 groups: p50 / p95 | memory | workbook | memory | file | sent in | rows in the database | file in the database |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, n := range sizes {
 		if err := largeCase(ctx, store, n, cfg.Out, func(sql string, into ...any) error {
 			return admin.QueryRow(ctx, sql).Scan(into...)
@@ -127,6 +127,21 @@ func largeCase(ctx context.Context, store *postgres.Store, rows int, w io.Writer
 		pages[i] = time.Since(start)
 	}
 	slices.Sort(pages)
+	services := r.Summary{Rows: []r.GroupBy{{Field: "line.service_code"}}, Across: &r.GroupBy{Field: "line.booked_on", By: r.PeriodWeek}, Metrics: []string{"line.pieces", "line.weight_kg", "line.charge"}}
+	days := services
+	days.Rows, days.Across = []r.GroupBy{{Field: "line.booked_on"}, {Field: "line.destination_country"}, {Field: "line.service_code"}}, nil
+	countries := services
+	countries.Rows = []r.GroupBy{{Field: "line.destination_country"}}
+	top := services
+	top.Rows, top.Across, top.Top = []r.GroupBy{{Field: "line.booked_on"}}, nil, 10
+	one, oneHeap, err := summaries(ctx, s, p, snapshot.SnapshotID, rows, services)
+	if err != nil {
+		return err
+	}
+	four, fourHeap, err := summaries(ctx, s, p, snapshot.SnapshotID, rows, services, days, countries, top)
+	if err != nil {
+		return err
+	}
 	writing, writingHeap, err := using(func() (e error) {
 		export, e = run(s.SubmitExport(ctx, p, snapshot.SnapshotID, r.NewID()))
 		return e
@@ -154,6 +169,29 @@ func largeCase(ctx context.Context, store *postgres.Store, rows int, w io.Writer
 		return err
 	}
 	mb := func(n uint64) string { return fmt.Sprintf("%.0f MB", float64(n)/1e6) }
-	fmt.Fprintf(w, "| %d | %.1f s | %s | %s / %s ms | %.1f s | %s | %s | %.2f s | %s | %s |\n", rows, reading.Seconds(), mb(readingHeap), ms(pages[150]), ms(pages[285]), writing.Seconds(), mb(writingHeap), mb(uint64(file.Size)), sending.Seconds(), mb(uint64(kept)), mb(uint64(filed)))
+	fmt.Fprintf(w, "| %d | %.1f s | %s | %s / %s ms | %s / %s ms | %s | %s / %s ms | %s | %.1f s | %s | %s | %.2f s | %s | %s |\n", rows, reading.Seconds(), mb(readingHeap), ms(pages[150]), ms(pages[285]), ms(one[20]), ms(one[38]), mb(oneHeap), ms(four[20]), ms(four[38]), mb(fourHeap), writing.Seconds(), mb(writingHeap), mb(uint64(file.Size)), sending.Seconds(), mb(uint64(kept)), mb(uint64(filed)))
 	return nil
+}
+
+// summaries asks for the same summaries forty times, one request after the other (S30-A), and answers how long each took, the shortest first.
+func summaries(ctx context.Context, s *r.Service, p r.Principal, snapshot string, rows int, asked ...r.Summary) ([]time.Duration, uint64, error) {
+	took := make([]time.Duration, 40)
+	_, heap, err := using(func() error {
+		for i := range took {
+			start := time.Now()
+			got, err := s.Summaries(ctx, p, snapshot, asked)
+			if err != nil {
+				return err
+			}
+			for _, v := range got {
+				if v.Rows != rows {
+					return fmt.Errorf("a summary of %d rows of %d", v.Rows, rows)
+				}
+			}
+			took[i] = time.Since(start)
+		}
+		return nil
+	})
+	slices.Sort(took)
+	return took, heap, err
 }

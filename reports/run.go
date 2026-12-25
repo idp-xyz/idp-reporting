@@ -58,23 +58,31 @@ func (d Document) label(parameter string) string {
 	return ""
 }
 
-// Offers says whether a run of the report can be had as a file of the format: it has a table and lists the format (ErrUnsupported otherwise).
+// Offers says whether a run of the report can be had as a file of the format: it lists the format, which only a report with a table or a summary
+// does (ErrUnsupported otherwise).
 func (d Document) Offers(format string) error {
-	if _, ok := d.Layout(); !ok || !slices.Contains(d.Formats, format) {
+	if !slices.Contains(d.Formats, format) {
 		return Refuse(r.ErrUnsupported, ReasonFormat, "export_formats")
 	}
 	return nil
 }
 
-// FileOf is the report's table as the presentation of a file in the format.
+// FileOf is the report's summaries and its table as the presentation of a file in the format.
 func FileOf(d Document, format string) (r.Presentation, error) {
 	if e := d.Offers(format); e != nil {
 		return r.Presentation{}, e
 	}
-	table, _ := d.Layout()
-	p := layouts.Presentation(table, "", 0)
+	var p r.Presentation
+	if table, ok := d.Layout(); ok {
+		p = layouts.Presentation(table, "", 0)
+	}
 	if p.Title == "" {
 		p.Title = d.Name
+	}
+	for _, v := range d.Presentations {
+		if v.Summary != nil {
+			p.Summaries = append(p.Summaries, v.Summary.Presented(v.Label))
+		}
 	}
 	return p, nil
 }

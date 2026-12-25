@@ -81,6 +81,16 @@
   --slice-10: #2aa7c0;
   --slice-11: #e0b03a;
   --slice-12: #3f6f8a;
+  /* the eight series colours of a summary's chart (S30-B), in this order: neighbours are told apart without red-green or blue-yellow vision */
+  --series-1: #4261df;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --series-rest: #98a4b5;
   --font:
     Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC",
     sans-serif;
@@ -163,6 +173,15 @@
     --slice-10: #6fd0e3;
     --slice-11: #f0cd6a;
     --slice-12: #7fb3cf;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
+    --series-rest: #6c7a8e;
   }
 }
 :root[data-theme="dark"] {
@@ -241,6 +260,15 @@
   --slice-10: #6fd0e3;
   --slice-11: #f0cd6a;
   --slice-12: #7fb3cf;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --series-rest: #6c7a8e;
 }
 
 /* ---- base ---- */
@@ -2532,6 +2560,403 @@ tr.layout-subtotal td {
 .report-document-line > .field ~ * {
   margin-top: 21px;
 }
+/* S30-B: the summaries of a run, each its name, what it is of, its chart and its table; and the settings of one, for its author and its reader. */
+.report-summary {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.report-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 0 20px;
+}
+.report-summary-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.report-rows-title {
+  margin: 0;
+  padding: 16px 20px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.report-summary-settings {
+  margin: 12px 20px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+}
+.report-summary-settings[hidden] {
+  display: none;
+}
+.report-summary-settings > .help {
+  margin: 12px 0 0;
+}
+.report-summary-body > .help,
+.report-summary-failed {
+  margin: 0;
+  padding: 8px 20px 12px;
+}
+.report-summary-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.report-summary-failed p {
+  margin: 0;
+  font-size: 13px;
+}
+.report-summary-body[aria-busy="true"] {
+  opacity: 0.6;
+}
+.report-summary-body .layout-footnote {
+  border-top: 1px solid var(--line);
+}
+.summary-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+.summary-facts b {
+  font-weight: 500;
+  color: var(--text);
+}
+.summary-table .numeric {
+  text-align: right;
+}
+.summary-table tbody th {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+}
+.summary-table .summary-again {
+  color: var(--faint);
+}
+.summary-table .summary-over {
+  text-align: center;
+}
+.summary-table .summary-over,
+.summary-table .summary-edge {
+  border-left: 1px solid var(--line);
+}
+.summary-table .summary-subtotal th,
+.summary-table .summary-subtotal td {
+  background: var(--soft);
+  font-weight: 600;
+  color: var(--ink);
+}
+.summary-table .summary-rest th {
+  color: var(--muted);
+}
+.summary-table .summary-total th,
+.summary-table .summary-total td {
+  position: sticky;
+  bottom: 0;
+  background: var(--soft);
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+/* Both rows of the headings of a cross-tab stay in view: the second stands under the first, whose height is one line. */
+.report-result .summary-table thead tr:nth-child(2) th {
+  top: 39px;
+}
+.summary-table thead tr:first-child th {
+  height: 39px;
+  box-sizing: border-box;
+}
+.summary-chart {
+  margin: 0;
+  padding: 6px 20px 16px;
+}
+.summary-chart-name b {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.summary-chart > .help {
+  margin: 8px 0 0;
+}
+.summary-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+.summary-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.summary-legend strong {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.summary-swatch {
+  flex: 0 0 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.summary-bars {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+.summary-bars > li {
+  display: grid;
+  grid-template-columns: minmax(72px, 22%) 1fr;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 3px 0;
+}
+.summary-bar-name {
+  color: var(--text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.summary-marks {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.summary-bar-line {
+  display: grid;
+  grid-template-columns: 1fr minmax(84px, max-content);
+  align-items: center;
+  gap: 10px;
+}
+.summary-bar-line strong {
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.summary-track {
+  position: relative;
+  display: block;
+  height: 14px;
+}
+.summary-marks > :not(:only-child) .summary-track {
+  height: 10px;
+}
+.summary-bar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  min-width: 1px;
+  border-radius: 0 4px 4px 0;
+}
+.summary-bar.summary-below {
+  border-radius: 4px 0 0 4px;
+}
+.summary-frame {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  max-width: 960px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.summary-scale {
+  position: relative;
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+.summary-scale span {
+  display: block;
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.summary-names {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.summary-names span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.summary-line-svg,
+.summary-pie-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.summary-axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.summary-line {
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.summary-dot {
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+.summary-hit {
+  fill: transparent;
+}
+.summary-hit:hover {
+  fill: var(--ink);
+  fill-opacity: 0.06;
+}
+.summary-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 32px;
+  margin-top: 8px;
+}
+.summary-pie-svg {
+  flex: 0 0 200px;
+  max-width: 200px;
+}
+.summary-pie .summary-legend {
+  flex: 1 1 200px;
+  flex-direction: column;
+  max-width: 360px;
+}
+.summary-pie .summary-legend strong {
+  margin-left: auto;
+}
+.summary-slice {
+  stroke: var(--panel);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.summary-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.summary-groups,
+.summary-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+}
+.summary-group {
+  gap: 6px;
+}
+.summary-form .field {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.summary-form .field select,
+.summary-form .field input {
+  width: auto;
+  min-width: 96px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.summary-words > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.summary-words[open] > summary {
+  margin-bottom: 12px;
+}
+.report-summary-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.summary-series-1 {
+  background: var(--series-1);
+  fill: var(--series-1);
+}
+.summary-line.summary-series-1 {
+  fill: none;
+  stroke: var(--series-1);
+}
+.summary-series-2 {
+  background: var(--series-2);
+  fill: var(--series-2);
+}
+.summary-line.summary-series-2 {
+  fill: none;
+  stroke: var(--series-2);
+}
+.summary-series-3 {
+  background: var(--series-3);
+  fill: var(--series-3);
+}
+.summary-line.summary-series-3 {
+  fill: none;
+  stroke: var(--series-3);
+}
+.summary-series-4 {
+  background: var(--series-4);
+  fill: var(--series-4);
+}
+.summary-line.summary-series-4 {
+  fill: none;
+  stroke: var(--series-4);
+}
+.summary-series-5 {
+  background: var(--series-5);
+  fill: var(--series-5);
+}
+.summary-line.summary-series-5 {
+  fill: none;
+  stroke: var(--series-5);
+}
+.summary-series-6 {
+  background: var(--series-6);
+  fill: var(--series-6);
+}
+.summary-line.summary-series-6 {
+  fill: none;
+  stroke: var(--series-6);
+}
+.summary-series-7 {
+  background: var(--series-7);
+  fill: var(--series-7);
+}
+.summary-line.summary-series-7 {
+  fill: none;
+  stroke: var(--series-7);
+}
+.summary-series-8 {
+  background: var(--series-8);
+  fill: var(--series-8);
+}
+.summary-line.summary-series-8 {
+  fill: none;
+  stroke: var(--series-8);
+}
+.summary-series-rest {
+  background: var(--series-rest);
+  fill: var(--series-rest);
+}
 /* S32-B: the documents of a run that may be printed, and the choice of them. The list scrolls inside itself: a wave has hundreds. */
 .report-prints > .result-actions {
   margin-top: 10px;
@@ -3721,6 +4146,24 @@ body.board-on .console-main {
   font-size: 12px;
   padding: 3px 7px;
 }
+#page-dashboard .board-controls .board-scope {
+  max-width: 100%;
+  font-size: 12px;
+  padding: 3px 4px;
+}
+#page-dashboard .board-groups .summary-chart {
+  padding: 6px 0 12px;
+}
+#page-dashboard .board-groups details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+#page-dashboard .board-groups details .table-wrap {
+  max-height: 320px;
+  overflow: auto;
+  margin-top: 8px;
+}
 #page-dashboard .board-controls .board-width {
   font-size: 12px;
   padding: 3px 4px;
@@ -4257,8 +4700,17 @@ body.board-on .console-main {
     stroke: CanvasText;
   }
   .board-slice,
-  .board-swatch {
+  .board-swatch,
+  .summary-bar,
+  .summary-line,
+  .summary-dot,
+  .summary-slice,
+  .summary-swatch {
     forced-color-adjust: none;
+  }
+  .board-slice,
+  .board-swatch,
+  .summary-slice {
     stroke: CanvasText;
   }
 }

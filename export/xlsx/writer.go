@@ -114,43 +114,75 @@ func (Writer) write(ctx context.Context, s r.Snapshot, p r.Presentation) ([]byte
 	if len(s.Result.Rows) > r.MaxRows || s.Result.Large() {
 		return nil, r.ErrBudget
 	}
-	b, e := newBook(ctx, s, p, func() (*present.Table, error) { return present.Build(s, p) })
+	b, e := newBook(ctx, s, p, func() (*present.Table, error) {
+		if len(p.Columns) == 0 {
+			return &present.Table{Title: p.Title, Footnote: p.Footnote}, nil
+		}
+		return present.Build(s, p)
+	})
 	if e != nil {
 		return nil, e
 	}
 	defer b.f.Close()
-	head := b.head()
-	if e := b.putText("Data", 1, head); e != nil {
+	summaries, e := present.NewSummaries(s, p)
+	if e == nil {
+		e = summaries.Add(s.Result.Rows)
+	}
+	if e != nil {
 		return nil, e
 	}
+	groupings, e := summaries.Groupings(r.SummarySheet)
+	if e == nil {
+		e = b.putSummaries(groupings)
+	}
+	if e != nil {
+		return nil, e
+	}
+	if e := b.data(); e != nil {
+		return nil, e
+	}
+	return b.finish()
+}
+
+// data writes the Data sheet of a small result, if the presentation shows the rows.
+func (b *book) data() error {
+	if len(b.p.Columns) == 0 {
+		return nil
+	}
+	head := b.head()
+	if e := b.putText("Data", 1, head); e != nil {
+		return e
+	}
 	for i, row := range b.table.Rows {
-		if e := ctx.Err(); e != nil {
-			return nil, e
+		if e := b.ctx.Err(); e != nil {
+			return e
 		}
 		cells, e := b.cells(row)
 		if e != nil {
-			return nil, e
+			return e
 		}
 		for k, c := range cells {
 			name, e := excelize.CoordinatesToCellName(k+1, i+2)
 			if e != nil {
-				return nil, e
+				return e
 			}
 			if e = b.put("Data", name, c); e != nil {
-				return nil, e
+				return e
 			}
 		}
 	}
+	return b.dressSheet("Data", 1, len(head))
+}
+
+// finish writes the sheets after the rows and gives the workbook.
+func (b *book) finish() ([]byte, error) {
 	if e := b.totals(); e != nil {
 		return nil, e
 	}
 	if e := b.metadata(); e != nil {
 		return nil, e
 	}
-	if e := b.dress(len(head)); e != nil {
-		return nil, e
-	}
-	if e = ctx.Err(); e != nil {
+	if e := b.ctx.Err(); e != nil {
 		return nil, e
 	}
 	buffer, e := b.f.WriteToBuffer()
@@ -174,6 +206,7 @@ type book struct {
 	table     *present.Table
 	dataClass string
 	scope     [][]string
+	summaries []string // the sheets of the summaries
 	inexact   int
 }
 
@@ -215,8 +248,13 @@ func newBook(ctx context.Context, s r.Snapshot, p r.Presentation, show func() (*
 	e = f.SetSheetName("Sheet1", "Data")
 	for _, name := range []string{"Totals", "Metadata"} {
 		if e == nil {
-			_, e = f.NewSheet(name)
+			if _, e = f.NewSheet(name); e == nil {
+				e = f.SetColWidth(name, "A", "F", 28)
+			}
 		}
+	}
+	if e == nil {
+		e = b.openSummaries()
 	}
 	if e != nil {
 		_ = f.Close()
@@ -452,6 +490,7 @@ func (b *book) metadata() error {
 			metadata = append(metadata, append([]string{"report_parameter", p.ID, p.Label}, p.Values...))
 		}
 	}
+	metadata = append(metadata, b.summaryRows()...)
 	for i, row := range metadata {
 		if e := b.putText("Metadata", i+1, row); e != nil {
 			return e
@@ -460,32 +499,28 @@ func (b *book) metadata() error {
 	return nil
 }
 
-// dress gives the headings of the Data sheet their style and keeps them in view, and the columns of every sheet their width.
-func (b *book) dress(columns int) error {
+// dressSheet gives the headings of a sheet, in the row head, their style and keeps them in view, and its columns their width.
+func (b *book) dressSheet(sheet string, head, columns int) error {
 	style, e := b.f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Color: "FFFFFF"}, Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"174A8B"}}})
 	if e != nil {
 		return e
 	}
-	end, e := excelize.CoordinatesToCellName(columns, 1)
+	begin := "A" + strconv.Itoa(head)
+	end, e := excelize.CoordinatesToCellName(columns, head)
 	if e != nil {
 		return e
 	}
-	if e = b.f.SetCellStyle("Data", "A1", end, style); e != nil {
+	if e = b.f.SetCellStyle(sheet, begin, end, style); e != nil {
 		return e
 	}
 	last, e := excelize.ColumnNumberToName(max(columns, 6))
 	if e != nil {
 		return e
 	}
-	if e = b.f.SetColWidth("Data", "A", last, 28); e != nil {
+	if e = b.f.SetColWidth(sheet, "A", last, 28); e != nil {
 		return e
 	}
-	for _, name := range []string{"Totals", "Metadata"} {
-		if e = b.f.SetColWidth(name, "A", "F", 28); e != nil {
-			return e
-		}
-	}
-	return b.f.SetPanes("Data", &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"})
+	return b.f.SetPanes(sheet, &excelize.Panes{Freeze: true, YSplit: head, TopLeftCell: "A" + strconv.Itoa(head+1), ActivePane: "bottomLeft"})
 }
 
 // layoutVersion is the version as the Metadata sheet writes it: empty without a layout.

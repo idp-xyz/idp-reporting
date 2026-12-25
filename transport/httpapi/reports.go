@@ -442,8 +442,10 @@ func (m reportRoutes) export(w http.ResponseWriter, req *http.Request, p r.Princ
 	var input struct {
 		SnapshotID string `json:"snapshot_id"`
 		Format     string `json:"format"` // absent means xlsx
+		// Summaries are the summaries as the reader has them on the page (S30-C); absent, the report's own.
+		Summaries []reports.Chosen `json:"summaries"`
 	}
-	if e := decode(w, req, &input, bodySmall); e != nil {
+	if e := decode(w, req, &input, bodyQuery); e != nil {
 		return e
 	}
 	key, e := idem(req)
@@ -472,6 +474,11 @@ func (m reportRoutes) export(w http.ResponseWriter, req *http.Request, p r.Princ
 	}
 	if b := entry.Report.Binding; b.Integration != snap.Owner.Integration || b.Dataset != snap.Query.Dataset {
 		return r.ErrIntegrity
+	}
+	if input.Summaries != nil {
+		if presentation, e = reports.WithSummaries(presentation, input.Summaries, snap.Columns, snap.Query.Dimensions); e != nil {
+			return e
+		}
 	}
 	v, e := m.service.SubmitExportWith(req.Context(), p, input.SnapshotID, r.ExportOptions{Format: input.Format, Presentation: &presentation, OfReport: true}, key)
 	if e != nil {

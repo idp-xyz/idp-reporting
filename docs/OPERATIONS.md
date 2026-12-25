@@ -1127,10 +1127,12 @@ definition, not by who made it.
   with `Retry-After: 1` and does no work. It is per process; a deployment behind several processes has that many times the bound. Choose it with the
   pool and the worker count in mind: a request in flight holds a connection only while its transaction runs, but a burst of admissions for one identity
   queues on the identity's lock holding one connection each.
-- **Queries in flight per identity:** `queries_in_flight` (default 4, 1..64; demo `-quota-queries`; `reporting.Quotas.QueriesInFlight`): the `POST /queries` and
-  snapshot row reads one identity has running at once, **in this process**. It protects this process's cores and its connections to the source product; it is not
+- **Queries in flight per identity:** `queries_in_flight` (default 4, 1..64; demo `-quota-queries`; `reporting.Quotas.QueriesInFlight`): the `POST /queries`,
+  snapshot row reads and summaries (S30-A) one identity has running at once, **in this process**. It protects this process's cores and its connections to the source product; it is not
   durable and not shared between processes, so the cross-process bounds remain the three durable quotas of S04-D. Beyond it: 429 `QUOTA_EXCEEDED` with
   `quota: "queries_in_flight"` and `Retry-After: 1`, nothing run. Reads of other kinds (catalog, jobs, downloads) are not counted.
+- **Summaries (S30-A):** a summary of a large result reads all of its rows, four parts at a time. Two such requests are served at once in one process and others wait, at most as long as a query may take; then 413 `BUDGET_EXCEEDED`. At a million rows one took some 260 MB and a second (docs/CAPACITY.md "Large results"), so leave some
+  500 MB for them beside the workers. They hold a connection only while a part is read. There is nothing to set and nothing is stored.
 - **Pool:** `pool_max_conns` in the DSN of the production store (`OpenProduction`) is now read: a value below the number of worker loops plus 2 or above 100
   stops the open (`ErrInvalid`); without it the pool is 8 connections as before (raised to the workers plus 2 when that is more). The demo's fixture path keeps
   its fixed 8. Figure: start at 32 for the default bound of 128 requests in flight and one worker loop; the measurement host did 32 concurrent admissions of different

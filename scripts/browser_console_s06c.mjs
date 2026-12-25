@@ -15,7 +15,13 @@ import {readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync} from 'node:
 import {createServer} from 'node:http';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
-import {demoReports, publishDemoReports, publishLabelReport, publishStatementTemplate} from './demo_reports.mjs';
+import {
+  demoReports,
+  publishDemoReports,
+  publishLabelReport,
+  publishStatementTemplate,
+  summaryReport,
+} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
@@ -1381,7 +1387,7 @@ async function main() {
     check(
       'the editor (S28-D): every part inside the page, every control at least 28 px high and inside its part, the address its own',
       await evalJs(
-        `/\\/edit$/.test(location.hash)&&${parts}.length===6&&${parts}.every(p=>{const f=p.getBoundingClientRect();return [...p.querySelectorAll('input:not([type=checkbox]),select,textarea,button')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.left>=f.left-1&&r.right<=f.right+1;});})`
+        `/\\/edit$/.test(location.hash)&&${parts}.length===7&&${parts}.every(p=>{const f=p.getBoundingClientRect();return [...p.querySelectorAll('input:not([type=checkbox]),select,textarea,button')].filter(c=>c.offsetParent).every(c=>{const r=c.getBoundingClientRect();return r.height>=28&&r.left>=f.left-1&&r.right<=f.right+1;});})`
       ),
       await evalJs(
         `[location.hash,${parts}.length,${parts}.flatMap(p=>[...p.querySelectorAll('input:not([type=checkbox]),select,textarea,button')].filter(c=>c.offsetParent).map(c=>[c.id||c.textContent,Math.round(c.getBoundingClientRect().height)]).filter(c=>c[1]<28))]`
@@ -1436,6 +1442,70 @@ async function main() {
     await contrast('the history of a report 1440 light', 3);
     await shot('report-versions');
     await clickBtn('#rp-d-versions', '关闭');
+
+    // ---- S30: the summaries of a report, its reader's settings, and the groups of a dashboard's charts ----------------------------------------
+    await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim(), [summaryReport]);
+    await nav('reports');
+    await click('#reports-refresh');
+    await waitFor(link(summaryReport.name), summaryReport.name);
+    await clickExpr(link(summaryReport.name), summaryReport.name);
+    await waitFor(q('#report-run'), 'the report of summaries');
+    await click('#report-run');
+    await waitFor(
+      `document.querySelectorAll('#report-summaries .summary-table').length===3&&!document.getElementById('report-run').disabled`,
+      'the summaries',
+      60000
+    );
+    await click('#report-summary-0-turn');
+    await waitFor(q('#report-summary-0-form'), 'the settings of a summary');
+    check(
+      'a summary (S30): every heading over its figures, the total in sight at the foot, the marks of its chart inside their place',
+      await evalJs(
+        `(()=>{const t=document.querySelector('#report-summary-1 .summary-table'),w=t.closest('.table-wrap').getBoundingClientRect(),f=t.rows[t.rows.length-1].cells[0].getBoundingClientRect(),h=[...t.tHead.rows[0].cells],b=[...t.tBodies[0].rows[0].cells],s=document.querySelector('#report-summary-1 svg').getBoundingClientRect(),bars=[...document.querySelectorAll('#report-summary-2 .summary-bar')].every(x=>{const a=x.getBoundingClientRect(),p=x.parentElement.getBoundingClientRect();return a.left>=p.left-1&&a.right<=p.right+1;});return h.length===5&&h.every((c,i)=>Math.abs(c.getBoundingClientRect().right-b[i].getBoundingClientRect().right)<1)&&f.bottom<=w.bottom+1&&s.width>300&&s.height>90&&bars;})()`
+      )
+    );
+    await look('the summaries of a run', 'report-summary');
+    // The same rows on a dashboard: a chart that draws the groups of the whole snapshot.
+    const setTo = (id, value) =>
+      evalJs(
+        `(()=>{const s=document.getElementById('${id}');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await nav('workspace');
+    await setTo('query-product', 'lines-contract-demo');
+    await waitFor(
+      `document.getElementById('query-dataset').value.startsWith('shipments.lines@')&&!document.getElementById('snapshot').disabled`,
+      'the dataset of many rows',
+      30000
+    );
+    await evalJs(`document.getElementById('snapshot').click()`);
+    await waitFor(
+      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
+      'the snapshot of many rows',
+      60000
+    );
+    await nav('dashboard');
+    await evalJs(`document.getElementById('board-reset').click()`);
+    for (const [kind, prefix, category, value] of [
+      ['bar', 'board-', 'line.service_code', 'line.charge'],
+      ['line', 'board-line-', 'line.booked_on', 'line.pieces'],
+      ['pie', 'board-pie-', 'line.destination_country', 'line.charge'],
+    ]) {
+      await setTo(prefix + 'category', category);
+      await setTo(prefix + 'value', value);
+      await evalJs(`document.getElementById('board-add-${kind}').click()`);
+    }
+    for (const [i, scope] of ['all', 'by.day', 'top.5'].entries())
+      await evalJs(
+        `(()=>{const s=document.getElementById('board-widgets').children[${i}].querySelector('.board-scope');s.value='${scope}';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await waitFor(`document.querySelectorAll('.board-groups figure').length===3`, 'the groups of the charts', 30000);
+    check(
+      'the charts of a dashboard over the whole snapshot (S30-D): each inside its card, its scope chosen on it, its figures under it',
+      await evalJs(
+        `[...document.getElementById('board-widgets').children].every(card=>{const c=card.getBoundingClientRect(),f=card.querySelector('.board-groups figure').getBoundingClientRect(),s=card.querySelector('.board-scope').getBoundingClientRect();return f.left>=c.left&&f.right<=c.right+1&&f.bottom<=c.bottom+1&&f.height>80&&s.height>=24&&!!card.querySelector('.board-groups details table');})`
+      )
+    );
+    await look('the groups on a dashboard', 'dashboard-groups');
 
     // ---- S32-B: the documents of a run that may be printed: hundreds in a list that scrolls inside itself ------------------------------------
     const labels = await publishLabelReport(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());

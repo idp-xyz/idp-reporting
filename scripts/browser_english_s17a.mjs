@@ -15,6 +15,7 @@ import {
   labelReport,
   publishDemoReports,
   publishLabelReport,
+  summaryReport,
   publishStatementTemplate,
 } from './demo_reports.mjs';
 
@@ -254,6 +255,12 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
   await sleep(400);
   await shot('en-dashboard-1440');
   await measure('dashboard studio 1440');
+  await evalJs(
+    `(()=>{const s=document.querySelector('#board-widgets .board-scope');s.value='top.5';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+  );
+  await waitFor(`!!document.querySelector('.board-groups figure')`, 'the groups of a chart');
+  await shot('en-dashboard-groups-1440');
+  await measure('the groups of a chart on a dashboard 1440');
   await nav('documents');
   await sleep(800);
   await shot('en-studio-1440');
@@ -290,6 +297,7 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     };
     collect(demoReports);
     collect(labelReport(null));
+    collect(summaryReport);
     data = [...new Set([...data, ...words])].sort((a, b) => b.length - a.length);
     await click('#reports-refresh');
     await waitFor(`document.querySelectorAll('#reports-shelves .report-link').length===2`, 'the reports');
@@ -384,6 +392,29 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await sleep(300);
     await shot('en-dataset-390');
     await measure('a dataset 390');
+    await viewport(1440, 900);
+    // S30: the summaries of a run and the settings of one.
+    await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim(), [summaryReport]);
+    await nav('reports');
+    await click('#reports-refresh');
+    const summed = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(summaryReport.name)})`;
+    await waitFor(`!!${summed}`, summaryReport.name);
+    await evalJs(`location.hash=${summed}.getAttribute('href')`);
+    await waitFor(`!!document.getElementById('report-run')`, 'the report of summaries');
+    await click('#report-run');
+    await waitFor(
+      `document.querySelectorAll('#report-summaries .summary-table').length===3&&!document.getElementById('report-run').disabled`,
+      'the summaries',
+      60000
+    );
+    await click('#report-summary-0-turn');
+    await evalJs(`document.getElementById('report-summaries').scrollIntoView({block:'start',behavior:'instant'})`);
+    await shot('en-report-summary-1440');
+    await measure('the summaries of a run 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-report-summary-390');
+    await measure('the summaries of a run 390');
     await viewport(1440, 900);
     // S32-B: the documents of a run that may be printed, and the print in the task list.
     const labels = await publishLabelReport(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());

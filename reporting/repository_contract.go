@@ -55,7 +55,7 @@ func exportFields(j Job) bool {
 	}
 	if j.Report != nil {
 		return j.Presentation != nil && j.Presentation.LayoutID == "" && j.Presentation.LayoutVersion == 0 && j.Presentation.Validate() == nil &&
-			j.RequestHash == ExportRequestHashOfReport(j.SnapshotID, j.Format, *j.Report) && j.TemplateID == "" && j.Template == ""
+			j.RequestHash == ExportRequestHashOfReport(j.SnapshotID, j.Format, *j.Report, j.Presentation.Summaries) && j.TemplateID == "" && j.Template == ""
 	}
 	layoutID, layoutVersion := layoutOf(j.Presentation)
 	if j.RequestHash != ExportRequestHashWithLayout(j.SnapshotID, j.Format, layoutID, layoutVersion) || j.TemplateID != "" || j.Template != "" {

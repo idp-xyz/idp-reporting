@@ -475,6 +475,9 @@ func (s *Service) writeLarge(ctx context.Context, claim Claim, snap Snapshot, w 
 			}
 		}
 	}
+	if _, ok := w.(SummaryFile); ok && (j.Presentation == nil || len(j.Presentation.Summaries) == 0) {
+		return nil, ErrTooLarge
+	}
 	if e := w.WriteLarge(ctx, out, shown, j.Presentation, rows); e != nil {
 		return nil, e
 	}

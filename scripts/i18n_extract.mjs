@@ -25,6 +25,7 @@ export const SCRIPTS = [
   'companies.js',
   'filters.js',
   'report-editor.js',
+  'summaries.js',
   'prints.js',
   'reports.js',
   'files.js',

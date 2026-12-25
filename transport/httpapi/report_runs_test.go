@@ -192,3 +192,73 @@ func TestAnExportOfAReportIsOfItsOwnRun(t *testing.T) {
 	v.ask(404, "POST", ownReports+"/"+id+"/exports", map[string]any{"snapshot_id": strings.Repeat("0", 32)})
 	v.submit(ownReports+"/"+id+"/exports", map[string]any{"snapshot_id": run.SnapshotID, "format": "xlsx"})
 }
+
+// S30-B/C: a report with a summary and no table is run, seen through the summaries of its snapshot and taken away as a workbook, with the
+// report's groups or with those the reader chose on the page. What is not the source's to add is refused by name.
+func TestAReaderTakesTheSummariesTheyLookAt(t *testing.T) {
+	v := newReportHTTP(t)
+	d := agingReport()
+	byBucket := reports.Grouped{Rows: []reports.Group{{Field: "aging.bucket", Label: "账龄"}}, Metrics: []reports.Added{{ID: "ar.open_balance", Label: "未收"}}, Count: "笔数"}
+	d.Presentations = []reports.Presentation{{Kind: "summary", Label: "按账龄", Summary: &byBucket}}
+	id := v.as("anna").save(teamReports, "", 0, d)
+	v.as("boris").ask(200, "POST", teamReports+"/"+id+"/release", release("publish", 1, 0))
+	v.as("vera")
+	run := v.finish(v.submit(teamReports+"/"+id+"/runs", map[string]any{"version": 1, "parameters": []reports.Argument{argument("company", "company_demo"), argument("as_of", "2026-10-26")}}).ID)
+	exports := teamReports + "/" + id + "/exports"
+	book := func(body map[string]any, sheet string) string {
+		t.Helper()
+		body["snapshot_id"] = run.SnapshotID
+		file := v.finish(v.submit(exports, body).ID)
+		w := request(v.h, "GET", "/api/reporting/v1/artifacts/"+file.ArtifactID+"/content", nil, true)
+		f, e := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+		if e != nil {
+			t.Fatal(w.Code, e)
+		}
+		defer f.Close()
+		if slices.Contains(f.GetSheetList(), "Data") {
+			t.Errorf("a report without a table has rows in its file: %q", f.GetSheetList())
+		}
+		rows, e := f.GetRows(sheet)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var b strings.Builder
+		for _, row := range rows[3:] {
+			b.WriteString(strings.Join(row, "|") + "\n")
+		}
+		return b.String()
+	}
+	if got, want := book(map[string]any{}, "按账龄"), "账龄|未收|笔数\n1_30|-0.24|1\n31_60|9,007,199,254,740,893.00|1\ncurrent|100.25|1\n合计|9,007,199,254,740,993.01|3\n"; got != want {
+		t.Errorf("the report's summary:\n%s\nwant\n%s", got, want)
+	}
+	mine := byBucket
+	mine.Rows = []reports.Group{{Field: "customer.id"}}
+	mine.Order, mine.Top = &r.SummaryOrder{By: "metric", Direction: "desc"}, 1
+	if got, want := book(map[string]any{"summaries": []reports.Chosen{{Label: "按客户", Summary: mine}}}, "按客户"), "客户|未收|笔数\ncustomer_c|9,007,199,254,740,893.00|1\n其余 2 项|100.01|2\n合计|9,007,199,254,740,993.01|3\n"; got != want {
+		t.Errorf("the reader's:\n%s\nwant\n%s", got, want)
+	}
+	for name, c := range map[string]struct {
+		change func(*reports.Grouped)
+		status int
+		want   string
+	}{
+		"groups of what is no dimension": {func(g *reports.Grouped) { g.Rows = []reports.Group{{Field: "ar.open_balance"}} }, 422, "NOT_A_DIMENSION summaries.0.rows.0"},
+		"a sum that is none":             {func(g *reports.Grouped) { g.Metrics = []reports.Added{{ID: "customer.id"}} }, 422, "NOT_SUMMED summaries.0.metrics.0"},
+		"a period of a text":             {func(g *reports.Grouped) { g.Rows = []reports.Group{{Field: "customer.id", By: "year"}} }, 422, "NOT_A_DATE summaries.0.rows.0"},
+		"no groups":                      {func(g *reports.Grouped) { g.Rows = []reports.Group{} }, 400, "SHAPE summaries.0.rows"},
+	} {
+		asked := byBucket
+		c.change(&asked)
+		var got struct {
+			Detail reports.Detail `json:"detail"`
+		}
+		b := v.ask(c.status, "POST", exports, map[string]any{"snapshot_id": run.SnapshotID, "summaries": []reports.Chosen{{Label: "x", Summary: asked}}})
+		if e := json.Unmarshal([]byte(b), &got); e != nil || got.Detail.Reason+" "+got.Detail.Entry != c.want {
+			t.Errorf("%s: %s (%v)", name, b, e)
+		}
+	}
+	if b := v.ask(400, "POST", exports, map[string]any{"snapshot_id": run.SnapshotID, "summaries": []reports.Chosen{}}); !strings.Contains(b, `"entry":"summaries"`) {
+		t.Error(b)
+	}
+	v.ask(400, "POST", exports, map[string]any{"snapshot_id": run.SnapshotID, "summaries": []any{map[string]any{"label": "x", "summary": byBucket, "formula": "a/b"}}})
+}

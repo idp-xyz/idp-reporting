@@ -24,6 +24,9 @@ type Presentation struct {
 	// no subtotals. It is one of Columns and, of the snapshot, a dimension (Fits).
 	SubtotalBy string `json:",omitempty"`
 	Marks      []Mark `json:",omitempty"`
+	// Summaries are the summaries the file has before the rows (S30-C). A presentation that has some may be without Columns: its file has
+	// no rows.
+	Summaries []PresentedSummary `json:",omitempty"`
 }
 
 // PresentedColumn is one shown column: the snapshot column it shows, the label that replaces the dataset's ("" keeps it), its alignment
@@ -143,7 +146,7 @@ func (p Presentation) Validate() error {
 	if !Literal(p.Title, MaxTitleRunes) || !Literal(p.Footnote, MaxFootnoteRunes) {
 		return fmt.Errorf("the presentation's title or footnote is not a printable text within its bound: %w", ErrInvalid)
 	}
-	if len(p.Columns) == 0 || len(p.Columns) > MaxPresentedColumns {
+	if len(p.Columns) == 0 && len(p.Summaries) == 0 || len(p.Columns) > MaxPresentedColumns {
 		return fmt.Errorf("the presentation shows no column or more than %d: %w", MaxPresentedColumns, ErrInvalid)
 	}
 	seen := map[string]bool{}
@@ -168,7 +171,7 @@ func (p Presentation) Validate() error {
 			return fmt.Errorf("mark %d compares with a value its relation cannot take: %w", i, ErrInvalid)
 		}
 	}
-	return nil
+	return p.summaries(nil, nil)
 }
 
 // Fits says whether a valid presentation can be applied to a result of the given columns, of which dimensions are the dimension columns
@@ -211,7 +214,7 @@ func (p Presentation) Fits(columns []Column, dimensions []string) error {
 			return fmt.Errorf("a mark orders a column that is not numeric: %w", ErrUnsupported)
 		}
 	}
-	return nil
+	return p.summaries(append([]Column{}, columns...), dimensions)
 }
 
 // Clone is a deep copy, so that a frozen presentation shares nothing with its origin.
@@ -227,6 +230,10 @@ func (p Presentation) Clone() Presentation {
 	}
 	if p.Marks != nil {
 		out.Marks = slices.Clone(p.Marks)
+	}
+	out.Summaries = nil
+	for _, v := range p.Summaries {
+		out.Summaries = append(out.Summaries, v.Clone())
 	}
 	return out
 }

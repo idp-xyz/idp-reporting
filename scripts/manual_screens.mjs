@@ -1,4 +1,4 @@
-// Takes the user manual's figures (docs/manual/img/01-signin.png … 46-table-confirm.png; the captions of docs/manual/index.html say what each
+// Takes the user manual's figures (docs/manual/img/01-signin.png … 52-dashboard-groups.png; the captions of docs/manual/index.html say what each
 // must show) from the running console by real mouse and keyboard input over the Chrome DevTools Protocol, so that the manual follows the
 // console (ADR 0014, S09-A/B: the type scale, the 56 px header, the studios' chrome) without anyone taking screenshots by hand.
 // The run is one session of an identity with nothing saved yet (a fresh memory-store demo, as the CI scripts assume): the sign-in card,
@@ -23,7 +23,7 @@ import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
-import {demoReports, publishDemoReports, publishStatementTemplate} from './demo_reports.mjs';
+import {demoReports, publishDemoReports, publishStatementTemplate, summaryReport} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
@@ -117,6 +117,9 @@ const FIGURES = {
   '47-issue-batch': DESKTOP,
   '48-issue-void': DESKTOP,
   '49-report-print': DESKTOP,
+  '50-report-summary': DESKTOP,
+  '51-report-cross-tab': DESKTOP,
+  '52-dashboard-groups': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -319,7 +322,7 @@ async function seed() {
   const binding = {integration_id: finance, dataset: {id: fin.dataset.id, version: fin.dataset.version}};
   // Every dataset's snapshot and exports: tasks the session did not make, as a real task list has them (scripts/seed_demo_data.mjs "jobs").
   for (const integration of session.integrations)
-    for (const d of catalogs[integration]) {
+    for (const d of catalogs[integration].filter(d => !d.max_rows)) {
       const spec = {
         schema_version: '1.0',
         integration_id: integration,
@@ -897,6 +900,74 @@ async function main() {
   await sleep(400);
   await shot('38-phone-studio');
   await viewport(...DESKTOP, 'light');
+
+  // ---- 50/51 the summaries of a report and one of them turned by its reader; 52 the groups of a whole result on a dashboard (S30) -------------
+  const setTo = (id, value) =>
+    evalJs(
+      `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+  await publishDemoReports(base, token, colleague, [summaryReport]);
+  await nav('reports');
+  await evalJs(`document.getElementById('reports-refresh')?.click()`);
+  const summed = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(summaryReport.name)})`;
+  await waitFor(summed, 'the report of summaries', 30000);
+  await clickExpr(summed, summaryReport.name);
+  await waitFor(`!!document.getElementById('report-run')`, 'the report');
+  await sleep(300);
+  await click('#report-run');
+  await waitFor(
+    `document.querySelectorAll('#report-summaries .summary-table').length===3&&!document.getElementById('report-run').disabled`,
+    'the summaries',
+    60000
+  );
+  await evalJs(`document.getElementById('report-summary-1').scrollIntoView({block:'start'});window.scrollBy(0,-90)`);
+  await sleep(200);
+  await shot('50-report-summary');
+  await click('#report-summary-0-turn');
+  await waitFor(`!!document.getElementById('report-summary-0-form')`, 'its settings');
+  await click('#report-summary-0-form-row-1-off');
+  await setTo('report-summary-0-form-across', 'line.booked_on');
+  await waitFor(`!!document.getElementById('report-summary-0-form-across-by')`, 'the periods');
+  await setTo('report-summary-0-form-across-by', 'week');
+  await waitFor(
+    `document.querySelectorAll('#report-summary-0 .summary-table thead tr').length===2&&!document.getElementById('report-run').disabled`,
+    'the cross-tab',
+    30000
+  );
+  await evalJs(`document.getElementById('report-summary-0').scrollIntoView({block:'start'});window.scrollBy(0,-90)`);
+  await sleep(200);
+  await shot('51-report-cross-tab');
+  await nav('workspace');
+  await setTo('query-product', 'lines-contract-demo');
+  await waitFor(
+    `document.getElementById('query-dataset').value.startsWith('shipments.lines@')&&!document.getElementById('snapshot').disabled`,
+    'the dataset of many rows',
+    30000
+  );
+  await click('#snapshot');
+  await waitFor(
+    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
+    'the snapshot of many rows',
+    60000
+  );
+  await nav('dashboard');
+  await evalJs(`document.getElementById('board-reset').click()`);
+  for (const [kind, prefix, category, value] of [
+    ['line', 'board-line-', 'line.booked_on', 'line.charge'],
+    ['bar', 'board-', 'line.destination_country', 'line.charge'],
+    ['pie', 'board-pie-', 'line.service_code', 'line.charge'],
+  ]) {
+    await setTo(prefix + 'category', category);
+    await setTo(prefix + 'value', value);
+    await evalJs(`document.getElementById('board-add-${kind}').click()`);
+  }
+  for (const [i, scope] of ['by.day', 'top.5', 'all'].entries())
+    await evalJs(
+      `(()=>{const s=document.getElementById('board-widgets').children[${i}].querySelector('.board-scope');s.value='${scope}';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+  await waitFor(`document.querySelectorAll('.board-groups figure').length===3`, 'the groups of the charts', 30000);
+  await sleep(300);
+  await shot('52-dashboard-groups');
 
   // ---- 10 a company the source refuses, last because it needs a session of its own: the demo lists its one company whole, so nothing else can
   // be typed. The figure is of a product whose list is not whole (the answer of /companies says so here); the refusal is the server's. ---------

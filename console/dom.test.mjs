@@ -25,6 +25,7 @@ const issueBatchScript = await readFile(join(root, 'console/assets/issue-batch.j
 const boardScript = await readFile(join(root, 'console/assets/board.js'), 'utf8');
 const companiesScript = await readFile(join(root, 'console/assets/companies.js'), 'utf8');
 const filtersScript = await readFile(join(root, 'console/assets/filters.js'), 'utf8');
+const summariesScript = await readFile(join(root, 'console/assets/summaries.js'), 'utf8');
 const printsScript = await readFile(join(root, 'console/assets/prints.js'), 'utf8');
 const reportsScript = await readFile(join(root, 'console/assets/reports.js'), 'utf8');
 const filesScript = await readFile(join(root, 'console/assets/files.js'), 'utf8');
@@ -215,6 +216,7 @@ function app(intercept, options) {
   w.eval(filtersScript);
   w.eval(presentScript);
   w.eval(reportEditorScript);
+  w.eval(summariesScript);
   w.eval(printsScript);
   w.eval(reportsScript);
   w.eval(filesScript);
@@ -21461,7 +21463,7 @@ test('S28-D: a report whose dataset version left the catalogue is moved to the o
     assert.match(a.$('reports-one-view').textContent, /数据集已更换版本/);
     buttonOf(a.$('reports-one-view'), '编辑').click();
     await until(() => a.$('report-editor-moved'), 'moved');
-    assert.match(a.$('report-editor-moved').textContent, /已改用数据集版本 1\.0\.0。新版本没有的列已去掉：颜色。/);
+    assert.match(a.$('report-editor-moved').textContent, /已改用数据集版本 1\.0\.0。新版本没有的已去掉：颜色。/);
     a.click('report-save');
     assert.match(a.$('report-editor-note').textContent, /“aging\.colour”在这个版本的数据集里没有公布/);
     buttonOf(a.$('report-conditions'), '移除条件：aging.colour').click();
@@ -21488,6 +21490,498 @@ test('S28-D: a report whose dataset version left the catalogue is moved to the o
       template: {id: template, version: 3},
     });
     assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S30: the summaries of a report (summaries.js, reports.js, report-editor.js) and the groups of a chart (dashboard.js) ------------------
+// The shipments of TRANSIT, added up by hand: express 12 + 3 = 15 pieces of 2 shipments, standard 40 + 1 + 6 = 47 of 3. In Shanghai TR-1 and
+// TR-2 were picked up on the 24th, TR-3 and TR-4 on the 25th, TR-5 on the 26th; TR-3 and TR-5 have no delivery.
+const SHIPMENTS = {id: 'shipments.transit', version: '1.0.0'};
+const byService = changes => ({
+  kind: 'summary',
+  label: '按服务',
+  summary: {rows: [{field: 'shipment.service_code'}], metrics: [{id: 'shipment.pieces'}], count: '票数', ...changes},
+});
+const summedReport = (name, presentations, changes) => ({
+  schema_version: '1.0',
+  name,
+  binding: {integration_id: 'transit-contract-demo', dataset: SHIPMENTS},
+  parameters: [{id: 'company', label: '公司', required: true, target: {kind: 'companies'}}],
+  fixed: {as_of: {relative: 'yesterday'}},
+  presentations,
+  export_formats: ['xlsx'],
+  ...changes,
+});
+const shipmentTable = {
+  kind: 'table',
+  table: {
+    columns: [
+      {id: 'shipment.no', align: 'left'},
+      {id: 'shipment.pieces', align: 'right'},
+    ],
+  },
+};
+// The rows of a table with their headings, the cells of one row joined; a cell over several columns once.
+const lined = table => [...table.rows].map(r => [...r.cells].map(c => c.textContent).join(' | '));
+const summaryTable = (a, i) => a.$('report-summary-' + i + '-table');
+async function runSummed(a) {
+  await until(() => a.$('report-run'), 'the report');
+  runReport(a);
+  await until(() => a.$('report-summaries') && !a.$('report-run').disabled, 'the run');
+}
+
+test('S30-B: a reader sees the summaries of a report above its rows, looks at one in another way, takes the workbook as it is on the page, and goes back to the settings of the report', async () => {
+  const name = '运单汇总 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(
+    summedReport(name, [
+      byService({chart: 'bar', footnote: '不含在途。'}),
+      {
+        kind: 'summary',
+        label: '服务与目的国',
+        summary: {
+          rows: [{field: 'shipment.service_code', label: '产品'}, {field: 'shipment.destination_country'}],
+          metrics: [{id: 'shipment.pieces', label: '总件数'}],
+          order: {by: 'metric', metric: 0, direction: 'desc'},
+        },
+      },
+      shipmentTable,
+    ])
+  );
+  const sent = [];
+  const a = app(
+    async (path, options) => {
+      if (/\/(summaries|exports)$/.test(path)) sent.push([path.split('/').at(-1), JSON.parse(options.body)]);
+    },
+    {hash: '#reports/team/' + id, companies: true}
+  );
+  try {
+    await a.login(readerToken);
+    await runSummed(a);
+    await until(() => summaryTable(a, 0) && summaryTable(a, 1), 'both summaries');
+    assert.deepEqual(sent, [
+      [
+        'summaries',
+        {
+          summaries: [
+            {rows: [{field: 'shipment.service_code'}], metrics: ['shipment.pieces']},
+            {
+              rows: [{field: 'shipment.service_code'}, {field: 'shipment.destination_country'}],
+              metrics: ['shipment.pieces'],
+              order: {by: 'metric', direction: 'desc'},
+            },
+          ],
+        },
+      ],
+    ]);
+    assert.deepEqual(lined(summaryTable(a, 0)), [
+      '服务 | 件数 | 票数',
+      'express | 15 | 2',
+      'standard | 47 | 3',
+      '合计 | 62 | 5',
+    ]);
+    assert.deepEqual(lined(summaryTable(a, 1)), [
+      '产品 | 目的国 | 总件数',
+      'standard | US | 46',
+      'standard | GB | 1',
+      'standard | 小计 | 47',
+      'express | US | 12',
+      'express | DE | 3',
+      'express | 小计 | 15',
+      '合计 |  | 62',
+    ]);
+    const first = a.$('report-summary-0'),
+      order = [...a.$('report-outcome').querySelectorAll('h3')].map(h => h.textContent);
+    assert.deepEqual(order.slice(-3), ['按服务', '服务与目的国', '明细'], 'the summaries stand before the rows');
+    assert.match(first.textContent, /分组：服务共 5 行/);
+    assert.match(first.textContent, /不含在途。/);
+    assert.deepEqual(
+      [...first.querySelectorAll('.summary-bars > li')].map(li => [
+        li.querySelector('.summary-bar-name').textContent,
+        li.querySelector('strong').textContent,
+        li.querySelector('.summary-bar').style.width,
+      ]),
+      [
+        ['express', '15', '31.914%'],
+        ['standard', '47', '100%'],
+      ]
+    );
+    // Another way: by the day of the pick-up in the dataset's timezone, across. Nothing of the report changes.
+    assert.equal(a.$('report-summary-0-back').hidden, true);
+    a.click('report-summary-0-turn');
+    assert.equal(a.$('report-summary-0-turn').getAttribute('aria-expanded'), 'true');
+    choose(a, a.$('report-summary-0-form-across'), 'shipment.picked_up_at');
+    a.$('report-summary-0-form-across-by').focus();
+    choose(a, a.$('report-summary-0-form-across-by'), 'day');
+    await until(() => /2026-10-26/.test(summaryTable(a, 0).textContent), 'the cross-tab');
+    assert.deepEqual(sent.at(-1), [
+      'summaries',
+      {
+        summaries: [
+          {
+            rows: [{field: 'shipment.service_code'}],
+            across: {field: 'shipment.picked_up_at', by: 'day'},
+            metrics: ['shipment.pieces'],
+          },
+        ],
+      },
+    ]);
+    assert.deepEqual(lined(summaryTable(a, 0)), [
+      '服务 | 2026-10-24 | 2026-10-25 | 2026-10-26 | 合计',
+      '件数 | 票数 | 件数 | 票数 | 件数 | 票数 | 件数 | 票数',
+      'express | 15 | 2 |  | 0 |  | 0 | 15 | 2',
+      'standard |  | 0 | 41 | 2 | 6 | 1 | 47 | 3',
+      '合计 | 15 | 2 | 41 | 2 | 6 | 1 | 62 | 5',
+    ]);
+    assert.equal(a.w.document.activeElement.id, 'report-summary-0-form-across-by', 'the keyboard stays');
+    assert.equal(a.$('report-summary-0-title').textContent, '按服务 × 揽收时间', 'it is no longer what its name says');
+    // The workbook has what is on the page: the first summary as it was turned, the second as the report has it.
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 1, 'the workbook');
+    const [, request] = sent.at(-1);
+    assert.deepEqual(
+      request.summaries.map(v => [v.label, v.summary.rows.length, (v.summary.across || {}).by]),
+      [
+        ['按服务 × 揽收时间', 1, 'day'],
+        ['服务与目的国', 2, undefined],
+      ]
+    );
+    const files = unzip(Buffer.from(await a.downloads[0].blob.arrayBuffer())),
+      strings = files.get('xl/sharedStrings.xml').toString();
+    for (const word of ['2026-10-24', '服务与目的国', '总件数', '不含在途。']) assert.ok(strings.includes(word), word);
+    await until(() => !a.$('report-summary-0-back').disabled && !a.$('report-run').disabled, 'at rest');
+    a.click('report-summary-0-back');
+    await until(() => summaryTable(a, 0).rows.length === 4, 'as the report has it');
+    assert.equal(a.$('report-summary-0-back').hidden, true);
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 2, 'the second workbook');
+    assert.equal(sent.at(-1)[1].summaries, undefined);
+    assert.equal(a.w.localStorage.length + a.w.sessionStorage.length, 0);
+    a.click('logout');
+    assert.equal(a.$('page-reports').textContent.includes('express'), false, 'nothing of the run stays');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-B: a summary that is refused says why and leaves the others; an answer that is not of what was asked is not shown; both may be asked for again', async () => {
+  const name = '运单汇总 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(
+    summedReport(name, [byService(), {...byService({count: undefined}), label: '第二份'}], {export_formats: undefined})
+  );
+  let change = null;
+  const asked = [];
+  const a = app(
+    async (path, options) => {
+      if (!path.endsWith('/summaries')) return undefined;
+      asked.push(JSON.parse(options.body).summaries.length);
+      return change ? change(await (await fetch(url + path, options)).json(), asked.at(-1)) : undefined;
+    },
+    {hash: '#reports/team/' + id, companies: true}
+  );
+  const refusal = (reason, entry) =>
+    json({error: 'SUMMARY_REFUSED', request_id: 'r', detail: {reason, entry, limit: 60}}, 422);
+  const failed = i => a.$('report-summary-' + i).querySelector('.report-wrong');
+  try {
+    await a.login(readerToken);
+    // The first of two is refused: the second is asked for again without it, and is shown.
+    change = (answer, n) => (n === 2 ? refusal('TOO_MANY_LINES', '0') : json(answer));
+    await runSummed(a);
+    await until(() => summaryTable(a, 1) && failed(0), 'one of the two');
+    assert.deepEqual(asked, [2, 1]);
+    assert.match(failed(0).textContent, /分组太多，这一页放不下/);
+    assert.equal(summaryTable(a, 0), null);
+    assert.equal(a.$('report-table'), null, 'a report without a table of the rows has none');
+    // What the page does not believe: another snapshot, a row left out, a figure that is no exact number, a line too few.
+    const lies = [
+      r => (r.snapshot_id = '0'.repeat(32)),
+      r => (r.summaries[0].rows = 4),
+      r => (r.summaries[0].lines[0].count = 1),
+      r => (r.summaries[0].lines[0].sums[0] = '1e3'),
+      r => (r.summaries[0].total.sums = []),
+      r => r.summaries[0].lines.pop(),
+      r => (r.summaries[0].lines[0].kind = 'average'),
+      r => (r.summaries = []),
+    ];
+    for (const lie of lies) {
+      change = answer => {
+        lie(answer);
+        return json(answer);
+      };
+      const before = asked.length;
+      a.click('report-summary-0-again');
+      await until(
+        () => asked.length > before && failed(0) && !a.$('report-summary-0').querySelector('[aria-busy]'),
+        'said'
+      );
+      assert.match(failed(0).textContent, /^汇总没有算出来。.*无法验证/, String(lie));
+    }
+    change = null;
+    a.click('report-summary-0-again');
+    await until(() => summaryTable(a, 0), 'asked for again');
+    assert.deepEqual(lined(summaryTable(a, 0)).at(-1), '合计 | 62 | 5');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-B: the author gives a report its summaries: groups, across, figures, order and the first few; what no longer goes together is put right; a report may have summaries and no table of the rows', async () => {
+  const name = '只有汇总 ' + randomBytes(3).toString('hex');
+  const saved = await asPerson(token, 'POST', '/reports', {
+    id: '',
+    expected_version: 0,
+    config: summedReport(name, [shipmentTable]),
+  });
+  const a = app(undefined, {hash: '#reports/my/' + saved.id + '/edit', companies: true});
+  const at = name => a.$('report-summary-0-form-' + name);
+  const latest = async () => (await stored(token, '/reports/' + saved.id)).config;
+  try {
+    await a.login();
+    await until(() => a.$('report-summary-add'), 'the editor');
+    a.click('report-summary-add');
+    // The first is by the first dimension that is no date, of the first figure that may be added.
+    assert.equal(at('row-0').value, 'shipment.no');
+    assert.deepEqual(
+      [...at('metric-0').closest('fieldset').querySelectorAll('label')].map(l => l.textContent),
+      ['件数', '行数'],
+      'the hours are no sum and are not offered'
+    );
+    choose(a, at('row-0'), 'shipment.service_code');
+    assert.equal(a.$('report-summary-0-label').value, '按服务', 'its name follows until somebody gives one');
+    choose(a, at('chart'), 'pie');
+    choose(a, at('order'), 'metric.0');
+    assert.equal(at('direction').value, 'desc');
+    choose(a, at('top'), '1');
+    // Across: a pie is of one row of groups, and goes.
+    choose(a, at('across'), 'shipment.delivered_at');
+    assert.equal(at('across-by').value, 'month');
+    assert.equal(at('chart').value, '');
+    assert.ok(![...at('chart').options].some(o => o.value === 'pie'));
+    // Another level: the first few are for one level.
+    choose(a, at('across'), '');
+    a.click('report-summary-0-form-row-more');
+    assert.equal(at('top'), null);
+    assert.equal(at('row-1').value, 'shipment.no');
+    choose(a, at('row-1'), 'shipment.destination_country');
+    a.input('report-summary-0-label', '服务与国家');
+    a.input('report-summary-0-form-row-1-label', '目的地');
+    a.input('report-summary-0-form-footnote', '按票。');
+    choose(a, at('metric-0-grouping'), '');
+    // A second one before it, and no table of the rows.
+    a.click('report-summary-add');
+    choose(a, a.$('report-summary-1-form-row-0'), 'shipment.picked_up_at');
+    assert.equal(a.$('report-summary-1-form-row-0-by').value, 'month');
+    a.click('report-summary-1-form-count');
+    a.click('report-summary-1-form-metric-0');
+    a.click('report-summary-1-up');
+    assert.equal(a.$('report-summary-1-label').value, '服务与国家');
+    a.click('report-table-off');
+    assert.match(a.$('reports-edit-view').textContent, /这张报表没有明细表，页面和文件里只有汇总。/);
+    a.click('report-save');
+    await until(() => a.$('report-version'), 'saved');
+    assert.deepEqual((await latest()).presentations, [
+      {
+        kind: 'summary',
+        label: '按揽收时间',
+        summary: {rows: [{field: 'shipment.picked_up_at', by: 'month'}], count: '行数'},
+      },
+      {
+        kind: 'summary',
+        label: '服务与国家',
+        summary: {
+          rows: [{field: 'shipment.service_code'}, {field: 'shipment.destination_country', label: '目的地'}],
+          metrics: [{id: 'shipment.pieces', format: {grouping: false, negative: 'minus', zero: 'digits'}}],
+          order: {by: 'metric', direction: 'desc'},
+          footnote: '按票。',
+        },
+      },
+    ]);
+    assert.deepEqual((await latest()).export_formats, ['xlsx'], 'a report of summaries has files');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-D: a chart of a dashboard draws the groups of the whole snapshot, once each, and the rows of the page when it does not say so; it is saved with the board', async () => {
+  const asked = [];
+  let refuse = false;
+  const a = app(
+    async (path, options) => {
+      if (!path.endsWith('/summaries')) return undefined;
+      asked.push(JSON.parse(options.body).summaries);
+      if (refuse) return problem(503, 'RESOURCE_UNAVAILABLE');
+    },
+    {companies: true}
+  );
+  const chartOf = i => a.$('board-widgets').children[i],
+    scope = i => chartOf(i).querySelector('.board-scope'),
+    offered = i => [...scope(i).options].map(o => o.textContent);
+  try {
+    await transit(a);
+    await previewNow(a);
+    a.w.document.querySelector('[data-page="dashboard"]').click();
+    choose(a, a.$('board-category'), 'shipment.service_code');
+    choose(a, a.$('board-value'), 'shipment.pieces');
+    a.click('board-add-bar');
+    choose(a, a.$('board-line-category'), 'shipment.picked_up_at');
+    choose(a, a.$('board-line-value'), 'shipment.pieces');
+    a.click('board-add-line');
+    choose(a, a.$('board-line-value'), 'shipment.transit_hours');
+    a.click('board-add-line');
+    assert.equal(chartOf(0).querySelectorAll('.board-chart-row').length, 5, 'the rows of the page');
+    assert.deepEqual(offered(0), [
+      '当前页的行',
+      '整个结果 · 全部分组',
+      '整个结果 · 前 5 组',
+      '整个结果 · 前 10 组',
+      '整个结果 · 前 20 组',
+    ]);
+    assert.deepEqual(offered(1), [
+      '当前页的行',
+      ...['按日', '按周', '按月', '按季度', '按年'].map(p => '整个结果 · ' + p),
+    ]);
+    assert.equal(scope(2).disabled, true, 'hours are no sum');
+    // A preview has not every row.
+    choose(a, scope(0), 'all');
+    assert.match(chartOf(0).textContent, /先冻结快照/);
+    choose(a, scope(1), 'by.day');
+    assert.deepEqual(asked, []);
+    a.w.document.querySelector('[data-page="workspace"]').click();
+    a.click('snapshot');
+    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    a.w.document.querySelector('[data-page="dashboard"]').click();
+    await until(
+      () => a.$('board-widgets').querySelector('.summary-bars') && chartOf(1).querySelector('svg'),
+      'the groups'
+    );
+    assert.deepEqual(asked, [
+      [
+        {
+          rows: [{field: 'shipment.service_code'}],
+          metrics: ['shipment.pieces'],
+          order: {by: 'metric', metric: 0, direction: 'desc'},
+        },
+        {rows: [{field: 'shipment.picked_up_at', by: 'day'}], metrics: ['shipment.pieces']},
+      ],
+    ]);
+    assert.equal(chartOf(0).querySelector('h3').textContent, '件数 · 服务');
+    assert.deepEqual(lined(chartOf(0).querySelector('.summary-table')), [
+      '服务 | 件数',
+      'standard | 47',
+      'express | 15',
+      '合计 | 62',
+    ]);
+    assert.deepEqual(lined(chartOf(1).querySelector('.summary-table')), [
+      '揽收时间（Asia/Shanghai） | 件数',
+      '2026-10-24 | 15',
+      '2026-10-25 | 41',
+      '2026-10-26 | 6',
+      '合计 | 62',
+    ]);
+    // Moving a chart asks for nothing; a new choice asks for that one alone, and a failure is said and tried again.
+    [...chartOf(1).querySelectorAll('.board-controls button')].find(b => b.textContent === '上移').click();
+    assert.ok(chartOf(0).querySelector('svg'));
+    assert.equal(asked.length, 1);
+    refuse = true;
+    choose(a, scope(1), 'top.5');
+    await until(() => /汇总没有算出来。/.test(chartOf(1).textContent), 'said');
+    assert.equal(asked.length, 2);
+    assert.equal(asked[1].length, 1);
+    assert.equal(asked[1][0].top, 5);
+    refuse = false;
+    [...chartOf(1).querySelectorAll('button')].find(b => b.textContent === '重试').click();
+    await until(() => chartOf(1).querySelector('.summary-bars'), 'tried again');
+    // It is a part of the board.
+    a.click('board-server-save');
+    await until(() => /已保存看板/.test(a.$('board-server-status').textContent), 'saved');
+    const id = /[a-f0-9]{32}/.exec(a.$('board-server-status').textContent)[0];
+    const {config} = await stored(token, '/dashboards/' + id + '?version=1');
+    assert.deepEqual(
+      config.widgets.map(w => w.groups),
+      [{by: 'day'}, {top: 5}, undefined]
+    );
+    choose(a, scope(1), '');
+    assert.equal(chartOf(1).querySelectorAll('.board-chart-row').length, 5);
+    // A file that asks for what cannot be is refused whole.
+    for (const groups of [{by: 'day'}, {top: 0}, {top: 101}, {top: 5, by: 'day'}, {sum: true}, null, []]) {
+      a.$('board-json').value = JSON.stringify({
+        ...config,
+        widgets: [{type: 'bar', category: 'shipment.service_code', field: 'shipment.pieces', groups}],
+      });
+      a.click('board-open');
+      assert.match(a.$('board-status').textContent, /整个结果的分组需要/, JSON.stringify(groups));
+    }
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-B: a chart draws from exact numbers: values below zero, groups without a value, a share too small to see, more groups than fit, and says what it leaves out', async () => {
+  const a = app();
+  try {
+    const {model, chart} = a.w.reportingSummaries;
+    const dataset = {
+      columns: [
+        {id: 'c', label: '客户', type: 'string'},
+        {id: 'n', label: '金额', type: 'decimal', aggregation: 'sum'},
+      ],
+      dimensions: ['c'],
+      metrics: [{id: 'n'}],
+      timezone: 'UTC',
+    };
+    const of = (values, rest) => {
+      const line = (kind, key, v, more) => ({kind, key, count: 1, sums: [v], ...more});
+      return model(
+        {rows: [{field: 'c'}], metrics: [{id: 'n'}]},
+        {
+          rows: values.length,
+          lines: [
+            ...values.map((v, i) => line('group', ['k' + i], v)),
+            ...(rest ? [line('rest', [], rest, {groups: 3})] : []),
+          ],
+          total: line('total', [], '0'),
+        },
+        dataset
+      );
+    };
+    const bars = chart('bar', of(['100000000000000000000.01', '-50000000000000000000.005', null, '0']));
+    assert.deepEqual(
+      [...bars.querySelectorAll('.summary-bar-line')].map(l => {
+        const bar = l.querySelector('.summary-bar');
+        return [bar ? bar.style.left + ' ' + bar.style.width : '', l.querySelector('strong').textContent];
+      }),
+      [
+        ['33.333% 66.667%', '100,000,000,000,000,000,000.01'],
+        ['0% 33.333%', '-50,000,000,000,000,000,000.005'],
+        ['', '没有值'],
+        ['33.333% 0%', '0'],
+      ]
+    );
+    assert.ok(bars.querySelectorAll('.summary-below').length === 1);
+    const pie = chart('pie', of(['99999', '1', '-5', null, '0'], '100000'));
+    assert.deepEqual(
+      [...pie.querySelectorAll('.summary-legend li')].map(li => li.textContent),
+      ['k050.0%', 'k1<0.1%', '其余 3 项50.0%']
+    );
+    assert.match(pie.textContent, /有 3 组没有值，或不大于零，不在图上，在表里。/);
+    assert.match(chart('pie', of(['-1', '0'])).textContent, /没有大于零的组，画不出饼图。/);
+    const many = chart('bar', of(Array.from({length: 40}, (_, i) => String(i + 1))));
+    assert.equal(many.querySelectorAll('li').length, 30);
+    assert.match(many.textContent, /共 40 组，图上是前 30 组，其余在表里。/);
+    const eleven = chart('pie', of(Array.from({length: 11}, () => '1')));
+    assert.equal(eleven.querySelectorAll('path').length, 8);
+    assert.equal(eleven.querySelectorAll('li')[7].textContent, '其余36.4%');
+    const line = chart('line', of(['1', null, '3', '2']));
+    assert.equal(line.querySelectorAll('polyline').length, 1, 'nothing is drawn across a group without a value');
+    assert.equal(line.querySelectorAll('circle').length, 3);
+    assert.equal(line.querySelectorAll('.summary-hit').length, 4);
+    assert.match(chart('bar', of([null, null])).textContent, /这些组都没有值，没有可以画的。/);
+    assert.equal(chart('', of(['1'])), null);
   } finally {
     a.close();
   }

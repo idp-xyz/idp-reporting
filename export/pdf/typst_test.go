@@ -228,7 +228,7 @@ func TestTypstExportsThroughTheService(t *testing.T) {
 	if err != nil || !bytes.Equal(again, presented.Content) {
 		t.Errorf("two presented renders with the same clock differ (%v)", err)
 	}
-	pd, err := buildTable(snap, &presentation, newMeasurer(w.fonts), created)
+	pd, err := buildTable(snap, &presentation, nil, newMeasurer(w.fonts), created)
 	if err != nil || len(pd.Rows) != 6 || !slices.Equal(pd.SubtotalRows, []int{1, 3, 5}) || pd.Fills == nil || pd.Footnote == nil {
 		t.Fatalf("the presented document: %+v (%v)", pd, err)
 	}
@@ -302,7 +302,7 @@ func TestTypstExportsThroughTheService(t *testing.T) {
 	if err != nil || both.LayoutID != presentation.LayoutID || !bytes.HasPrefix(both.Content, []byte("%PDF-")) || bytes.Equal(both.Content, filtered.Content) || bytes.Equal(both.Content, presented.Content) {
 		t.Fatal(both.LayoutID, err)
 	}
-	bd, err := buildTable(narrowed, &presentation, newMeasurer(w.fonts), created)
+	bd, err := buildTable(narrowed, &presentation, nil, newMeasurer(w.fonts), created)
 	if err != nil || !slices.Equal(bd.Scope, scope) || !strings.Contains(flatten(bd.Footer), "快照 "+narrowed.ID+mark+" · ") || !strings.Contains(flatten(bd.Meta), "布局 "+presentation.LayoutID+"@3") {
 		t.Fatalf("the presented filtered document: scope %q, footer %q (%v)", bd.Scope, flatten(bd.Footer), err)
 	}
@@ -478,7 +478,7 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 		if err != nil || !bytes.Equal(b, again) {
 			t.Fatalf("two presented renders with the same clock differ (%v)", err)
 		}
-		d, err := buildTable(many, &p, newMeasurer(w.fonts), created)
+		d, err := buildTable(many, &p, nil, newMeasurer(w.fonts), created)
 		if err != nil || len(d.Rows) != r.MaxRows+7 || len(d.SubtotalRows) != 7 || len(d.Fills) != r.MaxRows+7 {
 			t.Fatalf("%d rows, %d subtotal rows, %d fill rows (%v)", len(d.Rows), len(d.SubtotalRows), len(d.Fills), err)
 		}

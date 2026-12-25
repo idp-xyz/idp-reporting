@@ -72,6 +72,15 @@
     changed: () => {
       if (board) board.sync();
     },
+    // S30-D: the groups of a chart are asked for beside the page, which goes on.
+    call: async (path, options) => {
+      const m = always();
+      const value = await request(path, options);
+      if (!current(m)) throw new Stale();
+      return value;
+    },
+    stale: error => error instanceof Stale,
+    message: error => errorMessage(error),
     // conflict (S09-F): told when a publish was refused because the release state had changed, so the studio's 发布前确认 can offer 重试.
     exchange: (path, options, apply, label, conflict) =>
       perform(
@@ -1102,7 +1111,7 @@
       return '只能正式出具当前已发布的模板版本；当前发布可能刚改变，请核对后重试。';
     // S29 (ADR 0033): what a result of more than a thousand rows does not do, and the way out.
     if (error.code === 'RESULT_TOO_LARGE')
-      return '结果超过 1000 行：可以按页查看、下载 Excel。PDF、看板、单据和正式出具请先缩小范围。';
+      return '结果超过 1000 行：可以按页查看、下载 Excel。PDF、单据和正式出具请先缩小范围。';
     if (error.code === 'SUBTOTAL_NEEDS_ORDER')
       return '结果超过 1000 行时，要先按小计的那一列排序，文件里才能有小计：请把它设为第一个排序，重新运行后再下载。';
     if (error.status === 409) return '请求冲突、资源失效或完整性检查未通过，请重新查询。';
@@ -3877,7 +3886,7 @@
     placeReportTable();
     renderDesigner();
     renderTable(result);
-    dashboard.refresh(result, query, !!meta);
+    dashboard.refresh(result, query, meta && {id: state.snapshot, total: meta.total});
     documents.refresh(result, query);
     // S20-B (ADR 0023 decision 5): the scope of this result in words. A query with filters is narrowed, and the rows and totals the
     // server returned are the narrowed scope's: the total cards, the subtitle and the evidence line say so, so that nobody reads a

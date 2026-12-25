@@ -40,6 +40,24 @@ type Format struct {
 	Datetime string `json:"datetime,omitempty"`
 }
 
+// Number is the format of a numeric column with its defaults filled in; nil for none.
+func (f *Format) Number() *r.NumberFormat {
+	if f == nil {
+		return nil
+	}
+	out := r.DefaultNumberFormat
+	if f.Grouping != nil {
+		out.Grouping = *f.Grouping
+	}
+	if f.Negative != "" {
+		out.Negative = f.Negative
+	}
+	if f.Zero != "" {
+		out.Zero = f.Zero
+	}
+	return &out
+}
+
 // Subtotals is the one level of subtotals (1.1): the rows are partitioned by the exact strings of the column By, a dimension of the
 // dataset shown by the layout, and each group is followed by a 小计 row with the exact sum of each shown metric.
 type Subtotals struct {
@@ -160,18 +178,8 @@ func Presentation(d Document, id string, version int) r.Presentation {
 		pc := r.PresentedColumn{ID: c.ID, Label: c.Label, Align: c.Align}
 		if c.Format != nil && c.Format.Datetime != "" {
 			pc.Instant = c.Format.Datetime
-		} else if c.Format != nil {
-			f := r.DefaultNumberFormat
-			if c.Format.Grouping != nil {
-				f.Grouping = *c.Format.Grouping
-			}
-			if c.Format.Negative != "" {
-				f.Negative = c.Format.Negative
-			}
-			if c.Format.Zero != "" {
-				f.Zero = c.Format.Zero
-			}
-			pc.Format = &f
+		} else {
+			pc.Format = c.Format.Number()
 		}
 		p.Columns = append(p.Columns, pc)
 	}

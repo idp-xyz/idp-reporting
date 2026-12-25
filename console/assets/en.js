@@ -181,8 +181,8 @@ window.reportingEnglish = {
     'A PDF is of 1000 rows at most; download the Excel file, or narrow the result',
   '已达到超过一千行的结果合计可保留的行数{0}，这些结果过期后自动释放':
     'Limit of {0} rows kept in results of more than a thousand rows reached; they are released when those results expire',
-  '结果超过 1000 行：可以按页查看、下载 Excel。PDF、看板、单据和正式出具请先缩小范围。':
-    'The result has more than 1000 rows: view it page by page or download the Excel file. For a PDF, a dashboard, a document or an issue, narrow it first.',
+  '结果超过 1000 行：可以按页查看、下载 Excel。PDF、单据和正式出具请先缩小范围。':
+    'The result has more than 1000 rows: view it page by page or download the Excel file. For a PDF, a document or an issue, narrow it first.',
   '结果超过 1000 行时，要先按小计的那一列排序，文件里才能有小计：请把它设为第一个排序，重新运行后再下载。':
     'With more than 1000 rows, a file can only have subtotals when the rows are ordered by their column: make it the first sort, run again, then download.',
   '页码须在 1 到 {0} 之间。': 'The page number must be from 1 to {0}.',
@@ -1386,8 +1386,8 @@ window.reportingEnglish = {
   分类字段: 'Category field',
   数值字段: 'Value field',
   添加当前页柱状图: 'Add current-page bar chart',
-  '指标卡是服务端原范围合计，表格和图表是当前页或有界预览；两者范围可能不同。看板不计算新的汇总，不改变查询权限。每个组件可设标题与宽度。':
-    'Metric cards are server-side totals over the original scope; tables and charts are the current page or a bounded preview, so the two scopes may differ. The dashboard computes no new aggregates and does not change query permissions. Every component may have a title and a width.',
+  '指标卡是服务端原范围合计，表格和图表是当前页或有界预览；两者范围可能不同。图也可以画整个结果的分组，在图的卡片上选。看板不改变查询权限。每个组件可设标题与宽度。':
+    'Metric cards are server-side totals over the original scope; tables and charts are the current page or a bounded preview, so the two scopes may differ. A chart may also draw the groups of the whole result: choose it on the card of the chart. The dashboard does not change query permissions. Every component may have a title and a width.',
   清空组件: 'Clear components',
   组件与顺序: 'Components and order',
   '自上而下即看板顺序；上移、下移或移除': 'Top to bottom is the dashboard order; move up, move down or remove',
@@ -1404,8 +1404,8 @@ window.reportingEnglish = {
   '0 个组件': '0 components',
   '未关联服务器看板；需显式启用私有看板目录。':
     'No server dashboard linked; the private dashboard directory must be enabled explicitly.',
-  '指标卡是全范围的服务端合计，表格与图表只是当前页；看板不改变查询权限，发布版本只属于你自己。':
-    'Metric cards are server-side totals over the full scope; tables and charts are only the current page. The dashboard does not change query permissions, and published versions belong only to you.',
+  '指标卡是全范围的服务端合计，表格是当前页，图表也是，除非它写明是整个结果；看板不改变查询权限，发布版本只属于你自己。':
+    'Metric cards are server-side totals over the full scope; tables are the current page, and so are charts unless they say that they are of the whole result. The dashboard does not change query permissions, and published versions belong only to you.',
   看板配置文件: 'Dashboard configuration file',
   生成看板配置文件: 'Generate dashboard configuration file',
   打开看板配置: 'Open dashboard configuration',
@@ -1967,8 +1967,8 @@ window.reportingEnglish = {
   饼图: 'Pie chart',
   '当前页 · 前 12 行': 'Page · first 12 rows',
   添加饼图: 'Add pie chart',
-  '指标卡是服务端原范围合计，表格和图表是当前页或有界预览；两者范围可能不同。看板不计算新的汇总，不改变查询权限。':
-    'Metric cards are server-side totals over the original scope; tables and charts are the current page or a bounded preview, so the two scopes may differ. The dashboard computes no new aggregates and does not change query permissions.',
+  '指标卡是服务端原范围合计，表格和图表是当前页或有界预览；两者范围可能不同。图也可以画整个结果的分组。看板不改变查询权限。':
+    'Metric cards are server-side totals over the original scope; tables and charts are the current page or a bounded preview, so the two scopes may differ. A chart may also draw the groups of the whole result. The dashboard does not change query permissions.',
   // ---- S09-G: the issue page (issue.js), its 出具前确认 dialog (index.html) and the studio's way in (studio.js)
   出具: 'Issue',
   '用已发布的模板，按冻结快照的一行出具带编号的正式文件；编号由来源产品确认。':
@@ -2531,8 +2531,8 @@ window.reportingEnglish = {
   公司: 'Company',
   返回: 'Back',
   '已改用数据集版本 {0}。': 'Moved to dataset version {0}.',
-  '已改用数据集版本 {0}。新版本没有的列已去掉：{1}。':
-    'Moved to dataset version {0}. Columns the new version does not have were removed: {1}.',
+  '已改用数据集版本 {0}。新版本没有的已去掉：{1}。':
+    'The report uses dataset version {0} now. What the new version does not have was taken out: {1}.',
   编辑报表: 'Edit report',
   新报表: 'New report',
   '保存后是版本 {0}。读者看到的是已发布的版本，发布以后才变。':
@@ -2575,7 +2575,7 @@ window.reportingEnglish = {
   '这个数据集没有公布可以排序的字段。': 'This dataset publishes no field to sort by.',
   '{0} 的方向': 'Direction of {0}',
   表格与文件: 'Table and files',
-  '屏幕上的表格与下载的文件是同一张表。': 'The table on screen and the downloaded file are the same table.',
+  '屏幕上看到的与下载的文件是同样的数据。': 'What the page shows and the downloaded file are the same data.',
   '标题“{0}”': 'Title “{0}”',
   '按 {0} 小计': 'Subtotals by {0}',
   '{0} 条标记规则': '{0} marking rules',
@@ -2613,7 +2613,7 @@ window.reportingEnglish = {
   '请写“{0}”给读者看的名字。': 'Give “{0}” the name the reader sees.',
   '“{0}”由报表固定，请给出它的值。': '“{0}” is fixed by the report: give its value.',
   '固定的条件最多 {0} 个。': 'At most {0} fixed conditions.',
-  '报表至少要有一张表格或一张单据。': 'A report needs at least a table or a document.',
+  '报表至少要有一张表格、一份汇总或一张单据。': 'A report needs at least one table, one summary or one document.',
   '请写单据给读者看的名字。': 'Give the document the name the reader sees.',
   '你的数据目录里没有这张报表要用的数据集。': 'Your data catalogue does not have the dataset this report uses.',
   '数据集要求“{0}”必须有值：请加上它，设为必填或由报表固定。':
@@ -3141,4 +3141,98 @@ window.reportingEnglish = {
     'After that the number is not used again, the file can no longer be downloaded, and the register keeps the record and says it is cancelled. Copies already sent out cannot be called back. To correct a document, issue a new one.',
   '作废理由（交给来源产品，并记在出具记录里）': 'Reason (given to the source product and kept in the register)',
   申请作废: 'Request cancellation',
+  // ---- S30: the summaries of a report (summaries.js, reports.js, report-editor.js) and the groups of a chart (dashboard.js)
+  按日: 'By day',
+  按周: 'By week',
+  按月: 'By month',
+  按季度: 'By quarter',
+  按年: 'By year',
+  '整个结果的分组需要：分类是维度，数值是来源声明可以相加的指标；日期按一个时期分组。':
+    'The groups of the whole result need a category that is a dimension and a metric that its source says may be added; a date is grouped by a period.',
+  '这个图画的是整个结果的分组：先冻结快照，再显示。':
+    'This chart draws the groups of the whole result: freeze a snapshot, and it is shown.',
+  '正在汇总…': 'Adding up…',
+  '汇总没有算出来。{0}': 'The summary was not made. {0}',
+  '没有可以画的分组。': 'There are no groups to draw.',
+  各组的数字: 'The figures of the groups',
+  图画哪些数据: 'What the chart draws',
+  当前页的行: 'The rows of the page',
+  '整个结果 · {0}': 'Whole result · {0}',
+  '整个结果 · 全部分组': 'Whole result · all groups',
+  '整个结果 · 前 {0} 组': 'Whole result · first {0} groups',
+  '汇总“{0}”': 'summary “{0}”',
+  汇总: 'Summaries',
+  '按客户、按月等分组加总，显示在明细表上面。每个和都与来源的合计核对。读者可以换一种看法，不影响报表。':
+    'The rows added up by customer, by month and so on, above the table of the rows. Every sum is checked against the total of the source. Readers may look at it in another way, which does not change the report.',
+  汇总的名称: 'Name of the summary',
+  '移除汇总：{0}': 'Remove the summary: {0}',
+  '汇总 {0}': 'Summary {0}',
+  '这个数据集没有可以分组的维度。': 'This dataset has no dimension to group by.',
+  添加汇总: 'Add a summary',
+  不要明细表: 'No table of the rows',
+  '这张报表没有明细表，页面和文件里只有汇总。':
+    'This report has no table of the rows: the page and the files have the summaries only.',
+  '请写汇总的名称。': 'Give the summary a name.',
+  '{0} 与这个版本的数据集不相符：请重新选择它的分组和数字。':
+    '{0} does not match this version of the dataset: choose its groups and figures again.',
+  一份汇总: 'A summary',
+  不画图: 'No chart',
+  '（空）': '(empty)',
+  '按{0}': 'By {0}',
+  '横向的组超过 {0} 个：请换一个字段，或按更长的时期。':
+    'There are more than {0} groups across: choose another field, or a longer period.',
+  '分组太多，这一页放不下：请只要前几组、按更长的时期，或换一个字段。':
+    'There are too many groups for this page: keep the first few, choose a longer period, or another field.',
+  '分组太多，算不下：请换一个字段，或按更长的时期。':
+    'There are too many groups to add up: choose another field, or a longer period.',
+  '汇总与现在的数据集不再相符，需要设计者更新后重新发布。':
+    'The summary no longer matches the dataset: its author has to change and publish the report again.',
+  '其余 {0} 项': 'Other {0}',
+  '分组：': 'Groups: ',
+  '横向：': 'Across: ',
+  '数字：': 'Figure: ',
+  '共 {0} 行': '{0} rows',
+  '横向有 {0} 组，图上是前 {1} 组，其余在表里。':
+    'There are {0} groups across; the chart shows the first {1}, and the table has the others.',
+  '共 {0} 组，图上是前 {1} 组，其余在表里。':
+    'There are {0} groups; the chart shows the first {1}, and the table has the others.',
+  '“{0}”合在表里的一行，不在图上。': '“{0}” are one line of the table and are not in the chart.',
+  '这些组都没有值，没有可以画的。': 'None of these groups has a value, so there is nothing to draw.',
+  '折线图：{0} 条线，{1} 个点；每个点的值在下面的表里':
+    'Line chart: {0} lines, {1} points; the table below has the value of every point',
+  '有 {0} 组没有值，或不大于零，不在图上，在表里。':
+    '{0} groups have no value, or none above zero: they are in the table and not in the chart.',
+  '没有大于零的组，画不出饼图。': 'No group is above zero, so there is no pie to draw.',
+  其余: 'Others',
+  '饼图：{0} 个扇区；份额在图例里': 'Pie chart: {0} slices; the legend has their shares',
+  时期: 'Period',
+  每个日期: 'Each date',
+  每个时刻: 'Each moment',
+  再分组: 'Then by',
+  去掉: 'Take out',
+  '去掉第 {0} 层分组': 'Take out group level {0}',
+  再分一层: 'Another level',
+  '横向展开（交叉表）': 'Across (cross-tab)',
+  不展开: 'Not across',
+  加总的数字: 'Figures to add up',
+  '这个数据集没有声明可以相加的指标，只能数行数。':
+    'This dataset has no metric that may be added; only its rows can be counted.',
+  次序: 'Order',
+  分组的值: 'The groups',
+  方向: 'Direction',
+  '填 1 到 {0}，或留空表示全部。': 'Enter 1 to {0}, or leave it empty for all.',
+  只要前几组: 'Only the first',
+  图表: 'Chart',
+  '名称、数字格式与脚注（可不填）': 'Names, number formats and footnote (optional)',
+  '第 {0} 层的表头': 'Heading of level {0}',
+  横向的名称: 'Name of the groups across',
+  行数的表头: 'Heading of the row count',
+  '数字 {0} 的表头': 'Heading of figure {0}',
+  不分组: 'Not grouped',
+  负数: 'Negative numbers',
+  零写作: 'Zero as',
+  'PDF 里只有汇总，逐行明细在下载的 Excel 里。': 'The PDF has the summaries only; the rows are in the Excel file.',
+  恢复报表的设置: 'Back to the settings of the report',
+  换一种看法: 'Look at it another way',
+  '只改变你自己看到和下载的，不改变报表。': 'It changes what you see and download, and not the report.',
 };

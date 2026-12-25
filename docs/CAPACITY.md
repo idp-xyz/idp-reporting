@@ -295,6 +295,16 @@ the largest heap seen beyond what there was before.
 Reading: a page costs the same wherever it is and nearly the same whatever the result. The rows of the simulator repeat themselves and compress well; rows of real texts take more of the database. The memory of the workbook grows with the rows, although they are written as they
 come, so a server should have some 300 MB for every large job it runs at once (one fewer than its workers).
 
+**Summaries** (S30-A, 2026-12-25, the same machine and program, another run): the rows of the frozen result in groups, 40 requests one after the other. One summary is by one field; four are asked for in one request, with up to 651 groups together. Every request reads all the rows from the database again.
+
+| Rows | One summary: p50 / p95 | Memory | Four: p50 / p95 | Memory |
+|---|---|---|---|---|
+| 10,000 | 13.2 / 26.7 ms | 8 MB | 14.4 / 16.4 ms | 8 MB |
+| 100,000 | 81.2 / 93.9 ms | 30 MB | 83.6 / 92.5 ms | 31 MB |
+| 1,000,000 | 792 / 959 ms | 262 MB | 923 / 1455 ms | 264 MB |
+
+At a million rows that is within the five seconds that docs/PRODUCT.md proposes. Two such requests are served at a time in one server and others wait, so a server should have some 500 MB for them. In the same run the million rows were read and stored in 6.3 s, a page took 5.7 / 8.4 ms and the workbook 10.2 s.
+
 A read of 100,000 rows that the platform makes itself (S29-C) spent 0.24 s and allocated 52 MB in checking, ordering, adding up and keeping them in memory, with a source that answers at once.
 
 ## Prints (S32-A, 2026-12-24)

@@ -9,7 +9,7 @@
 // S12-D: --tasks team runs instead the three tasks of ADR 0018's team space, which need two people of one tenant: the demo started with
 // REPORTING_DEMO_COLLEAGUE_TOKEN, whose token --colleague-token-file names (docs/UX_BASELINE_S07.md, "团队任务"). Its totals are held apart.
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
-//   [--tasks core|team|reader|modeler|files|large|print|issue --colleague-token-file FILE [--reader-token-file FILE]]
+//   [--tasks core|team|reader|modeler|files|large|summary|print|issue --colleague-token-file FILE [--reader-token-file FILE]]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
 // S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
 // demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
@@ -27,6 +27,9 @@
 // S29-D: --tasks large runs the acceptance task of M3 (ADR 0033): somebody who holds the viewer role alone opens a published detail report whose
 // result has more than a thousand rows, goes to a page in the middle and to the last one, and takes the whole workbook (L1), whose every row and
 // total is held to what the source made. The demo must run with -lines 23456.
+// S30-D: --tasks summary runs the acceptance task of M5 (ADR 0036): the same person opens a report of the same many lines, reads them added up by
+// service and country with subtotals, turns that into a cross-tab by week and takes the workbook (S1), whose every sum is held to what this
+// script adds up itself. The demo must run with -lines 23456.
 // S32-B: --tasks print runs the acceptance task of M4's printing (ADR 0034): the same person opens a report of three hundred lines that wait for
 // a label, takes one out of the choice and gets the others as one PDF, a page each (P1). The demo must run with -lines 6300 and the PDF flags.
 // S24-C: --tasks issue runs the other half of M4's acceptance (ADR 0025): an issuer issues the three documents of a snapshot at once, each under its
@@ -41,12 +44,13 @@ import {
   publishDemoReports,
   publishLabelReport,
   publishStatementTemplate,
+  summaryReport,
 } from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large|print|issue --colleague-token-file FILE [--reader-token-file FILE]]'
+      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large|summary|print|issue --colleague-token-file FILE [--reader-token-file FILE]]'
   );
   process.exit(2);
 };
@@ -80,13 +84,13 @@ try {
 if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(baseUrl.hostname))
   usage('--base must be an http loopback address');
 const set = args.tasks || 'core';
-if (!['core', 'team', 'reader', 'modeler', 'files', 'large', 'print', 'issue'].includes(set))
-  usage('--tasks is core, team, reader, modeler, files, large, print or issue');
+if (!['core', 'team', 'reader', 'modeler', 'files', 'large', 'summary', 'print', 'issue'].includes(set))
+  usage('--tasks is core, team, reader, modeler, files, large, summary, print or issue');
 if ((set !== 'core') !== !!args['colleague-token-file'])
   usage('--colleague-token-file goes with every --tasks but core, and only with them');
-const reads = ['reader', 'modeler', 'large', 'print'].includes(set);
+const reads = ['reader', 'modeler', 'large', 'summary', 'print'].includes(set);
 if (reads !== !!args['reader-token-file'])
-  usage('--reader-token-file goes with --tasks reader, modeler, large and print, and only with them');
+  usage('--reader-token-file goes with --tasks reader, modeler, large, summary and print, and only with them');
 const token = readFileSync(args['token-file'], 'utf8').trim();
 const colleagueToken = set !== 'core' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
 const readerToken = reads ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
@@ -1259,22 +1263,43 @@ const cellsOf = sheet =>
   [...sheet.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map(r =>
     [...r[1].matchAll(/<c [^>]*?(?:\/>|>(.*?)<\/c>)/gs)].map(c => (c[1] || '').replace(/<[^>]*>/g, ''))
   );
+// The lines as adapters/contractsim/lines.go says it makes them, in thousandths and hundredths, in the order the reports ask for.
+const LINES = 23456,
+  fixed = (n, places) => String(Math.floor(n / 10 ** places)) + '.' + String(n % 10 ** places).padStart(places, '0'),
+  grouped = text => text.replace(/^\d+/, d => d.replace(/\B(?=(\d{3})+$)/g, ',')),
+  sourceLines = () =>
+    Array.from({length: LINES}, (_, n) => ({
+      day: '2026-10-' + String((n % 31) + 1).padStart(2, '0'),
+      no: 'SL-' + String(n + 1).padStart(7, '0'),
+      service: ['economy', 'express', 'standard'][n % 3],
+      country: ['AU', 'CA', 'DE', 'FR', 'GB', 'JP', 'US'][n % 7],
+      pieces: (n % 9) + 1,
+      grams: ((n % 997) + 1) * 137,
+      cents: ((n % 4999) + 1) * 1234,
+    })).sort((a, b) => (a.day + a.no < b.day + b.no ? -1 : 1));
+// The next file the page makes, and its bytes once it has.
+const watchFile = () =>
+  evalJs(
+    `(()=>{const o=URL.createObjectURL.bind(URL);window.__file=null;URL.createObjectURL=b=>{window.__file=b;return o(b);};})()`
+  );
+async function fileMade() {
+  await waitFor(
+    `window.__file||/没有生成/.test(document.getElementById('report-note').textContent)`,
+    'the workbook',
+    60000
+  );
+  if (!(await evalJs(`!!window.__file`)))
+    throw new Error('the page says ' + (await evalJs(`document.getElementById('report-note').textContent`)));
+  return Buffer.from(
+    await evalJs(
+      `new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(window.__file);})`
+    ),
+    'base64'
+  );
+}
 async function largeTasks() {
-  const LINES = 23456;
   await publishDemoReports(base, token, colleagueToken, [largeReport]);
-  // The lines as adapters/contractsim/lines.go says it makes them, in thousandths and hundredths, in the order the report asks for.
-  const two = n => String(n).padStart(2, '0'),
-    fixed = (n, places) => String(Math.floor(n / 10 ** places)) + '.' + String(n % 10 ** places).padStart(places, '0'),
-    grouped = text => text.replace(/^\d+/, d => d.replace(/\B(?=(\d{3})+$)/g, ','));
-  const lines = Array.from({length: LINES}, (_, n) => ({
-    day: '2026-10-' + two((n % 31) + 1),
-    no: 'SL-' + String(n + 1).padStart(7, '0'),
-    service: ['economy', 'express', 'standard'][n % 3],
-    country: ['AU', 'CA', 'DE', 'FR', 'GB', 'JP', 'US'][n % 7],
-    pieces: (n % 9) + 1,
-    grams: ((n % 997) + 1) * 137,
-    cents: ((n % 4999) + 1) * 1234,
-  })).sort((a, b) => (a.day + a.no < b.day + b.no ? -1 : 1));
+  const lines = sourceLines();
   const shown = l =>
       [l.day, l.no, l.service, l.country, l.pieces, grouped(fixed(l.grams, 3)), grouped(fixed(l.cents, 2))].join(' '),
     sums = list => list.reduce((a, l) => [a[0] + l.pieces, a[1] + l.grams, a[2] + l.cents], [0, 0, 0]);
@@ -1311,23 +1336,9 @@ async function largeTasks() {
     await holds(middle);
     await click('#report-page-last');
     await holds(pages);
-    await evalJs(
-      `(()=>{const o=URL.createObjectURL.bind(URL);window.__file=null;URL.createObjectURL=b=>{window.__file=b;return o(b);};})()`
-    );
+    await watchFile();
     await click('#report-export-xlsx');
-    await waitFor(
-      `window.__file||/没有生成/.test(document.getElementById('report-note').textContent)`,
-      'the workbook',
-      60000
-    );
-    if (!(await evalJs(`!!window.__file`)))
-      throw new Error('the page says ' + (await evalJs(`document.getElementById('report-note').textContent`)));
-    const bytes = Buffer.from(
-      await evalJs(
-        `new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(window.__file);})`
-      ),
-      'base64'
-    );
+    const bytes = await fileMade();
     // The headings, every line with a subtotal after the last one of its day, and the totals; the cells as the source made them.
     const files = unzip(bytes),
       rows = cellsOf(files.get('xl/worksheets/sheet1.xml').toString('utf8'));
@@ -1358,6 +1369,126 @@ async function largeTasks() {
     const strings = files.get('xl/sharedStrings.xml').toString('utf8');
     for (const text of [String(pieces), fixed(grams, 3), fixed(cents, 2)])
       if (!strings.includes('>' + text + '<')) throw new Error('the totals of the workbook are without ' + text);
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+  });
+}
+
+// ---- S30: what M5 is for (ADR 0036): the same many lines added up in the groups a reader asks for -----------------------------------------------
+// The texts of a sheet of a workbook by its name, a shared string as itself.
+function sheetNamed(files, name) {
+  const attribute = (tag, a) => (new RegExp(`(?:^|\\s)${a}="([^"]*)"`).exec(tag) || [])[1],
+    text = x =>
+      x
+        .replace(/<[^>]*>/g, '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&'),
+    file = path => files.get(path).toString('utf8');
+  const sheet = [...file('xl/workbook.xml').matchAll(/<sheet [^>]*>/g)].find(m => attribute(m[0], 'name') === name);
+  if (!sheet) throw new Error('the workbook has no sheet ' + name);
+  const link = [...file('xl/_rels/workbook.xml.rels').matchAll(/<Relationship [^>]*>/g)].find(
+    m => attribute(m[0], 'Id') === attribute(sheet[0], 'r:id')
+  );
+  const strings = [...file('xl/sharedStrings.xml').matchAll(/<si>(.*?)<\/si>/gs)].map(m => text(m[1]));
+  return [
+    ...file('xl/' + attribute(link[0], 'Target').replace(/^\/?(xl\/)?/, '')).matchAll(/<row [^>]*>(.*?)<\/row>/gs),
+  ].map(r =>
+    [...r[1].matchAll(/<c ([^>]*?)(?:\/>|>(.*?)<\/c>)/gs)].map(c => {
+      const value = text(c[2] || '');
+      return attribute(c[1], 't') === 's' ? strings[Number(value)] : value;
+    })
+  );
+}
+async function summaryTasks() {
+  await publishDemoReports(base, token, colleagueToken, [summaryReport]);
+  const lines = sourceLines();
+  // The ISO weeks of October 2026, whose first day is a Thursday, by hand: the 5th is the Monday of week 41.
+  const week = day => 'W' + (40 + Math.floor((Number(day.slice(-2)) + 2) / 7));
+  const of = pick => {
+      const list = lines.filter(pick);
+      return {
+        cents: list.reduce((n, l) => n + l.cents, 0),
+        pieces: list.reduce((n, l) => n + l.pieces, 0),
+        rows: list.length,
+      };
+    },
+    services = ['economy', 'express', 'standard'],
+    countries = ['AU', 'CA', 'DE', 'FR', 'GB', 'JP', 'US'],
+    weeks = ['W40', 'W41', 'W42', 'W43', 'W44'];
+  const shown = f => [grouped(fixed(f.cents, 2)), grouped(String(f.pieces)), grouped(String(f.rows))];
+  const read = () =>
+    evalJs(
+      `[...document.querySelectorAll('#report-summary-0-table tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' | '))`
+    );
+  const same = (got, want, what) => {
+    if (JSON.stringify(got) === JSON.stringify(want)) return;
+    const at = want.findIndex((w, i) => JSON.stringify(w) !== JSON.stringify(got[i]));
+    throw new Error(
+      `${what} has ${got.length} lines, not ${want.length}; line ${at + 1} reads ${JSON.stringify(got[at])}, not ${JSON.stringify(want[at])}`
+    );
+  };
+  const levels = [
+    ['服务', '目的国', '运费 (CNY)', '件数', '行数'],
+    ...services.flatMap(s => [
+      ...countries.map(c => [s, c, ...shown(of(l => l.service === s && l.country === c))]),
+      [s, '小计', ...shown(of(l => l.service === s))],
+    ]),
+    ['合计', '', ...shown(of(() => true))],
+  ].map(r => r.join(' | '));
+  await task('S1 只读者：登录 → 打开汇总报表 → 运行 → 改成服务 × 周的交叉表 → 下载 Excel', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(summaryReport.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, summaryReport.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await click('#report-run');
+    await waitFor(
+      `${q('#report-summary-0-table')}&&!document.getElementById('report-run').disabled`,
+      'the summary',
+      60000
+    );
+    same(await read(), levels, 'the summary');
+    await click('#report-summary-0-turn');
+    await click('#report-summary-0-form-row-1-off');
+    await choose(q('#report-summary-0-form-across'), 'line.booked_on', 'the date across');
+    await choose(q('#report-summary-0-form-across-by'), 'week', 'by week');
+    await waitFor(
+      `/2026-W44/.test(document.getElementById('report-summary-0-table').textContent)&&!document.querySelector('#report-summary-0 [aria-busy]')`,
+      'the cross-tab',
+      30000
+    );
+    // Every figure of every week, then of all of them; by service, then in all.
+    const across = [...weeks.map(w => l => week(l.day) === w), () => true],
+      cross = [...services.map(s => [s, l => l.service === s]), ['合计', () => true]].map(([name, pick]) => [
+        name,
+        across.map(a => of(l => pick(l) && a(l))),
+      ]);
+    same(
+      await read(),
+      [
+        ['服务', ...weeks.map(w => '2026-' + w), '合计'],
+        across.flatMap(() => ['运费 (CNY)', '件数', '行数']),
+        ...cross.map(([name, figures]) => [name, ...figures.flatMap(shown)]),
+      ].map(r => r.join(' | ')),
+      'the cross-tab'
+    );
+    await watchFile();
+    await click('#report-export-xlsx');
+    const files = unzip(await fileMade()),
+      sheet = sheetNamed(files, '按服务 × 下单日期'),
+      from = sheet.findIndex(r => r[0] === 'economy');
+    if (from < 0) throw new Error('the sheet of the summary reads ' + JSON.stringify(sheet.slice(0, 8)));
+    same(
+      sheet.slice(from).map(r => r.map((v, i) => (i ? String(Number(v)) : v))),
+      cross.map(([name, figures]) => [
+        name,
+        ...figures.flatMap(f => [String(Number(fixed(f.cents, 2))), String(f.pieces), String(f.rows)]),
+      ]),
+      'the sheet of the summary'
+    );
+    // The lines themselves are in the workbook as before.
+    const strings = files.get('xl/workbook.xml').toString('utf8');
+    if (!/<sheet [^>]*name="Data"/.test(strings)) throw new Error('the workbook has no lines');
     await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
   });
 }
@@ -1511,6 +1642,7 @@ async function main() {
   else if (set === 'modeler') await modelerTasks();
   else if (set === 'files') await filesTasks();
   else if (set === 'large') await largeTasks();
+  else if (set === 'summary') await summaryTasks();
   else if (set === 'print') await printTasks();
   else if (set === 'issue') await issueTasks();
   else await coreTasks();
