@@ -93,6 +93,19 @@ type label struct {
 	Unit     string `json:"unit"`
 }
 
+// rowTexts is the rows as the texts their cells hold, nil for nil: what the expectations written for the evidence scripts list, as
+// they listed the rows when a row was a list of strings.
+func rowTexts(rows [][]r.Cell) [][]string {
+	if rows == nil {
+		return nil
+	}
+	out := make([][]string, len(rows))
+	for i, row := range rows {
+		out[i] = r.Texts(row)
+	}
+	return out
+}
+
 func evidence(t *testing.T, name string, pdf []byte, d *document, s r.Snapshot, minPages int) {
 	t.Helper()
 	scopedEvidence(t, name, pdf, d, s, minPages, nil, "")
@@ -109,7 +122,7 @@ func scopedEvidence(t *testing.T, name string, pdf []byte, d *document, s r.Snap
 	}
 	q := s.Query
 	e := expectation{File: name + ".pdf", Landscape: d.Landscape, Margin: marginX, Inset: insetX, MinPages: minPages,
-		Title: q.Dataset.ID, Dimensions: len(q.Dimensions), Rows: s.Result.Rows, Totals: []string{},
+		Title: q.Dataset.ID, Dimensions: len(q.Dimensions), Rows: rowTexts(s.Result.Rows), Totals: []string{},
 		Meta: append([]string{q.Dataset.ID + "@" + q.Dataset.Version, "截至 " + q.AsOf, q.Timezone, strings.Join(q.Companies, "、"), strconv.Itoa(len(s.Result.Rows)) + " 行", "生成于 2026-10-27 08:30:00 UTC"}, scope...),
 		// The text of the snapshot's data class (S08-A), as the test says it (footerClasses), not as the writer made it.
 		Footer: []string{footerClasses[s.Result.Evidence.DataClass], "快照 " + s.ID + mark, q.Dataset.ID + "@" + q.Dataset.Version, "截至 " + q.AsOf, "来源水位 " + s.Prepared.Watermark}}
@@ -129,7 +142,7 @@ func scopedEvidence(t *testing.T, name string, pdf []byte, d *document, s r.Snap
 		e.Metric = append(e.Metric, j >= len(q.Dimensions) && (c.Type == "decimal" || c.Type == "integer"))
 	}
 	for _, m := range q.Metrics {
-		e.Totals = append(e.Totals, s.Result.Totals[m.ID])
+		e.Totals = append(e.Totals, s.Result.Totals[m.ID].Text())
 	}
 	b, _ := json.MarshalIndent(e, "", " ")
 	for file, content := range map[string][]byte{name + ".pdf": pdf, name + ".json": b} {
@@ -215,7 +228,7 @@ func TestTypstExportsThroughTheService(t *testing.T) {
 	if err != nil || !bytes.Equal(again, presented.Content) {
 		t.Errorf("two presented renders with the same clock differ (%v)", err)
 	}
-	pd, err := buildTable(snap, &presentation, newMeasurer(w.fonts), created)
+	pd, err := buildTable(snap, &presentation, nil, newMeasurer(w.fonts), created)
 	if err != nil || len(pd.Rows) != 6 || !slices.Equal(pd.SubtotalRows, []int{1, 3, 5}) || pd.Fills == nil || pd.Footnote == nil {
 		t.Fatalf("the presented document: %+v (%v)", pd, err)
 	}
@@ -260,7 +273,7 @@ func TestTypstExportsThroughTheService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows := narrowed.Result.Rows; len(rows) != 2 || rows[0][0] != "customer_a" || rows[1][0] != "customer_b" || narrowed.Result.Totals["ar.open_balance"] != "100.01" {
+	if rows := narrowed.Result.Rows; len(rows) != 2 || rows[0][0] != r.Text("customer_a") || rows[1][0] != r.Text("customer_b") || narrowed.Result.Totals["ar.open_balance"] != r.Text("100.01") {
 		t.Fatalf("the narrowed snapshot: %v, totals %v", rows, narrowed.Result.Totals)
 	}
 	scope := []string{"筛选：账龄区间 属于 current、1_30；应收余额 不小于 -1.00", "排序：应收余额 降序"}
@@ -289,7 +302,7 @@ func TestTypstExportsThroughTheService(t *testing.T) {
 	if err != nil || both.LayoutID != presentation.LayoutID || !bytes.HasPrefix(both.Content, []byte("%PDF-")) || bytes.Equal(both.Content, filtered.Content) || bytes.Equal(both.Content, presented.Content) {
 		t.Fatal(both.LayoutID, err)
 	}
-	bd, err := buildTable(narrowed, &presentation, newMeasurer(w.fonts), created)
+	bd, err := buildTable(narrowed, &presentation, nil, newMeasurer(w.fonts), created)
 	if err != nil || !slices.Equal(bd.Scope, scope) || !strings.Contains(flatten(bd.Footer), "快照 "+narrowed.ID+mark+" · ") || !strings.Contains(flatten(bd.Meta), "布局 "+presentation.LayoutID+"@3") {
 		t.Fatalf("the presented filtered document: scope %q, footer %q (%v)", bd.Scope, flatten(bd.Footer), err)
 	}
@@ -322,7 +335,7 @@ func hostile() r.Snapshot {
 	}
 	for i, v := range values {
 		amount := []string{"-0.01", "123456789012345678.99", "0.00", "1000.10"}[i%4]
-		s.Result.Rows = append(s.Result.Rows, []string{"行 " + strconv.Itoa(i+1), v, amount})
+		s.Result.Rows = append(s.Result.Rows, r.Cells("行 "+strconv.Itoa(i+1), v, amount))
 	}
 	return s
 }
@@ -339,11 +352,11 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 				row = append(row, fmt.Sprintf("%d.%02d", i*1000+j, j))
 			}
 		}
-		wide.Result.Rows = append(wide.Result.Rows, row)
+		wide.Result.Rows = append(wide.Result.Rows, r.Cells(row...))
 	}
 	many := table(2, 1)
 	for i := range r.MaxRows {
-		many.Result.Rows = append(many.Result.Rows, []string{fmt.Sprintf("公司%d", i%7), fmt.Sprintf("摘要 %d：应收账款含税及运费", i), fmt.Sprintf("%d.%02d", i*1234567, i%100)})
+		many.Result.Rows = append(many.Result.Rows, r.Cells(fmt.Sprintf("公司%d", i%7), fmt.Sprintf("摘要 %d：应收账款含税及运费", i), fmt.Sprintf("%d.%02d", i*1234567, i%100)))
 	}
 	// Runs of punctuation that no line may start or end with, in narrow middle and last columns.
 	marks := table(8, 1)
@@ -353,18 +366,18 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 		if i%2 == 1 {
 			row[7] = strings.Repeat("！", 50)
 		}
-		marks.Result.Rows = append(marks.Result.Rows, row)
+		marks.Result.Rows = append(marks.Result.Rows, r.Cells(row...))
 	}
 	// Runs of every length around the width of their cell, with brackets glued on, next to a
 	// long text that makes the columns shrink; and a bold total that is the widest number.
 	edge := table(2, 1)
-	edge.Result.Totals["m0"] = "-999999999999999999999999.99"
+	edge.Result.Totals["m0"] = r.Text("-999999999999999999999999.99")
 	for k := 1; k <= 40; k++ {
 		long := ""
 		if k == 1 {
 			long = strings.Repeat("长文本说明，迫使各列收窄。", 30)
 		}
-		edge.Result.Rows = append(edge.Result.Rows, []string{long, strings.Repeat("W", k) + "（" + strings.Repeat("x", k) + "）", "-999999999999999999999999.99"})
+		edge.Result.Rows = append(edge.Result.Rows, r.Cells(long, strings.Repeat("W", k)+"（"+strings.Repeat("x", k)+"）", "-999999999999999999999999.99"))
 	}
 	// Text of every kind mixed at random, with a fixed seed, in columns squeezed so narrow that
 	// numbers break across lines.
@@ -381,7 +394,7 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 			row[j] = string(b)
 		}
 		row[9] = strconv.Itoa(rnd.IntN(1e9)) + ".00"
-		mixed.Result.Rows = append(mixed.Result.Rows, row)
+		mixed.Result.Rows = append(mixed.Result.Rows, r.Cells(row...))
 	}
 	// Pairs the font kerns outward, values that start with a line break, and ligature
 	// characters.
@@ -391,9 +404,9 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 		if k == 1 {
 			long = strings.Repeat("长文本说明，迫使各列收窄。", 30)
 		}
-		kerned.Result.Rows = append(kerned.Result.Rows, []string{long, strings.Repeat("(j", k) + strings.Repeat("fV", k%5), strconv.Itoa(k) + ".00"})
+		kerned.Result.Rows = append(kerned.Result.Rows, r.Cells(long, strings.Repeat("(j", k)+strings.Repeat("fV", k%5), strconv.Itoa(k)+".00"))
 	}
-	kerned.Result.Rows = append(kerned.Result.Rows, []string{"\n前", "\r\nabc", "1.00"}, []string{"   \nabc", "ﬁ ﬂ ﬀ only", "2.00"})
+	kerned.Result.Rows = append(kerned.Result.Rows, r.Cells("\n前", "\r\nabc", "1.00"), r.Cells("   \nabc", "ﬁ ﬂ ﬀ only", "2.00"))
 	docs := []struct {
 		name     string
 		s        r.Snapshot
@@ -465,7 +478,7 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 		if err != nil || !bytes.Equal(b, again) {
 			t.Fatalf("two presented renders with the same clock differ (%v)", err)
 		}
-		d, err := buildTable(many, &p, newMeasurer(w.fonts), created)
+		d, err := buildTable(many, &p, nil, newMeasurer(w.fonts), created)
 		if err != nil || len(d.Rows) != r.MaxRows+7 || len(d.SubtotalRows) != 7 || len(d.Fills) != r.MaxRows+7 {
 			t.Fatalf("%d rows, %d subtotal rows, %d fill rows (%v)", len(d.Rows), len(d.SubtotalRows), len(d.Fills), err)
 		}
@@ -508,7 +521,7 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 		s := table(2, 1)
 		s.Result.Columns[0].Label = "客户"
 		for i := range 120 {
-			s.Result.Rows = append(s.Result.Rows, []string{fmt.Sprintf("公司%d", i%7), fmt.Sprintf("摘要 %d：应收账款含税及运费", i), fmt.Sprintf("%d.%02d", i*1234567, i%100)})
+			s.Result.Rows = append(s.Result.Rows, r.Cells(fmt.Sprintf("公司%d", i%7), fmt.Sprintf("摘要 %d：应收账款含税及运费", i), fmt.Sprintf("%d.%02d", i*1234567, i%100)))
 		}
 		var conditions []string
 		for _, unit := range "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳" {
@@ -652,7 +665,7 @@ func TestTypstFailsClosed(t *testing.T) {
 		for j := range row {
 			row[j] = strings.Repeat("x", 30)
 		}
-		huge.Result.Rows = append(huge.Result.Rows, row)
+		huge.Result.Rows = append(huge.Result.Rows, r.Cells(row...))
 	}
 	if _, err := w.Write(ctx, huge); !errors.Is(err, r.ErrBudget) {
 		t.Errorf("a document over the artifact limit: %v; want budget", err)
@@ -972,7 +985,7 @@ func TestTypstRendersDocuments(t *testing.T) {
 	hardTableDoc := tableDoc("full", false)
 	hardTableDoc.Print = &doctemplates.PrintProfile{Mode: "full", OffsetX: -2.5, OffsetY: 3.1}
 	hardTableDoc.Table = &doctemplates.Table{X: 20, Y: 60, Width: 100, Height: 120, FontSize: 12, Columns: []doctemplates.TableColumn{{Field: "note", Width: 60}, {Field: "amount", Width: 40}}}
-	hardTableData := &doctemplates.TableData{Columns: []r.Column{{ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2}}, Metric: []bool{false, true}, Totals: map[string]string{}}
+	hardTableData := &doctemplates.TableData{Columns: []r.Column{{ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Aggregation: r.AggregateSum}}, Metric: []bool{false, true}, Totals: map[string]string{}}
 	hardCents := int64(0)
 	for i, v := range hard {
 		hardTableData.Rows = append(hardTableData.Rows, []string{v, fmt.Sprintf("%d.%02d", i*10, i)})
@@ -982,13 +995,13 @@ func TestTypstRendersDocuments(t *testing.T) {
 	// A column whose fractions grow row by row, next to an integer column.
 	mixedDoc := tableDoc("full", false)
 	mixedDoc.Table = &doctemplates.Table{X: 15, Y: 60, Width: 180, Height: 60, FontSize: 10, Columns: []doctemplates.TableColumn{{Field: "customer", Width: 100}, {Field: "mixed", Width: 40}, {Field: "count", Width: 40}}}
-	mixedData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "mixed", Label: "混合", Type: "decimal"}, {ID: "count", Label: "件数", Type: "integer"}}, Metric: []bool{false, true, true},
+	mixedData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "mixed", Label: "混合", Type: "decimal", Aggregation: r.AggregateSum}, {ID: "count", Label: "件数", Type: "integer", Aggregation: r.AggregateSum}}, Metric: []bool{false, true, true},
 		Rows: [][]string{{"a", "1", "3"}, {"b", "2.5", "-1"}, {"c", "0.125", "0"}, {"d", "-1", "10"}}, Totals: map[string]string{"mixed": "2.625", "count": "12"}}
 	// The variable layer with labels that wrap to three lines: the header's height is reserved
 	// although nothing of it is drawn.
 	wrapHeaderDoc := tableDoc("variables", false)
 	wrapHeaderDoc.Table = &doctemplates.Table{X: 15, Y: 60, Width: 180, Height: 80, FontSize: 10, Columns: []doctemplates.TableColumn{{Field: "customer", Width: 100}, {Field: "amount", Width: 40}, {Field: "count", Width: 40}}}
-	wrapHeaderData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户名称（合同主体，含分支机构及关联方）", Type: "string"}, {ID: "amount", Label: "应收账款未结余额合计", Type: "decimal", Scale: 2, Currency: "CNY"}, {ID: "count", Label: "Open invoices outstanding at the cut-off date", Type: "integer"}}, Metric: []bool{false, true, true},
+	wrapHeaderData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户名称（合同主体，含分支机构及关联方）", Type: "string"}, {ID: "amount", Label: "应收账款未结余额合计", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}, {ID: "count", Label: "Open invoices outstanding at the cut-off date", Type: "integer", Aggregation: r.AggregateSum}}, Metric: []bool{false, true, true},
 		Rows: [][]string{{"甲", "1.00", "1"}, {"乙", "2.00", "2"}}, Totals: map[string]string{"amount": "3.00", "count": "3"}}
 	// One text column with blank rows among the values, and no metric at all.
 	blankDoc := tableDoc("full", false)
@@ -1009,7 +1022,7 @@ func TestTypstRendersDocuments(t *testing.T) {
 			width = 48
 		}
 		narrowDoc.Table.Columns = append(narrowDoc.Table.Columns, doctemplates.TableColumn{Field: id, Width: width})
-		narrowData.Columns = append(narrowData.Columns, r.Column{ID: id, Label: "指标" + strconv.Itoa(j), Type: "decimal", Scale: 2})
+		narrowData.Columns = append(narrowData.Columns, r.Column{ID: id, Label: "指标" + strconv.Itoa(j), Type: "decimal", Scale: 2, Aggregation: r.AggregateSum})
 		narrowData.Metric = append(narrowData.Metric, true)
 		total := int64(0)
 		for i := range 40 {
@@ -1176,7 +1189,7 @@ func TestNewRefusesBadLimits(t *testing.T) {
 // Chinese without spaces, English with spaces, a value's own line break, a run wider than the
 // cell) and an exact amount, with the exact total.
 func statementRows(n int) *doctemplates.TableData {
-	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}}, Metric: []bool{false, false, true}, Totals: map[string]string{}}
+	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}}, Metric: []bool{false, false, true}, Totals: map[string]string{}}
 	cents := int64(0)
 	for i := range n {
 		note := fmt.Sprintf("第%d行 备注：%s", i, strings.Repeat("甲乙丙丁", i%5))

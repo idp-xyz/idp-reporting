@@ -672,7 +672,7 @@ func serviceIssuesCodedTemplates(t *testing.T, w *Writer) {
 	add := func(customer, bucket, amount string) {
 		key := fmt.Sprintf("k%03d", len(records))
 		grant.Rows = append(grant.Rows, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: []string{customer, bucket, amount}})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(customer, bucket, amount)})
 	}
 	add("CUST-A100", "current", "100.25")
 	add("CUST-B200", "1_30", "-0.24")

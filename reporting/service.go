@@ -23,11 +23,16 @@ type Service struct {
 	keys        [][]byte                  // the cursor key ring, newest first (S04-H): the first signs, every one verifies
 	writers     map[string]WorkbookWriter // by format; "" is the workbook
 	issuer      Issuer                    // nil: issuing is unsupported
+	printer     Printer                   // nil: nothing is printed
 	now         func() time.Time
-	quotas      Quotas      // resolved: every field in its bounds
-	retention   Retention   // resolved: how long a result outlives its read, by class (ADR 0026)
-	objects     ObjectStore // nil: artifact content stays inline in the row (S04-E)
-	gate        queryGate   // the reads running per identity (S04-G)
+	quotas      Quotas        // resolved: every field in its bounds
+	retention   Retention     // resolved: how long a result outlives its read, by class (ADR 0026)
+	objects     ObjectStore   // nil: artifact content stays inline in the row (S04-E)
+	gate        queryGate     // the reads running per identity (S04-G)
+	large       chan struct{} // the places for jobs whose result may be large (S29-A)
+	summing     chan struct{} // the places for requests that sum up a large result (S30-A)
+	stall       time.Duration // how long such a job may go without a step forward, and how often it renews its lease
+	renew       time.Duration
 }
 
 func NewService(c Config) (*Service, error) {
@@ -43,10 +48,15 @@ func NewService(c Config) (*Service, error) {
 	if e != nil {
 		return nil, e
 	}
-	s := &Service{quotas: quotas, retention: retention, objects: c.Objects, repo: c.Repository, connections: map[[2]string]Connection{}, classes: map[[2]string]string{}, keys: ring, writers: map[string]WorkbookWriter{}, issuer: c.Issuer, now: c.Now}
+	s := &Service{quotas: quotas, retention: retention, objects: c.Objects, repo: c.Repository, connections: map[[2]string]Connection{}, classes: map[[2]string]string{}, keys: ring, writers: map[string]WorkbookWriter{}, issuer: c.Issuer, printer: c.Printer, now: c.Now}
 	if s.now == nil {
 		s.now = time.Now
 	}
+	if c.LargeJobs < 0 {
+		return nil, ErrInvalid
+	}
+	s.large, s.stall, s.renew = make(chan struct{}, max(c.LargeJobs, 1)), WorkTimeout, renewEvery
+	s.summing = make(chan struct{}, summariesAtOnce)
 	if c.Writer != nil {
 		s.writers[""] = c.Writer
 	}
@@ -126,6 +136,14 @@ func (s *Service) sourceOwner(o Owner) (Connection, SourceContext, error) {
 		return c, SourceContext{}, ErrDenied
 	}
 	return c, SourceContext{Owner: o, SourceTenant: c.SourceTenant}, nil
+}
+
+// Source is the adapter of one of the principal's products and the context it is asked in, resolved as Catalog resolves it, with the same
+// refusal for a product the principal does not hold. It is for the routes of a product the platform reads itself (S31-B), which has more to
+// answer than an adapter does; what a query reads goes through the service.
+func (s *Service) Source(p Principal, integration string) (Adapter, SourceContext, error) {
+	c, sc, e := s.source(p, integration)
+	return c.Adapter, sc, e
 }
 func (s *Service) Catalog(ctx context.Context, p Principal, integration string) ([]Dataset, error) {
 	c, sc, e := s.source(p, integration)
@@ -288,7 +306,7 @@ func (s *Service) collect(ctx context.Context, o Owner, q QuerySpec, p PreparedR
 	}
 	c, sc, _ := s.sourceOwner(o)
 	// The evidence says where the data comes from in the word of the connection's adapter (S08-A): never a constant of the platform.
-	out = Result{Columns: cols, Rows: [][]string{}, Completeness: "complete", Issues: []string{}, Evidence: Evidence{QueryHash: p.QueryHash, SourceRef: p.Ref, Watermark: p.Watermark, DataClass: s.classes[[2]string{o.Tenant, o.Integration}]}}
+	out = Result{Columns: cols, Rows: [][]Cell{}, Completeness: "complete", Issues: []string{}, Evidence: Evidence{QueryHash: p.QueryHash, SourceRef: p.Ref, Watermark: p.Watermark, DataClass: s.classes[[2]string{o.Tenant, o.Integration}]}}
 	cursor := ""
 	seen := map[string]bool{}
 	for n := 0; n <= MaxRows; n++ {
@@ -348,6 +366,9 @@ func (s *Service) Query(ctx context.Context, p Principal, q QuerySpec) (Result, 
 	if e != nil {
 		return Result{}, e
 	}
+	if d.MaxRows > 0 {
+		return s.first(ctx, prepared.Context.Owner, q, prepared, d.Columns)
+	}
 	result, e := s.collect(ctx, prepared.Context.Owner, q, prepared, d.Columns)
 	if e != nil {
 		return Result{}, e
@@ -361,17 +382,35 @@ func (s *Service) Query(ctx context.Context, p Principal, q QuerySpec) (Result, 
 
 // SubmitSnapshot admits a person's freeze of a query: a working snapshot, which lives as long as its read (ADR 0026 decision 3).
 func (s *Service) SubmitSnapshot(ctx context.Context, p Principal, q QuerySpec, key string) (JobView, error) {
-	return s.submitSnapshot(ctx, p, q, key, 0)
+	return s.submitSnapshot(ctx, p, q, nil, key, 0)
 }
 
 // SubmitKeptSnapshot admits a freeze whose snapshot is itself a result someone asked to have later, a scheduled run's (ADR 0020): it is
 // kept as an export file is (Retention.Results), within the read's scope. With a source that vouches for no scope it is SubmitSnapshot.
 // It is the scheduler's; no route of the API reaches it.
 func (s *Service) SubmitKeptSnapshot(ctx context.Context, p Principal, q QuerySpec, key string) (JobView, error) {
-	return s.submitSnapshot(ctx, p, q, key, s.retention.Results)
+	return s.submitSnapshot(ctx, p, q, nil, key, s.retention.Results)
 }
 
-func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, key string, class time.Duration) (JobView, error) {
+// SubmitReportRun admits the freeze of a report's run (S28-B): SubmitSnapshot of the query the report's parameters were resolved into, with
+// the word of which report it is a run of. The run changes nothing of what is asked or authorized. The caller (the HTTP layer, which
+// owns the reports) has resolved the query from a version the principal may run.
+func (s *Service) SubmitReportRun(ctx context.Context, p Principal, q QuerySpec, run ReportRun, key string) (JobView, error) {
+	if !(&run).valid() {
+		return JobView{}, ErrInvalid
+	}
+	return s.submitSnapshot(ctx, p, q, run.Clone(), key, 0)
+}
+
+// SubmitKeptReportRun is SubmitReportRun for a scheduled run: its snapshot is kept as SubmitKeptSnapshot's is.
+func (s *Service) SubmitKeptReportRun(ctx context.Context, p Principal, q QuerySpec, run ReportRun, key string) (JobView, error) {
+	if !(&run).valid() {
+		return JobView{}, ErrInvalid
+	}
+	return s.submitSnapshot(ctx, p, q, run.Clone(), key, s.retention.Results)
+}
+
+func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, run *ReportRun, key string, class time.Duration) (JobView, error) {
 	if !validKey(key) {
 		return JobView{}, ErrInvalid
 	}
@@ -379,7 +418,7 @@ func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, 
 	if e != nil {
 		return JobView{}, e
 	}
-	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: prepared.Context.Owner, Kind: "snapshot", State: "queued", Key: key, RequestHash: Digest(q), Query: q, Prepared: prepared, Columns: d.Columns, KeepUntil: kept(prepared, class)}, s.quotas)
+	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: prepared.Context.Owner, Kind: "snapshot", State: "queued", Key: key, RequestHash: SnapshotRequestHash(q, run), Query: q, Prepared: prepared, Columns: d.Columns, KeepUntil: kept(prepared, class), Report: run, LargeRows: d.MaxRows}, s.quotas)
 	if e != nil {
 		return JobView{}, e
 	}
@@ -396,7 +435,19 @@ func (s *Service) submitSnapshot(ctx context.Context, p Principal, q QuerySpec, 
 	}
 	return view(j), nil
 }
+
+// snapshot is the way to a snapshot for everything that takes its rows as a list: a large one is ErrTooLarge, never one without rows
+// (ADR 0033 decision 3).
 func (s *Service) snapshot(ctx context.Context, p Principal, id string) (Snapshot, error) {
+	v, e := s.frozen(ctx, p, id)
+	if e == nil && v.Result.Large() {
+		return Snapshot{}, ErrTooLarge
+	}
+	return v, e
+}
+
+// frozen is a snapshot of any size, for what reads a large one's rows by its parts or none of them.
+func (s *Service) frozen(ctx context.Context, p Principal, id string) (Snapshot, error) {
 	if !p.Identity.Valid() || !validID(id) {
 		return Snapshot{}, ErrNotFound
 	}
@@ -419,7 +470,26 @@ func (s *Service) snapshot(ctx context.Context, p Principal, id string) (Snapsho
 	}
 	return v, nil
 }
+
+// Rows is a page of a snapshot's rows, from its first row or from the cursor of the page before.
 func (s *Service) Rows(ctx context.Context, p Principal, id string, limit int, cursor string) (RowsPage, error) {
+	return s.rows(ctx, p, id, limit, func(snap Snapshot) (int, error) {
+		if cursor == "" {
+			return 0, nil
+		}
+		return s.decodeCursor(cursor, snap)
+	})
+}
+
+// RowsFrom is a page of a snapshot's rows that begins after the first from of them (S29-A).
+func (s *Service) RowsFrom(ctx context.Context, p Principal, id string, limit, from int) (RowsPage, error) {
+	if from < 0 {
+		return RowsPage{}, ErrInvalid
+	}
+	return s.rows(ctx, p, id, limit, func(Snapshot) (int, error) { return from, nil })
+}
+
+func (s *Service) rows(ctx context.Context, p Principal, id string, limit int, begin func(Snapshot) (int, error)) (RowsPage, error) {
 	if limit < 1 || limit > 100 {
 		return RowsPage{}, ErrInvalid
 	}
@@ -428,27 +498,28 @@ func (s *Service) Rows(ctx context.Context, p Principal, id string, limit int, c
 		return RowsPage{}, e
 	}
 	defer release()
-	snap, e := s.snapshot(ctx, p, id)
+	snap, e := s.frozen(ctx, p, id)
 	if e != nil {
 		return RowsPage{}, e
 	}
-	start := 0
-	if cursor != "" {
-		start, e = s.decodeCursor(cursor, snap)
-		if e != nil {
-			return RowsPage{}, e
-		}
+	start, e := begin(snap)
+	if e != nil {
+		return RowsPage{}, e
 	}
-	if start > len(snap.Result.Rows) {
+	total := snap.Result.RowCount()
+	if start > total {
 		return RowsPage{}, ErrInvalid
 	}
-	end := min(start+limit, len(snap.Result.Rows))
-	out := RowsPage{SnapshotID: id, TotalRows: len(snap.Result.Rows), Result: snap.Result, ExpiresAt: snap.ExpiresAt}
-	out.Rows = snap.Result.Rows[start:end]
-	if start > 0 || end < len(snap.Result.Rows) {
+	out := RowsPage{SnapshotID: id, TotalRows: total, Timezone: snap.Query.Timezone, From: start, Result: snap.Result, ExpiresAt: snap.ExpiresAt}
+	if out.Rows, e = s.rowsAt(ctx, p.Identity, snap, start, limit); e != nil {
+		return RowsPage{}, e
+	}
+	out.Parts = nil
+	end := start + len(out.Rows)
+	if start > 0 || end < total {
 		out.Completeness = "page"
 	}
-	if end < len(snap.Result.Rows) {
+	if end < total {
 		out.NextCursor = s.encodeCursor(snap, end)
 		out.Completeness = "page"
 	}
@@ -485,6 +556,9 @@ func (s *Service) SubmitExportFormat(ctx context.Context, p Principal, id, forma
 type ExportOptions struct {
 	Format       string
 	Presentation *Presentation
+	// OfReport says that the presentation is the table of the report the snapshot is a run of (S28-B): it names no layout, and the job
+	// names the report's version, taken from the snapshot. ErrUnsupported for a snapshot that is no report's run.
+	OfReport bool
 }
 
 // SubmitExportWith admits an export of the caller's current, unexpired snapshot with the given options. A presentation must be whole
@@ -505,12 +579,15 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		return JobView{}, ErrInvalid
 	}
 	var presentation *Presentation
+	if o.OfReport && o.Presentation == nil {
+		return JobView{}, ErrInvalid
+	}
 	if o.Presentation != nil {
 		if e := o.Presentation.Validate(); e != nil {
 			return JobView{}, e
 		}
-		if o.Presentation.LayoutID == "" {
-			return JobView{}, fmt.Errorf("a presentation of an export must name its layout version: %w", ErrInvalid)
+		if (o.Presentation.LayoutID == "") != o.OfReport {
+			return JobView{}, fmt.Errorf("a presentation of an export must name its layout version, or be the table of the snapshot's report: %w", ErrInvalid)
 		}
 		if _, ok := w.(PresentedWriter); !ok {
 			return JobView{}, fmt.Errorf("the %q writer cannot render a presentation: %w", o.Format, ErrUnsupported)
@@ -518,9 +595,25 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		frozen := o.Presentation.Clone()
 		presentation = &frozen
 	}
-	snap, e := s.snapshot(ctx, p, id)
+	snap, e := s.frozen(ctx, p, id)
 	if e != nil {
 		return JobView{}, e
+	}
+	large := 0
+	if snap.Result.Large() {
+		// The file of a large result is written as the rows come (S29-B): a format that needs them all at once has none.
+		if _, ok := w.(LargeWriter); !ok {
+			return JobView{}, ErrTooLarge
+		}
+		_, summariesOnly := w.(SummaryFile)
+		if summariesOnly && (presentation == nil || len(presentation.Summaries) == 0) {
+			return JobView{}, ErrTooLarge
+		}
+		if o := presentation; !summariesOnly && o != nil && o.SubtotalBy != "" && (len(snap.Query.Sort) == 0 || snap.Query.Sort[0].Field != o.SubtotalBy) {
+			return JobView{}, ErrSubtotalOrder
+		}
+		// A result of few long rows is large too.
+		large = max(snap.Result.RowCount(), MaxRows+1)
 	}
 	if presentation != nil {
 		if e = presentation.Fits(snap.Result.Columns, snap.Query.Dimensions); e != nil {
@@ -528,20 +621,38 @@ func (s *Service) SubmitExportWith(ctx context.Context, p Principal, id string, 
 		}
 	}
 	layoutID, layoutVersion := layoutOf(presentation)
+	hash := ExportRequestHashWithLayout(id, format, layoutID, layoutVersion)
+	var run *ReportRun
+	if o.OfReport {
+		if run = snap.Report.Clone(); run == nil {
+			return JobView{}, fmt.Errorf("the snapshot is not the run of a report: %w", ErrUnsupported)
+		}
+		hash = ExportRequestHashOfReport(id, format, *run, presentation.Summaries)
+	}
 	// An export file is a kept result (ADR 0026 decision 3): it lives the results' time after the read it came from, within the read's
 	// scope; with a source that vouches for no scope it lives as long as its read, as it always did.
-	keep := kept(snap.Prepared, s.retention.Results)
-	if !keep.IsZero() && !s.now().Before(keep) {
-		// The file would be over before it is made: its snapshot was kept under a longer results' time than the one in force now.
-		// Refused here, rather than rendered and stored and then refused at its publication.
-		return JobView{}, ErrDenied
+	keep, e := s.keepFile(snap)
+	if e != nil {
+		return JobView{}, e
 	}
-	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: snap.Owner, Kind: "export", State: "queued", Key: key, RequestHash: ExportRequestHashWithLayout(id, format, layoutID, layoutVersion), Query: snap.Query, Prepared: snap.Prepared, SnapshotID: id, Format: format, Presentation: presentation, KeepUntil: keep}, s.quotas)
+	j, e := s.repo.Admit(ctx, Job{ID: NewID(), Owner: snap.Owner, Kind: "export", State: "queued", Key: key, RequestHash: hash, Query: snap.Query, Prepared: snap.Prepared, SnapshotID: id, Format: format, Presentation: presentation, KeepUntil: keep, Report: run, LargeRows: large}, s.quotas)
 	if e != nil {
 		return JobView{}, e
 	}
 	return view(j), nil
 }
+
+// keepFile is until when a file made from the snapshot is kept, the zero time for one that lives as long as its read.
+func (s *Service) keepFile(snap Snapshot) (time.Time, error) {
+	keep := kept(snap.Prepared, s.retention.Results)
+	if !keep.IsZero() && !s.now().Before(keep) {
+		// The file would be over before it is made: its snapshot was kept under a longer results' time than the one in force now.
+		// Refused here, rather than rendered and stored and then refused at its publication.
+		return time.Time{}, ErrDenied
+	}
+	return keep, nil
+}
+
 func view(j Job) JobView {
 	v := JobView{ID: j.ID, Kind: j.Kind, State: j.State, SnapshotID: j.SnapshotID, Format: j.Format, ArtifactID: j.ArtifactID, ErrorCode: j.ErrorCode}
 	if j.Kind == "issue" {
@@ -549,17 +660,32 @@ func view(j Job) JobView {
 		// from the record. An issue job itself carries none.
 		v.Issue = issueSummary(j)
 	}
-	if j.Presentation != nil {
+	v.Report = j.Report.Clone()
+	if j.Print != nil {
+		v.Print = &PrintSummary{TemplateID: j.Print.TemplateID, TemplateVersion: j.Print.TemplateVersion, Documents: len(j.Print.Documents)}
+	}
+	if j.Presentation != nil && j.Report == nil {
 		// Which layout version an export prints (S23-A): the identity, never the presentation itself.
 		v.Layout = &LayoutRef{ID: j.Presentation.LayoutID, Version: j.Presentation.LayoutVersion}
 	}
+	v.ResultExpiresAt = servedUntil(j)
 	return v
+}
+
+// servedUntil is until when the result of a job that succeeded is served, as a view says it (JobView.ResultExpiresAt): "" for a job that
+// made nothing and for one whose frozen read retention cleared. The callers that know more take it back: a result that is over
+// (expiredView, issueRecord) and a cancelled document's file are not served at all.
+func servedUntil(j Job) string {
+	if j.State != "succeeded" || j.Reduced {
+		return ""
+	}
+	return stamp(j.ResultEnd())
 }
 
 // issueSummary is what an issue job says about itself: its template and the row it freezes, or, for a schema 2.0
 // template (S03-K), the group it freezes in place of a row.
 func issueSummary(j Job) *IssueSummary {
-	s := &IssueSummary{TemplateID: j.TemplateID, TemplateVersion: j.TemplateVersion, TemplateSHA256: j.TemplateSHA256}
+	s := &IssueSummary{TemplateID: j.TemplateID, TemplateVersion: j.TemplateVersion, TemplateSHA256: j.TemplateSHA256, Batch: j.Batch}
 	if j.Group != nil {
 		s.Group = j.Group.View()
 		return s
@@ -591,7 +717,7 @@ func (s *Service) expiredView(ctx context.Context, p Principal, j Job) (JobView,
 	if j.State != "succeeded" {
 		return out, nil
 	}
-	out.Expired = true
+	out.Expired, out.ResultExpiresAt = true, ""
 	if j.Kind == "issue" {
 		rec, e := s.issueView(ctx, p, j)
 		if e != nil {
@@ -618,6 +744,9 @@ func (s *Service) jobView(ctx context.Context, p Principal, j Job) (JobView, Iss
 		return JobView{}, IssueView{}, e
 	}
 	v.Issue.Number, v.Issue.Cancellation = rec.Number, rec.Cancellation
+	if rec.Cancellation != nil {
+		v.ResultExpiresAt = ""
+	}
 	return v, rec, nil
 }
 
@@ -645,6 +774,9 @@ type IssueInput struct {
 	Group           *IssueGroup
 	// Space is "team" for a template of the tenant's shared space (S12-C), "" for the caller's own.
 	Space string
+	// Batch is the label of the batch the issue belongs to (S24-B, ADR 0025 decision 9): an id the client made (ValidBatch), or ""
+	// for an issue without one. The job keeps it and its key binds it; nothing else of the issue changes.
+	Batch string
 }
 
 // SubmitIssue admits an issue job for the caller's current, unexpired snapshot. The caller
@@ -659,30 +791,19 @@ func (s *Service) SubmitIssue(ctx context.Context, p Principal, in IssueInput, k
 	if s.issuer == nil || s.writers["pdf"] == nil {
 		return JobView{}, ErrUnsupported
 	}
-	if !validKey(key) || !validID(in.TemplateID) || in.TemplateVersion < 1 || len(in.Template) < 2 || len(in.Template) > MaxTemplateBytes || !json.Valid(in.Template) || in.RowIndex < 0 || (in.Group != nil && in.RowIndex != 0) {
+	if !validKey(key) || !validID(in.TemplateID) || in.TemplateVersion < 1 || len(in.Template) < 2 || len(in.Template) > MaxTemplateBytes || !json.Valid(in.Template) || in.RowIndex < 0 || (in.Group != nil && in.RowIndex != 0) || (in.Batch != "" && !ValidBatch(in.Batch)) {
 		return JobView{}, ErrInvalid
 	}
-	snap, e := s.snapshot(ctx, p, in.SnapshotID)
+	snap, c, e := s.issuable(ctx, p, in.SnapshotID)
 	if e != nil {
 		return JobView{}, e
-	}
-	// The product checks the row against its own frozen rows (ADR 0003), so an issue needs the read itself and not only its scope
-	// (ADR 0026 decision 6): a kept snapshot whose read has expired is shown and exported, and not issued from. A snapshot that ends
-	// with its read was refused above when the read was over, as it always was.
-	if snap.ExpiresAt.After(snap.Prepared.ExpiresAt) && !s.now().Before(snap.Prepared.ExpiresAt) {
-		return JobView{}, ErrDenied
-	}
-	c, _, e := s.source(p, snap.Owner.Integration)
-	if e != nil {
-		return JobView{}, e
-	}
-	if _, ok := c.Adapter.(DocumentAuthority); !ok {
-		return JobView{}, ErrUnsupported
 	}
 	sum := bytesDigest(in.Template)
 	// An issued document's file is kept the issued documents' time after its read, within the read's scope (ADR 0026 decision 3).
+	// The label of a batch (S24-B) is kept on the job and bound by its key, and changes nothing else: not what the product is asked,
+	// not the quotas, not the audit.
 	job := Job{ID: NewID(), Owner: snap.Owner, Kind: "issue", State: "queued", Key: key, Query: snap.Query, Prepared: snap.Prepared, SnapshotID: in.SnapshotID, Format: "pdf",
-		TemplateID: in.TemplateID, TemplateVersion: in.TemplateVersion, TemplateSHA256: sum, Template: string(in.Template), KeepUntil: kept(snap.Prepared, s.retention.Issued)}
+		TemplateID: in.TemplateID, TemplateVersion: in.TemplateVersion, TemplateSHA256: sum, Template: string(in.Template), Batch: in.Batch, KeepUntil: kept(snap.Prepared, s.retention.Issued)}
 	if in.Space == "team" {
 		job.TemplateSpace = "team"
 	} else if in.Space != "" {
@@ -697,13 +818,15 @@ func (s *Service) SubmitIssue(ctx context.Context, p Principal, in IssueInput, k
 		if e = VerifyGroup(snap, group); e != nil {
 			return JobView{}, ErrInvalid
 		}
-		job.Group, job.RequestHash = &group, IssueGroupRequestHash(in.TemplateID, in.TemplateVersion, sum, in.SnapshotID, group)
+		job.Group = &group
 	} else {
 		if in.RowIndex >= len(snap.Result.Rows) {
 			return JobView{}, ErrInvalid
 		}
-		job.RowIndex, job.RequestHash = in.RowIndex, IssueRequestHash(in.TemplateID, in.TemplateVersion, sum, in.SnapshotID, in.RowIndex)
+		job.RowIndex = in.RowIndex
 	}
+	// The request the key binds: the template, the snapshot, the row or the group and, when there is one, the label.
+	job.RequestHash = issueRequestHash(job)
 	j, e := s.repo.Admit(ctx, job, s.quotas)
 	if e != nil {
 		return JobView{}, e
@@ -711,6 +834,53 @@ func (s *Service) SubmitIssue(ctx context.Context, p Principal, in IssueInput, k
 	// A replay of the key of a job that has succeeded shows it as the poll does, with its number.
 	v, _, e := s.jobView(ctx, p, j)
 	return v, e
+}
+
+// issuable is the snapshot an issue is admitted from and the connection of its product: the caller's snapshot, verified and authorized
+// by the source now (snapshot), whose read has not expired, under a product the caller holds whose adapter is a DocumentAuthority. It is
+// what SubmitIssue requires before it looks at a row or a group, and what a plan of issues requires (IssuableSnapshot): one check, so
+// that the two cannot come to differ.
+func (s *Service) issuable(ctx context.Context, p Principal, id string) (Snapshot, Connection, error) {
+	snap, e := s.snapshot(ctx, p, id)
+	if e != nil {
+		return Snapshot{}, Connection{}, e
+	}
+	// The product checks the row against its own frozen rows (ADR 0003), so an issue needs the read itself and not only its scope
+	// (ADR 0026 decision 6): a kept snapshot whose read has expired is shown and exported, and not issued from. A snapshot that ends
+	// with its read was refused above when the read was over, as it always was.
+	if snap.ExpiresAt.After(snap.Prepared.ExpiresAt) && !s.now().Before(snap.Prepared.ExpiresAt) {
+		return Snapshot{}, Connection{}, ErrDenied
+	}
+	c, _, e := s.source(p, snap.Owner.Integration)
+	if e != nil {
+		return Snapshot{}, Connection{}, e
+	}
+	if _, ok := c.Adapter.(DocumentAuthority); !ok {
+		return Snapshot{}, Connection{}, ErrUnsupported
+	}
+	return snap, c, nil
+}
+
+// IssuableSnapshot is the caller's snapshot when documents can be issued from it now (S24-B, ADR 0025 decision 8): for the caller that
+// plans issues without admitting any (the HTTP layer's POST /issue-plans, which owns the template store). It refuses what SubmitIssue
+// refuses before it looks at a row or a group, with SubmitIssue's errors: a service that cannot issue (no issuer, or none of the PDF
+// format: ErrUnsupported), a snapshot that is not the caller's (ErrNotFound) or cannot be read as it was frozen (ErrIntegrity), a source
+// that refuses or cannot be asked, a read that has expired (the product checks a row against its own frozen rows, so a snapshot kept
+// beyond its read is not issued from: ErrDenied), a product whose adapter has no document authority and, when the documents are row
+// groups, one that does not declare the contract that carries a group (ErrUnsupported). The source is asked once, as snapshot asks it;
+// nothing is stored. Like AuthorizedSnapshot, the snapshot is for a trusted in-process caller and is never exposed over HTTP.
+func (s *Service) IssuableSnapshot(ctx context.Context, p Principal, id string, groups bool) (Snapshot, error) {
+	if s.issuer == nil || s.writers["pdf"] == nil {
+		return Snapshot{}, ErrUnsupported
+	}
+	snap, c, e := s.issuable(ctx, p, id)
+	if e != nil {
+		return Snapshot{}, e
+	}
+	if groups && !GroupIssueSupported(c.Adapter) {
+		return Snapshot{}, ErrUnsupported
+	}
+	return snap, nil
 }
 
 // Jobs lists the caller's jobs of every kind under the integrations the caller holds, newest first, at most limit of them (S07-C).
@@ -777,10 +947,19 @@ func (s *Service) held(p Principal) []string {
 // with the record of each that succeeded. The listing fails closed: one record that cannot
 // be read as published (tampered, missing) is an error for the whole page.
 func (s *Service) Issues(ctx context.Context, p Principal, limit int) ([]IssueView, error) {
+	return s.IssuesPage(ctx, p, IssueListing{Limit: limit})
+}
+
+// IssuesPage is Issues narrowed and paged by an IssueListing (S24-B, ADR 0025 decision 9): the issues the caller admitted under one
+// label when Batch is set, in every state, and the page that starts strictly after the caller's job Before when that is set. A label
+// or a cursor that is not of the form of an id is ErrInvalid; a label nobody used, another identity's label and a cursor that is not
+// the caller's job give an empty page: a label names nothing but the jobs that carry it, and those are their owner's. Without a label
+// and a cursor it is the listing Issues always was.
+func (s *Service) IssuesPage(ctx context.Context, p Principal, l IssueListing) ([]IssueView, error) {
 	if !p.Identity.Valid() {
 		return nil, ErrNotFound
 	}
-	if limit < 1 || limit > MaxIssueListing {
+	if l.Limit < 1 || l.Limit > MaxIssueListing || (l.Batch != "" && !ValidBatch(l.Batch)) || (l.Before != "" && !validID(l.Before)) {
 		return nil, ErrInvalid
 	}
 	integrations := s.held(p)
@@ -788,7 +967,13 @@ func (s *Service) Issues(ctx context.Context, p Principal, limit int) ([]IssueVi
 	if len(integrations) == 0 {
 		return out, nil
 	}
-	jobs, e := s.repo.Issues(ctx, p.Identity, integrations, limit)
+	var jobs []Job
+	var e error
+	if l.Batch == "" && l.Before == "" {
+		jobs, e = s.repo.Issues(ctx, p.Identity, integrations, l.Limit)
+	} else {
+		jobs, e = s.repo.Jobs(ctx, p.Identity, JobListing{Integrations: integrations, Limit: l.Limit, Kind: "issue", Batch: l.Batch, Before: l.Before})
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -849,7 +1034,9 @@ func (s *Service) issueRecord(ctx context.Context, p Principal, j Job) (IssueVie
 	v.Number = rec.Number
 	v.ArtifactID, v.SnapshotSHA256, v.SHA256, v.Pages, v.Stamp, v.IssuedAt = rec.ArtifactID, rec.SnapshotSHA256, rec.SHA256, rec.Pages, rec.Stamp, rec.IssuedAt.UTC().Format(time.RFC3339)
 	v.ReservationRef, v.ConfirmationRef, v.ConfirmedAt = rec.ReservationRef, rec.ConfirmationRef, rec.ConfirmedAt.UTC().Format(time.RFC3339)
-	v.Expired = s.expired(j)
+	if v.Expired = s.expired(j); !v.Expired && rec.Cancellation == nil {
+		v.ResultExpiresAt = servedUntil(j)
+	}
 	if c := rec.Cancellation; c != nil {
 		if ValidateCancellation(rec, *c) != nil {
 			return IssueView{}, Issue{}, fmt.Errorf("the cancellation read with an issue record is not that record's: %w", ErrIntegrity)
@@ -892,7 +1079,7 @@ func (s *Service) Job(ctx context.Context, p Principal, id string) (JobView, err
 	out := view(j)
 	if j.State == "succeeded" {
 		if j.Kind == "snapshot" {
-			_, e = s.snapshot(ctx, p, j.SnapshotID)
+			_, e = s.frozen(ctx, p, j.SnapshotID)
 		} else {
 			var a Artifact
 			// The row, not the file: a job poll does not read an object (S04-E), so it neither costs the store a read of up to
@@ -1038,7 +1225,7 @@ func (s *Service) artifact(ctx context.Context, p Principal, id string, serve bo
 		}
 	} else {
 		// A file that lives as long as its read is served through its snapshot and never later than it, as every file was.
-		snap, e := s.snapshot(ctx, p, a.SnapshotID)
+		snap, e := s.frozen(ctx, p, a.SnapshotID)
 		if e != nil {
 			return Artifact{}, e
 		}
@@ -1063,7 +1250,7 @@ func bytesDigest(b []byte) string { v := sha256.Sum256(b); return fmt.Sprintf("%
 
 // errorCode is the code a job that failed with e carries.
 func errorCode(e error) string {
-	for _, known := range []error{ErrDenied, ErrUnavailable, ErrInvalid, ErrIntegrity, ErrBudget, ErrLease, ErrUnsupported, ErrNotFound, ErrUnpublished, ErrUnreconciled} {
+	for _, known := range []error{ErrDenied, ErrUnavailable, ErrInvalid, ErrIntegrity, ErrBudget, ErrLease, ErrUnsupported, ErrNotFound, ErrUnpublished, ErrUnreconciled, ErrTooLarge, ErrSubtotalOrder} {
 		if errors.Is(e, known) {
 			return known.Error()
 		}
@@ -1074,7 +1261,12 @@ func errorCode(e error) string {
 // issueAttempt records what one execution of an issue job did at the source product: once
 // PrepareDocument was called the product may hold a reservation for the job, whatever the call
 // returned (an answer can be lost on its way back).
-type issueAttempt struct{ prepared bool }
+//
+// pace is the job's, of whatever kind (S29-A): nil for a small one.
+type issueAttempt struct {
+	prepared bool
+	pace     *pace
+}
 
 // leaseCheckTimeout bounds the read with which RunOne confirms a lost lease, and failTimeout the
 // writes that record or resolve a failure. With them a worker has recorded its failure within its
@@ -1118,13 +1310,14 @@ func fromProduct(e error) error {
 // running with a lease that has not run out, the answer is INTEGRITY_FAILURE and the job is
 // failed (and voided) like any other.
 func (s *Service) RunOne(ctx context.Context) (bool, error) {
-	claim, e := s.repo.Claim(ctx, LeaseDuration)
+	claim, done, e := s.claim(ctx)
+	defer done()
 	if e != nil || claim == nil {
 		return false, e
 	}
-	ctx, cancel := context.WithTimeout(ctx, WorkTimeout)
+	ctx, pace, cancel := s.paced(ctx, *claim)
 	defer cancel()
-	var attempt issueAttempt
+	attempt := issueAttempt{pace: pace}
 	e = s.executeRecovered(ctx, *claim, &attempt)
 	if e == nil {
 		return true, nil
@@ -1252,18 +1445,25 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 	}
 	switch j.Kind {
 	case "snapshot":
-		result, e := s.collect(ctx, j.Owner, j.Query, j.Prepared, j.Columns)
+		id := NewID()
+		var result Result
+		var e error
+		if j.LargeRows > 0 {
+			result, e = s.gather(ctx, claim, id, attempt.pace)
+		} else {
+			result, e = s.collect(ctx, j.Owner, j.Query, j.Prepared, j.Columns)
+		}
 		if e != nil {
 			return e
 		}
-		pub.Snapshot = &Snapshot{ID: NewID(), Owner: j.Owner, Query: j.Query, Prepared: j.Prepared, Result: result, ExpiresAt: j.ResultEnd(), SHA256: Digest(result)}
+		pub.Snapshot = &Snapshot{ID: id, Owner: j.Owner, Query: j.Query, Prepared: j.Prepared, Result: result, ExpiresAt: j.ResultEnd(), SHA256: Digest(result), Report: j.Report.Clone()}
 	case "export":
 		w := s.writers[j.Format]
 		if w == nil {
 			return ErrUnsupported
 		}
 		p := Principal{Identity: j.Owner.Identity, Integrations: []string{j.Owner.Integration}}
-		snap, e := s.snapshot(ctx, p, j.SnapshotID)
+		snap, e := s.frozen(ctx, p, j.SnapshotID)
 		if e != nil {
 			// Only an export whose scope goes on after its read can meet its snapshot's end here (the authorization above passed by the
 			// scope); with a source that vouches for no scope the error is what it always was.
@@ -1275,6 +1475,36 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 		if !sameBasis(j, snap) {
 			return ErrIntegrity
 		}
+		if j.Print != nil {
+			b, e := s.print(ctx, j, snap)
+			if e != nil {
+				return e
+			}
+			if len(b) == 0 || len(b) > MaxArtifactBytes {
+				return ErrBudget
+			}
+			if !bytes.HasPrefix(b, []byte("%PDF-")) {
+				return ErrIntegrity
+			}
+			if pub.Artifact, e = s.keep(ctx, withBasis(Artifact{ID: NewID(), Owner: j.Owner, SnapshotID: snap.ID, Format: j.Format, ExpiresAt: fileEnd(j, snap)}, j), b); e != nil {
+				return e
+			}
+			break
+		}
+		if snap.Result.Large() {
+			lw, ok := w.(LargeWriter)
+			if !ok || j.LargeRows == 0 {
+				return ErrTooLarge
+			}
+			if pub.Artifact, e = s.writeLarge(ctx, claim, snap, lw, attempt.pace); e != nil {
+				return e
+			}
+			break
+		}
+		// A file that says until when it is served says its own time, not its snapshot's (S25-C): the workbook's Metadata sheet prints the
+		// expiry of the snapshot it is given. For a file that ends with its snapshot the two are one value, and the bytes what they were.
+		shown := snap
+		shown.ExpiresAt = fileEnd(j, snap)
 		var b []byte
 		if j.Presentation != nil {
 			// The frozen presentation (S23-A): the writer renders through it or the job is refused; without one the writer is called
@@ -1283,9 +1513,9 @@ func (s *Service) execute(ctx context.Context, claim Claim, attempt *issueAttemp
 			if !ok {
 				return ErrUnsupported
 			}
-			b, e = pw.WritePresented(ctx, snap, *j.Presentation)
+			b, e = pw.WritePresented(ctx, shown, *j.Presentation)
 		} else {
-			b, e = w.Write(ctx, snap)
+			b, e = w.Write(ctx, shown)
 		}
 		if e != nil {
 			return e
@@ -1481,6 +1711,24 @@ func (s *Service) decodeCursor(token string, snap Snapshot) (int, error) {
 		return 0, ErrInvalid
 	}
 	return offset(fields[3])
+}
+
+// FrozenRead is what a snapshot is of, without its rows: whose it is, what was asked, the columns of the answer and the report it is a run of.
+type FrozenRead struct {
+	Owner   Owner
+	Query   QuerySpec
+	Columns []Column
+	Report  *ReportRun
+}
+
+// AuthorizedRead answers what a snapshot of the caller is of, under the same checks as AuthorizedSnapshot. It is the same for a large result
+// and a small one, and has no place for rows: what needs them asks AuthorizedSnapshot, which refuses a large one.
+func (s *Service) AuthorizedRead(ctx context.Context, p Principal, id string) (FrozenRead, error) {
+	v, e := s.frozen(ctx, p, id)
+	if e != nil {
+		return FrozenRead{}, e
+	}
+	return FrozenRead{Owner: v.Owner, Query: v.Query, Columns: v.Result.Columns, Report: v.Report.Clone()}, nil
 }
 
 // AuthorizedSnapshot supplies a verified frozen result to trusted in-process renderers.

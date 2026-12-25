@@ -1,7 +1,7 @@
 # ADR 0029 · What the first real source's design asks of the protocol: the platform's credential by the client-credentials grant, and the answer for a read over the bounds
 
-Date: 2026-11-13. Status: **proposed**. Both parts are contract-level (the source protocol, and how the platform proves to a source
-that it is the platform), so the ADR stays proposed until the product owner has answered the two questions at the end
+Date: 2026-11-13. Status: **accepted** by the product owner on 2026-12-25; not built yet (S27-A). Both parts are contract-level (the source protocol, and how the platform proves to a source
+that it is the platform), so the ADR stayed proposed until the product owner answered the two questions at the end
 (CODING_STANDARDS.md). It was found while writing Parcel's own ADR, which ADR 0027 decision 2 asks for and whose draft is in the
 idp-parcel repository (branch `cursor/reporting-source-adr`, commit `793d9d7c6`,
 `docs/adr/0384-reporting-source-is-an-optional-capability-…-judged-by-the-operator-register.md`). ADR 0027 decision 4 expected
@@ -118,3 +118,10 @@ finds a read over the bounds itself while it collects the pages, answers `BUDGET
   secret and the client certificate, as decision 1 says (recommended). (b) The two ways stay as they are, and Parcel takes the
   fixed secret. (c) The two ways stay, and Parcel takes the client certificate.
 - **Q2, a read over the bounds.** (a) The source refuses with `budget` and the page says so (recommended). (b) Another answer.
+
+## The owner's answers (2026-12-25)
+
+The owner was shown both questions with their recommended answers and agreed, as recommended.
+
+- **Q1: (a).** A connection may obtain its bearer by the client credentials grant, beside the fixed secret and the client certificate.
+- **Q2: (a).** A source that can tell that a result is over a read's bounds refuses with `budget` and does not cut it.

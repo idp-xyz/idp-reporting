@@ -321,6 +321,9 @@ func newAdapter(c Config) (*Adapter, error) {
 // Close releases the idle connections (the server calls it when it stops).
 func (a *Adapter) Close() { a.tr.CloseIdleConnections() }
 
+// KeptResults says whether the connection declares kept results (r.KeepingAdapter): Config.KeptResults as it was given.
+func (a *Adapter) KeptResults() bool { return a.kept }
+
 // Error is every error the adapter returns: a fixed text for the operation and the reason, the platform error it is (errors.Is), and the
 // request id the source was sent, when a request was made. It never holds the URL, the credential or a byte of an answer.
 type Error struct {
@@ -596,12 +599,15 @@ func (a *Adapter) ReadPage(ctx context.Context, sc r.SourceContext, p r.Prepared
 	if err := sendable("pages", sc, p); err != nil {
 		return r.SourcePage{}, err
 	}
-	if limit < 1 || limit > protocol.MaxPageRows || len(cursor) > protocol.MaxCursor || (cursor != "" && !protocol.Printable(cursor, protocol.MaxCursor)) {
+	if limit < 1 || limit > protocol.MaxLargePageRows || len(cursor) > protocol.MaxCursor || (cursor != "" && !protocol.Printable(cursor, protocol.MaxCursor)) {
 		return r.SourcePage{}, fail("pages", "the limit or the cursor is out of the protocol's bounds", r.ErrInvalid)
 	}
 	d, err := a.dataset(ctx, sc, p.Dataset)
 	if err != nil {
 		return r.SourcePage{}, err
+	}
+	if limit > protocol.MaxPageRows && d.MaxRows == 0 {
+		return r.SourcePage{}, fail("pages", "the dataset declares no large read and the limit is one's", r.ErrInvalid)
 	}
 	var out protocol.PageResponse
 	wire, read := protocol.ContextOf(sc), protocol.ReadOf(p)
@@ -618,6 +624,8 @@ func (a *Adapter) ReadPage(ctx context.Context, sc r.SourceContext, p r.Prepared
 	if next != "" && (!protocol.Printable(next, protocol.MaxCursor) || next == cursor || len(out.Rows) == 0) {
 		return r.SourcePage{}, fail("pages", "the next cursor is out of bounds, does not move or follows an empty page", r.ErrIntegrity)
 	}
+	// The strict decoder took a null where a cell is and nowhere else; whether that column may be without a value is held here, by the
+	// dataset the catalog declares.
 	if r.ValidateSourcePage(out.Rows, out.Totals, d) != nil {
 		return r.SourcePage{}, fail("pages", "a row or a total does not fit the dataset's columns", r.ErrIntegrity)
 	}

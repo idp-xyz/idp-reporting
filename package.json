@@ -5,18 +5,18 @@
   "scripts": {
     "dev": "python3 scripts/console_preview.py",
     "check:console": "node --check console/assets/app.js",
-    "test:console": "node --test console/dom.test.mjs console/embed.dom.test.mjs console/i18n.test.mjs",
+    "test:console": "node --test console/dom.test.mjs console/embed.dom.test.mjs console/datasets.dom.test.mjs console/i18n.test.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"console/**/*.{js,mjs,css}\" \"scripts/*.mjs\" eslint.config.mjs",
     "format:check": "prettier --check \"console/**/*.{js,mjs,css}\" \"scripts/*.mjs\" eslint.config.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "eslint": "10.14.0",
+    "eslint": "10.17.0",
     "espree": "11.2.0",
-    "globals": "17.14.0",
-    "jsdom": "30.1.3",
-    "prettier": "3.9.10"
+    "globals": "17.15.1",
+    "jsdom": "31.3.0",
+    "prettier": "3.10.3"
   },
   "overrides": {
     "minimatch": "11.0.5"

@@ -1,4 +1,4 @@
-// Takes the user manual's figures (docs/manual/img/01-signin.png … 38-phone-studio.png; the captions of docs/manual/index.html say what each
+// Takes the user manual's figures (docs/manual/img/01-signin.png … 52-dashboard-groups.png; the captions of docs/manual/index.html say what each
 // must show) from the running console by real mouse and keyboard input over the Chrome DevTools Protocol, so that the manual follows the
 // console (ADR 0014, S09-A/B: the type scale, the 56 px header, the studios' chrome) without anyone taking screenshots by hand.
 // The run is one session of an identity with nothing saved yet (a fresh memory-store demo, as the CI scripts assume): the sign-in card,
@@ -16,14 +16,20 @@
 // It exits 1 when a figure could not be taken or the run aborts, and 2 on bad arguments.
 // Safety: --base must be loopback because the bearer token is typed into the page. The script writes only the figures into --out (and, when it
 // aborts, one screenshot of the failure state into the OS temp directory, whose path it prints); it removes nothing.
-// Usage: node scripts/manual_screens.mjs --token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]
+// S28-E: the published reports, one of them run, its editor and its schedule (39–42). --colleague-token-file is the person who approves them
+// (REPORTING_DEMO_COLLEAGUE_TOKEN).
+// Usage: node scripts/manual_screens.mjs --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
+import {demoReports, publishDemoReports, publishStatementTemplate, summaryReport} from './demo_reports.mjs';
 
 const usage = why => {
-  console.error(why + '\nusage: --token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]');
+  console.error(
+    why +
+      '\nusage: --token-file FILE --colleague-token-file FILE --base http://127.0.0.1:PORT --cdp PORT [--out docs/manual/img]'
+  );
   process.exit(2);
 };
 let args;
@@ -31,6 +37,7 @@ try {
   ({values: args} = parseArgs({
     options: {
       'token-file': {type: 'string'},
+      'colleague-token-file': {type: 'string'},
       base: {type: 'string'},
       cdp: {type: 'string'},
       out: {type: 'string'},
@@ -40,7 +47,7 @@ try {
 } catch (e) {
   usage(e.message);
 }
-if (!args['token-file']) usage('--token-file is required');
+if (!args['token-file'] || !args['colleague-token-file']) usage('--token-file and --colleague-token-file are required');
 const base = args.base || 'http://127.0.0.1:7880',
   cdp = args.cdp || '9370',
   outDir = args.out || 'docs/manual/img';
@@ -57,7 +64,7 @@ const token = readFileSync(args['token-file'], 'utf8').trim();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 mkdirSync(outDir, {recursive: true});
 
-// The figures and their sizes (docs/manual/index.html; the phone figures are the last three).
+// The figures and their sizes (docs/manual/index.html; the phone figures are 36 to 38).
 const DESKTOP = [1440, 900],
   PHONE = [390, 844];
 const FIGURES = {
@@ -91,7 +98,7 @@ const FIGURES = {
   '28-studio-versions': DESKTOP,
   '29-studio-publish': DESKTOP,
   '30-studio-preview': DESKTOP,
-  '31-studio-issue-dialog': DESKTOP,
+  '31-issue-page': DESKTOP,
   '32-issued': DESKTOP,
   '33-system': DESKTOP,
   '34-dark-workbench': DESKTOP,
@@ -99,6 +106,20 @@ const FIGURES = {
   '36-phone-workbench': PHONE,
   '37-phone-library': PHONE,
   '38-phone-studio': PHONE,
+  '39-reports': DESKTOP,
+  '40-report-run': DESKTOP,
+  '41-report-editor': DESKTOP,
+  '42-report-schedule': DESKTOP,
+  '43-dataset': DESKTOP,
+  '44-dataset-preview': DESKTOP,
+  '45-table': DESKTOP,
+  '46-table-confirm': DESKTOP,
+  '47-issue-batch': DESKTOP,
+  '48-issue-void': DESKTOP,
+  '49-report-print': DESKTOP,
+  '50-report-summary': DESKTOP,
+  '51-report-cross-tab': DESKTOP,
+  '52-dashboard-groups': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -228,6 +249,15 @@ const setSelect = (sel, value) =>
   evalJs(
     `(()=>{const e=${q(sel)};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));return e.value;})()`
   );
+// 公司范围: one listed company is chosen already; otherwise the demo's is ticked by its name.
+const chooseCompany = async () => {
+  await waitFor(`document.querySelectorAll('#query-companies-picker input[type=checkbox]').length>0`, 'the companies');
+  if (await evalJs(`!document.querySelector('#query-companies-picker input[type=checkbox]:checked')`))
+    await clickExpr(
+      `[...document.querySelectorAll('#query-companies-picker .company-option label')].find(l=>l.textContent.includes('company_demo'))`,
+      '演示公司'
+    );
+};
 const idle = () => waitFor(`!document.getElementById('preview').disabled`, 'the console is idle', 60000);
 const noticeHas = (text, limit = 30000) =>
   waitFor(`document.getElementById('notice').textContent.includes(${JSON.stringify(text)})`, 'notice ' + text, limit);
@@ -292,7 +322,7 @@ async function seed() {
   const binding = {integration_id: finance, dataset: {id: fin.dataset.id, version: fin.dataset.version}};
   // Every dataset's snapshot and exports: tasks the session did not make, as a real task list has them (scripts/seed_demo_data.mjs "jobs").
   for (const integration of session.integrations)
-    for (const d of catalogs[integration]) {
+    for (const d of catalogs[integration].filter(d => !d.max_rows)) {
       const spec = {
         schema_version: '1.0',
         integration_id: integration,
@@ -395,6 +425,7 @@ async function main() {
   await sleep(500);
   await shot('01-signin');
   const caps = await seed();
+  await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
   if (!caps.pdf)
     note('the demo has no PDF renderer: the PDF preview, the check and the issue show the console without one');
 
@@ -408,6 +439,38 @@ async function main() {
   );
   await idle();
   await sleep(400);
+  // ---- 39–42 the first page: the published reports, one of them run, its schedule and its editor -------------------------------------------
+  const [receivables] = demoReports;
+  const report = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(receivables.name)})`;
+  await waitFor(report, 'the published reports', 30000);
+  await shot('39-reports');
+  await clickExpr(report, receivables.name);
+  await waitFor(
+    `!!document.getElementById('report-run')&&!!document.querySelector('[data-parameter="company"] input:checked')`,
+    'the report'
+  );
+  await sleep(300);
+  await click('#report-run');
+  await waitFor(
+    `!!document.getElementById('report-table')&&!document.getElementById('report-run').disabled`,
+    'the run of the report',
+    40000
+  );
+  await top();
+  await shot('40-report-run');
+  await click('#report-schedule');
+  await waitFor(`!document.getElementById('sc-d-new').hidden`, 'the schedule dialog');
+  await shot('42-report-schedule');
+  await key('Escape');
+  await sleep(200);
+  await click('#report-edit');
+  await waitFor(`!!document.getElementById('report-editor-title')`, 'the editor');
+  await sleep(300);
+  await top();
+  await shot('41-report-editor');
+  await click('#report-leave');
+  await nav('workspace');
+  await top();
   await shot('02-home');
   await click('#sh-data-chip');
   await waitFor(
@@ -428,13 +491,7 @@ async function main() {
   await nav('workspace');
   await shot('06-workbench-empty');
 
-  // ---- 10 a company the source refuses; 11 the second product connection; 07 the preview; 08 the snapshot ---------------------------------
-  await typeInto('#query-companies', 'company_other');
-  await click('#preview');
-  await noticeHas('无权');
-  await idle();
-  await top();
-  await shot('10-refused-company');
+  // ---- 11 the second product connection; 07 the preview; 08 the snapshot ----------------------------------------------------------------------
   const finance = await evalJs(`document.getElementById('query-product').value`);
   const shipping = (await evalJs(`[...document.getElementById('query-product').options].map(o=>o.value)`)).find(
     p => p !== finance
@@ -449,7 +506,7 @@ async function main() {
       `[...document.getElementById('query-dataset').options].map(o=>o.value).find(v=>v.startsWith('shipments.'))`
     );
     if (shipments) await setSelect('#query-dataset', shipments);
-    await typeInto('#query-companies', 'company_demo');
+    await chooseCompany();
     await click('#preview');
     await waitFor(`!document.getElementById('result-table-wrap').hidden`, 'the shipments preview', 30000);
     await idle();
@@ -462,7 +519,7 @@ async function main() {
     );
     await setSelect('#query-dataset', 'receivables.aging@1.0.0');
   } else note('the demo has one product connection: 11-shipment-preview shows the first one');
-  await typeInto('#query-companies', 'company_demo');
+  await chooseCompany();
   await click('#preview');
   await waitFor(
     `!document.getElementById('result-table-wrap').hidden&&document.getElementById('result-kind').textContent==='查询预览'`,
@@ -667,26 +724,26 @@ async function main() {
   await key('Escape');
   await sleep(200);
 
-  // ---- 31/32 the official issue: the published 1.x template (its latest version is the published one), issued for the snapshot's first row ----
-  await nav('library');
-  await waitFor(
-    `${q(`#page-library .catalog-card[aria-label="${ISSUED_TEMPLATE}"]`)}`,
-    'the published template is listed'
+  // ---- 31/32 the official issue on its page (S09-G): the published 1.x template, for the snapshot's first row ------------------------------------
+  const statement = await publishStatementTemplate(
+    base,
+    token,
+    readFileSync(args['colleague-token-file'], 'utf8').trim()
   );
-  await clickBtn(`#page-library .catalog-card[aria-label="${ISSUED_TEMPLATE}"]`, '编辑');
-  await waitFor(
-    `!document.getElementById('page-documents').hidden&&document.getElementById('st-name').textContent===${JSON.stringify(ISSUED_TEMPLATE)}&&document.getElementById('doc-server-status').textContent.includes('正在编辑模板')`,
-    'the published template opens in the studio',
-    40000
+  await nav('issue');
+  await waitFor(q('#issue-templates input[type=radio]'), 'the published templates', 30000);
+  await clickExpr(
+    `[...document.querySelectorAll('#issue-templates label')].find(l=>l.textContent.includes(${JSON.stringify(ISSUED_TEMPLATE)}))`,
+    ISSUED_TEMPLATE
   );
   await idle();
-  // S09-F: there is no 打开已发布模板; the editor holds the published version, and the issue reads the release state itself.
-  await click('#st-tab-check');
-  await click('#st-tool-issue');
-  await waitFor(studioDialog('st-d-issue'), 'the issue dialog');
-  await shot('31-studio-issue-dialog');
-  if (await evalJs(`!document.getElementById('doc-issue').hidden`)) {
-    await click('#doc-issue');
+  await top();
+  await shot('31-issue-page');
+  const issues = await evalJs(`!document.getElementById('issue-go').disabled`);
+  if (issues) {
+    await click('#issue-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await clickBtn('#sh-d-issue', '确认出具');
     await waitFor(
       `/下载已发起|出具失败|正式出具：/.test(document.getElementById('notice').textContent)`,
       'the issue finished',
@@ -696,19 +753,130 @@ async function main() {
     const said = await evalJs(`document.getElementById('notice').textContent`);
     if (!/No\. [A-Za-z0-9._-]+/.test(said) || !said.includes('下载已发起'))
       note('32-issued: the issue did not finish with a number: ' + said);
-    // The figure shows the finished issue: the record with its number in the dialog's list, beside the notice that names it.
-    await click('#doc-issues-refresh');
+    await top();
+  } else note('32-issued: the demo offers no official issue (no PDF renderer or issuance); the figure shows the page');
+  await shot('32-issued');
+
+  // ---- 47/48 a document for every customer at once, and one of them made void (S24-C) ---------------------------------------------------------
+  await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
+  if (issues) {
+    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the statement is picked', 30000);
+    await click('#issue-batch-open');
+    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await click('#issue-confirm');
     await waitFor(
-      `document.getElementById('doc-issues-body').querySelectorAll('tr').length>0`,
-      'the issue record is listed',
-      30000
+      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
+      'the three documents issued',
+      90000
     );
     await idle();
-  } else
-    note('32-issued: the demo offers no official issue (no PDF renderer or issuance); the figure shows the dialog');
-  await shot('32-issued');
-  await key('Escape');
+    await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
+    await sleep(200);
+    await shot('47-issue-batch');
+    const voids = `[...document.querySelectorAll('#issue-records-body button')].filter(b=>b.textContent==='作废…')`;
+    await waitFor(voids + '.length===3', 'the records of the batch');
+    await clickExpr(voids + '[1]', '作废…');
+    await waitFor(`!document.getElementById('sh-d-void').hidden`, 'the dialog that makes a document void');
+    await typeInto('#issue-void-reason', '客户退回：金额有误');
+    await shot('48-issue-void');
+    await key('Escape');
+    await sleep(200);
+  } else {
+    note('47, 48: the demo offers no official issue; the figures show the page');
+    await shot('47-issue-batch');
+    await shot('48-issue-void');
+  }
+
+  // ---- 49 the documents of a report's run, printed without a number (S32-B) -------------------------------------------------------------------
+  const printed = {
+    ...receivables,
+    name: '客户对账单',
+    description: '每个客户一张对账单，运行以后可以打印。',
+    presentations: [
+      receivables.presentations[0],
+      {kind: 'document', label: '对账单', template: {id: statement.id, version: 1}, print: true},
+    ],
+  };
+  await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim(), [printed]);
+  await nav('reports');
+  await evalJs(`document.getElementById('reports-refresh')?.click()`);
+  const printable = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(printed.name)})`;
+  await waitFor(printable, 'the report that prints', 30000);
+  await clickExpr(printable, printed.name);
+  await waitFor(`!!document.querySelector('[data-parameter="company"] input:checked')`, 'its conditions');
+  await sleep(300);
+  await click('#report-run');
+  await waitFor(
+    `!!document.getElementById('report-table')&&!document.getElementById('report-run').disabled`,
+    'its run',
+    40000
+  );
+  if (await evalJs(`!!document.getElementById('report-print-open-1')`)) {
+    await click('#report-print-open-1');
+    await waitFor(`!!document.getElementById('report-print-go')`, 'the documents to print', 40000);
+    await evalJs(`document.getElementById('report-prints').scrollIntoView({block:'center',behavior:'instant'})`);
+    await sleep(200);
+  } else note('49-report-print: the demo prints no document (no PDF renderer); the figure shows the report');
+  await shot('49-report-print');
+
+  // ---- 43/44 a dataset made over a view of the product that the platform reads itself (S31-C) -----------------------------------------------
+  await nav('datasets');
+  await waitFor(`!!document.getElementById('datasets-new')`, 'the datasets');
+  await click('#datasets-new');
+  await waitFor(`!!document.getElementById('dataset-relation')`, 'the views of the source');
+  const choose = (id, value) =>
+    evalJs(
+      `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${value};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+  await choose('dataset-relation', `[...s.options].find(o=>o.textContent.startsWith('warehouse.shipments')).value`);
+  await waitFor(`!!document.getElementById('dataset-columns')`, 'its columns');
+  await choose('dataset-scope', `'warehouse'`);
+  await top();
+  await shot('43-dataset');
+  await click('#dataset-look');
+  await waitFor(`!!document.getElementById('dataset-preview-table')`, 'the preview');
+  await evalJs(`document.getElementById('dataset-look').scrollIntoView({block:'start'});window.scrollBy(0,-160)`);
   await sleep(200);
+  await shot('44-dataset-preview');
+
+  // ---- 45/46 a table that people keep (S31-F): given here; the next version, which the colleague saved over the API, is this person's to confirm --
+  const files = '/api/reporting/v1/data-sources/manual-files-demo/files',
+    colleague = readFileSync(args['colleague-token-file'], 'utf8').trim(),
+    budget = (food, more = '') =>
+      '仓库\t月份\t品类\t预算金额\t预算件数\n' +
+      `SH01\t2026/1/31\t日用品\t1,200,500.50\t300\nSH01\t2026/1/31\t食品\t${food}\t1200\nSH02\t2026/1/31\t日用品\t95,000.25\t410\nCD01\t2026/1/31\t食品\t60,300\t95\n${more}`;
+  const post = async (path, who, body) => {
+    const a = await fetch(base + path, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + who},
+      body: JSON.stringify(body),
+    });
+    if (!a.ok) throw new Error('POST ' + path + ' answers ' + a.status);
+  };
+  const saved = (expected_version, text) => ({id: 'budget-2026', name: '2026 年预算', expected_version, text});
+  await post(files, colleague, saved(0, budget('80,000')));
+  await post(files + '/budget-2026/release', token, {action: 'confirm', version: 1, expected_revision: 0});
+  await post(files, colleague, saved(1, budget('82,000', 'CD01\t2026/1/31\t日用品\t41,000\t60\n')));
+  await clickBtn('#page-datasets', '全部数据集');
+  await waitFor(`!!document.getElementById('datasets-product')`, 'the products');
+  await choose('datasets-product', `'manual-files-demo'`);
+  await waitFor(`!!document.getElementById('manual-new')`, 'the tables');
+  await click('#manual-new');
+  await typeInto('#manual-text', budget('80,000'));
+  await click('#manual-check');
+  await waitFor(`!!document.getElementById('manual-save')`, 'what was read');
+  await evalJs(`document.getElementById('manual-text').scrollIntoView({block:'start'});window.scrollBy(0,-170)`);
+  await sleep(200);
+  await shot('45-table');
+  await click('#manual-back');
+  await waitFor(`!!document.querySelector('#manual-table-list .link-button')`, 'the list of tables');
+  await click('#manual-table-list .link-button');
+  await waitFor(`!!document.getElementById('manual-confirm')`, 'the version to confirm');
+  await evalJs(`document.getElementById('manual-confirm').scrollIntoView({block:'end'});window.scrollBy(0,40)`);
+  await sleep(200);
+  await shot('46-table-confirm');
 
   // ---- 33 the system page; 34/35 the dark scheme; 36–38 the phone width ------------------------------------------------------------------
   await nav('system');
@@ -732,6 +900,99 @@ async function main() {
   await sleep(400);
   await shot('38-phone-studio');
   await viewport(...DESKTOP, 'light');
+
+  // ---- 50/51 the summaries of a report and one of them turned by its reader; 52 the groups of a whole result on a dashboard (S30) -------------
+  const setTo = (id, value) =>
+    evalJs(
+      `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+  await publishDemoReports(base, token, colleague, [summaryReport]);
+  await nav('reports');
+  await evalJs(`document.getElementById('reports-refresh')?.click()`);
+  const summed = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(summaryReport.name)})`;
+  await waitFor(summed, 'the report of summaries', 30000);
+  await clickExpr(summed, summaryReport.name);
+  await waitFor(`!!document.getElementById('report-run')`, 'the report');
+  await sleep(300);
+  await click('#report-run');
+  await waitFor(
+    `document.querySelectorAll('#report-summaries .summary-table').length===3&&!document.getElementById('report-run').disabled`,
+    'the summaries',
+    60000
+  );
+  await evalJs(`document.getElementById('report-summary-1').scrollIntoView({block:'start'});window.scrollBy(0,-90)`);
+  await sleep(200);
+  await shot('50-report-summary');
+  await click('#report-summary-0-turn');
+  await waitFor(`!!document.getElementById('report-summary-0-form')`, 'its settings');
+  await click('#report-summary-0-form-row-1-off');
+  await setTo('report-summary-0-form-across', 'line.booked_on');
+  await waitFor(`!!document.getElementById('report-summary-0-form-across-by')`, 'the periods');
+  await setTo('report-summary-0-form-across-by', 'week');
+  await waitFor(
+    `document.querySelectorAll('#report-summary-0 .summary-table thead tr').length===2&&!document.getElementById('report-run').disabled`,
+    'the cross-tab',
+    30000
+  );
+  await evalJs(`document.getElementById('report-summary-0').scrollIntoView({block:'start'});window.scrollBy(0,-90)`);
+  await sleep(200);
+  await shot('51-report-cross-tab');
+  await nav('workspace');
+  await setTo('query-product', 'lines-contract-demo');
+  await waitFor(
+    `document.getElementById('query-dataset').value.startsWith('shipments.lines@')&&!document.getElementById('snapshot').disabled`,
+    'the dataset of many rows',
+    30000
+  );
+  await click('#snapshot');
+  await waitFor(
+    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
+    'the snapshot of many rows',
+    60000
+  );
+  await nav('dashboard');
+  await evalJs(`document.getElementById('board-reset').click()`);
+  for (const [kind, prefix, category, value] of [
+    ['line', 'board-line-', 'line.booked_on', 'line.charge'],
+    ['bar', 'board-', 'line.destination_country', 'line.charge'],
+    ['pie', 'board-pie-', 'line.service_code', 'line.charge'],
+  ]) {
+    await setTo(prefix + 'category', category);
+    await setTo(prefix + 'value', value);
+    await evalJs(`document.getElementById('board-add-${kind}').click()`);
+  }
+  for (const [i, scope] of ['by.day', 'top.5', 'all'].entries())
+    await evalJs(
+      `(()=>{const s=document.getElementById('board-widgets').children[${i}].querySelector('.board-scope');s.value='${scope}';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+  await waitFor(`document.querySelectorAll('.board-groups figure').length===3`, 'the groups of the charts', 30000);
+  await sleep(300);
+  await shot('52-dashboard-groups');
+
+  // ---- 10 a company the source refuses, last because it needs a session of its own: the demo lists its one company whole, so nothing else can
+  // be typed. The figure is of a product whose list is not whole (the answer of /companies says so here); the refusal is the server's. ---------
+  await nav('workspace');
+  await clickBtn('.console-header', '退出工作区');
+  await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out');
+  await evalJs(
+    `(()=>{const real=window.fetch;window.fetch=async(url,o)=>{const r=await real(url,o);if(!String(url).includes('/companies?')||!r.ok)return r;return new Response(JSON.stringify({...(await r.json()),partial:true}),{status:200,headers:{'Content-Type':'application/json'}});};})()`
+  );
+  await typeInto('#access-token', token);
+  await clickBtn('.connection-card', '连接工作区');
+  await waitFor(
+    `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
+    'signed in to the list that is not whole',
+    30000
+  );
+  await idle();
+  await nav('workspace');
+  await waitFor(`!!document.getElementById('query-companies').offsetParent`, 'the line for another id');
+  await typeInto('#query-companies', 'company_other');
+  await click('#preview');
+  await noticeHas('无权');
+  await idle();
+  await top();
+  await shot('10-refused-company');
 
   const missing = Object.keys(FIGURES).filter(n => !taken.has(n));
   if (missing.length) throw new Error('figures not taken: ' + missing.join(', '));

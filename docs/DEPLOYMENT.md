@@ -11,12 +11,14 @@ decision), and the repository contains no adapter written for any one source pro
 
 ```
 reporting-server check-config -config FILE   # offline: parses and validates the file, the files it names, the JWKS, the bindings, the cursor keys, the quotas; prints counts, never a value
+reporting-server check-connections -config FILE   # asks each directly read database whether its account can only read, sends each request of a directly read API once (S31-E), and says whether each dataset of a file fits (S31-A); needs the passwords and keys
 reporting-server run -config FILE            # start, serve, drain
 reporting-server version                     # the binary's version and the schema version it needs
 ```
 
-The shipped command registers **one adapter, `http`** (S19-A, `adapters/httpsource`): the platform's generic source adapter, which speaks the reporting source
-protocol (docs/SOURCE_HTTP_PROTOCOL.md) to a product that implements it. It is the platform's own reviewed code and not a simulator; any other adapter name in
+The shipped command registers **two adapters**. `http` (S19-A, `adapters/httpsource`) is the platform's generic source adapter, which speaks the reporting source
+protocol (docs/SOURCE_HTTP_PROTOCOL.md) to a product that implements it. `direct` (S31-A, `adapters/direct`) reads a business database itself with an account that
+can only read, asks a system's API itself (S31-E), or reads the tables that people keep in the platform (S31-F) ("Reading a database directly" below). Both are the platform's own reviewed code and not simulators; any other adapter name in
 the file stops `run` at the adapters step with `the adapter "X" of integration "Y" is not registered`. A host that has an adapter of its own (Go code of
 its own review) builds its own command; the whole of its `main` is:
 
@@ -82,7 +84,7 @@ the rule and never repeats a value of the file.
     { "tenant": "acme", "integration": "erp-finance", "source_tenant": "acme-prod", "adapter": "http",
       "options": { "base_url": "https://erp.internal/reporting", "ca_file": "/etc/reporting/tls/erp-ca.pem", "auth_env": "REPORTING_SOURCE_ERP_AUTH", "issuance": "rows", "companies": true } }
   ],
-  "quotas": { "jobs_in_flight": 8, "stored_results": 512, "admissions_per_hour": 120, "queries_in_flight": 4 },
+  "quotas": { "jobs_in_flight": 8, "stored_results": 512, "admissions_per_hour": 120, "queries_in_flight": 4, "stored_rows": 5000000 },
   "retention": { "sweep_interval": 0 },
   "profile_label": "staging-eu",
   "sign_in": {
@@ -117,10 +119,10 @@ the rule and never repeats a value of the file.
 | `issuer.issuer` | required | `https://` URL. |
 | `issuer.audience`, `.required_scope` | required | Exact match. |
 | `issuer.max_token_lifetime` | required | 1..3600 seconds. |
-| `issuer.jwks_file`, `.bindings_file` | required | The public keys (at most 64 KiB, 16 RSA keys of 2048..4096 bits, e=65537) and the list of `{subject, client_id, tenant, integrations[, roles][, email]}` (`roles`, S12-A, ADR 0018: 1..5 of `viewer`, `designer`, `publisher`, `issuer`, `administrator`; absent: `viewer, designer, publisher, issuer`, the rights before roles; `email`, S16-B: one address, an RFC 5322 addr-spec of printable ASCII, at most 254 characters, where the person's scheduled runs' ends are mailed when `schedules.email` is configured; absent: no mail) (strict, at most 4096). Re-read by a reload. |
+| `issuer.jwks_file`, `.bindings_file` | required | The public keys (at most 64 KiB, 16 RSA keys of 2048..4096 bits, e=65537) and the list of `{subject, client_id, tenant, integrations[, roles][, email][, companies]}` (`roles`, S12-A, ADR 0018: 1..6 of `viewer`, `designer`, `publisher`, `issuer`, `administrator`, `modeler` (S31-B: who makes the datasets of directly read products); absent: `viewer, designer, publisher, issuer`, the rights before roles; `email`, S16-B: one address, an RFC 5322 addr-spec of printable ASCII, at most 254 characters, where the person's scheduled runs' ends are mailed when `schedules.email` is configured; absent: no mail; `companies`, S31-A: which companies the person may read of each product that is read directly, see "Reading a database directly") (strict, at most 4096). Re-read by a reload. |
 | `cursor_key_files` | required | 1..4 files, newest first; each holds one key, hex or base64 (a text valid as both is read as hex), 32..64 bytes; two files may not hold the same key. |
-| `connections` | required | 1..256 entries `{tenant, integration, source_tenant, adapter, options}`; `(tenant, integration)` unique; `adapter` names a registry entry (`http` in the shipped command; "Connecting a source product over HTTP" below for its `options`). |
-| `quotas.*` | 8, 512, 120, 4 | `jobs_in_flight` 1..1000, `stored_results` 1..100000, `admissions_per_hour` 1..100000, `queries_in_flight` 1..64; 0 is the default of each. `stored_results` counts an identity's unexpired snapshots and export files, not the files of issued documents (ADR 0026 decision 7, S25-B1); its default was 64 while every result ended with its read, and it is set together with `retention.results`: an export kept for a week holds its slot for a week. |
+| `connections` | required | 1..256 entries `{tenant, integration, source_tenant, adapter, options}`; `(tenant, integration)` unique; `adapter` names a registry entry (in the shipped command `http`, "Connecting a source product over HTTP" below, and `direct`, "Reading a database directly" below, each with its `options`). |
+| `quotas.*` | 8, 512, 120, 4, 5000000 | `jobs_in_flight` 1..1000, `stored_results` 1..100000, `admissions_per_hour` 1..100000, `queries_in_flight` 1..64, `stored_rows` 1..1000000000 (S29: the rows of large results, of their files and of the platform's own large reads that one person holds); 0 is the default of each. `stored_results` counts an identity's unexpired snapshots and export files, not the files of issued documents (ADR 0026 decision 7, S25-B1); its default was 64 while every result ended with its read, and it is set together with `retention.results`: an export kept for a week holds its slot for a week. A deployment that issues in batches (S24-B) raises `admissions_per_hour` to what a batch needs: each document is one admission, and so is the snapshot, so 120 is one batch of a hundred an hour. |
 | `retention.sweep_interval` | 0 (off) | 0 or 60..604800 seconds. See "The sweep" below. |
 | `retention.grace`, `.batch` | 24 h, 500 | `grace` 0 (default) up to 10 years in seconds; `batch` 0 (default) up to 10000. |
 | `retention.reconcile_interval` | 23 h | 0 (default) or 1..2592000 seconds: for how long a reconciliation of the object store that left nothing behind settles the bucket for the sweep loop (S25-B1; docs/OPERATIONS.md "The sweep and the reconciliation"). The reconciliation lists the whole bucket, which holds every file that is kept, so it is not done at every sweep: it is done when no reconciliation began within the interval, and at once after a sweep that left objects behind or did not complete. A value well under `sweep_interval` (1 is the least) makes every sweep do it. `reporting-migrate sweep` has the same rule (`--reconcile-every`). |
@@ -161,6 +163,7 @@ tenant, cursor key, connection-string password and object store keys and looks f
 | Issuer JWKS and bindings | files named by `jwks_file`, `bindings_file` (public data, personal identifiers) | Regular file, not a symbolic link, owned by the server's user or root, not writable by group or others. |
 | Sign-in client secret | environment `REPORTING_SIGN_IN_CLIENT_SECRET`, only for a confidential client; absent for a public client (the recommended registration, PKCE alone) | 1..512 printable ASCII characters without a space; sent as HTTP Basic (`client_secret_basic`) to the token endpoint only. |
 | Source credential (S19-A) | environment variable named by a connection's `options.auth_env` (one per product, e.g. `REPORTING_SOURCE_ERP_AUTH`), and/or the client key file `options.client_key_file` | Set and 1..4096 printable characters without a space; sent only as `Authorization: Bearer` to that connection's `base_url`. The key file: regular, not a link, mode 0600 or 0400, at most 64 KiB. |
+| Database account's password (S31-A) | environment variable named by a direct connection's `options.auth_env` (one per connection) | Set; sent only to that connection's database, over TLS or to a loopback address. Rotating it is a restart, rolled. The key of an API (S31-E) is the same variable: printable ASCII, sent in one header to that connection's `base_url` alone. |
 | Webhook signing secret (S16-A) | environment `REPORTING_WEBHOOK_SECRET`, required when `schedules.webhook` is configured | 32..1024 bytes (generate with `openssl rand -hex 32`); give the receiver the same value. Never shown; rotating it is a restart, rolled, with the receiver accepting both for the while. |
 | SMTP password (S16-B) | environment `REPORTING_SMTP_PASSWORD`, required when `schedules.email.username` is set, refused when it is not | 1..1024 bytes without control characters; sent as SASL PLAIN only over TLS or to a loopback IP address, to `schedules.email.host` alone. Never shown; rotating it is a restart, rolled. |
 
@@ -210,15 +213,222 @@ A new connection is added with the option in one step, after the check has passe
 product stops vouching for new reads and goes on answering for the reads it vouched for, each until its scope ends; then the operator drops the option
 and rolls the servers. Dropping the option deletes nothing: what is kept stays until its own time and is authorized by the product at every download.
 Out of order, either way, the reads that vouch are refused by the servers that do not declare until the order is restored; nothing is kept that was not
-declared. There is no command that removes kept results before their time (S25-D); a product that revokes a person's rights stops that person's
-downloads at once.
+declared. What is kept is deleted before its time by `reporting-migrate erase` (docs/OPERATIONS.md "Erasing before the time"); a product that revokes a person's
+rights stops that person's downloads at once.
+
+## Reading a database directly (S31-A, S31-B, S31-D), an API (S31-E), or tables that people keep (S31-F)
+
+A connection with `"adapter": "direct"` is for a system nobody can change: the platform reads its database itself (docs/ADR_0032_DIRECT_SOURCES.md). Two things are
+the operator's, each in a reviewed file: the connection, and which companies each person may read. The datasets are made in the platform by the people the bindings name
+`modeler`, or are the operator's too, in a file.
+
+**Who answers for the rights.** With the protocol the platform asks the product, at every page and every download, whether this person may see these rows. Here
+there is nobody to ask: **the bindings decide, and whoever maintains them answers for it.** When a person changes branch in the business system, the platform goes on
+by its bindings until they are changed and reloaded. A system that can implement the protocol should.
+
+The connection:
+
+```json
+{ "tenant": "acme", "integration": "wms", "source_tenant": "acme-prod", "adapter": "direct",
+  "options": {
+    "engine": "postgresql", "host": "wms-replica.internal", "port": 5432, "database": "wms",
+    "user": "reporting_reader", "auth_env": "REPORTING_SOURCE_WMS_PASSWORD",
+    "schemas": ["reporting"],
+    "datasets_file": "/etc/reporting/wms-datasets.json",
+    "companies": { "relation": { "schema": "reporting", "name": "warehouses" }, "id": "code", "name": "title" }
+  } }
+```
+
+| Option | Default | Rules |
+|---|---|---|
+| `engine` | required | `postgresql` or `mysql` (MySQL 8.0 or later; MariaDB is not supported); `api` has options of its own, below. |
+| `host`, `port`, `database`, `user` | required | A host name or an IP address; no connection string, no socket. |
+| `auth_env` | required | The **name** of the environment variable that holds the password (`A-Z 0-9 _`); the variable must be set. |
+| `ca_file` | none (the system's roots) | Absolute path of a PEM file of the CA that vouches for the database; it **replaces** the system's roots. TLS 1.2 or later is required and the name is verified; there is no option to skip it. |
+| `loopback_plaintext` | `false` | Allows a database on a loopback IP address without TLS: a test, or a proxy on the same host. |
+| `schemas` | none | At most 32. The schemas whose tables and views a dataset may be made over; with MySQL, its databases, written as the server writes them. |
+| `queries` | none | At most 100, by name, 16 KiB each: the operator's own `SELECT`, for a source in which no view can be created. It is reviewed as this file is. At least one of `schemas` and `queries` is needed. |
+| `statement_timeout` | 10 | 0 (default) or 1..18 seconds for one statement. |
+| `max_statements` | 4 | 0 (default) or 1..32 statements at once, for each server. Several servers add up. |
+| `datasets_file` | none | Without it the datasets are made in the platform, below. With it they are this file's and no other: an absolute path, at most 1 MiB, writable by its owner alone. |
+| `companies` | none | Where the companies' names are: a relation and its columns `id` and `name`. Without it a company is offered by its id. |
+
+**The account** can read what the datasets need and write nothing. Make a role of its own:
+
+```sql
+CREATE ROLE reporting_reader LOGIN PASSWORD '…';
+GRANT CONNECT ON DATABASE wms TO reporting_reader;
+GRANT USAGE ON SCHEMA reporting TO reporting_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA reporting TO reporting_reader;
+```
+
+With MySQL:
+
+```sql
+CREATE USER 'reporting_reader'@'10.0.0.%' IDENTIFIED BY '…' REQUIRE SSL;
+GRANT SELECT ON reporting.* TO 'reporting_reader'@'10.0.0.%';
+```
+
+The start is refused when a PostgreSQL account is a superuser, makes roles or databases, replicates, is a member of a role that writes, or can write any table outside the system
+schemas, and says which. A right to create objects in `public` (the default before PostgreSQL 15) is not refused; revoke it all the same. A MySQL account, with
+all of its roles, may have `SELECT`, `SHOW VIEW` and `SHOW DATABASES` and nothing else: `EXECUTE` is refused as well, because a procedure writes with the rights of who made it, and views do not need it
+unless they are `SQL SECURITY INVOKER`. Give the platform a schema of
+views made for reporting rather than the system's own tables: a view keeps its columns when the system changes underneath, and a join or a formula belongs in it.
+**Point the connection at a replica** when there is one. A report is a statement on the business database: `max_statements` and `statement_timeout` bound what
+the platform asks of it, and an index on the scope column and on the business date is what makes it fast.
+
+**What differs with MySQL** (S31-D, docs/S31D_SCOPE.md). `BOOLEAN` is `tinyint(1)` there, so such a column is a yes or no and any value but 0 and 1 fails the read; a code kept in a
+`tinyint(1)` needs a view with `code + 0`. In one of the `queries` the server does not say that a number is a `tinyint(1)`: it is an integer. Texts are the same when they are written the same, whatever
+the collation takes for equal. A read during which MySQL made a value up with a warning (a text that is no number taken for 0, a `GROUP_CONCAT` cut at its limit) fails with `STATEMENT_FAILED`; a division by 0 is
+no value, as MySQL has it. The times of a table without a zone need no time zone tables in the server. A MyISAM table has no transactions: a read of one can see a change that is being made.
+
+**The datasets, made in the platform** (S31-B, docs/S31B_SCOPE.md). Give the role `modeler` to at least two people in the bindings: one saves a version, another publishes it.
+
+```json
+[ { "subject": "m1", "client_id": "console", "tenant": "acme", "integrations": ["wms"], "roles": ["viewer", "modeler"], "companies": { "wms": ["1000"] } },
+  { "subject": "m2", "client_id": "console", "tenant": "acme", "integrations": ["wms"], "roles": ["viewer", "modeler"], "companies": { "wms": ["*"] } } ]
+```
+
+A modeler sees the names of every table, view and column the account may read in the allowed schemas, with the comments the database holds, and rows only of the companies
+the binding gives them. What a dataset exposes is decided by the two of them together: every person bound to the product sees every published dataset of it. A version
+that turns out wrong is withdrawn, by either, and nothing of it is run or opened from the next request on, until it is published again.
+
+**Or in a file**, which only the operator changes, at a restart. The fields are the same in both places:
+
+```json
+{ "schema_version": "1.0", "datasets": [
+  { "version": "1", "definition": {
+    "id": "shipments", "name": "发货明细", "description": "每行一张已发出的运单",
+    "relation": { "schema": "reporting", "name": "shipments" },
+    "timezone": "Asia/Shanghai",
+    "scope": "warehouse_code",
+    "as_of": { "column": "shipped_at", "match": "on" },
+    "columns": [
+      { "id": "waybill", "label": "运单号", "role": "dimension", "type": "string", "source": "waybill_no" },
+      { "id": "shipped_at", "label": "发货时间", "role": "dimension", "type": "datetime", "source": "shipped_at", "cut_fraction": true },
+      { "id": "weight", "label": "重量", "role": "metric", "type": "decimal", "scale": 3, "unit": "kg", "source": "weight_kg", "nullable": true, "aggregation": "sum" }
+    ],
+    "filters": [ { "field": "waybill", "operators": ["eq", "in", "prefix"] } ],
+    "sorts": [ { "field": "shipped_at", "directions": ["asc", "desc"] } ]
+  } } ] }
+```
+
+| Field | Meaning |
+|---|---|
+| `relation` | `schema` and `name`, or `query`: the name of one of the options' `queries`. |
+| `scope` | The source's column that says whose a row is (company, warehouse, branch, customer). Without it, and for rows in which it is empty, only who may read everything (`["*"]`) sees the rows. |
+| `as_of` | The column of the business date, and whether a report for a day has the rows `on` it or `up_to` it. Without it the dataset can be asked for today only. A column of a time without a zone needs `clock`: `local` (the clock of `timezone`) or `utc`. |
+| `columns` | Dimensions first. `type`: `string`, `integer`, `decimal` (with `scale`), `date`, `datetime`, `boolean`. `nullable`: the value may be absent. `aggregation: "sum"`: the platform may add the values up; leave it out for a price, a rate or a balance that must not be. |
+| `grouped` | The dimensions are the groups, and every metric has `fold`: `sum` or `count`. |
+| `max_rows` | How many rows one read may have when that is more than 1000 (S29-C): 1001..100000, and rows times columns at most 2,000,000. The statement still has to end within `statement_timeout`, and the server holds the rows in memory while it makes the read: leave it out unless a detail report needs it. A result of more than 1000 rows is shown page by page and downloads as a workbook; it makes no PDF, dashboard or document. |
+| `cut_fraction` | Show and compare a time to its whole second. Without it a time with a fraction fails the read. |
+| `filters`, `sorts` | What a reader may narrow and order by (docs/ADR_0023_PUBLISHED_FILTERS_AND_SORTS.md). |
+
+Change a dataset by adding a version and leaving the old one: a report names the version it was made on. In the file, results made from a version whose definition was changed
+in place are no longer shown to anyone; it is read at the start, and a change is a restart, rolled. In the platform a saved version is never changed.
+
+**The companies of each person** are in the bindings file, for each directly read product of the binding, and take effect with a reload:
+
+```json
+[ { "subject": "u1", "client_id": "console", "tenant": "acme", "integrations": ["wms"], "companies": { "wms": ["1000", "1100"] } },
+  { "subject": "u2", "client_id": "console", "tenant": "acme", "integrations": ["wms"], "companies": { "wms": ["*"] } } ]
+```
+
+`["*"]` is every row, those of no company included. A directly read product without an entry is refused, and so is an entry for any other product, because it would decide
+nothing: the `http` product decides itself. A person sees every dataset of a product they are bound to; data for fewer people goes in another connection. When a person has
+several bindings, they read what all of them allow.
+
+**In order:** write the files; `check-config` (offline); `check-connections`, which prints whether each account only reads, what came of each request of an API, and what is wrong with each dataset of a file (`COLUMN_MISSING`,
+`SOURCE_TYPE_DOES_NOT_FIT`, …) or that it fits (the platform's own datasets are checked when they are published); restart, rolled; add the product to the bindings; reload. Compare a total with the system's own before anyone relies on it.
+
+**When a read fails** the person sees 409 or 503 and the log has `direct_read_failed` with the integration, the dataset, its version, a code and the column:
+
+| Code | What happened |
+|---|---|
+| `RELATION_NOT_READABLE`, `COLUMN_MISSING`, `SOURCE_TYPE_DOES_NOT_FIT` | The source changed: a relation gone or no longer granted, a column gone, another type. Publish a version that fits, or put the view back. |
+| `VALUE_MISSING`, `VALUE_DOES_NOT_FIT` | A row has no value where the definition says there is one, or a value the declared type or scale cannot hold. The definition or the data is wrong; nothing is rounded. |
+| `TOO_MANY_ROWS` | More than 1000 rows or 1 MiB, or for a dataset with `max_rows` more than that or 64 MiB. The person must narrow the query (`BUDGET_EXCEEDED`). |
+| `LARGE_READS_BUSY` | Two reads of datasets with `max_rows` were being made on this server for the connection, and neither ended within five seconds (503). If it is frequent, narrow the reports or add a server. |
+| `STATEMENT_TIMED_OUT`, `SOURCE_UNAVAILABLE` | The statement ran out of its time, or the database did not answer. |
+| `KEY_REFUSED` | The API answered 401 or 403: the key is wrong, has expired or may not read this. |
+| `REQUEST_TAKES_ANOTHER_DATE` | The dataset's business date is not the one its request is asked for: the configuration changed after the dataset was published. |
+| `ACCOUNT_CAN_WRITE` | The account was given a right to write. Nothing is read until it is taken away; it is asked again at the next read. |
+| `STATEMENT_FAILED`, `ROW_OUTSIDE_QUERY` | The database refused the statement (a named query that divides by zero, for example), or answered a row that was not asked for. |
+
+### An API instead of a database (S31-E)
+
+For a system that has an HTTP API and no database account to give. The operator writes one request for each kind of row; a dataset is then made over it as over a view, by its name (`"relation": {"query": "receipts"}`). Everything
+else of this chapter holds: the datasets, the companies, the 15 minutes, 1000 rows.
+
+```json
+{ "tenant": "acme", "integration": "erp", "source_tenant": "acme-prod", "adapter": "direct",
+  "options": {
+    "engine": "api", "base_url": "https://erp.example.com/api/v2/", "auth": "bearer", "auth_env": "REPORTING_SOURCE_ERP_KEY",
+    "requests": {
+      "receipts": {
+        "comment": "收货明细，每行一次收货",
+        "path": "receipts?status=posted&size=5000",
+        "as_of": { "column": "booked_on", "date": "bizDate", "match": "on" },
+        "companies": { "column": "site", "parameter": "sites", "join": "," },
+        "rows": "data.items", "whole": { "count": "data.total" },
+        "columns": [
+          { "name": "site", "type": "string", "comment": "仓库代码" },
+          { "name": "booked_on", "type": "date", "comment": "入账日期" },
+          { "name": "item", "path": "item.name", "type": "string", "comment": "货品" },
+          { "name": "qty", "type": "decimal", "nullable": true, "comment": "数量" } ] } }
+  } }
+```
+
+| Option | Default | Rules |
+|---|---|---|
+| `base_url` | required | `https`, ending with a slash. `loopback_plaintext` allows `http` to a loopback IP address; `ca_file` as for a database. |
+| `auth`, `auth_env`, `auth_header` | `auth` required | `bearer`; `basic`, whose variable holds `name:password`; `header`, with the header's name in `auth_header`; or `none`. The key is in the variable that `auth_env` names. |
+| `requests` | required | 1..100, by name. |
+| `statement_timeout`, `max_statements` | 10, 4 | For one request, and for requests at once, for each server. |
+| `datasets_file`, `companies` | none | As for a database. `companies.relation` is `{"query": "the name of a request"}`, one that takes no business date. |
+
+| Of a request | Rules |
+|---|---|
+| `path` | Under `base_url`, with the fixed part of the query string. **Write the API's own defaults out here**: a page size, a period, a status. What it leaves out on its own, the platform cannot know. |
+| `method`, `body` | `GET`, or `POST` with a fixed JSON object, at most 16 KiB, for an API that is asked by POST. It must be a request that only reads. |
+| `rows` | Where the list of rows is in the answer, names joined by dots; empty when the answer is the list. A name that has a dot itself cannot be reached. |
+| `whole` | How it is known that no row was left out, one of: `count`, where the answer says how many there are; `more`, where it says whether or where there are more (`false`, `null`, `""` and `0` are none, and the place must be there); `"always": true`, the operator's own word that the API never cuts an answer short. |
+| `columns` | 1..256: `name`, `path` in the row when it is another, `type`, `nullable` when the value may be null or missing, `comment` (its first words become the title). `type`: `string`, `integer`, `decimal`, `boolean`, `date` (`YYYY-MM-DD`), `instant` (RFC 3339 with its offset), `epoch_seconds`, `epoch_milliseconds`, `time` (without an offset). |
+| `as_of` | How it is asked for the business date. A column of dates: `date`, the parameter, and `match`, whether the API answers the rows `on` the day or `up_to` it. A column of times: `from` and `to`, the first instant wanted and the first no longer wanted, or one of them. A dataset over the request has its business date in this column. |
+| `companies` | How it is asked for companies: the `column`, the `parameter`, and `join` when all go into one value; else the parameter is repeated, and in a body it is a list. For a person who reads everything it is not sent, and the API must then answer every company's rows. |
+
+`as_of` and `companies` make the answers smaller. They do not decide who sees what: the platform goes over the rows that came back and keeps the day's and the person's. Leave them out when the API has no such parameter and its answers are small. No value of the
+options may be `null`.
+
+**What the platform cannot check.** A database is asked what the account may do; an API cannot be. Get a key that only reads. The platform sends the configured requests and no other, follows no redirect and uses no proxy of the environment.
+
+**Before it is relied on**, run `check-connections`. It sends every request once, for today (UTC) and for every company, and prints how many rows came back as declared, or the code and the column. An answer is at most 8 MiB, unpacked; `TOO_MANY_ROWS` also means that the answer
+said itself that there is more. `STATEMENT_FAILED` is an answer that is not JSON of the declared form, `RELATION_NOT_READABLE` a request that the API does not know (400, 404, a redirect), `SOURCE_UNAVAILABLE` one that is down or has too much to do (429, 5xx).
+
+### Tables that people keep in the platform (S31-F)
+
+For data that no system holds: a budget, targets, a table that maps codes. The connection has no address and no secret:
+
+```json
+{ "tenant": "acme", "integration": "planning", "source_tenant": "acme-planning", "adapter": "direct",
+  "options": { "engine": "files", "companies": { "relation": { "query": "warehouses" }, "id": "代码", "name": "名称" } } }
+```
+
+`companies` and `datasets_file` are the only other options, and both may be left out; without `companies` people type the ids. A relation is the id of a table: here `warehouses`, which somebody has to give and somebody else to confirm like any other. Until then
+the names are missing and nothing else.
+
+**Who does what is in the bindings.** People are bound to the product with `companies` as for a database. Giving a table, looking at its rows, confirming, emptying and deleting take the role `modeler` **and** `"planning": ["*"]`, because a table holds every company's rows. Name at least two such
+people: who saved a version cannot confirm it. A modeler with a list of companies defines datasets over the tables and sees their own rows.
+
+**The rows stay until somebody removes them**, in the platform's own database (docs/OPERATIONS.md "Tables that people keep"). Do not use such a table for what a connected system owns: that would be a second truth beside it, and the platform cannot tell. Every result says
+手工录入 on the screen, in the PDF's footer and in the workbook. Bounds: 100 tables for each product, 500 versions of one, 10,000 rows, 200 columns and 4 MiB in a version; a pasted text at most 1 MiB.
 
 ## What a start does, in order
 
 Each failure is a refusal whose text is fixed and names the step (`reporting-server: start refused at step "store": …`) and is logged as `start_refused` with the step only:
 **configuration** (the file's own rules, including a ring of five, plain HTTP on a public address) → **secrets** (cursor keys, the connection string's presence, the object store keys, the
-webhook's secret and the SMTP password when their sections ask for them, the TLS pair) → **issuer** (the access-token profile; then every product of every binding must be a connection of the binding's tenant, ADR 0016) → **sign in** (the `sign_in` section with the client secret of the environment, the CA file read) → **adapters** (an unregistered or unknown adapter name, a factory that fails, a simulator without the allowance) → **store**
-(`OpenProduction`; its own refusals keep their text, any other error, a connection failure, is reduced to a fixed text because it may name the host or the user) → **object store**
+webhook's secret and the SMTP password when their sections ask for them, the TLS pair) → **issuer** (the access-token profile; then every product of every binding must be a connection of the binding's tenant, ADR 0016, and the companies must be named for the directly read ones and no other, S31-A) → **sign in** (the `sign_in` section with the client secret of the environment, the CA file read) → **adapters** (an unregistered or unknown adapter name, a factory that fails, a simulator without the allowance) → **store**
+(`OpenProduction`; its own refusals keep their text, any other error, a connection failure, is reduced to a fixed text because it may name the host or the user) → **adapters** again (S31-A: a directly read database whose account can write; one that does not answer is logged and does not stop the start) → **object store**
 (`HEAD bucket`) → **pdf**, **private directories** → **service** → workers and sweep → **listen** (`the listen address cannot be bound`). A refused start releases everything it
 opened and stops the workers it started. The start line (`start`) carries the binary's version, the ledger's version, the number of cursor keys, the connections and workers, the trusted `kid`s,
 and whether TLS, an object store, PDF, issuance, embedding, the browser sign-in (`sign_in`), the scheduled reports (`schedules`) and their deliverers (`webhook`, `email`) are on, and (ADR 0016) `connections_sha256`, `bindings` and `bindings_sha256`: the digests of
@@ -291,7 +501,7 @@ who uses it. Counters start at zero with the process. Alert on `reporting_ready 
 ## Logging
 
 One JSON object per line on stderr (the journal): `ts`, `level`, `event` and counts and codes only. Events: `start`, `start_refused`, `reload` (outcome `ok` with the trusted `kid`s and the binding count, or `refused` with a code),
-`sweep` (counts) and `sweep_failed` (a code), `schedule` (counts of runs started, advanced and whose lease was lost) and `schedule_failed` (a code), `delivery` (S16-A, S16-B: one line per deliverer and attempt: `deliverer` (`webhook` or `email`), its outcome word and status (an HTTP status, an SMTP reply code), the attempt's number, the delivery's state after the attempt as a whole and the run's and schedule's platform ids; never the endpoint, the secret, an address, a schedule's name or a mail's body), `sign_in` (one per code exchange, S15-A: `outcome` `ok` at info, else `replayed`, `busy`, `provider_refused`, `provider_client_refused`, `provider_status`, `timeout`, `unreachable`, `oversized`, `malformed` or `nonce_mismatch` at warn; never the code, the verifier, a token or the provider's text), `worker_failed` (a code: the platform's own, else `EXECUTION_FAILED`), `drain_begin`, `drain_end`, `http_server_error` (a panic in a handler or a failed handshake, with
+`sweep` (counts) and `sweep_failed` (a code), `direct_source` (S31-A, one per direct connection at the start: `outcome` `read_only`, `requests` with their number for an API, whose key nobody can ask what it may do, or `unchecked` when the database did not answer), `direct_read_failed` (the integration, the dataset and its version, a code and the column; never a value), `direct_reads_cleared` (a count) and `direct_reads_clear_failed` (a code), `schedule` (counts of runs started, advanced and whose lease was lost) and `schedule_failed` (a code), `delivery` (S16-A, S16-B: one line per deliverer and attempt: `deliverer` (`webhook` or `email`), its outcome word and status (an HTTP status, an SMTP reply code), the attempt's number, the delivery's state after the attempt as a whole and the run's and schedule's platform ids; never the endpoint, the secret, an address, a schedule's name or a mail's body), `sign_in` (one per code exchange, S15-A: `outcome` `ok` at info, else `replayed`, `busy`, `provider_refused`, `provider_client_refused`, `provider_status`, `timeout`, `unreachable`, `oversized`, `malformed` or `nonce_mismatch` at warn; never the code, the verifier, a token or the provider's text), `worker_failed` (a code: the platform's own, else `EXECUTION_FAILED`), `drain_begin`, `drain_end`, `http_server_error` (a panic in a handler or a failed handshake, with
 neither the panic's value nor the client's address), and one `access` line per request: `method`, `route` (the mux pattern, e.g. `GET /api/reporting/v1/jobs/{id}`, `unmatched` for a 404), `status`, `duration_ms` and a random
 `request_id` (also the `X-Request-Id` of the answer), and the request's `trace_id` and `span_id`. No query string, body, header, subject, tenant, path or error text is logged.
 
@@ -308,8 +518,8 @@ request's trace is not stored with the job). No exporter or span store exists; t
 `kill -HUP` (or `systemctl reload`) re-reads `jwks_file` and `bindings_file` and calls `Verifier.Replace`: a valid change takes effect from the next authentication (a removed signing key is refused from then on, an added one
 accepted; see docs/ACCESS_JWT.md for the two exposure windows); a failing one leaves the previous configuration in force and is logged by its code: `ISSUER_FILE_UNREADABLE` (missing, a symlink, not regular, too large, wrong
 owner or mode), `ISSUER_FILE_INVALID` (the bindings file is not the strict list) or `ISSUER_CONFIG_REFUSED` (the access-token profile refused the whole configuration, which changes nothing), or `ISSUER_BINDING_UNSERVED` (a binding names a product that no connection of its
-tenant serves; checked after the profile, ADR 0016). A successful reload logs `bindings`, `bindings_sha256` and how many bindings it added, removed and changed (`bindings_added`,
-`bindings_removed`, `bindings_changed`; a binding is its subject, client and tenant, a change is another list of products); never an identifier. **Nothing else is reloaded**:
+tenant serves; checked after the profile, ADR 0016), or `ISSUER_BINDING_COMPANIES` (a directly read product without its companies, or companies of another product, S31-A). A successful reload logs `bindings`, `bindings_sha256` and how many bindings it added, removed and changed (`bindings_added`,
+`bindings_removed`, `bindings_changed`; a binding is its subject, client and tenant, a change is another list of products or of companies); never an identifier. **Nothing else is reloaded**:
 the cursor ring, the quotas, the connections, TLS (certificate renewal is manual and needs a restart), the object store, the store's connection string and every other field need a restart, rolled one server at a time.
 Install a changed issuer file by writing a new file and renaming it over the old one, so that a reload never reads half a file.
 
@@ -389,9 +599,12 @@ Moving an existing deployment from the directories to the database: stop the ser
 ## Upgrade procedure
 
 1. Build or install the new binary beside the old one. Run `reporting-server check-config -config …` with it (offline).
-2. `reporting-migrate status`, then `reporting-migrate up` as the migrator role, then `reporting-migrate roles …` if a step created a table (011 `designs`, 012 `audit_events`, 013 `schedules` and `schedule_runs` and 014 `issue_cancellations` do: without `roles` the server refuses to start at step store, "no INSERT … on designs", "on audit_events", "on schedules" or "on issue_cancellations") (docs/OPERATIONS.md "Schema lifecycle").
+2. `reporting-migrate status`, then `reporting-migrate up` as the migrator role, then `reporting-migrate roles …` if a step created a table (011 `designs`, 012 `audit_events`, 013 `schedules` and `schedule_runs`, 014 `issue_cancellations`, 017 `reports` with its versions and releases, 018 `direct_reads`, 019 `datasets` and 020 `files` with their versions and releases, and 021 `asset_parts` do, whether or not the deployment uses them: without `roles` the server refuses to start at step store, "no INSERT … on designs", "on audit_events", "on schedules" or "on issue_cancellations") (docs/OPERATIONS.md "Schema lifecycle").
    The ledger check goes both ways: an **older binary refuses to start against a newer ledger, and a running older server turns `/readyz` 503 `schema`** the moment `up` has been applied. That is the check doing its work, so
    roll the servers right after the migration; a migration is not a thing to apply and then leave for a day.
+   The step `issue_batches` (022, S24-B) creates no table and needs no `roles`; it holds `jobs` for one pass over the table (docs/OPERATIONS.md "Batches of issues").
+   The step `report_prints` (023, S32-A) creates no table and needs no `roles`; it checks the rows of `audit_events` once, under the table's exclusive lock.
+   The step `erasures` (024, S33-A) creates a table the server never writes: the server and the sweep go on without `roles`, and `reporting-migrate erase` as the sweep role is refused until it has run with `--sweep-role`.
    The steps `kept_results` and `stored_results_index_cleanup` (S25-B1) create no table and need no `roles`. The first builds an index on `assets` inside its transaction, which blocks writes to the table meanwhile: on a
    large store build it beforehand (docs/OPERATIONS.md "Quotas"). The second drops the index the older binary's count read, under the table's exclusive lock, for which it waits at most a minute behind the transactions
    that use the table; when it gives up, nothing has changed and `up` is run again. A server of the older binary that is still running (not ready, by the ledger check) then scans `assets` at every admission it still
@@ -439,4 +652,4 @@ alone to do.
 | 17 | **Each source product implements the reporting source protocol** (catalog, prepared reads, current authorization, and the issue authority when it issues) and **passes `reporting-source-check`** against the endpoint, credential and CA its `http` connection will use | Done (the protocol, the adapter `http` in the shipped command, the reference source and the checker, S19-A) / **Open** (each product's implementation and its passing run, with the product team) | docs/SOURCE_HTTP_PROTOCOL.md, docs/REAL_SOURCE_ONBOARDING.md |
 | 18 | **Data reconciliation** with the product: totals, the issue records against the product's numbers after a restore, the grants | **Open** (needs the real adapter) | S03-H, S04-F |
 | 19 | **The admission decision** itself: `production_approved` changes only by a code change after it | **Open** | docs/s00/MIGRATION.md |
-| 20 | **Kept results** (ADR 0026): for each connection, whether the platform keeps what it makes from the product's reads after they expire (`kept_results`), with the deployment's `retention.results`, `retention.issued` and `quotas.stored_results` chosen with it (one value of each for every connection) and the kept files counted into the store and its backups; the product passes `reporting-source-check -kept-results` and has shown by its own test that it goes on authorizing a read after the read has expired, until the scope it vouched for ends; the two sides are turned on in the order of "Keeping results: the order" | Done (the three lifetimes, the store, the protocol's `scope_expires_at`, the connection's declaration, the checker's K1–K2: S25-A, S25-B1, S25-B2) / Operator (the decision per connection, the times, the storage) / **Open** (the views and the console that say until when a result is kept, S25-C; the remaining documents, S25-D; each product's vouching and its test) | docs/ADR_0026_RESULT_LIFETIME.md, "Connecting a source product over HTTP", docs/REAL_SOURCE_ONBOARDING.md |
+| 20 | **Kept results** (ADR 0026): for each connection, whether the platform keeps what it makes from the product's reads after they expire (`kept_results`), with the deployment's `retention.results`, `retention.issued` and `quotas.stored_results` chosen with it (one value of each for every connection) and the kept files counted into the store and its backups; the product passes `reporting-source-check -kept-results` and has shown by its own test that it goes on authorizing a read after the read has expired, until the scope it vouched for ends; the two sides are turned on in the order of "Keeping results: the order" | Done (the three lifetimes, the store, the protocol's `scope_expires_at`, the connection's declaration, the checker's K1–K2, the views and the console that say until when a result is kept, the documents, and the deletion before the time by person, product or tenant: S25-A to S25-D, S33-A) / Operator (the decision per connection, the times, the storage, and the end of what an erasure does not reach: backups and old versions of the bucket) / **Open** (each product's vouching and its test) | docs/ADR_0026_RESULT_LIFETIME.md, "Connecting a source product over HTTP", docs/REAL_SOURCE_ONBOARDING.md |

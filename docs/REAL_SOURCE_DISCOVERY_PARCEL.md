@@ -162,7 +162,7 @@ Parcel 的 ADR 草案已出：idp-parcel 仓分支 `cursor/reporting-source-adr`
 
 **这次核对给报表平台提的事**
 
-要负责人定的两件写成了 docs/ADR_0029_WHAT_THE_FIRST_SOURCE_ASKS.md（提案）：平台的服务凭据可以按客户端凭据许可取得；
+要负责人定的两件写成了 docs/ADR_0029_WHAT_THE_FIRST_SOURCE_ASKS.md（2026-12-25 已接受，都按建议；还没有实现，S27-A）：平台的服务凭据可以按客户端凭据许可取得；
 结果超过读取上限时来源答 `budget`。
 
 另外四件现在不改，记在这里，留给它们各自的切片：

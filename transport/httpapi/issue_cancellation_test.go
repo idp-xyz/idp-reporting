@@ -221,7 +221,11 @@ func TestTheCancellationRouteAsksTheProductAndAnswersTheIssue(t *testing.T) {
 	if !reflect.DeepEqual(after["cancellation"], want) || !strings.HasSuffix(want["cancelled_at"].(string), "Z") {
 		t.Fatalf("the cancellation %v, want %v", after["cancellation"], want)
 	}
-	// The state word stays the job's, and the record keeps every field it had.
+	// The state word stays the job's, and the record keeps every field it had; the time its file was served until goes with the file (S25-C).
+	if _, said := after["result_expires_at"]; said || before["result_expires_at"] == nil {
+		t.Fatalf("served until: before %v, after %v", before["result_expires_at"], after["result_expires_at"])
+	}
+	delete(before, "result_expires_at")
 	rest := map[string]any{}
 	for k, v := range after {
 		if k != "cancellation" {

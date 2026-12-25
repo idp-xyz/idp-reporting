@@ -179,7 +179,7 @@ func TestDurablePostgresContract(t *testing.T) {
 			t.Fatal(e)
 		}
 		changed := contractsim.Financial().Fixture()
-		changed.Records = []contractsim.Record{{Company: "company_demo", Key: "r1", Values: []string{"changed", "current", "999.00"}}}
+		changed.Records = []contractsim.Record{{Company: "company_demo", Key: "r1", Values: r.Cells("changed", "current", "999.00")}}
 		if e = v.source.ReplaceFixture(ctx, q.Integration, "tenant_a", changed); e != nil {
 			t.Fatal(e)
 		}
@@ -199,11 +199,11 @@ func TestDurablePostgresContract(t *testing.T) {
 			t.Fatal(e)
 		}
 		rows, e := v.s.Rows(ctx, v.p, j.SnapshotID, 100, "")
-		if e != nil || len(rows.Rows) != 3 || rows.Rows[0][0] != "customer_a" || rows.Totals["ar.open_balance"] != "9007199254740993.01" {
+		if e != nil || len(rows.Rows) != 3 || rows.Rows[0][0] != r.Text("customer_a") || rows.Totals["ar.open_balance"] != r.Text("9007199254740993.01") {
 			t.Fatal(rows, e)
 		}
 		current, e := v.s.Query(ctx, v.p, q)
-		if e != nil || current.Totals["ar.open_balance"] != "999.00" {
+		if e != nil || current.Totals["ar.open_balance"] != r.Text("999.00") {
 			t.Fatal(current, e)
 		}
 	})
@@ -356,7 +356,7 @@ func TestDurablePostgresContract(t *testing.T) {
 			t.Fatal(e)
 		}
 		rows, e := v.s.Rows(ctx, v.p, j.SnapshotID, 100, "")
-		if e != nil || len(rows.Rows) != 3 || rows.Totals["ar.open_balance"] != "9007199254740993.01" {
+		if e != nil || len(rows.Rows) != 3 || rows.Totals["ar.open_balance"] != r.Text("9007199254740993.01") {
 			t.Fatal(rows, e)
 		}
 		g.Timezone = "UTC"
@@ -565,6 +565,7 @@ func TestDurablePostgresContract(t *testing.T) {
 	// transactions, the ledger of the sweeps, the sweep's locks).
 	t.Run("retention", func(t *testing.T) { runRetentionContract(t, newRetentionDurable) })
 	t.Run("retention_durable", durableRetention)
+	t.Run("erasures", durableErasures)
 	t.Run("lifetimes", func(t *testing.T) { runLifetimeContract(t, newLifetimeDurable) })
 	t.Run("fixture_v1_upgrade_preserves_existing_assets", func(t *testing.T) {
 		v := newDurable(t)
@@ -578,7 +579,7 @@ func TestDurablePostgresContract(t *testing.T) {
 		p := fixtureAdmin(t)
 		// A database made before the ledger existed (S04-A): the profile's version alone says
 		// what was applied; the migrator bootstraps the ledger from it and upgrades.
-		if _, e = p.Exec(ctx, `DROP POLICY identity ON reporting_s01.jobs;DROP POLICY worker ON reporting_s01.jobs;DROP POLICY identity ON reporting_s01.assets;DROP POLICY worker ON reporting_s01.assets;ALTER TABLE reporting_s01.jobs DISABLE ROW LEVEL SECURITY;ALTER TABLE reporting_s01.assets DISABLE ROW LEVEL SECURITY;DROP TABLE IF EXISTS reporting_s01.issue_cancellations;DROP TABLE IF EXISTS reporting_s01.schedule_runs;DROP TABLE IF EXISTS reporting_s01.schedules;DROP TABLE IF EXISTS reporting_s01.audit_events;DROP TABLE IF EXISTS reporting_s01.designs;DROP TABLE reporting_s01.sweeps;DROP INDEX reporting_s01.assets_expires_at;ALTER TABLE reporting_s01.assets DROP COLUMN expires_at;ALTER TABLE reporting_s01.jobs DROP COLUMN data_sha256;ALTER TABLE reporting_s01.assets DROP COLUMN data_sha256;DROP TABLE reporting_s01.schema_migrations;ALTER TABLE reporting_s01.jobs DROP CONSTRAINT jobs_kind_check;ALTER TABLE reporting_s01.jobs ADD CONSTRAINT jobs_kind_check CHECK(kind IN ('snapshot','export'));ALTER TABLE reporting_s01.assets DROP CONSTRAINT assets_kind_check;ALTER TABLE reporting_s01.assets ADD CONSTRAINT assets_kind_check CHECK(kind IN ('snapshot','artifact'));UPDATE reporting_s01.profile SET version=1 WHERE singleton;`); e != nil {
+		if _, e = p.Exec(ctx, `DROP POLICY identity ON reporting_s01.jobs;DROP POLICY worker ON reporting_s01.jobs;DROP POLICY identity ON reporting_s01.assets;DROP POLICY worker ON reporting_s01.assets;ALTER TABLE reporting_s01.jobs DISABLE ROW LEVEL SECURITY;ALTER TABLE reporting_s01.assets DISABLE ROW LEVEL SECURITY;ALTER TABLE reporting_s01.jobs DROP COLUMN IF EXISTS batch;DROP TABLE IF EXISTS reporting_s01.erasures;DROP TABLE IF EXISTS reporting_s01.asset_parts;DROP TABLE IF EXISTS reporting_s01.file_releases;DROP TABLE IF EXISTS reporting_s01.file_versions;DROP TABLE IF EXISTS reporting_s01.files;DROP TABLE IF EXISTS reporting_s01.dataset_releases;DROP TABLE IF EXISTS reporting_s01.dataset_versions;DROP TABLE IF EXISTS reporting_s01.datasets;DROP TABLE IF EXISTS reporting_s01.direct_reads;DROP TABLE IF EXISTS reporting_s01.report_releases;DROP TABLE IF EXISTS reporting_s01.report_versions;DROP TABLE IF EXISTS reporting_s01.reports;DROP TABLE IF EXISTS reporting_s01.issue_cancellations;DROP TABLE IF EXISTS reporting_s01.schedule_runs;DROP TABLE IF EXISTS reporting_s01.schedules;DROP TABLE IF EXISTS reporting_s01.audit_events;DROP TABLE IF EXISTS reporting_s01.designs;DROP TABLE reporting_s01.sweeps;DROP INDEX reporting_s01.assets_expires_at;ALTER TABLE reporting_s01.assets DROP COLUMN expires_at;ALTER TABLE reporting_s01.jobs DROP COLUMN data_sha256;ALTER TABLE reporting_s01.assets DROP COLUMN data_sha256;DROP TABLE reporting_s01.schema_migrations;ALTER TABLE reporting_s01.jobs DROP CONSTRAINT jobs_kind_check;ALTER TABLE reporting_s01.jobs ADD CONSTRAINT jobs_kind_check CHECK(kind IN ('snapshot','export'));ALTER TABLE reporting_s01.assets DROP CONSTRAINT assets_kind_check;ALTER TABLE reporting_s01.assets ADD CONSTRAINT assets_kind_check CHECK(kind IN ('snapshot','artifact'));UPDATE reporting_s01.profile SET version=1 WHERE singleton;`); e != nil {
 			t.Fatal(e)
 		}
 		bad, e := postgres.Open(ctx, os.Getenv("REPORTING_S01_TEST_DSN"), false)
@@ -668,7 +669,7 @@ func TestDurablePostgresContract(t *testing.T) {
 		wrapped := intercept{Adapter: v.source, afterRead: func() {
 			once.Do(func() {
 				changed := contractsim.Financial().Fixture()
-				changed.Records = []contractsim.Record{{Company: "company_demo", Key: "row_0000", Values: []string{"changed", "current", "999.00"}}}
+				changed.Records = []contractsim.Record{{Company: "company_demo", Key: "row_0000", Values: r.Cells("changed", "current", "999.00")}}
 				if e := v.source.ReplaceFixture(ctx, contractsim.FinanceIntegration, "tenant_a", changed); e != nil {
 					t.Fatal(e)
 				}
@@ -678,11 +679,13 @@ func TestDurablePostgresContract(t *testing.T) {
 		q := contractsim.FinancialQuery()
 		q.Page.Limit = 100
 		result, e := s.Query(ctx, v.p, q)
-		if e != nil || len(result.Rows) != 60 || result.Rows[59][0] != "row_0059" || result.Totals["ar.open_balance"] != "60.00" || v.source.ReadCalls() != 2 {
+		if e != nil || len(result.Rows) != 60 || result.Rows[59][0] != r.Text("row_0059") || result.Totals["ar.open_balance"] != r.Text("60.00") || v.source.ReadCalls() != 2 {
 			t.Fatal(len(result.Rows), result.Totals, v.source.ReadCalls(), e)
 		}
 	})
 	t.Run("quotas", durableQuotas)
+	// S24-B (ADR 0025 decision 9): at most 500 issue jobs of one identity under one label, under parallel admissions (batch_test.go).
+	t.Run("batches", durableBatches)
 	t.Run("object_storage", durableObjectStorage)
 	t.Run("restore", restoreJobs)
 }

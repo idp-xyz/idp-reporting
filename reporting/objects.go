@@ -85,12 +85,27 @@ func validSHA256(s string) bool {
 // within bounds and whose digest is SHA256, and no Object or Size; or in the object store, with Object the key of its own id, a Size within
 // bounds, a digest, and no Content. Both or neither is not valid. Where the bytes are is the row's business; whether they are the row's
 // bytes is checked when they are read.
+//
+// The third way (S29-B) is a large file's: its parts, whose bytes add up to Size, and neither Content nor Object.
 func ValidArtifactBody(a Artifact) bool {
+	if len(a.Parts) > 0 {
+		size := 0
+		for _, p := range a.Parts {
+			if p.Rows < 0 || p.Rows > MaxLargeRows || p.Bytes < 1 || p.Bytes > FilePartBytes || !validSHA256(p.SHA256) {
+				return false
+			}
+			size += p.Bytes
+		}
+		return len(a.Content) == 0 && a.Object == "" && a.Size == size && size <= MaxLargeArtifactBytes && validSHA256(a.SHA256)
+	}
 	if a.Object == "" {
 		return a.Size == 0 && len(a.Content) > 0 && len(a.Content) <= MaxArtifactBytes && a.SHA256 == bytesDigest(a.Content)
 	}
 	return len(a.Content) == 0 && a.Object == ObjectKey(a.ID) && a.Size > 0 && a.Size <= MaxArtifactBytes && validSHA256(a.SHA256)
 }
+
+// BytesDigest is the SHA-256 (hex) by which a part is known (PartRef).
+func BytesDigest(b []byte) string { return bytesDigest(b) }
 
 // BytesDigestForTests is the SHA-256 (hex) the store keeps of a file, for the qualification tools that put objects and rows of their own.
 func BytesDigestForTests(b []byte) string { return bytesDigest(b) }

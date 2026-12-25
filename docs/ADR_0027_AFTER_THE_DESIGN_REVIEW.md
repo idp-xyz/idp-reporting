@@ -3,6 +3,7 @@
 Date: 2026-11-11. Status: **accepted**. Decisions 1 and 2 are the product owner's answers of 2026-11-11. Decision 3, the order,
 is engineering's; each item of it that is contract-level waits for its own ADR and the owner's answers before it is built
 (CODING_STANDARDS.md). It succeeds ADR 0017, whose roadmap is done except for what waits for others.
+ADR 0030 (2026-12-23) amends decision 4: S28 to S30 no longer wait for S27. Progress is kept in docs/ROADMAP.md.
 
 ## Context
 

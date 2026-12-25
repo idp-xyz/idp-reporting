@@ -263,6 +263,9 @@ func (s Sample) Snapshot() r.Snapshot {
 		case "date":
 			c.Type = "date"
 		}
+		if f.Metric {
+			c.Aggregation = r.AggregateSum // a metric field is a measure the sample's table sums
+		}
 		snap.Result.Columns = append(snap.Result.Columns, c)
 		if f.Metric {
 			snap.Query.Metrics = append(snap.Query.Metrics, r.Ref{ID: f.ID, Version: "1"})
@@ -275,9 +278,9 @@ func (s Sample) Snapshot() r.Snapshot {
 		for i, f := range s.Fields {
 			out[i] = row[f.ID]
 		}
-		snap.Result.Rows = append(snap.Result.Rows, out)
+		snap.Result.Rows = append(snap.Result.Rows, r.Cells(out...))
 	}
-	snap.Result.Totals = map[string]string{}
+	snap.Result.Totals = map[string]r.Cell{}
 	return snap
 }
 

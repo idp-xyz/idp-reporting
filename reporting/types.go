@@ -51,6 +51,8 @@ const (
 	// QuotaQueriesInFlight (S04-G) is the one quota of this process rather than of the store: POST /queries and the row reads one identity
 	// has running at once.
 	QuotaQueriesInFlight = "queries_in_flight"
+	// QuotaStoredRows (S29-A) refuses only the jobs whose result may be large.
+	QuotaStoredRows = "stored_rows"
 )
 
 // QuotaError is ErrQuota naming the quota that was reached: its text carries the name, never a count or a value.
@@ -82,6 +84,10 @@ type Quotas struct {
 	// Unlike the three above it is enforced by the service, in this process (it protects this process's cores and its connections to the
 	// source product), and the store never sees it.
 	QueriesInFlight int
+	// StoredRows (S29-A, ADR 0033 decision 9) bounds the rows of large results the identity holds, by the store's clock: default 5,000,000,
+	// 1..1,000,000,000. It is looked at when a job whose result may be large is admitted, so what the jobs already in flight will add comes on
+	// top. Small results are bounded by StoredResults alone.
+	StoredRows int
 }
 
 const (
@@ -89,10 +95,12 @@ const (
 	DefaultStoredResults     = 512
 	DefaultAdmissionsPerHour = 120
 	DefaultQueriesInFlight   = 4
+	DefaultStoredRows        = 5_000_000
 	MaxJobsInFlight          = 1000
 	MaxStoredResults         = 100000
 	MaxAdmissionsPerHour     = 100000
 	MaxQueriesInFlight       = 64
+	MaxStoredRows            = 1_000_000_000
 )
 
 // Resolved replaces each zero with its default and refuses (ErrInvalid) a value outside 1..its maximum.
@@ -103,7 +111,7 @@ func (q Quotas) Resolved() (Quotas, error) {
 		}
 		return *v >= 1 && *v <= max
 	}
-	if !one(&q.JobsInFlight, DefaultJobsInFlight, MaxJobsInFlight) || !one(&q.StoredResults, DefaultStoredResults, MaxStoredResults) || !one(&q.AdmissionsPerHour, DefaultAdmissionsPerHour, MaxAdmissionsPerHour) || !one(&q.QueriesInFlight, DefaultQueriesInFlight, MaxQueriesInFlight) {
+	if !one(&q.JobsInFlight, DefaultJobsInFlight, MaxJobsInFlight) || !one(&q.StoredResults, DefaultStoredResults, MaxStoredResults) || !one(&q.AdmissionsPerHour, DefaultAdmissionsPerHour, MaxAdmissionsPerHour) || !one(&q.QueriesInFlight, DefaultQueriesInFlight, MaxQueriesInFlight) || !one(&q.StoredRows, DefaultStoredRows, MaxStoredRows) {
 		return Quotas{}, ErrInvalid
 	}
 	return q, nil
@@ -128,22 +136,24 @@ type Principal struct {
 	Roles []string
 }
 
-// The roles of ADR 0018.
+// The roles of ADR 0018, and the modeler of ADR 0032 decision 6: who defines and publishes the datasets of the products the platform reads
+// directly. Like the administrator, it is never implied.
 const (
 	RoleViewer        = "viewer"
 	RoleDesigner      = "designer"
 	RolePublisher     = "publisher"
 	RoleIssuer        = "issuer"
 	RoleAdministrator = "administrator"
+	RoleModeler       = "modeler"
 )
 
-// AllRoles are the five role names, in their order.
-var AllRoles = []string{RoleViewer, RoleDesigner, RolePublisher, RoleIssuer, RoleAdministrator}
+// AllRoles are the six role names, in their order.
+var AllRoles = []string{RoleViewer, RoleDesigner, RolePublisher, RoleIssuer, RoleAdministrator, RoleModeler}
 
 // DefaultRoles are a binding's roles when it names none: what every bound identity could do before roles (ADR 0018 Q1).
 var DefaultRoles = []string{RoleViewer, RoleDesigner, RolePublisher, RoleIssuer}
 
-// ValidRoles says whether a binding's roles are 1..5 distinct known names.
+// ValidRoles says whether a binding's roles are distinct known names, at least one.
 func ValidRoles(roles []string) bool {
 	if len(roles) == 0 || len(roles) > len(AllRoles) {
 		return false
@@ -228,14 +238,37 @@ type Sort struct {
 	Field     string `json:"field"`
 	Direction string `json:"direction"`
 }
+
+// Column is one column of a dataset version, a dimension or a metric. Nullable (S26-B, ADR 0028 decision 1) says that a value of the column
+// may be absent: a cell of it, and for a metric its total, is then a text of the column's type or no value (Cell, JSON null). A column that
+// does not declare it holds a value in every cell, and one without is an answer that does not verify. Aggregation (S26-C, ADR 0028
+// decision 3) says of a metric whether its values may be added: AggregateSum or AggregateNone, and a metric that says nothing is none. They
+// are part of the version, as the type is.
 type Column struct {
-	ID       string `json:"id"`
-	Label    string `json:"label"`
-	Type     string `json:"type"`
-	Scale    int    `json:"scale,omitempty"`
-	Currency string `json:"currency,omitempty"`
-	Unit     string `json:"unit,omitempty"`
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Type        string `json:"type"`
+	Scale       int    `json:"scale,omitempty"`
+	Currency    string `json:"currency,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+	Nullable    bool   `json:"nullable,omitempty"`
+	Aggregation string `json:"aggregation,omitempty"`
 }
+
+// The closed set of what a metric says of its sums (ADR 0028 decision 3). AggregateSum: the total over any set of rows of one read is the
+// exact sum of their values. AggregateNone: it is not (a price, a rate, a count of distinct things, a balance over time).
+const (
+	AggregateSum  = "sum"
+	AggregateNone = "none"
+)
+
+// Summed says whether the platform may add the column's values: a metric that declares `sum`. Every sum the platform makes asks it, a
+// layout's subtotal, a document's group sum and page carries, the shares of a pie; and nothing else is added, because a source that says
+// nothing has not said that it may be.
+func (c Column) Summed() bool { return c.Aggregation == AggregateSum && NumericColumnType(c.Type) }
+
+// Instant says whether the column holds instants (ParseInstant).
+func (c Column) Instant() bool { return c.Type == "datetime" }
 
 // Dataset is one published, approved query shape. Other shapes need a new
 // catalog entry/version; an arbitrary client SQL or expression is never accepted.
@@ -252,6 +285,13 @@ type Dataset struct {
 	Timezone       string       `json:"timezone"`
 	Filters        []FilterSpec `json:"filters,omitempty"`
 	Sorts          []SortSpec   `json:"sorts,omitempty"`
+	// MaxRows is how many rows a read of the dataset may have when that is more than MaxRows, the constant (S29-A, ADR 0033 decision 1):
+	// 1001..MaxLargeRows. 0 for every other dataset, whose reads are at most MaxRows rows and MaxResultBytes bytes.
+	MaxRows int `json:"max_rows,omitempty"`
+	// Name and Description are what the people who choose the dataset read (S31-B). Only an adapter of the platform's own process can say
+	// them: they are no field of the source protocol, of a stored result or of a digest, and decide nothing.
+	Name        string `json:"-"`
+	Description string `json:"-"`
 }
 
 // FilterSpec is one filter a dataset version publishes (ADR 0023 decision 1): Field a column of the dataset; Operators a non-empty subset
@@ -295,8 +335,8 @@ type SourcePage struct {
 	Ref        string
 	QueryHash  string
 	Watermark  string
-	Rows       [][]string
-	Totals     map[string]string
+	Rows       [][]Cell
+	Totals     map[string]Cell
 	NextCursor string
 }
 
@@ -315,12 +355,14 @@ type Connection struct {
 	Adapter      Adapter
 }
 type Result struct {
-	Columns      []Column          `json:"columns"`
-	Rows         [][]string        `json:"rows"`
-	Totals       map[string]string `json:"totals"`
-	Completeness string            `json:"completeness"`
-	Issues       []string          `json:"issues"`
-	Evidence     Evidence          `json:"evidence"`
+	Columns      []Column        `json:"columns"`
+	Rows         [][]Cell        `json:"rows"`
+	Totals       map[string]Cell `json:"totals"`
+	Completeness string          `json:"completeness"`
+	Issues       []string        `json:"issues"`
+	Evidence     Evidence        `json:"evidence"`
+	// Parts are the rows of a large result (parts.go): Rows is empty then. No route of the API shows them.
+	Parts []PartRef `json:"parts,omitempty"`
 }
 type Evidence struct {
 	QueryHash string `json:"query_hash"`
@@ -338,6 +380,8 @@ type Snapshot struct {
 	Result    Result
 	ExpiresAt time.Time
 	SHA256    string
+	// Report says which report the snapshot is a run of (S28-B); nil for any other snapshot.
+	Report *ReportRun `json:",omitempty"`
 }
 
 // Format names an export format. The empty value is the original workbook format, so jobs and
@@ -356,7 +400,10 @@ type Artifact struct {
 	// then the file's length in bytes. The row's SHA256 and Size are what the object must match before a byte of it is served.
 	Object string `json:",omitempty"`
 	Size   int    `json:",omitempty"`
-	Issue  string `json:",omitempty"` // the issue record this artifact was issued under (S03-G)
+	// Parts are the parts of a large file (S29-B, ADR 0033 decision 7), which are in the store beside the row whether or not there is an object
+	// store; Size is then the length of the whole file and SHA256 its digest, and neither Content nor Object is set.
+	Parts []PartRef `json:",omitempty"`
+	Issue string    `json:",omitempty"` // the issue record this artifact was issued under (S03-G)
 	// LayoutID and LayoutVersion name the layout version the export was rendered through (S23-A, ADR 0024): what the job's presentation
 	// named. Empty for an export of the whole snapshot and for an issued document.
 	LayoutID      string `json:",omitempty"`
@@ -396,10 +443,22 @@ type Job struct {
 	// Group is the row group a schema 2.0 template is issued for (S03-K): frozen at admission in place of the
 	// row, so that RowIndex is 0 for a group job. Nil for a 1.x job.
 	Group *IssueGroup `json:",omitempty"`
+	// Batch is the label of the batch an issue job was admitted under (S24-B, ADR 0025 decision 9): an id the client made, of the
+	// platform's form. It is a label and nothing else: no state, no order, no rights; the job is the ordinary issue it would be
+	// without it, and nothing of it reaches the source product. It is part of the request the job's key binds (issueRequestHash),
+	// and a repository admits at most MaxIssueBatch jobs of one identity under one label. Empty for a job without a label, whose
+	// encoding and request hash are what they always were, and for every other kind. Retention keeps it.
+	Batch string `json:",omitempty"`
 	// Presentation is what an export job shows of its snapshot (S23-A, ADR 0024): the layout's presentation, frozen at admission as an
 	// issue job freezes its template, naming the layout version it came from. Nil for an export of the whole snapshot (the exports as they
 	// were before S23-A) and for every other kind. Retention keeps it: the view names the layout after the results are gone.
 	Presentation *Presentation `json:",omitempty"`
+	// Report says which report a snapshot job is a run of, and of which run an export job shows the table (S28-B): the presentation is then
+	// the report's and names no layout. Nil for every other job.
+	Report *ReportRun `json:",omitempty"`
+	// Print is what a print job prints of the run (S32-A, ADR 0034): an export job whose file is documents through a template. Nil for every
+	// other job. Retention keeps it: it says which documents by their places and has no value of the data.
+	Print *DocumentPrint `json:",omitempty"`
 	// Reduced marks a terminal job whose frozen read was cleared by retention (S04-B): its query, its prepared source
 	// read and its columns are gone (no query value survives; the request hash does), and so are the snapshot and the artifact
 	// it named, which keep their ids in the job and its view. The job keeps what its view and the audit need: owner, kind,
@@ -410,6 +469,10 @@ type Job struct {
 	// time means the read's own expiry (ResultEnd): a working snapshot, a read whose source vouches for no scope, and every job
 	// admitted before the field existed, whose encoding it leaves unchanged.
 	KeepUntil time.Time `json:",omitzero"`
+	// LargeRows of an export is how many rows the file is made of, when its snapshot is large (S29-B). Of any other job it is how many rows
+	// the result of the job may have, when its dataset declares a large read (S29-A, Dataset.MaxRows): frozen at
+	// admission. 0 for every other job. A job that has it may take longer than WorkTimeout (pace), and not every worker takes it (claim).
+	LargeRows int `json:",omitempty"`
 }
 
 // Issue is the permanent record of one officially issued document: which template version,
@@ -457,9 +520,19 @@ type JobView struct {
 	// snapshot or artifact is not downloadable and, once the retention grace has passed, is deleted (S04-B). State stays
 	// the job's own state, the audit of what happened; the ids stay as the job recorded them.
 	Expired bool `json:"expired,omitempty"`
+	// ResultExpiresAt is until when the result is served (S25-C, ADR 0026 decision 8): the expiry the job froze for it, UTC, whole
+	// seconds, rounded down, so that it never promises a second the result is not there. Present exactly for a job that succeeded, is not
+	// Expired and is not an issue whose document was cancelled (its file is refused from then on). It is a time, not an authorization:
+	// every read of the result asks the source, and a refusal there comes before this time.
+	ResultExpiresAt string `json:"result_expires_at,omitempty"`
 	// Layout names the layout version an export job carries (S23-A, ADR 0024); absent for an export of the whole snapshot and for every
 	// other kind.
 	Layout *LayoutRef `json:"layout,omitempty"`
+	// Report names the report a snapshot is a run of, with the parameters as they were resolved, and the report an export shows the table of
+	// (S28-B, ADR 0031); absent for every other job. Once retention cleared the job's query the parameters are gone with it.
+	Report *ReportRun `json:"report,omitempty"`
+	// Print is set for a print (S32-A): the template and how many documents the file has.
+	Print *PrintSummary `json:"print,omitempty"`
 }
 
 // IssueSummary is what an issue job says about itself before and after it ran. The number is
@@ -472,6 +545,9 @@ type JobView struct {
 //
 // Cancellation is present once the source product has cancelled the document and the platform has recorded it (S24-A, ADR 0025 decision
 // 3): the state word stays the job's (`succeeded`), so that a client that does not know cancellations reads what it read.
+//
+// Batch is the label the issue was admitted under (S24-B, ADR 0025 decision 9), absent for an issue without one: shown to the identity
+// that owns the issue, in these views and nowhere else.
 type IssueSummary struct {
 	Number          string                 `json:"number,omitempty"`
 	TemplateID      string                 `json:"template_id"`
@@ -479,6 +555,7 @@ type IssueSummary struct {
 	TemplateSHA256  string                 `json:"template_sha256"`
 	RowIndex        *int                   `json:"row_index,omitempty"`
 	Group           *IssueGroupView        `json:"group,omitempty"`
+	Batch           string                 `json:"batch,omitempty"`
 	Cancellation    *IssueCancellationView `json:"cancellation,omitempty"`
 }
 
@@ -494,7 +571,7 @@ type IssueCancellationView struct {
 // values in their order, how many rows the group has and the digest of those rows.
 type IssueGroupView struct {
 	Fields     []string `json:"fields"`
-	Key        []string `json:"key"`
+	Key        []Cell   `json:"key"`
 	RowCount   int      `json:"row_count"`
 	RowsSHA256 string   `json:"rows_sha256"`
 }
@@ -525,6 +602,9 @@ type IssueView struct {
 	// retention grace has passed the PDF is deleted (S04-B). The record itself, with the product's number and references,
 	// the file's digest and page count, is permanent and unchanged.
 	Expired bool `json:"expired,omitempty"`
+	// ResultExpiresAt is until when the document's file is served, as a job's view says it (JobView.ResultExpiresAt): absent once the file is
+	// over or the document cancelled.
+	ResultExpiresAt string `json:"result_expires_at,omitempty"`
 }
 type Claim struct{ Job Job }
 type Publication struct {
@@ -575,6 +655,8 @@ type IssueResult struct {
 // returned unchanged, because the product may already hold a reservation for it. Issues lists
 // an identity's issue jobs under the given integrations, newest first, at most limit of them;
 // Jobs lists its jobs the same way (S07-C), narrowed and paged by a JobListing (S07-E).
+// JobsByID reads the identity's jobs among at most MaxJobListing ids in one read, in no order (S25-C: the runs of a schedule name
+// theirs): an id that names no job of the identity is left out, more ids or an id that is not one are ErrInvalid.
 //
 // Fail and ResolveFailure are fenced by the claim. Fail fails a job that is running, at the
 // claim's generation, with a lease that has not run out by the store's clock; anything else is
@@ -591,6 +673,12 @@ type IssueResult struct {
 // whose expiry is still in the future by the store's clock (issue records never), and jobs admitted in the last hour by the store's clock.
 // A job over a quota is ErrQuota (a *QuotaError naming it), and nothing is stored. A zero field takes its default, a field out of bounds
 // is ErrInvalid.
+//
+// An issue job that carries the label of a batch (Job.Batch, S24-B, ADR 0025 decision 9) is counted too, in that same atomic step and
+// before the quotas: the issue jobs the identity already has under the label, in every state and of every age, under any integration.
+// With MaxIssueBatch of them the job is refused with ErrBatchFull (ErrBudget) and nothing is stored, so that admissions made side by side
+// never pass the bound; a replay of a key is the job it names, however full its batch is. The refusal of a full batch comes before a
+// quota's because waiting does not help it. Jobs with a JobListing that names a batch lists the identity's jobs under that label.
 //
 // Sweep is the retention of S04-B (docs/S04B_SCOPE.md, SweepOptions): it deletes the artifacts, then the snapshots, whose expiry
 // plus the grace is past by the store's clock, never an issue record, never anything a queued or running job names, then reduces the
@@ -615,6 +703,17 @@ type Repository interface {
 	Job(context.Context, Identity, string) (Job, error)
 	Cancel(context.Context, Identity, string) (Job, error)
 	Claim(context.Context, time.Duration) (*Claim, error)
+	// ClaimSmall is Claim that leaves the jobs with LargeRows where they are.
+	ClaimSmall(context.Context, time.Duration) (*Claim, error)
+	// Renew gives a claim that still holds its job a new lease from now: ErrLease when it does not hold it, ErrDenied when the job's time to
+	// publish is over.
+	Renew(context.Context, Claim, time.Duration) error
+	// PutPart stores a part of the large result the claim's job is making (EncodePart) and renews the lease, by the rules of Renew. A part
+	// lives as long as the job's read until its snapshot is published, and then as long as the snapshot. ErrConflict for a part that is there.
+	PutPart(context.Context, Claim, Part, time.Duration) (PartRef, error)
+	// Part is one part of a snapshot of the identity, the JSON of its rows, or of an artifact, the bytes of the file: ErrNotFound when there is
+	// none in force.
+	Part(ctx context.Context, i Identity, asset string, number int) ([]byte, error)
 	Publish(context.Context, Claim, Publication) error
 	Fail(context.Context, Claim, string) error
 	ResolveFailure(context.Context, Claim, string) error
@@ -624,6 +723,7 @@ type Repository interface {
 	RecordCancellation(context.Context, Identity, IssueCancellationRecord) (IssueCancellationRecord, error)
 	Issues(context.Context, Identity, []string, int) ([]Job, error)
 	Jobs(context.Context, Identity, JobListing) ([]Job, error)
+	JobsByID(context.Context, Identity, []string) ([]Job, error)
 	Sweep(context.Context, SweepOptions) (SweepResult, error)
 }
 
@@ -652,6 +752,7 @@ type Config struct {
 	Writer     WorkbookWriter            // the default workbook format
 	Formats    map[string]WorkbookWriter // further export formats by name, such as "pdf"
 	Issuer     Issuer                    // renders issue jobs; without it issuing is unsupported
+	Printer    Printer                   // renders print jobs; without it nothing is printed
 	Quotas     Quotas                    // per-identity admission limits (S04-D); zero fields take the defaults
 	Retention  Retention                 // how long a result outlives its read, by class (ADR 0026); zero fields take the defaults
 	// Objects, when set, is where the worker puts the content of an artifact before it publishes the row, and where a download reads it back
@@ -659,10 +760,16 @@ type Config struct {
 	// without it the content stays inline in the row, as before.
 	Objects ObjectStore
 	Now     func() time.Time
+	// LargeJobs is how many jobs whose result may be large the service runs at once (S29-A): 1 when it is 0.
+	LargeJobs int
 }
 type RowsPage struct {
 	SnapshotID string `json:"snapshot_id"`
 	TotalRows  int    `json:"total_row_count"`
+	// Timezone is the frozen query's: what a reader of the page alone, without the query, shows its instants in (S26-C).
+	Timezone string `json:"timezone"`
+	// From is how many rows of the result come before the first one of the page (S29-A).
+	From int `json:"from"`
 	Result
 	NextCursor string    `json:"next_cursor,omitempty"`
 	ExpiresAt  time.Time `json:"expires_at"`
@@ -675,22 +782,50 @@ const MaxIssuePages = 100
 const MaxIssueListing = 100
 const MaxJobListing = 100
 
+// ValidJobIDs says whether ids is what Repository.JobsByID reads: 1 to MaxJobListing job ids.
+func ValidJobIDs(ids []string) bool {
+	return len(ids) > 0 && len(ids) <= MaxJobListing && !slices.ContainsFunc(ids, func(id string) bool { return !validID(id) })
+}
+
+// MaxIssueBatch is the most documents one batch is (S24-B, ADR 0025 decisions 8 and 9): the most items a plan answers, and the most
+// issue jobs of one identity a repository admits under one label.
+const MaxIssueBatch = 500
+
+// ErrBatchFull is the refusal of an issue job whose label already groups MaxIssueBatch issue jobs of its identity (S24-B): ErrBudget,
+// said with the bound and nothing else. Waiting does not change it: the documents that are left belong to another batch.
+var ErrBatchFull = fmt.Errorf("a batch is at most %d issues of one identity: %w", MaxIssueBatch, ErrBudget)
+
 // JobListing is one page of an identity's jobs (S07-E): under Integrations, newest first, at most Limit (1..MaxJobListing) of them;
 // of one Kind and one State when they are set; strictly older than the identity's job Before when it is set (the last job of the
 // previous page). A Before that is not the identity's job, under these integrations, gives an empty page, not an error.
+//
+// Batch, when it is set (S24-B, ADR 0025 decision 9), narrows the page to the jobs admitted under that label. Only issue jobs carry
+// one, so the page of a batch holds issue jobs alone, in every state.
 type JobListing struct {
 	Integrations []string
 	Limit        int
 	Kind, State  string
 	Before       string
+	Batch        string
 }
 
-// Valid says whether the listing can be run: a limit in range, integrations, a known kind and state or none, an id or none.
+// Valid says whether the listing can be run: a limit in range, integrations, a known kind and state or none, an id or none, a label of
+// the form of one or none.
 func (l JobListing) Valid() bool {
 	return l.Limit >= 1 && l.Limit <= MaxJobListing && len(l.Integrations) > 0 &&
 		(l.Kind == "" || l.Kind == "snapshot" || l.Kind == "export" || l.Kind == "issue") &&
 		(l.State == "" || l.State == "queued" || l.State == "running" || l.State == "succeeded" || l.State == "failed" || l.State == "cancelled") &&
-		(l.Before == "" || validID(l.Before))
+		(l.Before == "" || validID(l.Before)) && (l.Batch == "" || ValidBatch(l.Batch))
+}
+
+// IssueListing is one page of the caller's issues (S24-B): newest first, at most Limit (1..MaxIssueListing) of them; of one batch when
+// Batch is set (the label the issues were admitted under); strictly older than the caller's job Before when it is set (the last issue of
+// the previous page: a batch is up to MaxIssueBatch issues and a page at most MaxIssueListing, so the whole of a batch is read in pages).
+// A Before that is not the caller's job gives an empty page, as in a JobListing.
+type IssueListing struct {
+	Limit  int
+	Batch  string
+	Before string
 }
 
 const MaxTemplateBytes = 65536

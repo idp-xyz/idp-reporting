@@ -67,13 +67,13 @@ func newCheckFixture(t *testing.T, customers []string, withAssets bool) *checkFi
 	t.Helper()
 	p := contractsim.DemoPrincipal()
 	q := contractsim.FinancialQuery()
-	d := r.Dataset{Ref: q.Dataset, Dimensions: q.Dimensions, Metrics: q.Metrics, CurrencyPolicy: q.CurrencyPolicy, Timezone: q.Timezone, Columns: []r.Column{{ID: "customer.id", Label: "客户", Type: "string"}, {ID: "aging.bucket", Label: "账龄区间", Type: "string"}, {ID: "ar.open_balance", Label: "应收余额", Type: "decimal", Scale: 2, Currency: "CNY"}}}
+	d := r.Dataset{Ref: q.Dataset, Dimensions: q.Dimensions, Metrics: q.Metrics, CurrencyPolicy: q.CurrencyPolicy, Timezone: q.Timezone, Columns: []r.Column{{ID: "customer.id", Label: "客户", Type: "string"}, {ID: "aging.bucket", Label: "账龄区间", Type: "string"}, {ID: "ar.open_balance", Label: "应收余额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}}}
 	var records []contractsim.Record
 	var keys []string
 	for i, c := range customers {
 		key := fmt.Sprintf("r%03d", i)
 		keys = append(keys, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: []string{c, "current", fmt.Sprintf("%d.00", 100+i)}})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(c, "current", fmt.Sprintf("%d.00", 100+i))})
 	}
 	source := contractsim.New(d, records)
 	owner := contractsim.DemoOwner(p, contractsim.FinanceIntegration)
@@ -101,7 +101,10 @@ func newCheckFixture(t *testing.T, customers []string, withAssets bool) *checkFi
 	if e != nil {
 		t.Fatal(e)
 	}
-	f.rows = snap.Result.Rows
+	f.rows = make([][]string, len(snap.Result.Rows))
+	for i, row := range snap.Result.Rows {
+		f.rows[i] = r.Texts(row)
+	}
 	demo, _ := httpapi.DemoBearer(secret, p)
 	auth := func(req *http.Request) (r.Principal, error) {
 		v, e := demo(req)

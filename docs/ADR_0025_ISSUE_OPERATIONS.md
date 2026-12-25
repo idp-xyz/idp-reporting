@@ -6,8 +6,8 @@ Engineering's acceptance of the same day under the owner's general delegation ("
 gap) was not that answer; the ADR was then put to the owner as one question, and the answer is at the end. Extends ADR 0003 (it
 changes none of its decisions) and amends ADR 0013 decision 5 in one respect. ADR 0026 (accepted the same day) changes, once its
 slices have landed, two sentences here about how long a file lives; they are marked where they stand.
-Implementation: S24-A (cancellation on the server: written, docs/S24A_SCOPE.md), S24-B (batches on the server), S24-C (the console's
-issue page).
+Implementation: S24-A (cancellation on the server: written, docs/S24A_SCOPE.md), S24-B (batches on the server: written, docs/S24B_SCOPE.md), S24-C (the console's
+issue page: written, docs/S24C_SCOPE.md).
 
 ## Context
 
@@ -42,6 +42,9 @@ What bounds the answers:
   download still authorized by the source (ADR 0026 decisions 3 to 5). What does not change: issuing still needs the read (ADR
   0026 decision 6), so the second bound above stands and a batch is over when the read is; and the refusal of a cancelled file
   (decision 4 below) stands for as long as the file is kept, which S24-A is built and tested for on S25-A's code.
+
+  *Note, 2026-12-24.* S25-A to S25-D have landed. The sentence holds for a connection that does not declare `kept_results` and for a
+  product that does not vouch; elsewhere an issued file is kept for `retention.issued` within what the product vouches for.
 
 ## Decision
 

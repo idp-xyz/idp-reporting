@@ -204,6 +204,27 @@ below); no other decision changed. What S25-B2 settled that the text left open:
   `reads` what a read is for, so that a source need not vouch for previews, would be an additive field of the request; it is not
   decided, and nothing here needs it.
 
+Amended 2026-12-23, with S25-C (docs/S25C_SCOPE.md). No decision changed. What S25-C settled that decision 8 left open:
+
+- **Where the time is not said.** Not beside `expired`, and not on an issue whose document was cancelled: its file is refused from
+  then on (S24-A), so a time would promise what is not given.
+- **A run says its last job's time.** The run's snapshot and file are kept results of one class made from one read and end together.
+  The run stores no time of its own: it is read from the job, so that it cannot disagree with what is served.
+- **The wording.** 可下载至 for a file, as decision 8 has it, and 可查看至 for a snapshot, which is opened and not downloaded.
+- **The workbook's `expires_at`** is the file's own time, no longer its snapshot's.
+- **The baseline task** opens a report that ran minutes ago, not yesterday's: it counts the person's steps. That the file outlives its
+  read is held by the Go tests.
+
+Amended 2026-12-24, with S25-D (docs/S25D_SCOPE.md). No decision changed. The documents say the three lifetimes, and the notes stand in ADR
+0003, 0020 and 0025. S25-B2 had named one more thing beside the documents, a way to remove kept results before their time. S25-D
+does not bring it: it says plainly that there is none, what a revocation does instead, and what must exist before a deployment promises
+to erase one customer's data on request (docs/ROADMAP.md, the admission to production).
+
+Amended 2026-12-25, with S33-A (docs/S33A_SCOPE.md). No decision changed. `reporting-migrate erase` deletes what is kept before its time, by
+person, product or tenant, and records it. It leaves the issue records, as the sweep does, and the files of issued documents unless
+it is told to take them. Built under the owner's delegation of 2026-12-24; whether that is the right default was Q4 below, which
+the owner answered the same day: it is.
+
 ## Questions for the product owner
 
 - **Q1, the model.** (a) The source vouches for the scope and the platform keeps by class, as above (recommended). (b) After
@@ -214,6 +235,11 @@ below); no other decision changed. What S25-B2 settled that the text left open:
   answer). When a source's read carries `scope_expires_at`: (a) the platform takes it only from a connection whose options
   declare `kept_results: true` and refuses the read otherwise, so that the operator decides for each connection whether the
   product's data is kept (recommended). (b) No declaration: a source that sends the field is taken, as decision 2's words say.
+
+- **Q4, erasing on request** (asked on 2026-12-25, with S33-A). When an operator erases a customer's or a person's results before
+  their time: (a) the files of issued documents stay unless the operator says otherwise, and the issue record always stays (recommended, and
+  what was built: the document is the customer's own evidence, and nobody can make it again). (b) The files go with everything else. (c) The
+  record goes too, and the platform can no longer say that the number was ever printed.
 
 ## The owner's answers (2026-11-11)
 
@@ -226,3 +252,7 @@ below); no other decision changed. What S25-B2 settled that the text left open:
 
 - **Q3: (a).** A connection declares `kept_results`. Without the declaration a read that vouches for a scope beyond its own
   expiry is refused, and nothing made from that connection's reads outlives them.
+
+## The owner's answer to Q4 (2026-12-25)
+
+- **Q4: (a).** The files of issued documents stay unless the operator says otherwise, and the issue record always stays. It is what S33-A built.

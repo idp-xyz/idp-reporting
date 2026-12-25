@@ -238,14 +238,16 @@ func (h *handler) page(w http.ResponseWriter, req *http.Request) {
 		failed(w, err)
 		return
 	}
-	if page.Rows == nil {
-		page.Rows = [][]string{}
+	// Rows and totals are lists and objects on the wire, also when they are empty: never a null in their place.
+	rows, totals := page.Rows, page.Totals
+	if rows == nil {
+		rows = [][]r.Cell{}
 	}
-	if page.Totals == nil {
-		page.Totals = map[string]string{}
+	if totals == nil {
+		totals = map[string]r.Cell{}
 	}
 	next := page.NextCursor
-	answer(w, protocol.PageResponse{Ref: page.Ref, QueryHash: page.QueryHash, Watermark: page.Watermark, Rows: page.Rows, Totals: page.Totals, NextCursor: &next})
+	answer(w, protocol.PageResponse{Ref: page.Ref, QueryHash: page.QueryHash, Watermark: page.Watermark, Rows: rows, Totals: totals, NextCursor: &next})
 }
 
 func (h *handler) authorize(w http.ResponseWriter, req *http.Request) {

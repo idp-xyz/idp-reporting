@@ -164,6 +164,43 @@ The cell type goes first, because everything else of this ADR is written on top 
 - **S26-C**: `datetime` and `aggregation`, through the same layers; the English catalogue; a baseline task.
 - **S26-D**: the documents: API, the protocol, the onboarding guide, SECURITY_REVIEW; the notes in ADR 0003, 0004, 0023 and 0024.
 
+Amended 2026-11-13, with S26-A (docs/S26A_SCOPE.md). No decision changed. What the first slice settled that the list left open:
+
+- **The wire is S26-B's.** S26-A makes the cell the type of the core and of everything that reads a row. The structures of the
+  source protocol and the group key of an issue request stay lists of texts until S26-B: the protocol's revision and the API have
+  no absent value before a column can declare one, and the revision that brings `nullable` brings `null` with it. Until then a
+  `null` in an answer or in a request is refused where it always was, in the same words. The strict decoder's exception
+  (decision 1, "one rule, held by one type") is in place and tested, and no type that is decoded strictly holds a cell yet.
+- **The stores needed no change**: their payloads are the JSON of the core's types, and that JSON is what it was.
+- **Every reader fails closed until S26-B.** Wherever a cell is printed, measured, added or grouped, a cell without a value is an
+  integrity failure in S26-A, because no snapshot can hold one. Those calls are the list of the places where S26-B writes the rule
+  of decision 1: an empty cell in an export, nothing in a document's field, a sum that skips it, the group of the rows without
+  a value.
+- **A host's own Go adapter** (ADR 0022) builds against this version only when its pages hold cells. None exists.
+
+Amended 2026-12-24, with S26-B (docs/S26B_SCOPE.md). No decision changed. What the slice settled that the list left open:
+
+- `null` and `not_null` carry the empty text as their value, so that a filter keeps its three required fields; anything else there is
+  refused.
+- A sum over rows that all lack a value is `null` wherever the platform or the checker holds one to the rows; over no rows at all a
+  source may say `null` or zero, having nothing to add.
+- The revision of the protocol is 1.4, a minor one: a source that declares no nullable column answers as before.
+
+Amended 2026-12-24, with S26-C (docs/S26C_SCOPE.md). No decision changed. What the slice settled that the list left open:
+
+- A local time that comes twice is shown with its offset from UTC, to the second and to the minute; without it two instants would be shown
+  as one time. A dataset with a column of instants must name its timezone: an empty one, and `Local`, are refused.
+- The closed format is one key, `datetime`, with `second`, `minute` or `date`, in a layout (schema 1.1) and in a template (2.0 and 2.1). The
+  versions of the two documents stay: the key is refused on every column and text that is no instant.
+- A refusal of its own, `NOT_SUMMED`, for a group sum of a metric that is no sum. It, and the refusal of a pie of one, are asked when a
+  document is saved, published or bound, and not when it is listed or opened, so that a document from before keeps its owner.
+- "Prints the source's total" holds where the source has one: for the whole read. The table of one group of several prints nothing for a
+  metric that is no sum.
+- A pie is drawn of a `sum` metric alone. The decision named subtotals, group sums and carries; a pie's slices are shares of the sum of
+  its rows, which is a sum the platform makes.
+- A page of a snapshot says the timezone of its query, for a client that does not have the query.
+- The revision of the protocol is 1.5, a minor one.
+
 ## Questions for the product owner
 
 - **Q1, absent values.** (a) A nullable column whose absent value is the empty text (recommended). (b) JSON `null` in the rows.

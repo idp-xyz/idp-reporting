@@ -78,6 +78,7 @@ func TestEmbedPageIsFramedByTheListedOriginOnly(t *testing.T) {
 		{"report, loopback origin", "/embed/report", "brant", hostA, []string{"dataset", "receivables.aging@1.0.0"}},
 		{"report, dataset without version", "/embed/report", "brant", hostA, []string{"dataset", "receivables.aging"}},
 		{"report, https origin", "/embed/report", "brant", hostB, []string{"dataset", "receivables.aging"}},
+		{"a published report", "/embed/report", "brant", hostA, []string{"report", dashboard}},
 		{"dashboard", "/embed/dashboard", "brant", hostB, []string{"dashboard", dashboard}},
 		{"designer", "/embed/document-designer", "brant", hostA, []string{"template", template}},
 		{"designer with a version", "/embed/document-designer", "brant", hostA, []string{"template", template, "version", "20"}},
@@ -185,6 +186,10 @@ func TestEmbedRefusesMalformedResourcesWithoutFraming(t *testing.T) {
 		"report with a path":               {"/embed/report", []string{"dataset", "../../etc/passwd"}},
 		"report with a very long dataset":  {"/embed/report", []string{"dataset", strings.Repeat("a", 129)}},
 		"report with a version":            {"/embed/report", []string{"dataset", "receivables.aging", "version", "1"}},
+		"report with a report and dataset": {"/embed/report", []string{"dataset", "receivables.aging", "report", dashboard}},
+		"report with a short id":           {"/embed/report", []string{"report", "0123"}},
+		"report with a report version":     {"/embed/report", []string{"report", dashboard, "version", "1"}},
+		"dashboard with a report":          {"/embed/dashboard", []string{"report", dashboard}},
 		"report with an extra key":         {"/embed/report", []string{"dataset", "receivables.aging", "company", "company_demo"}},
 		"report with the dataset twice":    {"/embed/report", []string{"dataset", "a", "dataset", "b"}},
 		"dashboard without an id":          {"/embed/dashboard", nil},
@@ -245,7 +250,7 @@ func TestEveryOtherAnswerStaysUnframeable(t *testing.T) {
 	allowed := "/embed/report?" + query("integration", "brant", "parent", hostA, "dataset", "receivables.aging")
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/console/"}, {"GET", "/console/index.html"}, {"GET", "/console/app.js"}, {"GET", "/console/dashboard.js"}, {"GET", "/console/documents.js"},
-		{"GET", "/console/canvas.js"}, {"GET", "/console/versions.js"}, {"GET", "/console/studio.js"}, {"GET", "/console/studio.css"}, {"GET", "/console/library.js"}, {"GET", "/console/library.css"}, {"GET", "/console/issue.js"}, {"GET", "/console/companies.js"}, {"GET", "/console/present.js"}, {"GET", "/console/filters.js"}, {"GET", "/console/embed.js"}, {"GET", "/console/en.js"}, {"GET", "/console/lang.js"}, {"GET", "/console/styles.css"}, {"GET", "/console/embed.css"}, {"GET", "/console/embed.html"},
+		{"GET", "/console/canvas.js"}, {"GET", "/console/versions.js"}, {"GET", "/console/studio.js"}, {"GET", "/console/studio.css"}, {"GET", "/console/library.js"}, {"GET", "/console/library.css"}, {"GET", "/console/issue.js"}, {"GET", "/console/issue-batch.js"}, {"GET", "/console/companies.js"}, {"GET", "/console/present.js"}, {"GET", "/console/filters.js"}, {"GET", "/console/summaries.js"}, {"GET", "/console/prints.js"}, {"GET", "/console/reports.js"}, {"GET", "/console/embed.js"}, {"GET", "/console/en.js"}, {"GET", "/console/lang.js"}, {"GET", "/console/styles.css"}, {"GET", "/console/embed.css"}, {"GET", "/console/embed.html"},
 		{"GET", "/console/private.json"}, {"GET", "/console/assets/"}, {"GET", "/api/reporting/v1/session"}, {"POST", "/api/reporting/v1/queries"}, {"GET", "/nope"},
 		{"GET", "/embed/"}, {"GET", "/embed/other"}, {"GET", "/embed/report/"}, {"GET", "/embed/report/x"}, {"POST", "/embed/report"}, {"POST", allowed},
 		{"PUT", "/embed/dashboard"}, {"DELETE", "/embed/document-designer"}, {"OPTIONS", "/embed/report"}, {"GET", "/embed"}, {"GET", "//embed/report"},

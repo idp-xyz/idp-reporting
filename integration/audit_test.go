@@ -29,6 +29,13 @@ func runAuditContract(t *testing.T, log r.AuditLog) {
 	if err := log.Record(ctx, r.AuditEvent{ID: r.NewID(), Identity: a, Action: "deleted.everything", ObjectKind: "layout", Outcome: "succeeded"}); err == nil {
 		t.Fatal("an unknown action was recorded")
 	}
+	// Every action the package knows is one the store takes: a migration that lets the audit record a new one goes with it.
+	third := r.Identity{Tenant: "v", Issuer: "i", Subject: "a"}
+	for _, action := range []string{"design.change", "design.release", "issue.submit", "issue.cancel", "export.submit", r.AuditReportPrint, "artifact.download", "role.refused", "schedule.change", "schedule.run"} {
+		if err := log.Record(ctx, r.AuditEvent{ID: r.NewID(), Identity: third, At: base, Action: action, ObjectKind: "export", Outcome: "succeeded"}); err != nil {
+			t.Fatal(action, err)
+		}
+	}
 	own, err := log.Events(ctx, a, false, 10, "")
 	if err != nil || len(own) != 2 || own[0].ID != ids[2] || own[1].ID != ids[0] || own[0].Subject != "" {
 		t.Fatalf("%+v %v", own, err)

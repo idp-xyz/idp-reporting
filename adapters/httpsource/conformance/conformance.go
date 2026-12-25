@@ -144,10 +144,10 @@ func Run(ctx context.Context, t Target) []Result {
 		return out
 	}
 	add("R2", "the read is authorized now", a.AuthorizeCurrent(ctx, sc, p))
-	rows, totals, err := readAll(ctx, a, sc, p)
-	paged := add("R3", "every page verifies (reference, hash, watermark, row width and types, totals, cursor at most 2048 and moving) within 1000 rows", err)
+	rows, totals, err := readAll(ctx, a, sc, p, *d)
+	paged := add("R3", "every page verifies (reference, hash, watermark, row width and types, totals, cursor at most 2048 and moving) within 1000 rows, or the dataset's max_rows", err)
 	if paged {
-		again, againTotals, err := readAll(ctx, a, sc, p)
+		again, againTotals, err := readAll(ctx, a, sc, p, *d)
 		if err == nil && (!reflect.DeepEqual(rows, again) || !reflect.DeepEqual(totals, againTotals)) {
 			err = fail("a second read of the same read gave other rows or totals", r.ErrIntegrity)
 		}
@@ -182,6 +182,21 @@ func Run(ctx context.Context, t Target) []Result {
 	version.Dataset.Version += "-reporting-source-check"
 	_, err = a.PrepareRead(ctx, sc, version, r.QueryHash(version))
 	add("R13", "a dataset version that is not in the catalog is refused (unsupported or invalid)", expect(err, r.ErrUnsupported, r.ErrInvalid))
+
+	// The metrics that declare to be sums (S26-C, ADR 0028 decision 3): the platform adds them, so the whole read's total must be their sum.
+	const sumRule = "the total of every metric that declares aggregation sum is the exact sum of the read's rows"
+	switch {
+	case len(summedMetrics(*d)) == 0:
+		skip("R14", sumRule, "no metric declares aggregation sum: the platform adds none (docs/SOURCE_HTTP_PROTOCOL.md)")
+	case !paged:
+		skip("R14", sumRule, wholeReadUnavailable)
+	default:
+		index := map[string]int{}
+		for i, c := range d.Columns {
+			index[c.ID] = i
+		}
+		add("R14", sumRule, totalsAgree(*d, index, rows, totals, summedMetrics(*d)))
+	}
 
 	// The published filters and sorts (S20-A, ADR 0023): F1–F6, from what the dataset declares and the whole read's own values.
 	narrowing(ctx, a, sc, q, *d, rows, totals, paged, add, skip)
@@ -238,7 +253,7 @@ func Run(ctx context.Context, t Target) []Result {
 	return out
 }
 
-func issue(ctx context.Context, auth r.DocumentAuthority, sc r.SourceContext, p r.PreparedRead, row []string) error {
+func issue(ctx context.Context, auth r.DocumentAuthority, sc r.SourceContext, p r.PreparedRead, row []r.Cell) error {
 	job := r.NewID()
 	in := r.IssueIntent{JobID: job, Prepared: p, RowIndex: 0, RowSHA256: r.Digest(row), TemplateID: r.NewID(), TemplateVersion: 1, TemplateSHA256: strings.Repeat("0", 64)}
 	res, err := auth.PrepareDocument(ctx, sc, in)
@@ -291,14 +306,19 @@ func listedCompaniesRead(ctx context.Context, a r.Adapter, sc r.SourceContext, q
 	return nil
 }
 
-// readAll reads the whole read page after page, as the service does: the totals equal on every page, at most 1000 rows.
-func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedRead) ([][]string, map[string]string, error) {
-	var rows [][]string
-	var totals map[string]string
+// readAll reads the whole read page after page, as the service does: the totals equal on every page, at most 1000 rows, or as many as the
+// dataset declares (S29-A), which is then asked for the larger pages.
+func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedRead, d r.Dataset) ([][]r.Cell, map[string]r.Cell, error) {
+	most, size := r.MaxRows, r.SourcePageSize
+	if d.MaxRows > 0 {
+		most, size = d.MaxRows, r.LargePageSize
+	}
+	var rows [][]r.Cell
+	var totals map[string]r.Cell
 	cursor := ""
 	seen := map[string]bool{}
 	for n := 0; ; n++ {
-		page, err := a.ReadPage(ctx, sc, p, cursor, r.SourcePageSize)
+		page, err := a.ReadPage(ctx, sc, p, cursor, size)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -308,8 +328,8 @@ func readAll(ctx context.Context, a r.Adapter, sc r.SourceContext, p r.PreparedR
 			return nil, nil, fail("the totals changed from one page to the next", r.ErrIntegrity)
 		}
 		rows = append(rows, page.Rows...)
-		if len(rows) > r.MaxRows {
-			return nil, nil, fail("the read has more than 1000 rows", r.ErrBudget)
+		if len(rows) > most {
+			return nil, nil, fail(fmt.Sprintf("the read has more than %d rows", most), r.ErrBudget)
 		}
 		if page.NextCursor == "" {
 			return rows, totals, nil

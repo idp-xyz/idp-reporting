@@ -10,6 +10,7 @@ import (
 	"errors"
 	"idp.local/reporting/adapters/contractsim"
 	"idp.local/reporting/adapters/contractsim/pgsource"
+	"idp.local/reporting/export/xlsx"
 	r "idp.local/reporting/reporting"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ func groupedDurable(t *testing.T, v durableEnv, s *r.Service) r.Snapshot {
 	for i, row := range durableGroupLines {
 		key := "g" + string(rune('1'+i))
 		grant.Rows = append(grant.Rows, key)
-		fixture.Records = append(fixture.Records, contractsim.Record{Company: "company_demo", Key: key, Values: row})
+		fixture.Records = append(fixture.Records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(row...)})
 	}
 	if e := v.source.ReplaceFixture(ctx, contractsim.FinanceIntegration, "tenant_a", fixture); e != nil {
 		t.Fatal(e)
@@ -79,7 +80,7 @@ func durableGroupIssues(t *testing.T) {
 		v := newDurable(t)
 		s := issueDurableService(t, v, &stampIssuer{})
 		snap := groupedDurable(t, v, s)
-		a, e := r.NewIssueGroup(snap, []string{"customer.id"}, []string{"customer_a"}, []int{0, 2, 4})
+		a, e := r.NewIssueGroup(snap, []string{"customer.id"}, r.Cells("customer_a"), []int{0, 2, 4})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -141,7 +142,7 @@ func durableGroupIssues(t *testing.T) {
 			t.Fatalf("%+v %v", done, e)
 		}
 		view, e := s.Issue(ctx, v.p, first.ID)
-		if e != nil || view.Group == nil || !slices.Equal(view.Group.Key, []string{"customer_a"}) || view.Group.RowCount != 3 || view.RowIndex != nil || view.Number != "AR-000001" {
+		if e != nil || view.Group == nil || !slices.Equal(view.Group.Key, r.Cells("customer_a")) || view.Group.RowCount != 3 || view.RowIndex != nil || view.Number != "AR-000001" {
 			t.Fatalf("%+v %v", view, e)
 		}
 		list, e := s.Issues(ctx, v.p, 10)
@@ -152,11 +153,70 @@ func durableGroupIssues(t *testing.T) {
 			t.Fatal(e)
 		}
 	})
+	t.Run("the_group_of_the_rows_without_a_value_is_issued", func(t *testing.T) {
+		// S26-B (ADR 0028 decision 1): the durable product and the durable store with a dataset some of whose values are absent. The rows
+		// without a region are a group whose key is null, not the group of the empty text; the product checks it against its own frozen rows
+		// and decides, and the record and its view say null.
+		v := newDurable(t)
+		v.p.Integrations = append(v.p.Integrations, contractsim.SparseIntegration)
+		if e := v.source.EnsureFixture(ctx, contractsim.SparseIntegration, "tenant_a", contractsim.Sparse().Fixture()); e != nil {
+			t.Fatal(e)
+		}
+		if e := v.source.EnsureGrant(ctx, sourceContext(v.p, contractsim.SparseIntegration), contractsim.SparseGrant()); e != nil {
+			t.Fatal(e)
+		}
+		s, e := r.NewService(r.Config{Repository: v.repo, Connections: []r.Connection{{Tenant: v.p.Tenant, Integration: contractsim.SparseIntegration, SourceTenant: "tenant_a", Adapter: v.source}},
+			CursorKey: []byte("01234567890123456789012345678901"), Writer: xlsx.Writer{}, Formats: map[string]r.WorkbookWriter{"pdf": fakePDFWriter{}}, Issuer: &stampIssuer{}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		q := contractsim.SparseQuery()
+		q.Sort = []r.Sort{{Field: "promise.date", Direction: "desc"}}
+		job := durableFreeze(t, durableEnv{s: s, repo: v.repo, source: v.source, p: v.p}, q, "sparse")
+		snap, e := s.AuthorizedSnapshot(ctx, v.p, job.SnapshotID)
+		if e != nil || len(snap.Result.Rows) != 5 || snap.Result.Totals["promise.amount"] != r.Text("9007199254740993.25") {
+			t.Fatal(snap.Result, e)
+		}
+		absent, empty := []int{}, []int{}
+		for i, row := range snap.Result.Rows {
+			if row[1].IsNull() {
+				absent = append(absent, i)
+			} else if row[1] == r.Text("") {
+				empty = append(empty, i)
+			}
+		}
+		if len(absent) != 2 || len(empty) != 1 || !snap.Result.Rows[0][2].IsNull() || !snap.Result.Rows[1][2].IsNull() || snap.Result.Rows[2][2].IsNull() {
+			t.Fatalf("the rows in descending order of a date that may be absent: %v", snap.Result.Rows)
+		}
+		for name, c := range map[string]struct {
+			key  r.Cell
+			rows []int
+		}{"null": {r.NoValue(), absent}, "the empty text": {r.Text(""), empty}} {
+			g, e := r.NewIssueGroup(snap, []string{"customer.region"}, []r.Cell{c.key}, c.rows)
+			if e != nil {
+				t.Fatal(name, e)
+			}
+			j, e := s.SubmitIssue(ctx, v.p, durableGroupInput(snap, g), name)
+			if e != nil {
+				t.Fatal(name, e)
+			}
+			if _, e = s.RunOne(ctx); e != nil {
+				t.Fatal(name, e)
+			}
+			view, e := s.Issue(ctx, v.p, j.ID)
+			if e != nil || view.State != "succeeded" || view.Group == nil || !slices.Equal(view.Group.Key, []r.Cell{c.key}) || view.Group.RowCount != len(c.rows) {
+				t.Fatalf("%s: %+v %v", name, view, e)
+			}
+			if _, held := productRecord(t, v, j.ID); !held {
+				t.Fatal(name, "the product holds nothing")
+			}
+		}
+	})
 	t.Run("a_version_one_product_is_not_sent_a_group", func(t *testing.T) {
 		v := newDurable(t)
 		base := issueDurableService(t, v, &stampIssuer{})
 		snap := groupedDurable(t, v, base)
-		g, e := r.NewIssueGroup(snap, []string{"customer.id"}, []string{"customer_a"}, []int{0, 2, 4})
+		g, e := r.NewIssueGroup(snap, []string{"customer.id"}, r.Cells("customer_a"), []int{0, 2, 4})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -187,7 +247,7 @@ func durableGroupIssues(t *testing.T) {
 		v := newDurable(t)
 		base := issueDurableService(t, v, &stampIssuer{})
 		snap := groupedDurable(t, v, base)
-		g, e := r.NewIssueGroup(snap, []string{"customer.id"}, []string{"customer_a"}, []int{0, 2, 4})
+		g, e := r.NewIssueGroup(snap, []string{"customer.id"}, r.Cells("customer_a"), []int{0, 2, 4})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -238,7 +298,7 @@ func durableGroupIssues(t *testing.T) {
 		v := newDurable(t)
 		s := issueDurableService(t, v, &stampIssuer{})
 		snap := groupedDurable(t, v, s)
-		g, e := r.NewIssueGroup(snap, []string{"customer.id"}, []string{"customer_a"}, []int{0, 2, 4})
+		g, e := r.NewIssueGroup(snap, []string{"customer.id"}, r.Cells("customer_a"), []int{0, 2, 4})
 		if e != nil {
 			t.Fatal(e)
 		}

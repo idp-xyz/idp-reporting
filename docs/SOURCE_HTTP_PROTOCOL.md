@@ -1,4 +1,4 @@
-# The reporting source protocol, version 1 (S19-A; revision 1.3, S25-B2)
+# The reporting source protocol, version 1 (S19-A; revision 1.6, S29-A)
 
 2026-11-09; revision 1.1 on 2026-11-11 adds one optional route, `companies` (S19-B, ADR 0015), and, in `catalog`, a dataset's optional
 `filters` and `sorts` declarations, which a query of `reads` then carries (S20-A, ADR 0023; the checker gains F1–F6); the revision of
@@ -35,15 +35,25 @@ contract simulators behind it and the platform behaves identically (docs/S19A_SC
   platform's request carried a trace. The source may echo `X-Request-Id`; the platform does not require it.
 - **Redirects are never followed**: a 3xx is "unavailable".
 - **Answers**: `200` with `Content-Type: application/json` (`charset=utf-8` or none), **at most 1 MiB** (the connection's
-  `max_response_bytes` may lower it), exactly one JSON object: no unknown field, no field spelled in another case, no `null`, no duplicate
-  key, no nesting deeper than 32, nothing after the object. Required fields are present (docs/source-openapi.json lists them). Requests the
+  `max_response_bytes` may lower it), exactly one JSON object: no unknown field, no field spelled in another case, no `null` but an
+  absent value ("Values" below), no duplicate key, no nesting deeper than 32, nothing after the object. Required fields are present (docs/source-openapi.json lists them). Requests the
   platform sends follow the same rules and are at most 1 MiB; a source should refuse anything else with `invalid`.
 - **Time**: the platform's request has a timeout (the connection's `timeout`, 10 s by default, at most 60 s) from connection to the last byte
   of the answer. The platform never retries a request itself; its worker re-runs a job after a lease runs out, which may repeat a request
   (see Idempotency).
 - **Values** are strings: every cell of a row and every total is the exact text the column's type allows (an integer `-?(0|[1-9][0-9]*)`, a
-  decimal with exactly the column's `scale` digits after the point, a date `YYYY-MM-DD`, `true`/`false`, any UTF-8 string of at most 4096
+  decimal with exactly the column's `scale` digits after the point, a date `YYYY-MM-DD`, an instant `YYYY-MM-DDTHH:MM:SSZ` (revision 1.5, a
+  `datetime` column: below), `true`/`false`, any UTF-8 string of at most 4096
   bytes without control characters other than tab, CR and LF). Never a JSON number for a value.
+- **A value that is absent** is JSON `null` (revision 1.4, S26-B, ADR 0028 decision 1), in a column the dataset declares `nullable` and in
+  three places alone: a cell of a row, the total of a metric, a value of a group's key. Anywhere else, and in a column that does not declare
+  it, a `null` is an answer that does not verify. For a `string` column `null` and `""` are two things: nothing, and a text of no
+  characters. A source never writes a stand-in for a value it does not have (a zero, a date in year 1).
+- **An instant** (revision 1.5, S26-C, ADR 0028 decision 2) is the value of a `datetime` column: `YYYY-MM-DDTHH:MM:SSZ`, in UTC, whole
+  seconds, exactly twenty characters, years 0001 to 9999. One instant has one text, and the texts sort as the instants do. A source that
+  holds finer times gives the second they fall in; one that holds local times converts them; an offset, a fraction or a missing `Z` is a
+  value that does not verify. It is not the form of the protocol's own times (the next point). The platform shows an instant in the
+  dataset's `timezone`, which must then be a named zone (not `Local`, not empty), and names the zone wherever it does.
 - **Times** are RFC 3339 in the canonical form Go's `time.RFC3339Nano` writes: no trailing zeros in a fraction (`2026-11-09T10:00:00Z`,
   `2026-11-09T10:00:00.5Z`, `2026-11-09T18:00:00+08:00`), so that a time the platform stores and sends back is the same text. UTC with `Z`
   is recommended. An offset is at most 23:59 either way, as in RFC 3339: a time written with an offset of a day or more (`+24:00`
@@ -100,18 +110,35 @@ The published, approved dataset versions the context may read now (docs/API.md "
 ```
 
 The platform requires of each dataset: `columns` are the `dimensions` then the `metrics` (by id) in that order, 1..64 of them, unique ids, a
-label of 1..256 bytes, a type of `string`, `date`, `boolean`, `integer` (no scale) or `decimal` (scale 0..18), `currency`/`unit` at most 32
-bytes; `timezone` an IANA zone; ids and versions 1..128 printable ASCII. A dataset version is immutable: a change is a new version.
+label of 1..256 bytes, a type of `string`, `date`, `datetime` (revision 1.5), `boolean`, `integer` (no scale) or `decimal` (scale 0..18), `currency`/`unit` at
+most 32 bytes, optionally `"nullable": true` (revision 1.4: a value of the column may be absent; a dimension or a metric, of any type; absent or
+`false`, every row has a value), and optionally, on a metric, `"aggregation": "sum"` or `"none"` (revision 1.5, below); `timezone` an IANA zone; ids and versions 1..128 printable ASCII. A dataset version is immutable: a change is a new version.
+
+**`aggregation`** (optional, revision 1.5, S26-C, ADR 0028 decision 3) says of a metric whether its values may be added. `sum`, on an
+`integer` or a `decimal` only: the total over any set of rows of one read is the exact sum of their values. `none`: it is not (a price, a
+rate, a share, a count of distinct things, a balance over time). **A metric that declares nothing is `none`**: the platform adds only what
+the source says may be added, so its layouts show no subtotal for it, its documents carry no sum of it from page to page and refuse a
+group sum, and its dashboards draw no pie of it. The source's own total of every metric is shown as it came, and for a metric that is not a
+sum it is the source's figure for the whole read (the overall rate, the longest time). On a dimension the key is a malformed column.
 
 **`filters` and `sorts`** (optional, revision 1.1, S20-A, ADR 0023) say what a query of the version may narrow by and order by; without
 them a query carries no filter and no sort, as before this revision. The platform requires: at most 16 `filters` and 8 `sorts`, a `field`
 at most once in each and a column id of the dataset; `operators` a non-empty set of `eq ne lt le gt ge in between prefix contains` that
-fit the column's type (`prefix` and `contains` for `string` columns only; `lt le gt ge between in` for `date`, `integer`, `decimal` and
-`string`; a `boolean` column takes `eq` and `ne` only); `values`, when present, 1..64 distinct values the field accepts, each well formed
+fit the column's type (`prefix` and `contains` for `string` columns only; `lt le gt ge between in` for `date`, `datetime`, `integer`, `decimal` and
+`string`; a `boolean` column takes `eq` and `ne` only), and, since revision 1.4, `null` and `not_null` for a `nullable` column of any type
+and for no other; `values`, when present, 1..64 distinct values the field accepts, each well formed
 for the column (a string of 1..128 characters without control characters, else the column's exact form), which an `eq`, `ne` or `in`
 filter must take its values from; `required: true` when a query must carry exactly one filter on the field; `directions` a non-empty set
 of `asc desc`. A declaration outside these rules is an integrity failure, like a malformed column, and the catalog is not used. The lists
 are part of the version: a change is a new version.
+
+**`max_rows`** (optional, revision 1.6, S29-A, ADR 0033) says how many rows a read of the version may have when that is more than 1000:
+1001..1000000. Declare it for a dataset people read line by line (the lines of a month), not to be safe: the platform keeps the rows of
+such a result in parts, shows them page by page and writes them to a workbook, and its documents, dashboards and PDFs refuse a result of
+more than 1000 rows. For such a dataset the platform asks for pages of up to 1000 rows; an answer is still at most 1 MiB, so **a page may
+have fewer rows than were asked for**, and the read goes on from its `next_cursor`. A read of 100,000 rows is a hundred requests and more
+within the read's lifetime: the source keeps the read's version, its order and its totals for that long and computes the totals once, not
+for every page. Without `max_rows` nothing changes: at most 1000 rows and 1 MiB in all.
 
 ### companies (optional; ADR 0015, revision 1.1, S19-B)
 
@@ -198,7 +225,10 @@ field the dataset declares with one of its operators, `value` a string well form
 decimal as the column writes it, exactly its scale; `true` or `false`; a string of 1..128 characters without control characters; from the
 declared `values` when there is a list and the operator is `eq`, `ne` or `in`), and for `in` and `between` a JSON array of such strings
 **as text** (`"value": "[\"current\",\"1_30\"]"`: 1..32 values for `in`, exactly 2 in ascending order for `between`, the first not greater
-than the second as the column's type compares); the filters are a conjunction. Each sort key `{"field", "direction"}` is on a declared field in a declared direction, no field twice, at most three, in the
+than the second as the column's type compares); for `null` and `not_null` the empty text (`"value": ""`), as they take none; the filters
+are a conjunction. **A row without a value in the field satisfies `null` and no other operator**, `ne` among them, as in SQL; a source
+whose store compares otherwise has to say so in its statement. **In a sort an absent value comes after every value `asc` and before every
+value `desc`** (`NULLS LAST` and `NULLS FIRST`, PostgreSQL's defaults). Each sort key `{"field", "direction"}` is on a declared field in a declared direction, no field twice, at most three, in the
 order they apply. The platform has validated all of this against the catalog it read, but **the source checks it again against what it
 published** and refuses what it did not publish with `unsupported` (a field, an operator or a direction it did not declare, a value off
 its closed list, a required filter missing or doubled; a malformed value is `unsupported` or `invalid`): the platform's validation is not
@@ -222,10 +252,13 @@ actor (the same rule as `authorize`) and projects the **frozen** version: data t
 later page. The rows are the read's query's scope: the companies, **narrowed by its filters and in its sort order**, the order stable
 across pages (two rows the sort does not tell apart keep one order from the first page to the last, and from one reading of the read to
 the next), and the `totals` are **the narrowed scope's**, not the dataset's. The platform verifies: `ref`, `query_hash` and `watermark`
-are the read's; at most `limit` rows (1..100; the platform asks 50); every row has the dataset's columns and every cell its column's
-type; `totals` holds one total per metric, of the metric column's type, the **same on every page** (the totals of the whole read);
+are the read's; at most `limit` rows (1..100; the platform asks 50; 1..1000 for a dataset that declares `max_rows`, where it asks 1000, or as many as a preview shows); every row has the dataset's columns and every cell its column's
+type; `totals` holds one total per metric, of the metric column's type, the **same on every page** (the totals of the whole read); a cell and
+the total of a `nullable` column may be `null` ("Values", section 1): a sum leaves the absent values out, and is `null`, never a zero,
+when there are rows and none has a value;
+the total of a metric that declares `aggregation: "sum"` is the exact sum of the read's rows, narrowed or not;
 `next_cursor` is `""` on the last page, otherwise 1..2048 printable ASCII, never the request's cursor and never after an empty page; a
-cursor that comes back is a loop. The whole read is at most 1000 rows and 1 MiB. A cursor the source did not give is `invalid`. After
+cursor that comes back is a loop. The whole read is at most 1000 rows and 1 MiB, or the dataset's `max_rows` and 1 GiB. A cursor the source did not give is `invalid`. After
 `expires_at` a page is refused (`expired` or `denied`), also for a read whose scope goes on: the scope is the authorization's, not
 the data version's.
 
@@ -249,7 +282,9 @@ The source authorizes a formal document, owns its number and confirms the file; 
 
 - `prepare` with `{"intent": {"job_id", "read", "row_index", "row_sha256", "template_id", "template_version", "template_sha256"}}` (a row,
   contract version 1) or, for a connection with `issuance: groups`, the same with `"group": {"fields", "key", "rows", "rows_sha256"}`,
-  `row_index` 0 and `row_sha256` "" (contract version 2). `row_sha256` and `rows_sha256` are the digests docs/API.md defines; the source
+  `row_index` 0 and `row_sha256` "" (contract version 2). `key` holds one value per field, `null` for the group of the rows that have no
+  value in a `nullable` dimension (that group is not the one of the empty text); whether a document is issued for it is the source's
+  decision, as for any other group. A `null` is `null` in the digests too. `row_sha256` and `rows_sha256` are the digests docs/API.md defines; the source
   checks them against **its own** frozen rows of `read` and refuses (`denied`) when they differ, when the actor may not issue, when its
   approval rules say no. It needs those rows, so the read itself: after the read's `expires_at` a `prepare` is refused (`denied` or
   `expired`), also for a read whose scope goes on (S25-B2). It answers `{"reservation": {"ref", "job_id", "number", "issued_at", "expires_at"}}`: `ref` 1..128 printable ASCII,
@@ -346,7 +381,7 @@ refusal (docs/API.md) and nothing of the source's.
 | `read.ref`; `scope_handle`; `watermark` | 1..128 of `A-Z a-z 0-9 . _ ~ -`; 1..1024 and 1..256 printable ASCII |
 | A read's lifetime | after now, at most 15 minutes ahead (the platform's clock) |
 | A read's scope (`scope_expires_at`, optional) | absent, or from `expires_at` to `9999-12-31T23:59:59Z`; after `expires_at` only from a connection with `kept_results: true` |
-| Rows of a page; of a read | at most `limit` (1..100, the platform asks 50); 1000 and 1 MiB in all |
+| Rows of a page; of a read | at most `limit` (1..100, the platform asks 50); 1000 and 1 MiB in all. Of a dataset that declares `max_rows` (1001..1000000): `limit` up to 1000; `max_rows` and 1 GiB in all |
 | A cursor | 1..2048 printable ASCII, `""` for none |
 | A cell; an integer or decimal | 4096 bytes; 128 characters |
 | A cancellation's `reason`; a receipt's `ref` | 1..200 characters of UTF-8 text on one line, not blank, without control characters; 1..128 printable ASCII |
@@ -371,13 +406,15 @@ reporting-source-check -base-url https://product.staging.internal -auth-env PROD
 
 `context.json` is a context object (section 2) of a test subject the product has granted; `query.json` a query inside that grant with at
 least one row. The command checks the connection the platform would make (P1), the credential (A1: a request without it is 401), the
-catalog (C1–C4: it verifies, holds the query's dataset, refuses an unknown subject and another source tenant), the read (R1–R13: it
+catalog (C1–C4: it verifies, holds the query's dataset, refuses an unknown subject and another source tenant), the read (R1–R14: it
 verifies, is authorized, pages verify and end, a second reading gives the same rows and totals, a forged cursor is `invalid`, a read with
 another watermark or scope handle, a read the source never made and another subject's read are refused, a wrong query hash, a company
-outside the grant and an unpublished dataset version are refused), the published filters and sorts (F1–F6, S20-A: for every declared
+outside the grant and an unpublished dataset version are refused, and the total of every metric that declares `sum` is the sum of the
+rows; R14 is skipped when none does), the published filters and sorts (F1–F6, S20-A: for every declared
 filter and each of its operators, a filter made from the read's own values narrows the rows to those that satisfy it, every row a row of
-the whole scope and the totals the sum of the narrowed rows where the whole read's totals were sums; for every declared sort and
-direction the rows come back in that order with the same rows and totals; a filter on an undeclared field, with an undeclared operator
+the whole scope and the total of a metric that declares `sum` the sum of the narrowed rows; `null` and `not_null` answer all the
+rows without and with a value, and a row without one satisfies no other operator; for every declared sort and
+direction the rows come back in that order, an absent value last in `asc` and first in `desc`, with the same rows and totals; a filter on an undeclared field, with an undeclared operator
 or with a malformed value, and an undeclared sort, are refused `unsupported` or `invalid`; F1, F2, F4 and F5 are skipped when the
 dataset declares nothing), with `-companies` the company directory (D1–D2: the list verifies, at most 1000 companies with unique ids and
 texts within bounds; a read naming the listed companies, the first 100, is accepted and one naming a company the directory does not list
@@ -415,5 +452,9 @@ a quarter of an hour and a scope may last years; the product shows it with a tes
 
 A later version is a new path prefix (`/reporting-source/v2/`); additions inside version 1 are new optional routes and optional fields
 only, each a minor revision of this page (1.1: the `companies` route, S19-B; a dataset's `filters` and `sorts` and a query's filters and
-sort, S20-A. Then the `issue-cancellations` route, S24-A. The title's: a read's `scope_expires_at`, S25-B2). The revision's number
+sort, S20-A. Then the `issue-cancellations` route, S24-A; a read's `scope_expires_at`, S25-B2. A column's `nullable`, the
+`null` of an absent value, the operators `null` and `not_null`, S26-B; a source that declares no nullable column answers as before.
+The type `datetime` and a metric's `aggregation`, S26-C; a source that uses neither answers as before, and the platform no longer
+adds its metrics, which declare nothing. The title's: a dataset's `max_rows` and the larger pages of such a dataset, S29-A; a source that
+declares none is asked as before). The revision's number
 is written in this page's title, in docs/source-openapi.json (`info.version`) and in `protocol.Revision`, which a test holds together.

@@ -20,11 +20,20 @@ it. No production store exists yet, so the correction costs a migration on test 
 
 1. The product authorizes every issue, owns the number and confirms the file. The platform renders the
    document and keeps the formal file and its record; it never invents a number and never issues alone.
+
+   *Note, 2026-12-24 (ADR 0026, S25-A to S25-D).* "Keeps the formal file" was not so until S25: S04-B deleted an issued PDF with its
+   snapshot, a day after a read of at most 15 minutes. Since S25-B2 the file is kept for `retention.issued`, 10 years by default, over a
+   connection that declares `kept_results` and as far as the source product vouches for the read; each download still asks the
+   product. Without the declaration or the vouching it ends with its read, and the record alone is permanent.
 2. The capability is an optional adapter interface, `reporting.DocumentAuthority`, with three calls, each
    idempotent by the platform's job id: `PrepareDocument` (authorize, check the row against the product's
    own source snapshot, apply the product's approval rules, reserve the number and the issue time),
    `ConfirmIssue` (bind the reserved number to the file's digest and page count) and `VoidIssue` (void
    whatever the product holds for the job, reserved or confirmed, with the platform's reason).
+
+   *Note, 2026-12-24 (ADR 0028, S26-B): the group an intent names (ADR 0004 decision 7) may have a key without a value, JSON `null`. It is
+   the group of the rows without one, not that of the empty string; whether a document is issued for it is the product's rule, as for any
+   group.*
 3. The platform renders deterministically from what is frozen and what the product reserved (template,
    snapshot, row, number, issue time, record id), with the product's issue time as the PDF's creation date,
    so that a job re-run after a crash produces the same bytes and confirms idempotently.

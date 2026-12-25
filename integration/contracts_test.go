@@ -13,6 +13,7 @@ import (
 	"idp.local/reporting/storage/memory"
 	"idp.local/reporting/storage/postgres"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -113,6 +114,83 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 					t.Fatal(e)
 				}
 			}
+		}
+	})
+	t.Run("absent_values_are_kept_as_they_are", func(t *testing.T) {
+		// S26-B (ADR 0028 decision 1): null in the rows and the totals of a query, of a snapshot as the store keeps it and of its pages; a
+		// filter that narrows to the rows without a value; the workbook of such a snapshot; and an issue whose group has a null key.
+		sim := contractsim.Sparse()
+		p := contractsim.DemoPrincipal()
+		sim.Grant(contractsim.DemoOwner(p, contractsim.SparseIntegration), contractsim.SparseGrant())
+		v := envVia(t, through, factory(t), r.Connection{Tenant: p.Tenant, Integration: contractsim.SparseIntegration, SourceTenant: "tenant_a", Adapter: through(t, sim)})
+		v.p.Integrations = append(v.p.Integrations, contractsim.SparseIntegration)
+		q := contractsim.SparseQuery()
+		res, e := v.s.Query(ctx, v.p, q)
+		if e != nil || len(res.Rows) != 5 || !res.Rows[1][1].IsNull() || res.Rows[2][1] != r.Text("") || res.Totals["promise.amount"] != r.Text("9007199254740993.25") {
+			t.Fatal(res, e)
+		}
+		j := freeze(t, v, q, "sparse")
+		stored, e := v.repo.Snapshot(ctx, v.p.Identity, j.SnapshotID)
+		if e != nil || !reflect.DeepEqual(stored.Result.Rows, res.Rows) || !reflect.DeepEqual(stored.Result.Columns, res.Columns) || !stored.Result.Columns[1].Nullable {
+			t.Fatal(stored.Result, e)
+		}
+		page, e := v.s.Rows(ctx, v.p, j.SnapshotID, 2, "")
+		if e != nil || !reflect.DeepEqual(page.Rows, res.Rows[:2]) {
+			t.Fatal(page.Rows, e)
+		}
+		if ex := export(t, v, j.SnapshotID, "sparse"); ex.State != "succeeded" {
+			t.Fatal(ex)
+		}
+		q.Filters = []r.Filter{{Field: "promise.amount", Operator: r.OpNull}}
+		narrowed := freeze(t, v, q, "without an amount")
+		stored, e = v.repo.Snapshot(ctx, v.p.Identity, narrowed.SnapshotID)
+		if e != nil || len(stored.Result.Rows) != 2 || !stored.Result.Totals["promise.amount"].IsNull() || stored.Result.Totals["promise.calls"] != r.Text("1") {
+			t.Fatal(stored.Result, e)
+		}
+		if ex := export(t, v, narrowed.SnapshotID, "without an amount"); ex.State != "succeeded" {
+			t.Fatal(ex)
+		}
+	})
+	t.Run("instants_and_declared_sums_are_kept_as_they_are", func(t *testing.T) {
+		// S26-C (ADR 0028 decisions 2 and 3): the instants are UTC text wherever they rest, a filter compares them as instants, the pages say
+		// the timezone they are read in, a column keeps what its metric declares, and the figure of a metric that is no sum is the source's.
+		sim := contractsim.Transit()
+		p := contractsim.DemoPrincipal()
+		sim.Grant(contractsim.DemoOwner(p, contractsim.TransitIntegration), contractsim.TransitGrant())
+		v := envVia(t, through, factory(t), r.Connection{Tenant: p.Tenant, Integration: contractsim.TransitIntegration, SourceTenant: "tenant_a", Adapter: through(t, sim)})
+		v.p.Integrations = append(v.p.Integrations, contractsim.TransitIntegration)
+		q := contractsim.TransitQuery()
+		j := freeze(t, v, q, "transit")
+		stored, e := v.repo.Snapshot(ctx, v.p.Identity, j.SnapshotID)
+		if e != nil || len(stored.Result.Rows) != 5 || stored.Result.Rows[0][4] != r.Text("2026-10-25T17:05:30Z") || !stored.Result.Rows[2][4].IsNull() {
+			t.Fatal(stored.Result.Rows, e)
+		}
+		if c := stored.Result.Columns; c[3].Type != "datetime" || c[5].Aggregation != "sum" || c[6].Aggregation != "none" {
+			t.Fatal(c)
+		}
+		if got := stored.Result.Totals; got["shipment.pieces"] != r.Text("62") || got["shipment.transit_hours"] != r.Text("42.0") {
+			t.Fatal(got)
+		}
+		page, e := v.s.Rows(ctx, v.p, j.SnapshotID, 2, "")
+		if e != nil || page.Timezone != "Asia/Shanghai" || !reflect.DeepEqual(page.Rows, stored.Result.Rows[:2]) {
+			t.Fatal(page, e)
+		}
+		if ex := export(t, v, j.SnapshotID, "transit"); ex.State != "succeeded" {
+			t.Fatal(ex)
+		}
+		// Delivered from ten in the morning of the 26th in Shanghai, the latest first: 02:00 in UTC leaves TR-1 out.
+		q.Filters = []r.Filter{{Field: "shipment.delivered_at", Operator: r.OpGe, Value: "2026-10-26T02:00:00Z"}}
+		q.Sort = []r.Sort{{Field: "shipment.delivered_at", Direction: "desc"}}
+		narrowed := freeze(t, v, q, "after ten")
+		stored, e = v.repo.Snapshot(ctx, v.p.Identity, narrowed.SnapshotID)
+		if e != nil || len(stored.Result.Rows) != 2 || stored.Result.Rows[0][0] != r.Text("TR-2") || stored.Result.Rows[1][0] != r.Text("TR-4") || stored.Result.Totals["shipment.pieces"] != r.Text("4") {
+			t.Fatal(stored.Result, e)
+		}
+		// One instant has one text: another spelling of it is no value of the type.
+		for _, value := range []string{"2026-10-26T10:00:00+08:00", "2026-10-26T02:00Z", "2026-10-26 02:00:00", "2026-10-26T02:00:00.0Z", "2026-10-26"} {
+			q.Filters[0].Value = value
+			_, e = v.s.Query(ctx, v.p, q)
+			mustError(t, e, r.ErrUnsupported)
 		}
 	})
 	t.Run("the_evidence_says_the_adapters_data_class", func(t *testing.T) {
@@ -247,7 +325,7 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 		if e != nil {
 			t.Fatal(e)
 		}
-		v.a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: []string{"updated", "current", "999.99"}}})
+		v.a.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: r.Cells("updated", "current", "999.99")}})
 		if _, e = v.s.RunOne(ctx); e != nil {
 			t.Fatal(e)
 		}
@@ -256,11 +334,11 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 			t.Fatal(e)
 		}
 		rows, e := v.s.Rows(ctx, v.p, j.SnapshotID, 1, "")
-		if e != nil || rows.Rows[0][0] != "customer_a" || rows.Totals["ar.open_balance"] != "9007199254740993.01" {
+		if e != nil || rows.Rows[0][0] != r.Text("customer_a") || rows.Totals["ar.open_balance"] != r.Text("9007199254740993.01") {
 			t.Fatal(rows, e)
 		}
 		next, e := v.s.Rows(ctx, v.p, j.SnapshotID, 1, rows.NextCursor)
-		if e != nil || next.Rows[0][0] != "customer_b" {
+		if e != nil || next.Rows[0][0] != r.Text("customer_b") {
 			t.Fatal(next, e)
 		}
 		_, e = v.s.Rows(ctx, v.p, j.SnapshotID, 1, rows.NextCursor+"tampered")
@@ -284,7 +362,7 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 			t.Fatal(e)
 		}
 		rows, e := v.s.Rows(ctx, v.p, j.SnapshotID, 100, "")
-		if e != nil || len(rows.Rows) != 3 || rows.Totals["ar.open_balance"] != "9007199254740993.01" {
+		if e != nil || len(rows.Rows) != 3 || rows.Totals["ar.open_balance"] != r.Text("9007199254740993.01") {
 			t.Fatal(rows, e)
 		}
 	})
@@ -707,6 +785,49 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 			t.Fatal(views, e)
 		}
 	})
+	t.Run("jobs_by_id_are_the_identitys_alone", func(t *testing.T) {
+		// S25-C: a schedule's runs name their jobs, and the store reads a page of them at once.
+		v := envVia(t, through, factory(t))
+		snap := freeze(t, v, contractsim.FinancialQuery(), "one")
+		ex := export(t, v, snap.SnapshotID, "two")
+		queued, e := v.s.SubmitSnapshot(ctx, v.p, contractsim.ShipmentQuery(), "three")
+		if e != nil {
+			t.Fatal(e)
+		}
+		absent := strings.Repeat("0", 32)
+		jobs, e := v.repo.JobsByID(ctx, v.p.Identity, []string{queued.ID, absent, snap.ID, ex.ID, snap.ID})
+		if e != nil || len(jobs) != 3 {
+			t.Fatal(len(jobs), e)
+		}
+		for _, j := range jobs {
+			one, e := v.repo.Job(ctx, v.p.Identity, j.ID)
+			if e != nil || r.Digest(one) != r.Digest(j) || !slices.Contains([]string{snap.ID, ex.ID, queued.ID}, j.ID) {
+				t.Fatalf("job %s is not the one Job reads: %v", j.ID, e)
+			}
+		}
+		for _, change := range []func(*r.Identity){func(i *r.Identity) { i.Subject = "stranger" }, func(i *r.Identity) { i.Issuer = "elsewhere" }, func(i *r.Identity) { i.Tenant = "tenant_other" }} {
+			i := v.p.Identity
+			change(&i)
+			if jobs, e := v.repo.JobsByID(ctx, i, []string{snap.ID, ex.ID}); e != nil || len(jobs) != 0 {
+				t.Fatalf("%+v reads %d of another's jobs: %v", i, len(jobs), e)
+			}
+		}
+		many := make([]string, r.MaxJobListing+1)
+		for n := range many {
+			many[n] = r.NewID()
+		}
+		for name, ids := range map[string][]string{"none": nil, "too many": many, "not an id": {snap.ID, "x"}} {
+			if _, e := v.repo.JobsByID(ctx, v.p.Identity, ids); !errors.Is(e, r.ErrInvalid) {
+				t.Fatalf("%s: %v", name, e)
+			}
+		}
+		if _, e := v.repo.JobsByID(ctx, r.Identity{}, []string{snap.ID}); !errors.Is(e, r.ErrInvalid) {
+			t.Fatalf("no identity: %v", e)
+		}
+		if jobs, e := v.repo.JobsByID(ctx, v.p.Identity, many[:r.MaxJobListing]); e != nil || len(jobs) != 0 {
+			t.Fatal(len(jobs), e)
+		}
+	})
 	t.Run("a_group_issue_job_and_its_record_round_trip", func(t *testing.T) {
 		v := envVia(t, through, factory(t))
 		snap := freeze(t, v, contractsim.FinancialQuery(), "snap")
@@ -717,7 +838,7 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 		sum := sha256.Sum256([]byte(frozenTemplate))
 		templateID, digest := strings.Repeat("a", 32), hex.EncodeToString(sum[:])
 		rows := stored.Result.Rows
-		group := r.IssueGroup{Fields: []string{}, Key: []string{}, Rows: []int{0, 1, 2}, RowsSHA256: r.RowsDigest(rows)}
+		group := r.IssueGroup{Fields: []string{}, Key: r.Cells(), Rows: []int{0, 1, 2}, RowsSHA256: r.RowsDigest(rows)}
 		job := func(key string, g r.IssueGroup) r.Job {
 			return r.Job{ID: r.NewID(), Owner: stored.Owner, Kind: "issue", State: "queued", Key: key, RequestHash: r.IssueGroupRequestHash(templateID, 1, digest, stored.ID, g), Query: stored.Query, Prepared: stored.Prepared,
 				SnapshotID: stored.ID, Format: "pdf", TemplateID: templateID, TemplateVersion: 1, TemplateSHA256: digest, Template: frozenTemplate, Group: &g}
@@ -755,7 +876,7 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 		// A record whose group is not the job's is refused and publishes nothing.
 		wrong := rec
 		wg := group.Clone()
-		wg.Key = []string{"x"}
+		wg.Key = r.Cells("x")
 		wg.Fields = []string{"x"}
 		wrong.Group = &wg
 		mustError(t, v.repo.Publish(ctx, *claim, r.Publication{Artifact: &artifact, Issue: &wrong}), r.ErrIntegrity)
@@ -781,6 +902,11 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 	// event, its owner's alone, and read back with the record (cancellation_test.go).
 	t.Run("an_issue_cancellation_is_kept_once_beside_its_record_with_its_audit_event", func(t *testing.T) {
 		cancellationContract(t, envVia(t, through, factory(t)))
+	})
+	// S24-B (ADR 0025 decision 9): the label of a batch is kept on its issue jobs, bound by their keys, and lists the jobs of its
+	// identity alone (batch_test.go).
+	t.Run("a_batchs_label_is_kept_on_its_issue_jobs_bound_by_their_keys_and_lists_its_identitys_alone", func(t *testing.T) {
+		batchContract(t, envVia(t, through, factory(t)))
 	})
 }
 func TestMemoryContract(t *testing.T) {

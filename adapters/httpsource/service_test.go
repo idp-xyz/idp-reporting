@@ -61,7 +61,7 @@ func newWorld(t *testing.T, direct bool, records int, issuer r.Issuer) world {
 	var keys []string
 	for i := 0; i < records; i++ {
 		key := fmt.Sprintf("r%03d", i)
-		recs = append(recs, contractsim.Record{Company: "company_demo", Key: key, Values: []string{fmt.Sprintf("customer_%03d", i), "current", fmt.Sprintf("%d.%02d", i, i%100)}})
+		recs = append(recs, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(fmt.Sprintf("customer_%03d", i), "current", fmt.Sprintf("%d.%02d", i, i%100))})
 		keys = append(keys, key)
 	}
 	sim := contractsim.New(base.Dataset, recs)
@@ -154,9 +154,12 @@ func issueAndCancel(t *testing.T, direct bool) {
 	if c == nil || c.Ref != rec.CancellationRef || c.CancelledAt != rec.CancelledAt.UTC().Format(time.RFC3339) || c.Reason != reason {
 		t.Fatalf("the view's cancellation %+v, the product's %+v", c, rec)
 	}
-	// The record keeps every field it had.
+	// The record keeps every field it had; the time its file was served until goes with the file (S25-C).
+	if before.ResultExpiresAt == "" || view.ResultExpiresAt != "" {
+		t.Fatalf("the file is served until %q before its cancellation and %q after it", before.ResultExpiresAt, view.ResultExpiresAt)
+	}
 	kept := view
-	kept.Cancellation = nil
+	kept.Cancellation, kept.ResultExpiresAt = nil, before.ResultExpiresAt
 	if !reflect.DeepEqual(kept, before) {
 		t.Fatalf("the cancellation changed the record:\n%+v\n%+v", kept, before)
 	}
@@ -198,7 +201,7 @@ func issueAndCancel(t *testing.T, direct bool) {
 // the route of the source is never asked and the document stays as it was, whatever the source could do.
 func TestAConnectionWithoutCancellationCannotCancel(t *testing.T) {
 	c := newClock()
-	sim := contractsim.New(contractsim.Financial().Fixture().Dataset, []contractsim.Record{{Company: "company_demo", Key: "r000", Values: []string{"customer_000", "current", "1.00"}}, {Company: "company_demo", Key: "r001", Values: []string{"customer_001", "current", "2.00"}}})
+	sim := contractsim.New(contractsim.Financial().Fixture().Dataset, []contractsim.Record{{Company: "company_demo", Key: "r000", Values: r.Cells("customer_000", "current", "1.00")}, {Company: "company_demo", Key: "r001", Values: r.Cells("customer_001", "current", "2.00")}})
 	sim.SetClock(c.now)
 	p := contractsim.DemoPrincipal()
 	g := contractsim.DefaultGrant()
@@ -267,14 +270,14 @@ func freezeAndPage(t *testing.T, direct bool) {
 	}
 	// sum of i + (i % 100) / 100 for i in 0..119: 7140 + (4950 + 190) / 100 = 7191.40
 	const wantTotal = "7191.40"
-	var rows [][]string
+	var rows [][]r.Cell
 	cursor := ""
 	for {
 		page, err := w.s.Rows(ctx, w.p, v.SnapshotID, 40, cursor)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page.Evidence.Watermark != "fixture-v1" || page.TotalRows != 120 || page.Totals["ar.open_balance"] != wantTotal {
+		if page.Evidence.Watermark != "fixture-v1" || page.TotalRows != 120 || page.Totals["ar.open_balance"] != r.Text(wantTotal) {
 			t.Fatalf("%+v", page.Evidence)
 		}
 		rows = append(rows, page.Rows...)
@@ -283,7 +286,7 @@ func freezeAndPage(t *testing.T, direct bool) {
 		}
 		cursor = page.NextCursor
 	}
-	if len(rows) != 120 || rows[0][0] != "customer_000" || rows[119][0] != "customer_119" || rows[119][2] != "119.19" {
+	if len(rows) != 120 || rows[0][0] != r.Text("customer_000") || rows[119][0] != r.Text("customer_119") || rows[119][2] != r.Text("119.19") {
 		t.Fatal(len(rows), rows[0], rows[len(rows)-1])
 	}
 	// A revoked grant refuses every later disclosure; an expired read is refused, through the protocol as in process.
@@ -307,7 +310,7 @@ func freezeAndPage(t *testing.T, direct bool) {
 	}
 	// A new query is prepared on the source's current data.
 	res, err := w.s.Query(ctx, w.p, contractsim.FinancialQuery())
-	if err != nil || len(res.Rows) != 0 || res.Evidence.Watermark != "fixture-v2" || res.Totals["ar.open_balance"] != "0.00" {
+	if err != nil || len(res.Rows) != 0 || res.Evidence.Watermark != "fixture-v2" || res.Totals["ar.open_balance"] != r.Text("0.00") {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
@@ -366,7 +369,7 @@ func TestAConnectionWithoutIssuanceCannotIssue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := r.IssueGroup{Fields: []string{}, Key: []string{}, Rows: []int{0}, RowsSHA256: strings.Repeat("a", 64)}
+	group := r.IssueGroup{Fields: []string{}, Key: r.Cells(), Rows: []int{0}, RowsSHA256: strings.Repeat("a", 64)}
 	_, err = auth.PrepareDocument(ctx, sc, r.IssueIntent{JobID: strings.Repeat("a", 32), Prepared: prep, TemplateID: strings.Repeat("b", 32), TemplateVersion: 1, TemplateSHA256: strings.Repeat("c", 64), Group: &group})
 	want(t, err, r.ErrUnsupported, "a group sent to a connection of issuance rows")
 	if _, held := sim.IssueRecord(strings.Repeat("a", 32)); held {

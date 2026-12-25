@@ -47,7 +47,7 @@ func utcSecond(t *testing.T, at time.Time, what string) {
 
 var profileScenarios = []profileScenario{
 	{"the_frozen_read_has_the_documented_rows", func(t *testing.T, g *Rig) {
-		rows, cursor := [][]string{}, ""
+		rows, cursor := [][]r.Cell{}, ""
 		for {
 			page, e := g.Src.ReadPage(ctx, g.SC, g.Prep, cursor, 50)
 			if e != nil {
@@ -428,7 +428,7 @@ var ruleScenarios = []ruleScenario{
 	}},
 	{"the_row_is_the_frozen_reads_not_the_current_data", func(t *testing.T, newEnv NewEnv) {
 		g := NewRig(t, newEnv, Finance())
-		g.Env.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: []string{"changed", "current", "999.00"}}})
+		g.Env.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "r1", Values: r.Cells("changed", "current", "999.00")}})
 		// the product's current data has one row, ["changed","current","999.00"]; the frozen read has three
 		if _, e := g.Prepare(1, 0); e != nil {
 			t.Fatal("row 0 of the frozen read:", e)
@@ -448,7 +448,7 @@ var ruleScenarios = []ruleScenario{
 		for i := 0; i < 250; i++ {
 			key := fmt.Sprintf("row_%04d", i)
 			grant.Rows = append(grant.Rows, key)
-			data = append(data, contractsim.Record{Company: "company_demo", Key: key, Values: []string{key, "current", "1.00"}})
+			data = append(data, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(key, "current", "1.00")})
 		}
 		g.Env.ReplaceRecords(data)
 		g.Env.SetGrant(g.SC, grant)

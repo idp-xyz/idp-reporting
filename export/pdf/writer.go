@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"idp.local/reporting/export/present"
 	r "idp.local/reporting/reporting"
 )
 
@@ -251,8 +252,8 @@ var probe = r.Snapshot{
 	Prepared: r.PreparedRead{Watermark: "probe"},
 	Result: r.Result{
 		Columns:  []r.Column{{ID: "d", Label: "项目", Type: "string"}, {ID: "m", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}},
-		Rows:     [][]string{{"中文 Latin 0123456789", "-1234567.89"}},
-		Totals:   map[string]string{"m": "-1234567.89"},
+		Rows:     r.CellRows([][]string{{"中文 Latin 0123456789", "-1234567.89"}}),
+		Totals:   r.CellTotals(map[string]string{"m": "-1234567.89"}),
 		Evidence: r.Evidence{DataClass: r.DataClassSimulator},
 	},
 }
@@ -275,11 +276,30 @@ func (w *Writer) write(ctx context.Context, s r.Snapshot, p *r.Presentation) ([]
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(s.Result.Rows) > r.MaxRows {
+	if len(s.Result.Rows) > r.MaxRows || s.Result.Large() {
 		return nil, r.ErrBudget
 	}
+	var summaries *present.SummariesOf
+	if p != nil {
+		var err error
+		if summaries, err = present.NewSummaries(s, *p); err != nil {
+			return nil, err
+		}
+		if err = summaries.Add(s.Result.Rows); err != nil {
+			return nil, err
+		}
+	}
+	return w.present(ctx, s, p, summaries)
+}
+
+// present renders a snapshot, through the presentation when there is one, with its summaries when it has any.
+func (w *Writer) present(ctx context.Context, s r.Snapshot, p *r.Presentation, summaries *present.SummariesOf) ([]byte, error) {
+	groupings, err := summaries.Groupings(r.SummaryPages)
+	if err != nil {
+		return nil, err
+	}
 	created := w.cfg.Now()
-	d, err := buildTable(s, p, newMeasurer(w.fonts), created)
+	d, err := buildTable(s, p, groupings, newMeasurer(w.fonts), created)
 	if err != nil {
 		return nil, err
 	}

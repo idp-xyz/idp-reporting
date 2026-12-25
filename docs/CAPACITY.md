@@ -280,6 +280,49 @@ and nothing finer; the count alone, above, is the measurement. The steps applied
 and 7.29 and 8.38 s with the two steps: the index over 500,000 assets is built in a second or two. `assets_identity_results` is 3.7 MB
 (383,333 entries; `assets_identity_kind_expires` held all 500,000 rows in 6.3 MB).
 
+## Large results (S29-D, 2026-12-24)
+
+`cmd/capacity -large 10000,100000,1000000` freezes a result of that many rows, reads 300 of its pages, makes its workbook and sends it, through the real service on PostgreSQL. The rows have seven columns (three of them figures) and come from the simulator in the same
+process, so the time of a source and of the network to it is **not** in the numbers. One run, on the machine above with 32,866,140 kB of memory given to WSL, kernel 6.18.58.1, PostgreSQL 16.15 in a container on loopback with its default settings. Memory is
+the largest heap seen beyond what there was before.
+
+| Rows | Read and store | Memory | A page of 100: p50 / p95 | Workbook | Memory | File | Sent in | Rows in the database | File in the database |
+|---|---|---|---|---|---|---|---|---|---|
+| 10,000 | 0.1 s | 7 MB | 3.59 / 5.86 ms | 0.1 s | 5 MB | 1 MB | 0.00 s | 0 MB | 1 MB |
+| 100,000 | 0.6 s | 28 MB | 3.66 / 5.94 ms | 1.0 s | 39 MB | 6 MB | 0.04 s | 2 MB | 6 MB |
+| 1,000,000 | 5.2 s | 254 MB | 5.09 / 7.32 ms | 9.3 s | 273 MB | 57 MB | 0.27 s | 21 MB | 57 MB |
+
+Reading: a page costs the same wherever it is and nearly the same whatever the result. The rows of the simulator repeat themselves and compress well; rows of real texts take more of the database. The memory of the workbook grows with the rows, although they are written as they
+come, so a server should have some 300 MB for every large job it runs at once (one fewer than its workers).
+
+**Summaries** (S30-A, 2026-12-25, the same machine and program, another run): the rows of the frozen result in groups, 40 requests one after the other. One summary is by one field; four are asked for in one request, with up to 651 groups together. Every request reads all the rows from the database again.
+
+| Rows | One summary: p50 / p95 | Memory | Four: p50 / p95 | Memory |
+|---|---|---|---|---|
+| 10,000 | 13.2 / 26.7 ms | 8 MB | 14.4 / 16.4 ms | 8 MB |
+| 100,000 | 81.2 / 93.9 ms | 30 MB | 83.6 / 92.5 ms | 31 MB |
+| 1,000,000 | 792 / 959 ms | 262 MB | 923 / 1455 ms | 264 MB |
+
+At a million rows that is within the five seconds that docs/PRODUCT.md proposes. Two such requests are served at a time in one server and others wait, so a server should have some 500 MB for them. In the same run the million rows were read and stored in 6.3 s, a page took 5.7 / 8.4 ms and the workbook 10.2 s.
+
+A read of 100,000 rows that the platform makes itself (S29-C) spent 0.24 s and allocated 52 MB in checking, ordering, adding up and keeping them in memory, with a source that answers at once.
+
+## Prints (S32-A, 2026-12-24)
+
+A print is bounded by what it is laid out as (12 MiB), because the memory and the time of a render and the size of its file follow that whatever the template is. `TestTypstTheLargestPrintOfASampleIsAFile` fills one print up to the bounds with each of the 37 samples of the pack (`REPORTING_PRINTS_ALL=1`; three of them otherwise) through the real layout and Typst,
+with 1 GiB of address space, half of what a render has. One document of the sample is repeated, so real prints embed more characters of the fonts. The machine is the one above, with other work running on it.
+
+| Sample | Documents in one print | Pages | Laid out | File | Time |
+|---|---|---|---|---|---|
+| Ocean bill of lading (`bol`), the largest file | 97 | 97 | 12.0 MiB | 6.2 MiB | 2.7 s |
+| Pro-forma invoice, the heaviest document | 87 | 87 | 11.9 MiB | 5.9 MiB | 2.3 s |
+| Order (two pages) | 212 | 424 | 12.0 MiB | 5.1 MiB | 2.6 s |
+| Pick list (`wms_pick`) | 331 | 331 | 12.0 MiB | 5.9 MiB | 2.6 s |
+| Carton label | 500 | 500 | 7.9 MiB | 3.9 MiB | 2.0 s |
+| Return disposition, the slowest | 305 | 305 | 12.0 MiB | 5.8 MiB | 3.8 s |
+
+So a wave of 500 pick lists is two prints and one of 500 carton labels is one. An artifact holds 8 MiB and a render has 15 s.
+
 ## Growth (G4)
 
 Bytes, from the real service writing the rows (`-growth`), with `pg_column_size` of the whole row (the stored size of the row's columns; a heap

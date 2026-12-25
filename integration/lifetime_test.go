@@ -1,13 +1,16 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/xuri/excelize/v2"
 	"idp.local/reporting/adapters/contractsim"
 	"idp.local/reporting/adapters/httpsource"
 	"idp.local/reporting/adapters/httpsource/sourcetest"
@@ -252,6 +255,97 @@ func (w *lifetimeWorld) artifact(id string) r.Artifact {
 	}
 	return a
 }
+
+// views are what the service says of a job wherever it says it: its poll, the listing of jobs, and for an issue the register.
+func (w *lifetimeWorld) views(s *r.Service, id string) map[string][2]string {
+	w.t.Helper()
+	ctx, out := context.Background(), map[string][2]string{}
+	said := func(expired bool, until string) [2]string { return [2]string{fmt.Sprint(expired), until} }
+	v, e := s.Job(ctx, w.p, id)
+	if e != nil {
+		w.t.Fatal(e)
+	}
+	out["the poll"] = said(v.Expired, v.ResultExpiresAt)
+	all, e := s.Jobs(ctx, w.p, r.JobListing{Limit: r.MaxJobListing})
+	if e != nil {
+		w.t.Fatal(e)
+	}
+	for _, j := range all {
+		if j.ID == id {
+			out["the listing"] = said(j.Expired, j.ResultExpiresAt)
+		}
+	}
+	want := 2
+	if v.Kind == "issue" {
+		want = 3
+		register, e := s.Issues(ctx, w.p, 50)
+		if e != nil {
+			w.t.Fatal(e)
+		}
+		for _, x := range register {
+			if x.ID == id {
+				out["the register"] = said(x.Expired, x.ResultExpiresAt)
+			}
+		}
+	}
+	if len(out) != want {
+		w.t.Fatalf("the %s job is said in %v", v.Kind, out)
+	}
+	return out
+}
+
+// saysUntil: every view of the jobs says that the result is served until at, in whole seconds and never later than it (S25-C).
+func (w *lifetimeWorld) saysUntil(s *r.Service, at time.Time, ids ...string) {
+	w.t.Helper()
+	want := at.UTC().Truncate(time.Second).Format("2006-01-02T15:04:05Z")
+	for _, id := range ids {
+		for where, said := range w.views(s, id) {
+			if said != [2]string{"false", want} {
+				w.t.Fatalf("%s of job %s says %v, want until %s", where, id, said, want)
+			}
+		}
+	}
+}
+
+// saysOver: every view of the jobs says that the result is over, and names no time.
+func (w *lifetimeWorld) saysOver(s *r.Service, ids ...string) {
+	w.t.Helper()
+	for _, id := range ids {
+		for where, said := range w.views(s, id) {
+			if said != [2]string{"true", ""} {
+				w.t.Fatalf("%s of job %s says %v, want that it is over", where, id, said)
+			}
+		}
+	}
+}
+
+// fileSaysUntil: the workbook's own expires_at is the time its file is served until.
+func (w *lifetimeWorld) fileSaysUntil(id string, at time.Time) {
+	w.t.Helper()
+	s := w.svc()
+	a, e := s.Download(context.Background(), w.p, id)
+	if e != nil {
+		w.t.Fatal(e)
+	}
+	f, e := excelize.OpenReader(bytes.NewReader(a.Content))
+	if e != nil {
+		w.t.Fatal(e)
+	}
+	defer f.Close()
+	rows, e := f.GetRows("Metadata")
+	if e != nil {
+		w.t.Fatal(e)
+	}
+	for _, row := range rows {
+		if len(row) > 1 && row[0] == "expires_at" {
+			if got, e := time.Parse(time.RFC3339, row[1]); e != nil || !got.Equal(at.Truncate(time.Second)) {
+				w.t.Fatalf("the workbook says it expires at %q, want %s", row[1], at.UTC())
+			}
+			return
+		}
+	}
+	w.t.Fatal("the workbook says no expiry")
+}
 func (w *lifetimeWorld) download(s *r.Service, id string) error {
 	a, e := s.Download(context.Background(), w.p, id)
 	if e == nil && len(a.Content) == 0 {
@@ -322,6 +416,8 @@ func runLifetimeContract(t *testing.T, newWorld func(*testing.T) *lifetimeWorld)
 		if e := w.download(s, ex.ArtifactID); e != nil {
 			t.Fatal("the file cannot be downloaded while its read lasts:", e)
 		}
+		w.saysUntil(s, w.job(snap.ID).Prepared.ExpiresAt, snap.ID, ex.ID, is.ID)
+		w.fileSaysUntil(ex.ArtifactID, w.job(snap.ID).Prepared.ExpiresAt)
 		// So far the read had to last; what follows reads the store. Nothing is kept beyond the read, and nothing says otherwise: no job
 		// freezes a time, no file carries a basis of its own, and the store's deadline of every job is the read's expiry.
 		read := w.job(snap.ID).Prepared
@@ -347,6 +443,7 @@ func runLifetimeContract(t *testing.T, newWorld func(*testing.T) *lifetimeWorld)
 				t.Fatal("a job whose read is over does not read as expired", v, e)
 			}
 		}
+		w.saysOver(s, snap.ID, ex.ID, is.ID)
 		_, e = s.SubmitSnapshot(ctx, w.p, contractsim.FinancialQuery(), "snap")
 		mustError(t, e, r.ErrDenied)
 		// The sweep takes all of it once the grace is past, and reduces the three jobs.
@@ -389,7 +486,13 @@ func runLifetimeContract(t *testing.T, newWorld func(*testing.T) *lifetimeWorld)
 		if e := w.download(s, ex.ArtifactID); e != nil {
 			t.Fatal(e)
 		}
+		// The views say each result's own time, and the workbook says its file's, not that of the working snapshot it was made from.
+		w.saysUntil(s, read.ExpiresAt, snap.ID)
+		w.saysUntil(s, want, ex.ID)
+		w.fileSaysUntil(ex.ArtifactID, want)
 		w.until(read.ExpiresAt)
+		w.saysOver(s, snap.ID)
+		w.saysUntil(s, want, ex.ID)
 		// The read is over: the working snapshot with it, and its job says so. The file is served, the source is asked for it once, and
 		// its job does not say expired.
 		_, e := s.Rows(ctx, w.p, snap.SnapshotID, 10, "")
@@ -426,6 +529,7 @@ func runLifetimeContract(t *testing.T, newWorld func(*testing.T) *lifetimeWorld)
 		if v, e := s.Job(ctx, w.p, ex.ID); e != nil || !v.Expired || v.State != "succeeded" {
 			t.Fatal(v, e)
 		}
+		w.saysOver(s, ex.ID)
 		if n := w.sim.asked.Load() - asked; n != 0 {
 			t.Fatalf("the source was asked %d times about a file that is over", n)
 		}
@@ -458,6 +562,7 @@ func runLifetimeContract(t *testing.T, newWorld func(*testing.T) *lifetimeWorld)
 		if scope.IsZero() || !job.KeepUntil.Equal(scope) || !a.ExpiresAt.Equal(scope) || a.Issue != is.ID || a.Query == nil || a.Prepared == nil {
 			t.Fatalf("the issued file is kept until %s (scope %s): %+v", job.KeepUntil, scope, a)
 		}
+		w.saysUntil(s, scope, is.ID)
 		// Having succeeded, the job's deadline in the store is the time its file is kept until.
 		w.deadlineIs(is.ID, scope)
 		w.until(read.ExpiresAt)

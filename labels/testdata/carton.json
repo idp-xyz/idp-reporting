@@ -1,0 +1,230 @@
+{
+  "schema_version": "1.0",
+  "kind": "label",
+  "name": "箱唛",
+  "width": 100,
+  "height": 150,
+  "dpi": 203,
+  "fields": [
+    {
+      "name": "consignee",
+      "label": "收货人",
+      "type": "text",
+      "required": true,
+      "max_length": 40,
+      "sample": "上海示例仓库"
+    },
+    {
+      "name": "sscc",
+      "label": "箱号 SSCC",
+      "type": "text",
+      "required": true,
+      "max_length": 40,
+      "sample": "(00)106141411234567897"
+    },
+    {
+      "name": "sku",
+      "label": "货号",
+      "type": "text",
+      "required": true,
+      "max_length": 20,
+      "sample": "SKU-0001"
+    },
+    {
+      "name": "quantity",
+      "label": "数量",
+      "type": "integer",
+      "required": true,
+      "max_length": 6,
+      "sample": "24"
+    },
+    {
+      "name": "gross_weight",
+      "label": "毛重（千克）",
+      "type": "decimal",
+      "max_length": 8,
+      "sample": "12.50"
+    },
+    {
+      "name": "best_before",
+      "label": "保质期至",
+      "type": "date",
+      "sample": "2027-06-30"
+    },
+    {
+      "name": "batch",
+      "label": "批号",
+      "type": "text",
+      "max_length": 20,
+      "sample": "B7"
+    },
+    {
+      "name": "handling",
+      "label": "搬运要求",
+      "type": "text",
+      "max_length": 20,
+      "sample": "易碎"
+    }
+  ],
+  "elements": [
+    {
+      "id": "e1",
+      "type": "rect",
+      "x": 2,
+      "y": 2,
+      "width": 96,
+      "height": 146,
+      "border": 0.5
+    },
+    {
+      "id": "e2",
+      "type": "text",
+      "x": 5,
+      "y": 5,
+      "width": 90,
+      "height": 10,
+      "text": "收货人\nConsignee",
+      "font_size": 10
+    },
+    {
+      "id": "e3",
+      "type": "text",
+      "x": 5,
+      "y": 17,
+      "width": 70,
+      "height": 8,
+      "field": "consignee",
+      "font_size": 16,
+      "bold": true
+    },
+    {
+      "id": "e4",
+      "type": "image",
+      "x": 80,
+      "y": 5,
+      "width": 15,
+      "height": 15,
+      "rotation": 90,
+      "image": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "sha256": "1d943d43bf68ff9a2cef2a21bb2c73376d7fc0cee4a8f37cae335f4a98831b6c"
+      }
+    },
+    {
+      "id": "e5",
+      "type": "line",
+      "x": 5,
+      "y": 30,
+      "width": 90,
+      "height": 0.3
+    },
+    {
+      "id": "e6",
+      "type": "barcode",
+      "x": 8,
+      "y": 34,
+      "width": 84,
+      "height": 25,
+      "field": "sscc",
+      "symbology": "gs1-128",
+      "human_readable": true
+    },
+    {
+      "id": "e7",
+      "type": "text",
+      "x": 5,
+      "y": 68,
+      "width": 40,
+      "height": 6,
+      "field": "sku",
+      "font_size": 12
+    },
+    {
+      "id": "e8",
+      "type": "text",
+      "x": 50,
+      "y": 68,
+      "width": 40,
+      "height": 6,
+      "field": "quantity",
+      "font_size": 12,
+      "align": "right"
+    },
+    {
+      "id": "e9",
+      "type": "text",
+      "x": 5,
+      "y": 78,
+      "width": 40,
+      "height": 6,
+      "field": "gross_weight",
+      "font_size": 12
+    },
+    {
+      "id": "e10",
+      "type": "text",
+      "x": 50,
+      "y": 78,
+      "width": 45,
+      "height": 10,
+      "text": "超重 HEAVY",
+      "font_size": 20,
+      "bold": true,
+      "when": {
+        "field": "gross_weight",
+        "operator": "gt",
+        "value": "20"
+      }
+    },
+    {
+      "id": "e11",
+      "type": "text",
+      "x": 5,
+      "y": 88,
+      "width": 40,
+      "height": 6,
+      "field": "best_before",
+      "font_size": 12
+    },
+    {
+      "id": "e12",
+      "type": "barcode",
+      "x": 12,
+      "y": 100,
+      "width": 44,
+      "height": 12,
+      "field": "batch",
+      "symbology": "code128"
+    },
+    {
+      "id": "e13",
+      "type": "matrix",
+      "x": 65,
+      "y": 100,
+      "width": 25,
+      "height": 25,
+      "field": "batch",
+      "symbology": "qrcode",
+      "ecc": "Q",
+      "when": {
+        "field": "handling",
+        "operator": "ne",
+        "value": "无"
+      }
+    },
+    {
+      "id": "e14",
+      "type": "text",
+      "x": 5,
+      "y": 130,
+      "width": 60,
+      "height": 12,
+      "field": "handling",
+      "font_size": 24,
+      "when": {
+        "field": "handling",
+        "operator": "not_empty"
+      }
+    }
+  ]
+}

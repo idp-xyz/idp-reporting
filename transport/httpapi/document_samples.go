@@ -38,7 +38,7 @@ func summarize(s doctemplates.Sample) sampleSummary {
 // beyond the identity; a copy binds the sample to the caller's dataset by a mapping, validates the result exactly as a save does (the same
 // authorization, the same store, so the private store's cap applies) and answers the saved template.
 func mountSamples(mux *http.ServeMux, base string, authenticate Authenticate, pack []doctemplates.Sample, s *r.Service, store *doctemplates.Store, renderer DocumentRenderer, assets *doctemplates.Assets,
-	authorize func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
+	authorize, accept func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
 	find := func(req *http.Request) (doctemplates.Sample, error) {
 		for _, sample := range pack {
 			if sample.Kind == req.PathValue("kind") {
@@ -139,6 +139,9 @@ func mountSamples(mux *http.ServeMux, base string, authenticate Authenticate, pa
 		// From here the save path: the template is authorized for the dataset as a saved one is (a column the dataset lacks is denied, a
 		// group field that is a metric unsupported), then stored as version 1 of a new template, which the private store's cap bounds.
 		if e = authorize(req, p, doc); e != nil {
+			return e
+		}
+		if e = accept(req, p, doc); e != nil {
 			return e
 		}
 		entry, e := store.Save(p.Identity, "", 0, doc)

@@ -19,6 +19,7 @@ import (
 	"idp.local/reporting/issuance"
 	"idp.local/reporting/layouts"
 	r "idp.local/reporting/reporting"
+	"idp.local/reporting/reports"
 	"idp.local/reporting/storage/memory"
 	"idp.local/reporting/storage/objects"
 	"idp.local/reporting/storage/postgres"
@@ -166,24 +167,43 @@ const colleagueTokenEnv = "REPORTING_DEMO_COLLEAGUE_TOKEN"
 // colleagueSubject is the colleague's subject.
 const colleagueSubject = "user_b"
 
-// demoAuthenticate answers the demo's authenticator: the demo token's person, and the colleague's when a colleague token is set.
-func demoAuthenticate(secret, colleague string, p r.Principal) (httpapi.Authenticate, error) {
+// readerTokenEnv names the optional token of a third person of the demo's tenant (S28-C): subject user_c, who holds the viewer role and no
+// other, with the same source grants. It exists so that what a reader of reports sees and can do can be shown and measured.
+const readerTokenEnv = "REPORTING_DEMO_READER_TOKEN"
+
+// readerSubject is the reader's subject.
+const readerSubject = "user_c"
+
+// demoAuthenticate answers the demo's authenticator: the demo token's person, and the colleague's and the reader's when their tokens are set.
+func demoAuthenticate(secret, colleague, reader string, p r.Principal) (httpapi.Authenticate, error) {
 	first, e := httpapi.DemoBearer(secret, p)
-	if e != nil || colleague == "" {
-		return first, e
-	}
-	if colleague == secret || len(colleague) < 32 {
-		return nil, fmt.Errorf("%s must be at least 32 characters and differ from the demo token", colleagueTokenEnv)
-	}
-	second, e := httpapi.DemoBearer(colleague, colleaguePrincipal(p))
 	if e != nil {
 		return nil, e
 	}
-	return func(req *http.Request) (r.Principal, error) {
-		if got, err := first(req); err == nil {
-			return got, nil
+	known, people := []string{secret}, []httpapi.Authenticate{first}
+	for _, v := range []struct {
+		env, token string
+		person     r.Principal
+	}{{colleagueTokenEnv, colleague, colleaguePrincipal(p)}, {readerTokenEnv, reader, readerPrincipal(p)}} {
+		if v.token == "" {
+			continue
 		}
-		return second(req)
+		if slices.Contains(known, v.token) || len(v.token) < 32 {
+			return nil, fmt.Errorf("%s must be at least 32 characters and differ from the demo's other tokens", v.env)
+		}
+		next, e := httpapi.DemoBearer(v.token, v.person)
+		if e != nil {
+			return nil, e
+		}
+		known, people = append(known, v.token), append(people, next)
+	}
+	return func(req *http.Request) (got r.Principal, err error) {
+		for _, person := range people {
+			if got, err = person(req); err == nil {
+				return got, nil
+			}
+		}
+		return got, err
 	}, nil
 }
 
@@ -193,6 +213,17 @@ func colleaguePrincipal(p r.Principal) r.Principal {
 	c.Identity.Subject = colleagueSubject
 	c.Integrations = slices.Clone(p.Integrations)
 	c.Roles = nil // the default roles, whatever -administrator gives user_a
+	if readsItself(p.Integrations) {
+		c.Roles = append(slices.Clone(r.DefaultRoles), r.RoleModeler) // a dataset's second person
+	}
+	return c
+}
+
+// readerPrincipal is the demo's person with the reader's subject and the viewer role alone.
+func readerPrincipal(p r.Principal) r.Principal {
+	c := colleaguePrincipal(p)
+	c.Identity.Subject = readerSubject
+	c.Roles = []string{r.RoleViewer}
 	return c
 }
 
@@ -210,17 +241,30 @@ func resolvePerson(people []r.Principal, i r.Identity) (r.Principal, bool) {
 
 // demoAdminView is the demo's answer to the administrator's view (S18-B): its connections (the contract simulators of its tenant), its people
 // as bindings of the demo token's client, and the scheduled reports' state. The demo has no webhook and no browser sign-in of its own.
-func demoAdminView(p r.Principal, people []r.Principal, schedules *r.Schedules, started time.Time) httpapi.AdminView {
+func demoAdminView(p r.Principal, people []r.Principal, schedules *r.Schedules, started time.Time, kept bool) httpapi.AdminView {
 	return func(_ context.Context, tenant string) (httpapi.AdminConfiguration, error) {
 		v := httpapi.AdminConfiguration{Tenant: tenant, Version: "demo", StartedAt: started.Format(time.RFC3339), BindingsLoadedAt: started.Format(time.RFC3339)}
 		if tenant != p.Tenant {
 			return v, nil
 		}
 		for _, id := range p.Integrations {
-			v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: id, SourceTenant: "tenant_a", Adapter: "contract-simulator"})
+			if id == directIntegration || id == filesIntegration {
+				v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: id, SourceTenant: "tenant_a", Adapter: "direct", KeptResults: true})
+				continue
+			}
+			v.Connections = append(v.Connections, httpapi.AdminConnection{Integration: id, SourceTenant: "tenant_a", Adapter: "contract-simulator", KeptResults: kept})
 		}
 		for _, q := range people {
-			v.Bindings = append(v.Bindings, httpapi.AdminBinding{Subject: q.Subject, ClientID: "reporting-demo", Integrations: slices.Clone(q.Integrations), Roles: slices.Clone(q.Roles)})
+			b := httpapi.AdminBinding{Subject: q.Subject, ClientID: "reporting-demo", Integrations: slices.Clone(q.Integrations), Roles: slices.Clone(q.Roles)}
+			for _, id := range []string{directIntegration, filesIntegration} {
+				if slices.Contains(q.Integrations, id) {
+					if b.Companies == nil {
+						b.Companies = map[string][]string{}
+					}
+					b.Companies[id] = slices.Clone(directRights[q.Subject])
+				}
+			}
+			v.Bindings = append(v.Bindings, b)
 		}
 		if schedules != nil {
 			v.Schedules = httpapi.AdminSchedules{Enabled: true, PerIdentity: schedules.Limit()}
@@ -266,6 +310,22 @@ func demoCursorKeys(current, previous string) ([][]byte, error) {
 	return ring, nil
 }
 
+// demoSources are the simulated products the demo serves, in the order it lists them: the receivables, the shipments of a day, and the
+// transit of each shipment (S26-C), whose columns hold instants and a metric that is no sum.
+var demoSources = []struct {
+	integration string
+	build       func() *contractsim.Simulator
+	grant       func() contractsim.Grant
+}{
+	{contractsim.FinanceIntegration, contractsim.Financial, contractsim.DefaultGrant},
+	{contractsim.ShipmentIntegration, contractsim.Shipment, func() contractsim.Grant {
+		grant := contractsim.DefaultGrant()
+		grant.CurrencyPolicy = nil
+		return grant
+	}},
+	{contractsim.TransitIntegration, contractsim.Transit, contractsim.TransitGrant},
+}
+
 func run() error {
 	profile := flag.String("profile", "", "required: contract-simulator")
 	listen := flag.String("listen", "127.0.0.1:7810", "loopback address only")
@@ -275,6 +335,10 @@ func run() error {
 	sweepInterval := flag.Duration("sweep-interval", 10*time.Minute, "retention sweep (S04-B) every interval in the worker loop: expired artifacts and snapshots are deleted once 24 hours past their expiry; 0 disables it")
 	administrator := flag.Bool("administrator", false, "S18-B: the demo token's person (user_a) also holds the administrator role (the tenant's audit, the 管理 page); the colleague keeps the default roles")
 	scheduleInterval := flag.Duration("schedule-interval", 30*time.Second, "scheduled reports (S16-A): a pass of the scheduler every interval; 0 turns the schedules (routes and scheduler) off")
+	scopeLifetime := flag.Duration("scope-lifetime", 0, "S25-C (ADR 0026): the demo's sources vouch for the scope of each read this long from its preparation, so that scheduled results, export files and issued documents outlive the ten minutes a read lasts (results at most 7 days after it); 0, the default, vouches for nothing; at most 87600h")
+	directSource := flag.String("direct", "", "S31-C (ADR 0032): one more product, "+directIntegration+", that the platform reads itself: \"demonstration\" for synthetic tables in memory, or the path of a file with the options object of a reporting-server direct connection (a real database, its password in the variable the options name); user_a and the colleague may then define datasets")
+	lines := flag.Int("lines", 0, "S29 (ADR 0033): one more product, "+contractsim.LinesIntegration+", whose one dataset has so many lines and declares a large read; 0 is none, 1001..1000000")
+	manualFiles := flag.Bool("files", false, "S31-F (ADR 0012): one more product, "+filesIntegration+", whose tables are what people paste into the platform; user_a and the colleague give and confirm them")
 	layoutDir := flag.String("layout-directory", "", "optional private single-process layout directory (0700)")
 	dashboardDir := flag.String("dashboard-directory", "", "optional private single-process dashboard directory (0700)")
 	typst := flag.String("pdf-typst", "", "optional pinned Typst binary; with -pdf-typst-sha256 and -pdf-fonts enables PDF export")
@@ -315,6 +379,9 @@ func run() error {
 	if *scheduleInterval < 0 {
 		return fmt.Errorf("-schedule-interval must be 0 (off) or positive")
 	}
+	if *scopeLifetime < 0 || *scopeLifetime > r.DefaultIssuedRetention {
+		return fmt.Errorf("-scope-lifetime must be 0 (the sources vouch for nothing) or at most %s", r.DefaultIssuedRetention)
+	}
 	if *sweepInterval < 0 {
 		return fmt.Errorf("-sweep-interval must be 0 (off) or positive")
 	}
@@ -341,7 +408,7 @@ func run() error {
 		return e
 	}
 	secret := os.Getenv("REPORTING_DEMO_TOKEN")
-	colleague := os.Getenv(colleagueTokenEnv)
+	colleague, reader := os.Getenv(colleagueTokenEnv), os.Getenv(readerTokenEnv)
 	cursorKeys, e := demoCursorKeys(secret, os.Getenv(previousTokensEnv))
 	if e != nil {
 		return e
@@ -350,7 +417,25 @@ func run() error {
 	defer stop()
 	var repo r.Repository
 	p := contractsim.DemoPrincipal()
-	p.Integrations = append(p.Integrations, contractsim.ShipmentIntegration)
+	p.Integrations = nil
+	for _, d := range demoSources {
+		p.Integrations = append(p.Integrations, d.integration)
+	}
+	if *directSource != "" {
+		p.Integrations = append(p.Integrations, directIntegration)
+	}
+	if *manualFiles {
+		p.Integrations = append(p.Integrations, filesIntegration)
+	}
+	if *lines != 0 {
+		if *lines <= r.MaxRows || *lines > r.MaxLargeRows {
+			return fmt.Errorf("-lines must be 0 (none) or between %d and %d", r.MaxRows+1, r.MaxLargeRows)
+		}
+		p.Integrations = append(p.Integrations, contractsim.LinesIntegration)
+	}
+	if readsItself(p.Integrations) {
+		p.Roles = append(slices.Clone(r.DefaultRoles), r.RoleModeler)
+	}
 	if *administrator {
 		p.Roles = slices.Clone(r.AllRoles)
 	}
@@ -360,24 +445,30 @@ func run() error {
 	if colleague != "" {
 		people = append(people, colleaguePrincipal(p))
 	}
+	if reader != "" {
+		people = append(people, readerPrincipal(p))
+	}
 	embed, e := embedConfig(embedOrigins, p.Integrations)
 	if e != nil {
 		return e
 	}
-	var finance, shipment r.Adapter
+	var connections []r.Connection
+	connect := func(integration string, a r.Adapter) {
+		connections = append(connections, r.Connection{Tenant: p.Tenant, Integration: integration, SourceTenant: "tenant_a", Adapter: a})
+	}
 	if *useMemory {
 		if *initialize {
 			return r.ErrInvalid
 		}
 		repo = memory.New(time.Now)
-		a, b := contractsim.Financial(), contractsim.Shipment()
-		for _, person := range people {
-			a.Grant(contractsim.DemoOwner(person, contractsim.FinanceIntegration), contractsim.DefaultGrant())
-			grant := contractsim.DefaultGrant()
-			grant.CurrencyPolicy = nil
-			b.Grant(contractsim.DemoOwner(person, contractsim.ShipmentIntegration), grant)
+		for _, d := range demoSources {
+			simulator := d.build()
+			simulator.SetScopeLifetime(*scopeLifetime)
+			for _, person := range people {
+				simulator.Grant(contractsim.DemoOwner(person, d.integration), d.grant())
+			}
+			connect(d.integration, simulator)
 		}
-		finance, shipment = a, b
 	} else {
 		dsn := os.Getenv("REPORTING_S01_TEST_DSN")
 		if dsn == "" {
@@ -396,22 +487,42 @@ func run() error {
 			return openFailure("separate durable source fixture could not be opened", e)
 		}
 		defer source.Close()
-		for i, seed := range []contractsim.Fixture{contractsim.Financial().Fixture(), contractsim.Shipment().Fixture()} {
-			id := []string{contractsim.FinanceIntegration, contractsim.ShipmentIntegration}[i]
-			if e = source.EnsureFixture(dbctx, id, "tenant_a", seed); e != nil {
+		source.SetScopeLifetime(*scopeLifetime)
+		for _, d := range demoSources {
+			if e = source.EnsureFixture(dbctx, d.integration, "tenant_a", d.build().Fixture()); e != nil {
 				return fmt.Errorf("source fixture could not be ensured")
 			}
-			grant := contractsim.DefaultGrant()
-			if i == 1 {
-				grant.CurrencyPolicy = nil
-			}
 			for _, person := range people {
-				if e = source.EnsureGrant(dbctx, r.SourceContext{Owner: contractsim.DemoOwner(person, id), SourceTenant: "tenant_a"}, grant); e != nil {
+				if e = source.EnsureGrant(dbctx, r.SourceContext{Owner: contractsim.DemoOwner(person, d.integration), SourceTenant: "tenant_a"}, d.grant()); e != nil {
 					return fmt.Errorf("source fixture grant could not be ensured")
 				}
 			}
+			connect(d.integration, source)
 		}
-		finance, shipment = source, source
+	}
+	if *directSource != "" {
+		source, e := openDirect(ctx, *directSource, repo, p.Identity, started)
+		if e != nil {
+			return e
+		}
+		defer source.Close()
+		connect(directIntegration, source)
+	}
+	if *manualFiles {
+		source, e := openFiles(repo, p.Identity)
+		if e != nil {
+			return e
+		}
+		defer source.Close()
+		connect(filesIntegration, source)
+	}
+	if *lines != 0 {
+		simulator := contractsim.Lines(*lines, *lines)
+		simulator.SetScopeLifetime(*scopeLifetime)
+		for _, person := range people {
+			simulator.Grant(contractsim.DemoOwner(person, contractsim.LinesIntegration), contractsim.LinesGrant())
+		}
+		connect(contractsim.LinesIntegration, simulator)
 	}
 	formats := map[string]r.WorkbookWriter{}
 	var renderer *pdf.Writer // table exports and document previews share one Typst
@@ -447,18 +558,19 @@ func run() error {
 		defer templates.Close()
 	}
 	var issuer r.Issuer
+	var printer r.Printer
 	if templates != nil && renderer != nil {
 		v, err := issuance.New(templates, assets, renderer)
 		if err != nil {
 			return err
 		}
-		issuer = v
+		issuer, printer = v, v
 	}
-	s, e := r.NewService(r.Config{Repository: repo, Connections: []r.Connection{{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: finance}, {Tenant: p.Tenant, Integration: contractsim.ShipmentIntegration, SourceTenant: "tenant_a", Adapter: shipment}}, CursorKeys: cursorKeys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Quotas: quotas, Objects: objectBucket})
+	s, e := r.NewService(r.Config{Repository: repo, Connections: connections, CursorKeys: cursorKeys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Printer: printer, Quotas: quotas, Objects: objectBucket})
 	if e != nil {
 		return e
 	}
-	auth, e := demoAuthenticate(secret, colleague, p)
+	auth, e := demoAuthenticate(secret, colleague, reader, p)
 	if e != nil {
 		return e
 	}
@@ -503,6 +615,23 @@ func run() error {
 			return e
 		}
 	}
+	// S28-A: the reports, in the demo's store.
+	if store, ok := repo.(reports.Store); ok {
+		if handler, e = httpapi.WithReports(handler, s, auth, store, templates); e != nil {
+			return e
+		}
+		// S32-A: the prints of a report's run.
+		if s.CanPrint() {
+			if handler, e = httpapi.WithPrints(handler, s, auth, store, templates, assets, renderer, pdf.MaxPrintSize); e != nil {
+				return e
+			}
+		}
+	}
+	if readsItself(p.Integrations) {
+		if handler, e = httpapi.WithDatasets(handler, s, auth, repo.(datasetStore)); e != nil {
+			return e
+		}
+	}
 	if len(embed.Integrations()) > 0 {
 		if handler, e = httpapi.WithEmbedding(handler, s, auth, embed); e != nil {
 			return e
@@ -516,6 +645,9 @@ func run() error {
 		if log, ok := repo.(r.AuditLog); ok {
 			o.Audit = log
 		}
+		if kept, ok := repo.(reports.Store); ok {
+			o.Reports = reports.Scheduled{Store: kept, Catalog: s.Catalog}
+		}
 		if schedules, e = r.NewSchedules(s, o); e != nil {
 			return e
 		}
@@ -524,7 +656,7 @@ func run() error {
 		}
 	}
 	// S18-B: the administrator's read-only view of the demo's configuration (its two connections and its people).
-	if handler, e = httpapi.WithAdministration(handler, auth, demoAdminView(p, people, schedules, started)); e != nil {
+	if handler, e = httpapi.WithAdministration(handler, auth, demoAdminView(p, people, schedules, started, *scopeLifetime > 0)); e != nil {
 		return e
 	}
 	// S12-B: the demo records people's actions in its store too (memory, or the fixture database).
