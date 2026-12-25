@@ -22,7 +22,7 @@ func tabled(mode string, x, y, w, h float64, size int, columns ...doctemplates.T
 
 // amounts returns rows of a string and a decimal column, their exact total and the data.
 func amounts(n int) *doctemplates.TableData {
-	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}}, Metric: []bool{false, true}, Totals: map[string]string{}}
+	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}}, Metric: []bool{false, true}, Totals: map[string]string{}}
 	cents := int64(0)
 	for i := range n {
 		v := int64(100*i*100 + 25) // 100i + 0.25

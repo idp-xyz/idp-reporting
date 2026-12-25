@@ -14,7 +14,7 @@
   const address = new URL('/embed/' + view, platform);
   address.searchParams.set('integration', params.get('integration'));
   address.searchParams.set('parent', location.origin); // the product's own origin, exactly as the platform lists it
-  for (const key of ['dataset', 'dashboard', 'template', 'version'])
+  for (const key of ['dataset', 'report', 'dashboard', 'template', 'version'])
     if (params.has(key)) address.searchParams.set(key, params.get(key));
   frame.src = address.href;
   const send = message => frame.contentWindow.postMessage(message, platform); // never '*': only the platform's origin may read it

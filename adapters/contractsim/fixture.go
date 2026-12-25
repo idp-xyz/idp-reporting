@@ -50,8 +50,8 @@ func ReadFrozenPage(ctx context.Context, seed Fixture, q r.QuerySpec, g Grant, p
 		}
 		start = v
 	}
-	rows := [][]string{}
-	totals := map[string]string{}
+	rows := [][]r.Cell{}
+	totals := map[string]r.Cell{}
 	metricCols := seed.Dataset.Columns[len(q.Dimensions):]
 	for _, record := range seed.Records {
 		if e := ctx.Err(); e != nil {
@@ -69,14 +69,14 @@ func ReadFrozenPage(ctx context.Context, seed Fixture, q r.QuerySpec, g Grant, p
 		return r.SourcePage{}, e
 	}
 	for i, m := range q.Metrics {
-		values := []string{}
+		values := []r.Cell{}
 		for _, row := range rows {
 			if len(row) != len(seed.Dataset.Columns) {
 				return r.SourcePage{}, r.ErrIntegrity
 			}
 			values = append(values, row[len(q.Dimensions)+i])
 		}
-		v, e := sum(values, metricCols[i].Scale)
+		v, e := overall(values, metricCols[i])
 		if e != nil {
 			return r.SourcePage{}, e
 		}
@@ -86,7 +86,7 @@ func ReadFrozenPage(ctx context.Context, seed Fixture, q r.QuerySpec, g Grant, p
 		return r.SourcePage{}, r.ErrInvalid
 	}
 	end := min(start+limit, len(rows))
-	page := r.SourcePage{Ref: p.Ref, QueryHash: p.QueryHash, Watermark: p.Watermark, Rows: r.CellRows(rows[start:end]), Totals: r.CellTotals(totals)}
+	page := r.SourcePage{Ref: p.Ref, QueryHash: p.QueryHash, Watermark: p.Watermark, Rows: rows[start:end], Totals: totals}
 	if end < len(rows) {
 		page.NextCursor = p.Ref + ":" + strconv.Itoa(end)
 	}

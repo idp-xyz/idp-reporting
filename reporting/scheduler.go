@@ -3,6 +3,7 @@ package reporting
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -14,6 +15,7 @@ type Schedules struct {
 	store   ScheduleStore
 	limit   int
 	resolve func(Identity) (Principal, bool)
+	reports ReportSource
 	deliver Deliverer
 	audit   AuditLog
 	now     func() time.Time
@@ -22,11 +24,13 @@ type Schedules struct {
 // ScheduleOptions composes Schedules. Resolve answers the principal an identity is bound as now (the bindings in force: a run acts with the
 // owner's current products and roles, never with what they were when the schedule was made); false for an identity no binding names any more.
 // Limit is the schedules one identity may hold (0: DefaultSchedulesPerIdentity, at most MaxSchedulesPerIdentity). Deliver, when set, is told
-// of every run that ends; Audit, when set, records each run's end as the owner's schedule.run event.
+// of every run that ends; Audit, when set, records each run's end as the owner's schedule.run event. Reports is where the reports a schedule
+// may name are found (S28-E); without it a schedule of a report is ErrUnsupported.
 type ScheduleOptions struct {
 	Store   ScheduleStore
 	Resolve func(Identity) (Principal, bool)
 	Limit   int
+	Reports ReportSource
 	Deliver Deliverer
 	Audit   AuditLog
 }
@@ -39,7 +43,7 @@ func NewSchedules(svc *Service, o ScheduleOptions) (*Schedules, error) {
 	if o.Limit == 0 {
 		o.Limit = DefaultSchedulesPerIdentity
 	}
-	return &Schedules{svc: svc, store: o.Store, limit: o.Limit, resolve: o.Resolve, deliver: o.Deliver, audit: o.Audit, now: svc.now}, nil
+	return &Schedules{svc: svc, store: o.Store, limit: o.Limit, resolve: o.Resolve, reports: o.Reports, deliver: o.Deliver, audit: o.Audit, now: svc.now}, nil
 }
 
 // Limit is the schedules one identity may hold.
@@ -48,22 +52,27 @@ func (s *Schedules) Limit() int { return s.limit }
 // Delivers says whether runs that end are delivered (a webhook, an email, or both behind one fan-out: delivery.Multi).
 func (s *Schedules) Delivers() bool { return s.deliver != nil }
 
-// ScheduleView is what the API shows of a schedule: the definition as the person wrote it, its state and its next occurrence.
+// ScheduleView is what the API shows of a schedule: the definition as the person wrote it (a query and its as_of rule, or a report), its state
+// and its next occurrence.
 type ScheduleView struct {
-	ID          string     `json:"schedule_id"`
-	Name        string     `json:"name"`
-	Integration string     `json:"integration_id"`
-	State       string     `json:"state"`
-	Recurrence  Recurrence `json:"recurrence"`
-	AsOf        string     `json:"as_of"`
-	Format      string     `json:"export_format,omitempty"`
-	Query       QuerySpec  `json:"query"`
-	NextRunAt   string     `json:"next_run_at,omitempty"`
-	CreatedAt   string     `json:"created_at"`
+	ID          string           `json:"schedule_id"`
+	Name        string           `json:"name"`
+	Integration string           `json:"integration_id"`
+	State       string           `json:"state"`
+	Recurrence  Recurrence       `json:"recurrence"`
+	AsOf        string           `json:"as_of,omitempty"`
+	Format      string           `json:"export_format,omitempty"`
+	Query       *QuerySpec       `json:"query,omitempty"`
+	Report      *ScheduledReport `json:"report,omitempty"`
+	NextRunAt   string           `json:"next_run_at,omitempty"`
+	CreatedAt   string           `json:"created_at"`
 }
 
 // RunView is what the API shows of a run: its occurrence, its state, the jobs it submitted (read through GET /jobs/{id}), their results once
-// they succeeded (GET /snapshots/{id}/rows, GET /artifacts/{id}/content) and its delivery.
+// they succeeded (GET /snapshots/{id}/rows, GET /artifacts/{id}/content) and its delivery. Expired and ResultExpiresAt say of a run that
+// succeeded what its last job's view says of itself (S25-C, ADR 0026 decision 8): whether the results are still served, and until when.
+// The snapshot and the file of a run are kept results of one class made from one read, so one time holds for both. Report is which version of
+// a scheduled report the run asked, and with which values, as its job says it; absent of a run that submitted none.
 type RunView struct {
 	ID          string `json:"run_id"`
 	ScheduleID  string `json:"schedule_id"`
@@ -78,6 +87,11 @@ type RunView struct {
 	ErrorCode   string `json:"error_code,omitempty"`
 	Delivery    string `json:"delivery"`
 	FinishedAt  string `json:"finished_at,omitempty"`
+	Expired     bool   `json:"expired,omitempty"`
+
+	ResultExpiresAt string `json:"result_expires_at,omitempty"`
+
+	Report *ReportRun `json:"report,omitempty"`
 }
 
 func stamp(t time.Time) string {
@@ -88,7 +102,11 @@ func stamp(t time.Time) string {
 }
 
 func scheduleView(v Schedule) ScheduleView {
-	return ScheduleView{ID: v.ID, Name: v.Name, Integration: v.Owner.Integration, State: v.State, Recurrence: v.Recurrence, AsOf: v.AsOf, Format: v.Format, Query: v.Query, NextRunAt: stamp(v.NextRunAt), CreatedAt: stamp(v.CreatedAt)}
+	view := ScheduleView{ID: v.ID, Name: v.Name, Integration: v.Owner.Integration, State: v.State, Recurrence: v.Recurrence, AsOf: v.AsOf, Format: v.Format, Report: v.Report.Clone(), NextRunAt: stamp(v.NextRunAt), CreatedAt: stamp(v.CreatedAt)}
+	if v.Report == nil {
+		view.Query = &v.Query
+	}
+	return view
 }
 
 func runView(v ScheduleRun) RunView {
@@ -142,15 +160,36 @@ func (s *Schedules) exportFormat(f string) error {
 	return nil
 }
 
-// Create makes a schedule of the caller's, active, under its Idempotency-Key. The as_of rule defaults to run_date.
+// planned resolves a scheduled report as a run would now, and holds its query to the catalog: what a creation and a resumption check. It
+// answers the report with the names it has now and whose product it asks.
+func (s *Schedules) planned(ctx context.Context, p Principal, of ScheduledReport, format string) (ScheduledReport, Owner, error) {
+	if s.reports == nil {
+		return ScheduledReport{}, Owner{}, ErrUnsupported
+	}
+	plan, e := s.reports.Plan(ctx, p, of, format, s.now())
+	if e != nil {
+		return ScheduledReport{}, Owner{}, e
+	}
+	_, owner, e := s.validated(ctx, p, plan.Query)
+	return plan.Report, owner, e
+}
+
+// Create makes a schedule of the caller's, active, under its Idempotency-Key. The as_of rule of a query defaults to run_date; a schedule of a
+// report has neither.
 func (s *Schedules) Create(ctx context.Context, p Principal, in ScheduleInput, key string) (ScheduleView, error) {
 	if !validKey(key) || !ValidScheduleName(in.Name) {
 		return ScheduleView{}, ErrInvalid
 	}
-	if in.AsOf == "" {
+	if in.Report != nil {
+		if !in.Report.asked() || in.AsOf != "" || !noQuery(in.Query) {
+			return ScheduleView{}, ErrInvalid
+		}
+	} else if noQuery(in.Query) {
+		return ScheduleView{}, ErrInvalid
+	} else if in.AsOf == "" {
 		in.AsOf = AsOfRunDate
 	}
-	if in.AsOf != AsOfRunDate && in.AsOf != AsOfPreviousDay && in.AsOf != AsOfFixed {
+	if in.Report == nil && in.AsOf != AsOfRunDate && in.AsOf != AsOfPreviousDay && in.AsOf != AsOfFixed {
 		return ScheduleView{}, ErrInvalid
 	}
 	if e := in.Recurrence.Validate(); e != nil {
@@ -159,12 +198,23 @@ func (s *Schedules) Create(ctx context.Context, p Principal, in ScheduleInput, k
 	if e := s.exportFormat(in.Format); e != nil {
 		return ScheduleView{}, e
 	}
-	q, owner, e := s.validated(ctx, p, in.Query)
-	if e != nil {
-		return ScheduleView{}, e
+	v := Schedule{ID: NewID(), Key: key, Name: in.Name, Format: in.Format, AsOf: in.AsOf, Recurrence: in.Recurrence}
+	if in.Report != nil {
+		named, owner, e := s.planned(ctx, p, *in.Report, in.Format)
+		if e != nil {
+			return ScheduleView{}, e
+		}
+		v.Report, v.Owner = &named, owner
+	} else {
+		q, owner, e := s.validated(ctx, p, in.Query)
+		if e != nil {
+			return ScheduleView{}, e
+		}
+		in.Query, v.Query, v.Owner = q, q, owner
 	}
-	in.Query = q
-	v := Schedule{ID: NewID(), Owner: owner, Key: key, RequestHash: Digest(in), Name: in.Name, Query: q, Format: in.Format, AsOf: in.AsOf, Recurrence: in.Recurrence}
+	// What the person asked, without the names the service adds: a report renamed since does not make a repeated request another one.
+	v.RequestHash = Digest(in)
+	var e error
 	if e = ValidateSchedule(v); e != nil {
 		return ScheduleView{}, e
 	}
@@ -222,7 +272,7 @@ func (s *Schedules) List(ctx context.Context, p Principal, l ScheduleListing) ([
 }
 
 // SetState pauses, resumes or deletes one of the caller's schedules. A resumption checks the query against the catalog again, as a creation
-// does: a schedule whose dataset was withdrawn is not resumed.
+// does: a schedule whose dataset was withdrawn is not resumed, and neither is one whose report cannot be run as it asks.
 func (s *Schedules) SetState(ctx context.Context, p Principal, id, state string) (ScheduleView, error) {
 	if state != ScheduleActive && state != SchedulePaused && state != ScheduleDeleted {
 		return ScheduleView{}, ErrInvalid
@@ -232,7 +282,12 @@ func (s *Schedules) SetState(ctx context.Context, p Principal, id, state string)
 		return ScheduleView{}, e
 	}
 	if state == ScheduleActive && v.State != ScheduleActive {
-		if _, _, e = s.validated(ctx, p, v.Query); e != nil {
+		if v.Report != nil {
+			_, _, e = s.planned(ctx, p, *v.Report, v.Format)
+		} else {
+			_, _, e = s.validated(ctx, p, v.Query)
+		}
+		if e != nil {
 			return ScheduleView{}, e
 		}
 	}
@@ -254,11 +309,63 @@ func (s *Schedules) Runs(ctx context.Context, p Principal, id string, l Schedule
 	if e != nil {
 		return nil, e
 	}
+	// Until when a run's results are served is its last job's to say. The jobs of a page are read together; a run that succeeded and whose
+	// job is not there, not its owner's or not succeeded is a store that does not agree with itself, and the page fails closed as the
+	// listings of jobs and issues do. The source is not asked: a time is not an authorization, and every read of a result asks.
+	// The run of a report is described by its job too, in whatever state it is: the version it asked is known nowhere else.
+	ids := []string{}
+	for _, v := range runs {
+		if id := v.describedBy(); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	jobs := map[string]Job{}
+	if len(ids) > 0 {
+		all, e := s.svc.repo.JobsByID(ctx, p.Identity, ids)
+		if e != nil {
+			return nil, e
+		}
+		for _, j := range all {
+			jobs[j.ID] = j
+		}
+	}
 	out := make([]RunView, 0, len(runs))
 	for _, v := range runs {
-		out = append(out, runView(v))
+		view := runView(v)
+		j, ok := jobs[v.describedBy()]
+		if v.Report != nil && ok && j.Owner == v.Owner {
+			view.Report, view.AsOf = j.Report.Clone(), j.Query.AsOf
+		}
+		if v.State == RunSucceeded {
+			if !ok || j.Owner != v.Owner || j.State != "succeeded" {
+				return nil, ErrIntegrity
+			}
+			if view.Expired = s.svc.expired(j); !view.Expired {
+				view.ResultExpiresAt = servedUntil(j)
+			}
+		}
+		out = append(out, view)
 	}
 	return out, nil
+}
+
+// lastJob is the job whose result ended the run: its export's, or its snapshot's when the schedule asks for no file.
+func (v ScheduleRun) lastJob() string {
+	if v.ExportJob != "" {
+		return v.ExportJob
+	}
+	return v.SnapshotJob
+}
+
+// describedBy is the job a listing reads for a run: the last one of a run that succeeded, and the snapshot's of any other run of a report.
+func (v ScheduleRun) describedBy() string {
+	if v.State == RunSucceeded {
+		return v.lastJob()
+	}
+	if v.Report != nil {
+		return v.SnapshotJob
+	}
+	return ""
 }
 
 // Notification is what a delivery says of a run that ended: whose it is, which occurrence, how it ended and the ids of its results. It carries
@@ -436,9 +543,12 @@ func (s *Schedules) step(ctx context.Context, c RunClaim, run *ScheduleRun, rech
 	// refusal ends the run by an error of a submission: the owner's or the source's refusal, a quota, or a code; an outage of the source
 	// product before the run started is tried again, within RunMaxWait of the occurrence.
 	refusal := func(e error, starting bool) bool {
+		var report *ReportRefusal
 		switch {
 		case ctx.Err() != nil:
 			return false
+		case errors.As(e, &report):
+			end(RunRefused, report.Code)
 		case errors.Is(e, ErrDenied) || errors.Is(e, ErrRoleDenied):
 			end(RunRefused, codeOfRefusal(e))
 		case errors.Is(e, ErrUnavailable) && starting && s.now().Before(run.CreatedAt.Add(RunMaxWait)):
@@ -474,7 +584,7 @@ func (s *Schedules) step(ctx context.Context, c RunClaim, run *ScheduleRun, rech
 			return true
 		}
 		// A scheduled run's snapshot is what its owner asked to have later: a kept result, like the run's export (ADR 0026 decision 3).
-		v, e := s.svc.SubmitKeptSnapshot(ctx, p, run.Query, "schedule:"+run.ID)
+		v, e := s.submit(ctx, p, run)
 		if e != nil {
 			return refusal(e, true)
 		}
@@ -519,7 +629,18 @@ func (s *Schedules) step(ctx context.Context, c RunClaim, run *ScheduleRun, rech
 			end(RunSucceeded, "")
 			return true
 		}
-		x, e := s.svc.SubmitExportFormat(ctx, p, v.SnapshotID, run.Format, "schedule:"+run.ID)
+		o := ExportOptions{Format: run.Format}
+		if run.Report != nil {
+			if j.Report == nil || s.reports == nil {
+				return refusal(ErrIntegrity, false)
+			}
+			file, e := s.reports.File(ctx, p, *j.Report, run.Format)
+			if e != nil {
+				return refusal(e, false)
+			}
+			o.Presentation, o.OfReport = &file, true
+		}
+		x, e := s.svc.SubmitExportWith(ctx, p, v.SnapshotID, o, "schedule:"+run.ID)
 		if e != nil {
 			return refusal(e, false)
 		}
@@ -527,6 +648,26 @@ func (s *Schedules) step(ctx context.Context, c RunClaim, run *ScheduleRun, rech
 		return true
 	}
 	return true
+}
+
+// submit admits a run's snapshot. A report is resolved here, when the run starts: the version offered now, its relative dates on the day of the
+// occurrence. The key names the version, so that a scheduler that takes the run over after another version was published submits that one
+// and is not refused for the first (whose job, if it was admitted at all, is then nobody's and ends as any abandoned job does).
+func (s *Schedules) submit(ctx context.Context, p Principal, run *ScheduleRun) (JobView, error) {
+	if run.Report == nil {
+		return s.svc.SubmitKeptSnapshot(ctx, p, run.Query, "schedule:"+run.ID)
+	}
+	if s.reports == nil {
+		return JobView{}, ErrUnsupported
+	}
+	plan, e := s.reports.Plan(ctx, p, *run.Report, run.Format, run.DueAt)
+	if e != nil {
+		return JobView{}, e
+	}
+	if plan.Query.Integration != run.Owner.Integration {
+		return JobView{}, ErrIntegrity
+	}
+	return s.svc.SubmitKeptReportRun(ctx, p, plan.Query, plan.Run, "schedule:"+run.ID+":"+strconv.Itoa(plan.Run.Version))
 }
 
 // codeOfRefusal is the code of a refused run: the role's or the scope's.

@@ -149,7 +149,7 @@ func newRetentionMemory(t *testing.T) *retention {
 	issuer := &stampIssuer{}
 	service := func(now func() time.Time) *r.Service {
 		s, e := r.NewService(r.Config{Repository: repo, Connections: []r.Connection{{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: finance}}, CursorKey: []byte("01234567890123456789012345678901"),
-			Writer: xlsx.Writer{}, Formats: map[string]r.WorkbookWriter{"pdf": fakePDFWriter{}}, Issuer: issuer, Now: now})
+			Writer: xlsx.Writer{}, Formats: map[string]r.WorkbookWriter{"pdf": fakePDFWriter{}}, Issuer: issuer, Printer: stampPrinter{}, Now: now})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -167,7 +167,7 @@ func newRetentionDurable(t *testing.T) *retention {
 		for _, id := range []string{contractsim.FinanceIntegration, contractsim.ShipmentIntegration} {
 			cs = append(cs, r.Connection{Tenant: v.p.Tenant, Integration: id, SourceTenant: "tenant_a", Adapter: v.source})
 		}
-		s, e := r.NewService(r.Config{Repository: v.repo, Connections: cs, CursorKey: []byte("01234567890123456789012345678901"), Writer: xlsx.Writer{}, Formats: map[string]r.WorkbookWriter{"pdf": fakePDFWriter{}}, Issuer: issuer, Now: now})
+		s, e := r.NewService(r.Config{Repository: v.repo, Connections: cs, CursorKey: []byte("01234567890123456789012345678901"), Writer: xlsx.Writer{}, Formats: map[string]r.WorkbookWriter{"pdf": fakePDFWriter{}}, Issuer: issuer, Printer: stampPrinter{}, Now: now})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -183,6 +183,48 @@ func TestMemoryRetentionContract(t *testing.T) { runRetentionContract(t, newRete
 func runRetentionContract(t *testing.T, newHarness func(*testing.T) *retention) {
 	ctx := context.Background()
 	grace := time.Hour
+	t.Run("which_report_was_run_outlives_what_it_was_run_with", func(t *testing.T) {
+		// S28-B: the job of a run and the job of its export keep the report's identity as long as they are kept; the parameters are values of
+		// the query and go with it.
+		h := newHarness(t)
+		run := r.ReportRun{ID: strings.Repeat("ab", 16), Version: 2, Space: "team", Name: "应收账龄", Parameters: []r.ReportParameter{{ID: "company", Label: "公司", Values: []string{"company_demo"}}}}
+		j, e := h.s.SubmitReportRun(ctx, h.p, contractsim.FinancialQuery(), run, "run")
+		if e != nil {
+			t.Fatal(e)
+		}
+		h.run()
+		if j, e = h.s.Job(ctx, h.p, j.ID); e != nil || j.State != "succeeded" || !reflect.DeepEqual(*j.Report, run) {
+			t.Fatalf("%+v %v", j, e)
+		}
+		snap, e := h.s.AuthorizedSnapshot(ctx, h.p, j.SnapshotID)
+		if e != nil || !reflect.DeepEqual(*snap.Report, run) {
+			t.Fatalf("%+v %v", snap.Report, e)
+		}
+		table := r.Presentation{Title: "应收账龄", Columns: []r.PresentedColumn{{ID: "customer.id", Align: "left"}}}
+		x, e := h.s.SubmitExportWith(ctx, h.p, j.SnapshotID, r.ExportOptions{Presentation: &table, OfReport: true}, "export")
+		if e != nil {
+			t.Fatal(e)
+		}
+		h.run()
+		if x, e = h.s.Job(ctx, h.p, x.ID); e != nil || x.State != "succeeded" || !reflect.DeepEqual(*x.Report, run) {
+			t.Fatalf("%+v %v", x, e)
+		}
+		h.age(readLife + 2*grace)
+		if res := h.sweep(r.SweepOptions{Grace: grace}); !sameCounts(res, counts(1, 1, 2)) {
+			t.Fatal(res)
+		}
+		left := run
+		left.Parameters = nil
+		for _, id := range []string{j.ID, x.ID} {
+			if v, e := h.s.Job(ctx, h.p, id); e != nil || !v.Expired || !reflect.DeepEqual(*v.Report, left) {
+				t.Fatalf("%+v %v", v, e)
+			}
+		}
+		if all, e := h.s.Jobs(ctx, h.p, r.JobListing{Limit: 10}); e != nil || len(all) != 2 || !reflect.DeepEqual(*all[0].Report, left) {
+			t.Fatalf("%+v %v", all, e)
+		}
+	})
+	t.Run("what_was_printed_outlives_the_print", func(t *testing.T) { printsOfARun(t, newHarness(t)) })
 	t.Run("every_kind_at_before_and_after_its_expiry_plus_grace", func(t *testing.T) {
 		h := newHarness(t)
 		snap := h.freeze("snap")
@@ -285,6 +327,9 @@ func runRetentionContract(t *testing.T, newHarness func(*testing.T) *retention) 
 			t.Fatal("a dry run still finds something to delete", res)
 		}
 	})
+	// S24-B (ADR 0025 decision 9): the label of a batch stays on its issue jobs when retention removes their files and reduces their
+	// payloads, and the batch is still listed whole (batch_test.go).
+	t.Run("a_batchs_label_stays_on_its_issue_jobs_when_the_sweep_reduces_them", func(t *testing.T) { batchRetention(t, newHarness(t)) })
 	// S24-A (ADR 0025 decisions 2 to 4), with the product of each harness (the in-memory simulator; the durable one on PostgreSQL): the
 	// service asks the product, keeps its receipt beside the record and no longer hands the file out; the cancellation stays with the
 	// record when retention removes the file, and a document whose file is long gone is cancelled all the same.

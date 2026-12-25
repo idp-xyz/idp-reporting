@@ -29,6 +29,7 @@ func main() {
 	flag.IntVar(&c.SweepRows, "sweep-rows", 2000, "expired artifacts (and their jobs) one sweep is measured over")
 	flag.IntVar(&c.VerifyRows, "verify-rows", 2000, "artifact rows and objects verify-objects is measured over (needs the object store variables)")
 	flag.BoolVar(&growth, "growth", false, "instead of the sizes: run the real service and print what a job, a snapshot and an artifact row weigh (G4)")
+	large := flag.String("large", "", "instead of the sizes: results of so many rows, comma separated, through the real service (S29): their time, their memory and their weight")
 	flag.Parse()
 	c.DSN = os.Getenv("REPORTING_S01_TEST_DSN")
 	c.ObjectEndpoint = os.Getenv("REPORTING_OBJECT_STORE_TEST_ENDPOINT")
@@ -49,6 +50,22 @@ func main() {
 	}
 	if growth {
 		if err := capacity.Growth(context.Background(), c); err != nil {
+			fmt.Fprintln(os.Stderr, "capacity:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *large != "" {
+		var rows []int
+		for _, s := range strings.Split(*large, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(s))
+			if err != nil || n < 2000 || n > 1_000_000 {
+				fmt.Fprintln(os.Stderr, "-large takes rows from 2000 to 1000000")
+				os.Exit(2)
+			}
+			rows = append(rows, n)
+		}
+		if err := capacity.Large(context.Background(), c, rows); err != nil {
 			fmt.Fprintln(os.Stderr, "capacity:", err)
 			os.Exit(1)
 		}

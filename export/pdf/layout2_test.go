@@ -980,9 +980,20 @@ func TestBandedGroupSumPrintsAsTheTablePrintsItsTotals(t *testing.T) {
 		}
 	}
 	// What is not an exact decimal is not printed: the bound sum is an integrity failure here.
-	for _, in := range []string{"1e3", "1,000", " 1", ""} {
+	for _, in := range []string{"1e3", "1,000", " 1"} {
 		if _, err := lay(in, "1"); !errors.Is(err, r.ErrIntegrity) {
 			t.Errorf("%q: %v", in, err)
+		}
+	}
+	// Amounts that are all absent have no sum (S26-B; doctemplates.BindGroup binds it as the empty text, for a nullable metric only): the box
+	// is empty, and the document is laid out.
+	empty, err := lay("", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range empty.Pages[0].Texts {
+		if near(g.Baseline, base) && g.X < 70*mm {
+			t.Errorf("a sum without a value prints %q", g.Text)
 		}
 	}
 	// The grouped text is the one that must fit: 1234567.89 is ten characters of 5 pt (50 pt) in a box that

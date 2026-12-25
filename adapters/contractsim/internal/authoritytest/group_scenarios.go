@@ -190,7 +190,7 @@ var groupScenarios = []ruleScenario{
 	}},
 	{"the_group_is_the_frozen_reads_not_the_current_data", func(t *testing.T, newEnv NewEnv) {
 		g := NewGroupRig(t, newEnv)
-		g.Env.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "g1", Values: []string{"customer_a", "current", "999.00"}}})
+		g.Env.ReplaceRecords([]contractsim.Record{{Company: "company_demo", Key: "g1", Values: r.Cells("customer_a", "current", "999.00")}})
 		// the product's current data has one row of customer_a; the frozen read has three
 		if _, e := g.PrepareGroup(1, byCustomerA()); e != nil {
 			t.Fatal("customer_a of the frozen read:", e)
@@ -213,7 +213,7 @@ var groupScenarios = []ruleScenario{
 			key := fmt.Sprintf("row_%04d", i)
 			customer := fmt.Sprintf("customer_%d", i%5)
 			grant.Rows = append(grant.Rows, key)
-			data = append(data, contractsim.Record{Company: "company_demo", Key: key, Values: []string{customer, "current", "1.00"}})
+			data = append(data, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(customer, "current", "1.00")})
 			rows = append(rows, []string{customer, "current", "1.00"})
 			if i%5 == 3 {
 				members = append(members, i)

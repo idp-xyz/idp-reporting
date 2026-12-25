@@ -7,8 +7,10 @@ window.reportingRefusal = (() => {
     NOT_COVERED:
       '无法按原样打印：含字体不支持的字符、控制字符或预览横幅文字；条码与二维码的值还须在其字符集内（Code 128 只含 ASCII 32–126）且不能为空',
     INCONSISTENT_GROUP: '同一分组内该字段的取值不一致',
+    NOT_SUMMED: '来源没有声明这个指标可以相加，不能做分组合计',
     TOO_MANY_PAGES: '超过 100 页',
     BAND_OVERFLOW: '带放不下：超出页面留给它的高度',
+    ISSUE_NUMBER: '显示正式出具的编号，不能不带编号打印',
   };
   const bandLabels = {
     page_header: '页眉带',
@@ -26,7 +28,7 @@ window.reportingRefusal = (() => {
     (v.band === undefined || Object.hasOwn(bandLabels, v.band)) &&
     (v.element === undefined ||
       (typeof v.element === 'string' &&
-        /^(?:n(?:[1-9]|1[0-9]|2[0-4])|e(?:[1-9]|[1-5][0-9]|6[0-4]))$/.test(v.element))) &&
+        /^(?:n(?:[1-9]|1[0-9]|2[0-4])|e(?:[1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))$/.test(v.element))) &&
     (v.row === undefined || (Number.isSafeInteger(v.row) && v.row >= 0 && v.row < 1000000)) &&
     (v.column === undefined ||
       (typeof v.column === 'string' &&
@@ -64,6 +66,45 @@ window.reportingTemplateSpace = (() => {
     path: (path, of = space) => (of === 'team' ? '/team' : '') + path,
   };
 })();
+// Until when a result is served (S25-C, ADR 0026), as the server says it on a job, an issue record and a schedule's run: a UTC time to the
+// second, only on one that succeeded and is not expired. It is shown, never judged by this browser's clock: the server refuses what is
+// over, and the source product what the person may no longer read. One wording for the task list, the register and the runs.
+window.reportingServedUntil = (() => {
+  const valid = v =>
+    v.result_expires_at === undefined ||
+    (typeof v.result_expires_at === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v.result_expires_at) &&
+      Number.isFinite(Date.parse(v.result_expires_at)) &&
+      new Date(v.result_expires_at).toISOString().slice(0, 19) + 'Z' === v.result_expires_at &&
+      v.state === 'succeeded' &&
+      v.expired === undefined);
+  // The note under a result's buttons; null when the server said no time. A file is downloaded, a snapshot is looked at.
+  const note = (v, file) => {
+    if (!v.result_expires_at) return null;
+    const n = document.createElement('small');
+    n.className = 'served-until';
+    const at = new Date(v.result_expires_at).toLocaleString('zh-CN', {hour12: false});
+    n.textContent = file ? '可下载至 ' + at : '可查看至 ' + at;
+    return n;
+  };
+  return {valid, note};
+})();
+// What a cancelled document carries (S24-A, ADR 0025 decision 3): the product's reference and time, and the reason a person gave.
+window.reportingCancellation = {
+  valid: c =>
+    !!c &&
+    typeof c === 'object' &&
+    Object.keys(c).sort().join() === 'cancelled_at,reason,ref' &&
+    typeof c.ref === 'string' &&
+    c.ref.length >= 1 &&
+    c.ref.length <= 128 &&
+    typeof c.cancelled_at === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(c.cancelled_at) &&
+    Number.isFinite(Date.parse(c.cancelled_at)) &&
+    typeof c.reason === 'string' &&
+    c.reason.length >= 1 &&
+    c.reason.length <= 400,
+};
 window.reportingIssueGroup = (() => {
   const valid = g =>
     !!g &&
@@ -75,7 +116,8 @@ window.reportingIssueGroup = (() => {
     g.fields.every((f, i) => typeof f === 'string' && f.length >= 1 && f.length <= 128 && g.fields.indexOf(f) === i) &&
     Array.isArray(g.key) &&
     g.key.length === g.fields.length &&
-    g.key.every(v => typeof v === 'string' && v.length <= 4096) &&
+    // null is the group of the rows without a value in the field (S26-B).
+    g.key.every(v => v === null || (typeof v === 'string' && v.length <= 4096)) &&
     Number.isSafeInteger(g.row_count) &&
     g.row_count >= 1 &&
     g.row_count <= 1000 &&
@@ -87,7 +129,9 @@ window.reportingIssueGroup = (() => {
   };
   // Without fields the group is the whole snapshot.
   const text = g =>
-    (g.fields.length ? g.fields.map((f, i) => f + ' = ' + clip(g.key[i])).join('、') : '整个快照') +
+    (g.fields.length
+      ? g.fields.map((f, i) => (g.key[i] === null ? f + ' 没有值' : f + ' = ' + clip(g.key[i]))).join('、')
+      : '整个快照') +
     '（' +
     g.row_count +
     ' 行）';
@@ -340,9 +384,15 @@ window.createReportingDocuments = function (ports) {
   const codedTypes = ['barcode', 'qrcode', 'image'],
     eccLevels = ['L', 'M', 'Q', 'H'];
   const hex = (v, n) => typeof v === 'string' && v.length === n && /^[a-f0-9]+$/.test(v);
-  // The keys an element must have: those of its type, and a barcode's font_size when it prints its value.
+  // The keys an element must have: those of its type, a barcode's font_size when it prints its value, and the form a text shows an instant in
+  // when it names one (S26-C: `datetime`, optional; without it an instant is shown to the second).
   const keysOf = e =>
-    e.type === 'barcode' && e.human_readable === true ? [...itemKeys.barcode, 'font_size'] : itemKeys[e.type];
+    e.type === 'barcode' && e.human_readable === true
+      ? [...itemKeys.barcode, 'font_size']
+      : e.type === 'text' && Object.hasOwn(e, 'datetime')
+        ? [...itemKeys.text, 'datetime']
+        : itemKeys[e.type];
+  const instantForms = {second: '到秒', minute: '到分', date: '只到日期'};
   // A text, a code and an image own a box of their band.
   const boxedType = t => t === 'text' || codedTypes.includes(t),
     extentOf = e => (e.type === 'qrcode' ? [e.size, e.size] : [e.width, e.height]);
@@ -489,6 +539,7 @@ window.createReportingDocuments = function (ports) {
       safeH: tenths(pre.bottom) - tenths(pre.top),
     };
     const columns = new Set(result.columns.map(c => c.id)),
+      instants = new Set(result.columns.filter(c => c.type === 'datetime').map(c => c.id)),
       metrics = new Set((query.metrics || []).map(m => m.id)),
       dimensions = new Set(query.dimensions || []),
       coded21 = d.schema_version === '2.1';
@@ -566,6 +617,8 @@ window.createReportingDocuments = function (ports) {
           fail(e.id + '：字段不在当前授权结果中。');
         if (e.type === 'text' && e.source === 'group_sum' && (!columns.has(e.field) || !metrics.has(e.field)))
           fail(e.id + '：分组合计需要当前结果中的指标字段。');
+        if (e.type === 'text' && e.datetime !== undefined && !instants.has(e.field))
+          fail(e.id + '：“时间显示”只能用于日期时间字段。');
       }
     }
     const detail = b.detail;
@@ -593,6 +646,8 @@ window.createReportingDocuments = function (ports) {
       )
         fail('明细表或元素总数无效（至多128个元素；表宽、字号8–12点、1–12个不同的列，各列至少8毫米且之和等于表宽）。');
       if (!t.columns.every(c => columns.has(c.field))) fail('明细表列必须是当前授权结果的字段。');
+      if (!t.columns.every(c => c.datetime === undefined || instants.has(c.field)))
+        fail('明细表的“时间显示”只能用于日期时间字段。');
       if (stack + minDetail(t.font_size) > geo.safeH) fail('页眉、单据头与页脚的高度加上明细表的最小高度超出安全区。');
     }
     if (!overprintFits2(d, pre)) fail('套印偏移使元素或明细表超出安全区。');
@@ -693,6 +748,8 @@ window.createReportingDocuments = function (ports) {
       typeof e.field !== 'string'
     )
       return false;
+    if (Object.hasOwn(e, 'datetime') && (e.source !== 'field' || !Object.hasOwn(instantForms, e.datetime)))
+      return false;
     if (e.source === 'literal') return e.field === '' && printable(e.text, e.wrap, e.wrap ? 1024 : 256);
     if (e.source === 'page') return e.field === '' && !e.wrap && placeholders(e.text) && printable(e.text, false, 256);
     if (e.source === 'field' || e.source === 'group_sum')
@@ -722,7 +779,7 @@ window.createReportingDocuments = function (ports) {
         !c ||
         typeof c !== 'object' ||
         Array.isArray(c) ||
-        !Object.keys(c).every(k => ['field', 'width', 'align', 'label'].includes(k)) ||
+        !Object.keys(c).every(k => ['field', 'width', 'align', 'label', 'datetime'].includes(k)) ||
         typeof c.field !== 'string' ||
         typeof c.width !== 'number' ||
         c.field.length < 1 ||
@@ -734,6 +791,7 @@ window.createReportingDocuments = function (ports) {
         return false;
       if (c.align !== undefined && !['left', 'center', 'right'].includes(c.align)) return false;
       if (c.label !== undefined && (c.label === '' || !printable(c.label, false, 64))) return false;
+      if (c.datetime !== undefined && !Object.hasOwn(instantForms, c.datetime)) return false;
       seen.add(c.field);
       sum += tenths(c.width);
     }
@@ -757,6 +815,7 @@ window.createReportingDocuments = function (ports) {
             font_size: e.font_size,
             align: e.align,
             bold: e.bold,
+            ...(e.datetime !== undefined ? {datetime: e.datetime} : {}),
           }
         : e.type === 'line'
           ? {id: e.id, type: e.type, x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, stroke: e.stroke}
@@ -823,6 +882,7 @@ window.createReportingDocuments = function (ports) {
                         const o = {field: c.field, width: c.width};
                         if (c.align !== undefined) o.align = c.align;
                         if (c.label !== undefined) o.label = c.label;
+                        if (c.datetime !== undefined) o.datetime = c.datetime;
                         return o;
                       }),
                     };
@@ -930,9 +990,23 @@ window.createReportingDocuments = function (ports) {
     release = v;
     touch();
   }
+  // The metrics whose source declares that they may be added (S26-C, ADR 0028 decision 3): the only ones a group sum adds.
+  const summedIds = () =>
+    result && query ? result.columns.filter(c => window.reportingPresent.summed(c, query)).map(c => c.id) : [];
+  // What the server refuses when a template is saved (transport/httpapi/documents.go acceptDocument), said here first. A template that was
+  // stored before the rule still opens, to be corrected; its preview and its issue are refused with the same reason.
+  function acceptable(d) {
+    if (!is2(d)) return;
+    const may = summedIds();
+    for (const name of fixedBands)
+      for (const e of d.bands[name] ? d.bands[name].elements : [])
+        if (e.type === 'text' && e.source === 'group_sum' && !may.includes(e.field))
+          throw Error(e.id + '：' + window.reportingRefusal.reasons.NOT_SUMMED + '。请移除它，或改选可以相加的指标。');
+  }
   function saveServer(fresh, then) {
     action(() => {
       validate(config);
+      acceptable(config);
       const prior = !fresh && saved && sameBinding(saved.config) ? saved : null,
         document = canonical(config);
       resetRelease();
@@ -1115,16 +1189,11 @@ window.createReportingDocuments = function (ports) {
       : '当前身份尚无出具记录。';
   }
   // The rows of the register, for the studio's dialog and the issue page alike (S09-G): the values must have passed checkIssues.
-  function issueRows(body, values, onDownload) {
+  // more(v) → what else may be done with a record: nodes of the page that shows them (S24-C), or nothing.
+  function issueRows(body, values, onDownload, more) {
     body.replaceChildren();
     for (const v of values) {
-      const state =
-        issueStates[v.state] +
-        (v.error_code
-          ? ' · ' +
-            v.error_code +
-            (Object.hasOwn(issueFailures, v.error_code) ? '（' + issueFailures[v.error_code] + '）' : '')
-          : '');
+      const state = v.cancellation ? '已作废' : issueStates[v.state] + (v.error_code ? ' · ' + issueReason(v) : '');
       const row = node('tr');
       // Number, state, issue time, template, snapshot and row, file digest and pages, the product's confirmation, then the action.
       for (const text of [
@@ -1139,8 +1208,18 @@ window.createReportingDocuments = function (ports) {
         v.confirmation_ref ? v.confirmation_ref + ' · ' + v.confirmed_at : '—',
       ])
         row.append(node('td', text));
+      if (v.cancellation) {
+        const why = node('small', v.cancellation.cancelled_at + ' · ');
+        const reason = node('span', v.cancellation.reason);
+        reason.setAttribute('translate', 'no');
+        why.className = 'issue-void';
+        why.append(reason);
+        row.cells[1].append(why);
+      }
       const actions = node('td');
-      if (v.state === 'succeeded' && v.expired) {
+      // A cancelled document is no longer handed out, whether its file is kept or not.
+      if (v.cancellation) actions.append(node('span', '不再提供下载'));
+      else if (v.state === 'succeeded' && v.expired) {
         const l = node('span', '已过期并清除');
         l.className = 'badge neutral expired';
         actions.append(l);
@@ -1150,11 +1229,16 @@ window.createReportingDocuments = function (ports) {
         b.className = 'button secondary';
         b.addEventListener('click', () => onDownload(v));
         actions.append(b);
+        const until = window.reportingServedUntil.note(v, true);
+        if (until) actions.append(until);
       }
+      if (more) actions.append(...more(v));
       row.append(actions);
       body.append(row);
     }
   }
+  const issueReason = v =>
+    v.error_code + (Object.hasOwn(issueFailures, v.error_code) ? '（' + issueFailures[v.error_code] + '）' : '');
   const hex64 = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
     reference = v => typeof v === 'string' && v.length >= 1 && v.length <= 128;
   // A UTC time to the second as the server writes it (YYYY-MM-DDTHH:MM:SSZ) that is a real instant; the fixed width makes string order time order.
@@ -1193,7 +1277,12 @@ window.createReportingDocuments = function (ports) {
           : v.row_index === undefined && window.reportingIssueGroup.valid(v.group)) ||
         (v.error_code !== undefined &&
           (v.state !== 'failed' || typeof v.error_code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(v.error_code))) ||
-        (v.expired !== undefined && (v.expired !== true || v.state !== 'succeeded'))
+        (v.expired !== undefined && (v.expired !== true || v.state !== 'succeeded')) ||
+        (v.batch !== undefined && !validID(v.batch)) ||
+        (v.integration_id !== undefined && (typeof v.integration_id !== 'string' || !v.integration_id)) ||
+        (v.cancellation !== undefined &&
+          (v.state !== 'succeeded' || !window.reportingCancellation.valid(v.cancellation))) ||
+        !window.reportingServedUntil.valid(v)
       )
         throw Error('无法验证出具记录。');
       // Until the source product has confirmed there is no number, no file and no confirmation.
@@ -1865,7 +1954,8 @@ window.createReportingDocuments = function (ports) {
       if (!band) throw Error('请先添加并选择一个带。');
       const id = freeId(d),
         H = tenths(band.height),
-        metricIds = (query.metrics || []).map(m => m.id);
+        metricIds = summedIds();
+      if (kind === 'sum' && !metricIds.length) throw Error('当前数据没有来源声明可以相加的指标，不能添加分组合计。');
       let e;
       if (kind === 'line')
         e = rel
@@ -2063,6 +2153,8 @@ window.createReportingDocuments = function (ports) {
       $('doc-image-status').textContent = '正在读取图片列表…';
     })
   );
+  // Whether a field of the current result holds instants, which are shown to the second, to the minute or as a day (S26-C).
+  const instantField = id => !!result && result.columns.some(c => c.id === id && c.type === 'datetime');
   // The selected element: every key its type has, each a validated input (the validator decides; a refusal puts the value back).
   function renderProps() {
     const box = $('doc2-props'),
@@ -2145,9 +2237,12 @@ window.createReportingDocuments = function (ports) {
           selectInput('doc2-p-source', Object.entries(sourceLabels), e.source, v =>
             edit2('修改 ' + id + ' 来源', d => {
               const x = elementOf(d, id).e,
-                metricIds = (query.metrics || []).map(m => m.id),
+                metricIds = summedIds(),
                 first = result.columns[0]?.id || '';
+              if (v === 'group_sum' && !metricIds.length)
+                throw Error('当前数据没有来源声明可以相加的指标，不能添加分组合计。');
               x.source = v;
+              if (v !== 'field') delete x.datetime;
               if (v === 'literal') {
                 x.field = '';
                 x.text = x.text || '固定文字';
@@ -2186,10 +2281,28 @@ window.createReportingDocuments = function (ports) {
             selectInput(
               'doc2-p-field',
               result.columns
-                .filter(c => e.source !== 'group_sum' || (query.metrics || []).some(m => m.id === c.id))
+                .filter(c => e.source !== 'group_sum' || c.id === e.field || summedIds().includes(c.id))
                 .map(c => [c.id, c.label + '（' + c.id + '）']),
               e.field,
-              v => set('field', v)
+              v =>
+                edit2('修改 ' + id + ' field', d => {
+                  const x = elementOf(d, id).e;
+                  x.field = v;
+                  if (!instantField(v)) delete x.datetime;
+                })
+            )
+          )
+        );
+      if (e.source === 'field' && instantField(e.field))
+        G.content.append(
+          fl(
+            '时间显示（' + window.reportingPresent.clock(query.timezone).zone + '）',
+            selectInput('doc2-p-datetime', Object.entries(instantForms), e.datetime || 'second', v =>
+              edit2('修改 ' + id + ' 时间显示', d => {
+                const x = elementOf(d, id).e;
+                if (v === 'second') delete x.datetime;
+                else x.datetime = v;
+              })
             )
           )
         );
@@ -2414,9 +2527,23 @@ window.createReportingDocuments = function (ports) {
             v =>
               col((cols, x) => {
                 x.field = v;
+                if (!instantField(v)) delete x.datetime;
               })
           )
         ),
+        ...(instantField(c.field)
+          ? [
+              wrapped(
+                '时间显示',
+                selectInput('doc2-col-datetime-' + k, Object.entries(instantForms), c.datetime || 'second', v =>
+                  col((cols, x) => {
+                    if (v === 'second') delete x.datetime;
+                    else x.datetime = v;
+                  })
+                )
+              ),
+            ]
+          : []),
         wrapped(
           '宽（毫米）',
           numberInput('doc2-col-width-' + k, c.width, '0.1', v =>
@@ -2511,6 +2638,14 @@ window.createReportingDocuments = function (ports) {
   // row, not at the old page position). A row box becomes a group field text, a total box a group sum, a literal stays. No group. A box that
   // overlaps the table's vertical extent is refused by name. Returns {config, notes}.
   function convertTo2(d) {
+    // A 1.x total is the source's figure; a 2.0 group sum is added by the platform, so only a metric that may be added has one (S26-C).
+    for (const e of d.elements)
+      if (e.source === 'total' && !summedIds().includes(e.field))
+        throw Error(
+          '文本框 ' +
+            e.id +
+            ' 是来源给出的整体值，来源没有声明这个指标可以相加，2.0 的分组合计不能代替它：请先移除它再转换。'
+        );
     const u = n => Math.round(n * 10),
       t = d.table,
       notes = [];
@@ -3743,7 +3878,7 @@ window.createReportingDocuments = function (ports) {
     openServer,
     bridge,
     // The register's checks and rows, shared with the issue page (S09-G): what the dialog shows and what the page shows are one rendering.
-    issueRecords: {check: checkIssues, rows: issueRows},
+    issueRecords: {check: checkIssues, rows: issueRows, reason: issueReason},
     pdfPages: n => api.pdfPages(n),
     clear(logout = false) {
       past = [];

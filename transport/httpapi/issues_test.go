@@ -84,7 +84,21 @@ type issueHTTP struct {
 
 func newIssueHTTP(t *testing.T, wrap func(r.Adapter) r.Adapter) *issueHTTP {
 	t.Helper()
-	v := &issueHTTP{t: t, p: contractsim.DemoPrincipal(), source: contractsim.Financial(), drawn: &stampingRenderer{}, repo: memory.New(time.Now)}
+	return newIssueHTTPAt(t, wrap, nil)
+}
+
+// newIssueHTTPAt is newIssueHTTP on a clock the test moves (S24-B: a read that expires without waiting for it): the store, the service
+// and the product follow it. A nil clock is the real one, and the environment is then exactly newIssueHTTP's.
+func newIssueHTTPAt(t *testing.T, wrap func(r.Adapter) r.Adapter, now func() time.Time) *issueHTTP {
+	t.Helper()
+	clock := time.Now
+	if now != nil {
+		clock = now
+	}
+	v := &issueHTTP{t: t, p: contractsim.DemoPrincipal(), source: contractsim.Financial(), drawn: &stampingRenderer{}, repo: memory.New(clock)}
+	if now != nil {
+		v.source.SetClock(now)
+	}
 	v.source.Grant(contractsim.DemoOwner(v.p, contractsim.FinanceIntegration), contractsim.DefaultGrant())
 	var adapter r.Adapter = v.source
 	if wrap != nil {
@@ -99,7 +113,7 @@ func newIssueHTTP(t *testing.T, wrap func(r.Adapter) r.Adapter) *issueHTTP {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if v.service, e = r.NewService(r.Config{Repository: v.repo, Connections: []r.Connection{{Tenant: v.p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: adapter}}, CursorKey: []byte(secret), Writer: xlsx.Writer{}, Formats: map[string]r.WorkbookWriter{"pdf": fakePDF{}}, Issuer: issuer}); e != nil {
+	if v.service, e = r.NewService(r.Config{Repository: v.repo, Connections: []r.Connection{{Tenant: v.p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: adapter}}, CursorKey: []byte(secret), Writer: xlsx.Writer{}, Formats: map[string]r.WorkbookWriter{"pdf": fakePDF{}}, Issuer: issuer, Now: now}); e != nil {
 		t.Fatal(e)
 	}
 	demo, _ := httpapi.DemoBearer(secret, v.p)

@@ -11,7 +11,8 @@
 // ids (`company_ids`), PrepareRead authorizes every read as it did, and a company the source refuses is refused as before. Nothing is
 // stored: the directory lives in memory for the session, and app.js forgets it at sign-out.
 //
-// Ports (app.js): changed() → the selection or the typed ids changed (the host clears its result as for any change of the query).
+// Ports (app.js): changed() → the selection or the typed ids changed (the host clears its result as for any change of the query);
+// input → another text field of ids than the query panel's (S28-C: a report's parameter), next → what to focus once a company is chosen.
 // The host asks: check(answer) → the verified directory ({supported: false}, or {supported: true, partial, companies}) or null for an
 // answer that does not verify; show(product, directory) → the field for this product (null: the text field); ids() → the chosen ids,
 // in the list's order, then the typed ones; text(ids, product) → the chip's words for these ids (names where the product's directory
@@ -19,10 +20,10 @@
 // disable(flag) → the controls follow the query panel's busy state; clear() → sign-out: the text field, nothing kept.
 window.createReportingCompanyPicker = function (ports) {
   const $ = id => document.getElementById(id);
-  const input = $('query-companies');
+  const input = ports.input || $('query-companies');
   if (!input) return null;
   const field = input.parentElement;
-  const label = field.querySelector('label[for="query-companies"]');
+  const label = field.querySelector('label[for="' + input.id + '"]');
   const hint = field.querySelector('small');
   const limit = 16; // the query's limit of companies (app.js buildQuery, docs/API.md)
   const node = (tag, text, className) => {
@@ -35,23 +36,23 @@ window.createReportingCompanyPicker = function (ports) {
 
   // ---- the picker's nodes, built once and hidden until a directory arrives ----------------------------------------------------------
   const picker = node('div', undefined, 'company-picker');
-  picker.id = 'query-companies-picker';
+  picker.id = input.id + '-picker';
   picker.setAttribute('role', 'group');
   if (label) {
-    if (!label.id) label.id = 'query-companies-label';
+    if (!label.id) label.id = input.id + '-label';
     picker.setAttribute('aria-labelledby', label.id);
   }
   picker.hidden = true;
   const filter = node('input', undefined, 'company-filter');
-  filter.id = 'query-companies-filter';
+  filter.id = input.id + '-filter';
   filter.type = 'search';
   filter.autocomplete = 'off';
   filter.setAttribute('aria-label', '筛选公司');
   filter.hidden = true;
   const list = node('ul', undefined, 'company-list');
-  list.id = 'query-companies-list';
+  list.id = input.id + '-list';
   const note = node('p', '', 'company-note help');
-  note.id = 'query-companies-note';
+  note.id = input.id + '-note';
   note.setAttribute('aria-live', 'polite');
   note.hidden = true;
   picker.append(filter, list, note);
@@ -183,6 +184,13 @@ window.createReportingCompanyPicker = function (ports) {
     const chosen = checked().map(b => b.value);
     return directory.partial ? chosen.concat(typed().filter(id => !chosen.includes(id))) : chosen;
   }
+  // Chooses these ids (a report's default, S28-C): the listed ones in the list, the others in the text field where there is one.
+  function choose(given) {
+    const rest = given.filter(id => !picking() || !directory.companies.some(c => c.id === id));
+    for (const b of boxes()) b.checked = given.includes(b.value);
+    input.value = picking() && !directory.partial ? '' : rest.join('，');
+    bound();
+  }
   function name(id, of) {
     if (!picking() || (of !== undefined && of !== product)) return undefined;
     const known = directory.companies.find(c => c.id === id);
@@ -196,7 +204,7 @@ window.createReportingCompanyPicker = function (ports) {
   }
   // The data drawer's first focus (S07-A): what the person has to do next — the company to choose, or 查询预览 once one is chosen.
   function focus() {
-    const preview = $('preview');
+    const preview = ports.next || $('preview');
     if (!picking()) return input.value ? preview : input;
     if (checked().length || (directory.partial && input.value.trim())) return preview;
     if (!filter.hidden) return filter;
@@ -213,5 +221,5 @@ window.createReportingCompanyPicker = function (ports) {
     input.value = '';
     render();
   }
-  return {limit, check, show, ids, name, text, focus, disable, clear, picking};
+  return {limit, check, show, choose, ids, name, text, focus, disable, clear, picking};
 };

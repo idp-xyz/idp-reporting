@@ -137,7 +137,7 @@ func check(t *testing.T, args []string) (int, string) {
 
 // rules is how many rules the checker has: every run that reaches the end prints this many lines, passed, failed or skipped. K1 and K2
 // (S25-B2) are the last two.
-const rules = 34
+const rules = 35
 
 var everyRulePassed = "reporting-source-check: every rule passed (" + strconv.Itoa(rules) + ")\n"
 
@@ -149,7 +149,7 @@ func TestTheReferenceSourcePassesEveryRule(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	for _, id := range []string{"P1", "A1", "C1", "C2", "C3", "C4", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "F1", "F2", "F3", "F4", "F5", "F6", "D1", "D2", "I1", "X1", "X2", "X3", "X4"} {
+	for _, id := range []string{"P1", "A1", "C1", "C2", "C3", "C4", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "F1", "F2", "F3", "F4", "F5", "F6", "D1", "D2", "I1", "X1", "X2", "X3", "X4"} {
 		if !strings.Contains(out, "PASS "+id+" ") {
 			t.Fatalf("%s did not pass:\n%s", id, out)
 		}
@@ -159,7 +159,7 @@ func TestTheReferenceSourcePassesEveryRule(t *testing.T) {
 	}
 	// The rules are printed in their order: the connection, the credential, the catalog, the read, the published filters and sorts, the
 	// directory, the document authority, the cancellation.
-	if order := regexp.MustCompile(`(?m)^(?:PASS|SKIP|FAIL) ([A-Z]+\d+) `).FindAllStringSubmatch(out, -1); len(order) != rules || order[18][1] != "R13" || order[19][1] != "F1" || order[24][1] != "F6" || order[25][1] != "D1" || order[26][1] != "D2" || order[27][1] != "I1" || order[28][1] != "X1" || order[29][1] != "X2" || order[30][1] != "X3" || order[31][1] != "X4" {
+	if order := regexp.MustCompile(`(?m)^(?:PASS|SKIP|FAIL) ([A-Z]+\d+) `).FindAllStringSubmatch(out, -1); len(order) != rules || order[18][1] != "R13" || order[19][1] != "R14" || order[20][1] != "F1" || order[25][1] != "F6" || order[26][1] != "D1" || order[27][1] != "D2" || order[28][1] != "I1" || order[29][1] != "X1" || order[30][1] != "X2" || order[31][1] != "X3" || order[32][1] != "X4" {
 		t.Fatal(out)
 	}
 	// The scope a source vouches for (S25-B2) is not asked without -kept-results, as a connection that does not declare kept results
@@ -499,7 +499,7 @@ func TestABrokenSourceFailsTheRulesItBreaks(t *testing.T) {
 			t.Fatalf("%s did not pass:\n%s", id, out)
 		}
 	}
-	if !strings.Contains(out, "FAIL F1 "+"every declared filter, with each of its operators, narrows the rows to those that satisfy it (rows of the whole scope; totals agree where they are sums): filter customer.id eq: a row does not satisfy the filter: INTEGRITY_FAILURE\n") {
+	if !strings.Contains(out, "FAIL F1 "+"every declared filter, with each of its operators, narrows the rows to those that satisfy it (rows of the whole scope; the total of a metric that declares aggregation sum is their sum): filter customer.id eq: a row does not satisfy the filter: INTEGRITY_FAILURE\n") {
 		t.Fatal(out)
 	}
 }

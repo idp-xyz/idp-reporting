@@ -56,7 +56,7 @@ func TestASourceThatVouchesIsCheckedWithKeptResults(t *testing.T) {
 	if code != 0 || strings.Contains(out, "SKIP ") || strings.Contains(out, "FAIL ") || !strings.HasSuffix(out, "PASS "+k1+"\nPASS "+k2+"\n"+everyRulePassed) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	if order := regexp.MustCompile(`(?m)^(?:PASS|SKIP|FAIL) ([A-Z]+\d+) `).FindAllStringSubmatch(out, -1); len(order) != rules || order[31][1] != "X4" || order[32][1] != "K1" || order[33][1] != "K2" {
+	if order := regexp.MustCompile(`(?m)^(?:PASS|SKIP|FAIL) ([A-Z]+\d+) `).FindAllStringSubmatch(out, -1); len(order) != rules || order[32][1] != "X4" || order[33][1] != "K1" || order[34][1] != "K2" {
 		t.Fatal(out)
 	}
 	// The two rules only read: with the document authority at hand (-issue), the product has given out the four numbers the other

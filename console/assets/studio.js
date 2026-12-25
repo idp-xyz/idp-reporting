@@ -988,7 +988,7 @@ window.createReportingStudio = function (api) {
             t =
               c.type === 'decimal' || c.type === 'integer'
                 ? '123'
-                : c.type === 'date' || c.type === 'timestamp'
+                : c.type === 'date' || c.type === 'datetime' || c.type === 'timestamp'
                   ? '日'
                   : 'T',
             label = node('span', c.label);

@@ -13,7 +13,7 @@ import (
 	"idp.local/reporting/storage/postgres"
 )
 
-// Main is the whole of a host's main: `server.Main(os.Args, myRegistry)` (docs/DEPLOYMENT.md). It runs `check-config`, `run` or `version`,
+// Main is the whole of a host's main: `server.Main(os.Args, myRegistry)` (docs/DEPLOYMENT.md). It runs `check-config`, `check-connections`, `run` or `version`,
 // handles SIGTERM and SIGINT (drain) and SIGHUP (reload of the issuer files), and exits the process with the code of the result: 0 for a
 // clean drain or a successful check, 1 for a refused start or a failed check, 2 for a drain that ran out of shutdown_grace.
 func Main(args []string, reg Registry) {
@@ -32,6 +32,8 @@ func MainWith(args []string, reg Registry, opts ...Option) int {
 
 const usage = `usage: reporting-server <command>
   check-config -config FILE   parse and validate the configuration and the files it names, offline; prints counts, never a value
+  check-connections -config FILE
+                              ask each directly read database whether its account can only read and its datasets fit (needs the accounts' passwords)
   run -config FILE            run the server (secrets: REPORTING_STORE_DSN and, with an object store, REPORTING_OBJECT_STORE_ACCESS_KEY and _SECRET_KEY)
   version                     print the binary's version and the schema version it needs
 exit codes of run: 0 a clean drain, 1 a refused start, 2 a drain that ran out of shutdown_grace`
@@ -52,7 +54,7 @@ func Execute(ctx context.Context, args []string, reg Registry, getenv func(strin
 		}
 		fmt.Fprintf(stdout, "reporting-server %s schema %d\n", Version(), known[len(known)-1].Version)
 		return 0
-	case "check-config", "run":
+	case "check-config", "check-connections", "run":
 	default:
 		fmt.Fprintln(stderr, usage)
 		return 1
@@ -79,6 +81,13 @@ func Execute(ctx context.Context, args []string, reg Registry, getenv func(strin
 			return 1
 		}
 		report.Print(stdout)
+		return 0
+	}
+	if args[1] == "check-connections" {
+		if err := CheckConnections(ctx, cfg, reg, getenv, stdout); err != nil {
+			fmt.Fprintln(stderr, "reporting-server: check-connections:", err)
+			return 1
+		}
 		return 0
 	}
 	s, err := Start(ctx, cfg, reg, getenv, stderr, opts...)

@@ -7,6 +7,11 @@ window.createReportingDashboard = function (ports) {
     if (text !== undefined) n.textContent = text;
     return n;
   };
+  // What the data says is never the console's to translate (S17-A, lang.js): a customer called 合计 stays 合计 on the English page.
+  const verbatim = n => {
+    n.setAttribute('translate', 'no');
+    return n;
+  };
   // The charts are SVG built from nodes and attributes (no markup, no style attribute: the page's CSP; colours are CSS classes).
   const SVG = 'http://www.w3.org/2000/svg';
   const shape = (tag, attributes) => {
@@ -25,14 +30,16 @@ window.createReportingDashboard = function (ports) {
   const CHART_NEEDS = {
     bar: '柱状图需要当前授权的分类字段和数值字段。',
     line: '折线图需要当前授权的分类字段和数值字段。',
-    pie: '饼图需要当前授权的分类字段和数值字段。',
+    pie: '饼图需要当前授权的分类字段和一个来源声明可以相加的指标。',
   };
   const shaped = (w, required) =>
     !!w &&
     typeof w === 'object' &&
     !Array.isArray(w) &&
     required.every(k => Object.hasOwn(w, k)) &&
-    Object.keys(w).every(k => required.includes(k) || k === 'title' || k === 'width');
+    Object.keys(w).every(
+      k => required.includes(k) || k === 'title' || k === 'width' || (k === 'groups' && required.includes('category'))
+    );
   // A title is 1 to 64 characters, none of them a control character (the server's ValidTitle).
   const titled = s => typeof s === 'string' && [...s].length >= 1 && [...s].length <= 64 && !/\p{Cc}/u.test(s);
   // The selects of the three chart tools (bar, line, pie): a category is any column, a value a numeric one.
@@ -43,8 +50,10 @@ window.createReportingDashboard = function (ports) {
     config = null,
     saved = null,
     release = null,
-    frozen = false,
+    frozen = null,
     latest = 0;
+  // The groups of the snapshot on show (S30-D), by what was asked, for as long as it is on show: {result} or {error, why}, or nothing yet.
+  const groups = new Map();
   // The studio layer (board.js) is told whenever what state() reports may have changed.
   const tell = () => {
     if (typeof ports.changed === 'function') ports.changed();
@@ -72,6 +81,39 @@ window.createReportingDashboard = function (ports) {
     const c = field(id);
     return c && ['decimal', 'integer'].includes(c.type) && Object.hasOwn(result.totals, id);
   };
+  // S26-C (ADR 0028 decision 3): the slices of a pie are shares of the sum of its rows, so a pie is of a metric its source declares a sum.
+  const summed = id => metric(id) && field(id).aggregation === 'sum';
+  const UNSUMMED = '饼图的扇区是占总和的份额：来源没有声明这个指标可以相加，不能画成饼图，请改用柱状图或折线图。';
+  // S30-D (ADR 0036 decision 9): a chart with `groups` is of the whole result: the sum of the field in each group of the category, as the server
+  // adds them (summaries.js). A date is grouped by a period and stands in the order of time; other groups stand from the largest down, all of
+  // them or the first few. A chart without it draws the rows of the page.
+  const summing = window.reportingSummaries;
+  const PERIODS = summing.periods;
+  const isDate = id => ['date', 'datetime'].includes(field(id).type);
+  const groupable = w => Array.isArray(query.dimensions) && query.dimensions.includes(w.category) && summed(w.field);
+  const UNGROUPED = '整个结果的分组需要：分类是维度，数值是来源声明可以相加的指标；日期按一个时期分组。';
+  const grouped = (w, g) =>
+    !!g &&
+    typeof g === 'object' &&
+    !Array.isArray(g) &&
+    Object.keys(g).every(k => k === 'by' || k === 'top') &&
+    groupable(w) &&
+    (isDate(w.category)
+      ? PERIODS.some(p => p[0] === g.by) && !Object.hasOwn(g, 'top')
+      : !Object.hasOwn(g, 'by') &&
+        (!Object.hasOwn(g, 'top') || (Number.isSafeInteger(g.top) && g.top >= 1 && g.top <= summing.limits.top)));
+  const summaryOf = w =>
+    Object.assign(
+      {
+        rows: [Object.assign({field: w.category}, w.groups.by ? {by: w.groups.by} : {})],
+        metrics: [{id: w.field}],
+        chart: w.type,
+      },
+      w.groups.by ? {} : {order: {by: 'metric', metric: 0, direction: 'desc'}},
+      w.groups.top ? {top: w.groups.top} : {}
+    );
+  // The names of a category or a value, as their options and their tooltips say them: an instant in the dataset's timezone (present.js).
+  const present = () => window.reportingPresent;
   const ready = () => {
     if (!ports.active() || !result || !query || typeof query.integration_id !== 'string')
       throw Error('请先选择数据并完成查询，并等待操作结束。');
@@ -101,6 +143,7 @@ window.createReportingDashboard = function (ports) {
           !numeric(w.field)
         )
           throw Error(CHART_NEEDS[w.type]);
+        if (Object.hasOwn(w, 'groups') && !grouped(w, w.groups)) throw Error(UNGROUPED);
       } else if (w?.type === 'table') {
         if (
           !shaped(w, SHAPES.table) ||
@@ -134,6 +177,8 @@ window.createReportingDashboard = function (ports) {
               : {type: w.type, category: w.category, field: w.field};
         if (Object.hasOwn(w, 'title')) out.title = w.title;
         if (Object.hasOwn(w, 'width')) out.width = w.width;
+        if (Object.hasOwn(w, 'groups'))
+          out.groups = Object.assign({}, w.groups.by ? {by: w.groups.by} : {}, w.groups.top ? {top: w.groups.top} : {});
         return out;
       }),
     };
@@ -156,11 +201,16 @@ window.createReportingDashboard = function (ports) {
   }
   // Business values stay exact strings/BigInts. Only bounded display ratios become numbers.
   // The numeric cells of the rows a chart plots, exact: each cell's literal text and sign, and every magnitude as a BigInt at one
-  // common scale; null when a cell is not a plain decimal of at most 512 characters.
+  // common scale; null when a cell is not a plain decimal of at most 512 characters. A row without a value (null, S26-B) is `absent`: it
+  // is listed and not drawn, and is never a zero.
   function exact(rows, valueIndex) {
     const parsed = [];
     for (const row of rows) {
       const text = row[valueIndex];
+      if (text === null) {
+        parsed.push({text: '没有值', negative: false, digits: 0n, scale: 0, absent: true});
+        continue;
+      }
       if (typeof text !== 'string' || text.length > 512 || !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text))
         return null;
       const parts = text.replace(/^-/, '').split('.');
@@ -169,6 +219,18 @@ window.createReportingDashboard = function (ports) {
     const scale = Math.max(0, ...parsed.map(p => p.scale));
     return {parsed, magnitudes: parsed.map(p => p.digits * 10n ** BigInt(scale - p.scale))};
   }
+  // A category as a person reads it: the text, an instant as the local time of the dataset's timezone, or that there is none.
+  const said = (v, column) => (v === null ? '没有值' : present().said(v, column, query.timezone));
+  // What a chart says above its marks: its heading, what it draws and of which unit, and the timezone of a category that is an instant.
+  const intro = (chart, heading, scope, category) => {
+    chart.append(node('h3', heading), node('p', scope));
+    if (category.type !== 'datetime') return;
+    const zone = node('p', category.label + ' 按 ' + present().clock(query.timezone).zone + ' 时间显示。');
+    zone.className = 'board-note';
+    chart.append(zone);
+  };
+  // The note of a chart none of whose rows has a value.
+  const NOTHING = '绘图范围内的行都没有值。';
   const unitOf = c => (c.currency ? ' 币种：' + c.currency : c.unit ? ' 单位：' + c.unit : '');
   const indexOf = id => result.columns.findIndex(c => c.id === id);
   // A tooltip on a drawn mark: the row, its category and its exact value.
@@ -184,7 +246,12 @@ window.createReportingDashboard = function (ports) {
     const c = field(widget.field),
       categoryIndex = indexOf(widget.category),
       valueIndex = indexOf(widget.field);
-    chart.append(node('h3', heading), node('p', '当前页/预览前 50 行，按原顺序逐行显示，不分组、不汇总。' + unitOf(c)));
+    intro(
+      chart,
+      heading,
+      '当前页/预览前 50 行，按原顺序逐行显示，不分组、不汇总。' + unitOf(c),
+      result.columns[categoryIndex]
+    );
     const rows = result.rows.slice(0, 50);
     if (!rows.length) {
       chart.append(node('p', '当前页没有可绘制行。'));
@@ -196,8 +263,12 @@ window.createReportingDashboard = function (ports) {
       return chart;
     }
     const {parsed, magnitudes: values} = numbers;
+    if (parsed.every(p => p.absent)) {
+      chart.append(node('p', NOTHING));
+      return chart;
+    }
     const maximum = values.reduce((a, b) => (a > b ? a : b), 0n),
-      maxIndex = values.findIndex(v => v === maximum);
+      maxIndex = values.findIndex((v, i) => v === maximum && !parsed[i].absent);
     chart.append(
       node(
         'p',
@@ -213,7 +284,7 @@ window.createReportingDashboard = function (ports) {
         units = maximum === 0n ? 0 : Number((values[index] * 10000n) / maximum),
         width = units / 200;
       item.append(
-        node('p', '第 ' + (index + 1) + ' 行 · ' + row[categoryIndex]),
+        node('p', '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex], result.columns[categoryIndex])),
         node('strong', p.text + (values[index] > 0n && units === 0 ? ' · 小于绘图分辨率' : ''))
       );
       const track = node('div');
@@ -243,7 +314,10 @@ window.createReportingDashboard = function (ports) {
         swatch.setAttribute('aria-hidden', 'true');
         item.append(swatch);
       }
-      const label = node('span', '第 ' + (index + 1) + ' 行 · ' + row[categoryIndex]);
+      const label = node(
+        'span',
+        '第 ' + (index + 1) + ' 行 · ' + said(row[categoryIndex], result.columns[categoryIndex])
+      );
       label.className = 'board-legend-label';
       item.append(label);
       if (drawn && !drawn[index]) item.append(node('em', '未绘制'));
@@ -260,9 +334,11 @@ window.createReportingDashboard = function (ports) {
     const c = field(widget.field),
       categoryIndex = indexOf(widget.category),
       valueIndex = indexOf(widget.field);
-    chart.append(
-      node('h3', heading),
-      node('p', '当前页 · 前 50 行 · 按行顺序。逐行连线，不分组、不汇总。' + unitOf(c))
+    intro(
+      chart,
+      heading,
+      '当前页 · 前 50 行 · 按行顺序。逐行连线，不分组、不汇总。' + unitOf(c),
+      result.columns[categoryIndex]
     );
     const rows = result.rows.slice(0, 50);
     if (!rows.length) {
@@ -276,9 +352,14 @@ window.createReportingDashboard = function (ports) {
     }
     const {parsed, magnitudes} = numbers,
       values = magnitudes.map((m, i) => (parsed[i].negative ? -m : m));
-    let lowest = 0,
-      highest = 0;
+    let lowest = parsed.findIndex(p => !p.absent),
+      highest = lowest;
+    if (lowest < 0) {
+      chart.append(node('p', NOTHING));
+      return chart;
+    }
     values.forEach((v, i) => {
+      if (parsed[i].absent) return;
       if (v < values[lowest]) lowest = i;
       if (v > values[highest]) highest = i;
     });
@@ -296,24 +377,34 @@ window.createReportingDashboard = function (ports) {
       viewBox: '0 0 ' + W + ' ' + H,
       role: 'img',
       focusable: 'false',
-      'aria-label': '当前页折线图：' + c.label + '，' + rows.length + ' 个点',
+      'aria-label': '当前页折线图：' + c.label + '，' + parsed.filter(p => !p.absent).length + ' 个点',
     });
     picture.append(
       shape('rect', {class: 'board-plot', x: 0, y: 0, width: W, height: H, rx: 4}),
-      shape('line', {class: 'board-zero', x1: 0, x2: W, y1: y(0n).toFixed(2), y2: y(0n).toFixed(2)}),
-      shape('polyline', {
-        class: 'board-line-path',
-        points: values.map((v, i) => x(i).toFixed(2) + ',' + y(v).toFixed(2)).join(' '),
-      })
+      shape('line', {class: 'board-zero', x1: 0, x2: W, y1: y(0n).toFixed(2), y2: y(0n).toFixed(2)})
     );
-    values.forEach((v, i) =>
+    // The line breaks at a row without a value: nothing is drawn across it.
+    const runs = [[]];
+    values.forEach((v, i) => {
+      if (parsed[i].absent) runs.push([]);
+      else runs[runs.length - 1].push(x(i).toFixed(2) + ',' + y(v).toFixed(2));
+    });
+    for (const run of runs)
+      if (run.length) picture.append(shape('polyline', {class: 'board-line-path', points: run.join(' ')}));
+    values.forEach((v, i) => {
+      if (parsed[i].absent) return;
       picture.append(
         tip(
           shape('circle', {class: 'board-point', cx: x(i).toFixed(2), cy: y(v).toFixed(2), r: 3}),
-          '第 ' + (i + 1) + ' 行 · ' + rows[i][categoryIndex] + ' · ' + parsed[i].text
+          '第 ' +
+            (i + 1) +
+            ' 行 · ' +
+            said(rows[i][categoryIndex], result.columns[categoryIndex]) +
+            ' · ' +
+            parsed[i].text
         )
-      )
-    );
+      );
+    });
     const figure = node('figure'),
       caption = node('figcaption');
     caption.append(
@@ -339,7 +430,17 @@ window.createReportingDashboard = function (ports) {
     const c = field(widget.field),
       categoryIndex = indexOf(widget.category),
       valueIndex = indexOf(widget.field);
-    chart.append(node('h3', heading), node('p', '当前页 · 前 12 行 · 每行一个扇区，不分组、不汇总。' + unitOf(c)));
+    intro(
+      chart,
+      heading,
+      '当前页 · 前 12 行 · 每行一个扇区，不分组、不汇总。' + unitOf(c),
+      result.columns[categoryIndex]
+    );
+    // A board that was saved before the rule still opens, and says here why its pie is not drawn.
+    if (!summed(widget.field)) {
+      chart.append(node('p', UNSUMMED));
+      return chart;
+    }
     const rows = result.rows.slice(0, 12);
     if (!rows.length) {
       chart.append(node('p', '当前页没有可绘制行。'));
@@ -352,7 +453,7 @@ window.createReportingDashboard = function (ports) {
       return chart;
     }
     const {parsed, magnitudes} = numbers,
-      categories = rows.map(row => row[categoryIndex]),
+      categories = rows.map(row => said(row[categoryIndex], result.columns[categoryIndex])),
       drawn = parsed.map((p, i) => !p.negative && magnitudes[i] > 0n),
       slices = rows.map((row, i) => i).filter(i => drawn[i]),
       total = slices.reduce((sum, i) => sum + magnitudes[i], 0n);
@@ -361,7 +462,13 @@ window.createReportingDashboard = function (ports) {
       note.className = 'board-note';
       chart.append(note);
     }
-    const skipped = rows.map((row, i) => i).filter(i => !drawn[i]);
+    const missing = rows.map((row, i) => i).filter(i => parsed[i].absent);
+    if (missing.length) {
+      const note = node('p', '没有值的行不绘制扇区：' + missing.map(i => '第 ' + (i + 1) + ' 行').join('、') + '。');
+      note.className = 'board-note';
+      chart.append(note);
+    }
+    const skipped = rows.map((row, i) => i).filter(i => !drawn[i] && !parsed[i].absent);
     if (skipped.length) {
       const note = node(
         'p',
@@ -407,7 +514,7 @@ window.createReportingDashboard = function (ports) {
       start = end;
     }
     if (slices.length) figure.append(picture);
-    else chart.append(node('p', '没有可绘制的扇区：各行数值均为零或负。'));
+    else chart.append(node('p', skipped.length ? '没有可绘制的扇区：各行数值均为零或负。' : NOTHING));
     caption.append(
       node('p', '扇区为近似比例，只由绘制的正值确定；精确值见图例。'),
       legend('图例与精确值', rows, categoryIndex, parsed, drawn)
@@ -416,7 +523,120 @@ window.createReportingDashboard = function (ports) {
     chart.append(figure);
     return chart;
   }
+  // A chart of the whole result: its heading, and the picture of its groups with their figures under it, once the server has added them up.
+  const askedOf = w => JSON.stringify(summaryOf(w));
+  function groupChart(widget, heading) {
+    const chart = node('div');
+    chart.className = 'board-groups';
+    chart.append(verbatim(node('h3', heading)));
+    if (!frozen) {
+      chart.append(node('p', '这个图画的是整个结果的分组：先冻结快照，再显示。'));
+      return chart;
+    }
+    const s = summaryOf(widget),
+      answer = groups.get(askedOf(widget));
+    if (!answer || (!answer.result && !answer.error)) {
+      const wait = node('p', '正在汇总…');
+      wait.setAttribute('role', 'status');
+      chart.append(wait);
+      return chart;
+    }
+    if (answer.error) {
+      const again = node('button', '重试');
+      again.type = 'button';
+      again.className = 'button quiet small';
+      again.addEventListener('click', () => {
+        groups.delete(askedOf(widget));
+        render();
+      });
+      chart.append(node('p', answer.why || '汇总没有算出来。' + ports.message(answer.error)), again);
+      return chart;
+    }
+    const dataset = {
+        columns: result.columns,
+        dimensions: query.dimensions,
+        metrics: query.metrics,
+        timezone: query.timezone,
+      },
+      m = summing.model(s, answer.result, dataset),
+      picture = summing.chart(widget.type, m, widget.width !== 'full'),
+      table = node('table'),
+      wrap = node('div'),
+      figures = node('details');
+    chart.append(summing.facts(s, m), picture || node('p', '没有可以画的分组。'));
+    summing.table(table, m);
+    table.className = 'summary-table';
+    wrap.className = 'table-wrap';
+    wrap.append(table);
+    figures.append(node('summary', '各组的数字'), wrap);
+    chart.append(figures);
+    return chart;
+  }
+  // The groups that the charts want and that nobody has asked for yet, in one request.
+  async function askGroups() {
+    if (!frozen || !config) return;
+    const of = frozen,
+      wanted = new Map(
+        config.widgets
+          .filter(w => w.groups)
+          .map(w => [askedOf(w), summaryOf(w)])
+          .filter(([key]) => !groups.has(key))
+      );
+    if (!wanted.size) return;
+    const list = [...wanted.values()],
+      going = () => frozen === of;
+    for (const key of wanted.keys()) groups.set(key, {});
+    const answers = await summing.askEach(ports.call, of.id, list, of.total, going);
+    if (!going()) return;
+    [...wanted.keys()].forEach((key, i) => {
+      if (answers[i].error && ports.stale(answers[i].error)) groups.delete(key);
+      else groups.set(key, answers[i]);
+    });
+    draw();
+  }
+  // What a chart draws: the rows of the page, or the whole result in groups.
+  function scopeOf(widget, index) {
+    const pick = node('select'),
+      able = groupable(widget),
+      g = widget.groups;
+    pick.className = 'board-scope';
+    pick.setAttribute('aria-label', '图画哪些数据');
+    const options = [['', '当前页的行', null]];
+    if (able)
+      options.push(
+        ...(isDate(widget.category)
+          ? PERIODS.map(([by, word]) => ['by.' + by, '整个结果 · ' + word, {by}])
+          : [
+              ['all', '整个结果 · 全部分组', {}],
+              ...[...new Set([5, 10, 20, ...(g && g.top ? [g.top] : [])])]
+                .sort((a, b) => a - b)
+                .map(top => ['top.' + top, '整个结果 · 前 ' + top + ' 组', {top}]),
+            ])
+      );
+    for (const [value, word] of options) {
+      const o = node('option', word);
+      o.value = value;
+      pick.append(o);
+    }
+    pick.value = !g ? '' : g.by ? 'by.' + g.by : g.top ? 'top.' + g.top : 'all';
+    pick.disabled = !able;
+    if (!able) pick.title = UNGROUPED;
+    pick.addEventListener('change', () =>
+      action(() => {
+        const next = JSON.parse(JSON.stringify(config)),
+          to = options.find(o => o[0] === pick.value)[2];
+        if (to) next.widgets[index].groups = to;
+        else delete next.widgets[index].groups;
+        apply(next);
+      })
+    );
+    return pick;
+  }
   function render() {
+    draw();
+    askGroups();
+  }
+  function draw() {
     const target = $('board-widgets');
     target.replaceChildren();
     if (!result || !config) return;
@@ -463,7 +683,7 @@ window.createReportingDashboard = function (ports) {
           apply(next);
         })
       );
-      controls.append(title, width);
+      controls.append(title, ...(widget.category ? [scopeOf(widget, index)] : []), width);
       for (const [label, delta] of [
         ['上移', -1],
         ['下移', 1],
@@ -491,11 +711,18 @@ window.createReportingDashboard = function (ports) {
         const c = field(widget.field);
         card.append(
           node('h3', heading ?? c.label),
-          node('p', '服务端原范围合计' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : ''))
+          node(
+            'p',
+            summed(widget.field)
+              ? '服务端原范围合计' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : '')
+              : '来源给出的整体值，不是各行之和' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : '')
+          )
         );
-        const value = node('strong', result.totals[widget.field]);
+        const value = node('strong', said(result.totals[widget.field]));
         value.className = 'board-value';
         card.append(value);
+      } else if (widget.groups) {
+        card.append(groupChart(widget, heading ?? field(widget.field).label + ' · ' + field(widget.category).label));
       } else if (widget.type === 'bar') {
         card.append(barChart(widget, heading ?? field(widget.field).label + ' · 当前页柱状图'));
       } else if (widget.type === 'line') {
@@ -512,15 +739,19 @@ window.createReportingDashboard = function (ports) {
           body = node('tbody');
         for (const id of widget.columns) {
           const c = field(id);
-          tr.append(node('th', c.label + (c.currency ? ' (' + c.currency + ')' : c.unit ? ' (' + c.unit + ')' : '')));
+          tr.append(verbatim(node('th', present().headerOf(c, query.timezone))));
         }
         head.append(tr);
         for (const values of result.rows) {
           const row = node('tr');
           for (const id of widget.columns) {
-            const cell = node('td', values[result.columns.findIndex(c => c.id === id)]);
+            const value = values[result.columns.findIndex(c => c.id === id)],
+              shown = value === null ? '' : said(value, field(id));
+            const cell = node('td', shown);
+            if (value === null) cell.title = '没有值';
+            else if (shown !== value) cell.title = value;
             cell.className = 'precise';
-            row.append(cell);
+            row.append(value === null ? cell : verbatim(cell));
           }
           body.append(row);
         }
@@ -551,8 +782,17 @@ window.createReportingDashboard = function (ports) {
     action(() => add({type: 'line', category: $('board-line-category').value, field: $('board-line-value').value}))
   );
   $('board-add-pie').addEventListener('click', () =>
-    action(() => add({type: 'pie', category: $('board-pie-category').value, field: $('board-pie-value').value}))
+    action(() => {
+      if ($('board-pie-value').value && !summed($('board-pie-value').value)) throw Error(UNSUMMED);
+      add({type: 'pie', category: $('board-pie-category').value, field: $('board-pie-value').value});
+    })
   );
+  // What the server refuses when a board is saved or published (transport/httpapi/dashboards.go): said here first, with the reason.
+  function acceptable(value) {
+    value.widgets.forEach((w, i) => {
+      if (w.type === 'pie' && !summed(w.field)) throw Error('第 ' + (i + 1) + ' 个组件不能保存：' + UNSUMMED);
+    });
+  }
   $('board-reset').addEventListener('click', () =>
     action(() => apply({schema_version: '1.0', kind: 'dashboard', binding: binding(), widgets: []}))
   );
@@ -604,6 +844,7 @@ window.createReportingDashboard = function (ports) {
   function saveServer(fresh) {
     return action(() => {
       validate(config);
+      acceptable(config);
       const prior = !fresh && saved && matches(saved.config.binding) ? saved : null;
       const document = JSON.parse(JSON.stringify(config));
       resetRelease();
@@ -769,6 +1010,7 @@ window.createReportingDashboard = function (ports) {
       const picked = actionName === 'publish' && !!pick;
       if (picked && (!Number.isSafeInteger(pick) || pick < 1 || pick > latest)) throw Error('请选择有效的版本。');
       if (!release) throw Error('尚未读取到看板的发布状态，请重试。');
+      if (actionName === 'publish' && !picked) acceptable(config);
       if (
         actionName === 'publish' &&
         !picked &&
@@ -806,7 +1048,7 @@ window.createReportingDashboard = function (ports) {
             as_of: query.as_of,
           }
         : null,
-      snapshot: bound && frozen,
+      snapshot: bound && !!frozen,
       rows: bound ? result.rows.length : 0,
       columns: bound ? result.columns.length : 0,
       widgets: config ? config.widgets.length : 0,
@@ -845,14 +1087,19 @@ window.createReportingDashboard = function (ports) {
       $('board-count').textContent = '0 / 12 个组件';
       $('board-source').textContent = '尚无当前授权结果';
       $('board-status').textContent = '请先选择数据：预览或冻结快照。';
-      frozen = false;
+      frozen = null;
+      groups.clear();
       tell();
     },
     refresh(value, q, snapshot) {
       resetRelease();
       result = value;
       query = q;
-      frozen = !!snapshot;
+      // The pages of one snapshot have the same groups.
+      if (!snapshot || !frozen || frozen.id !== snapshot.id) {
+        frozen = snapshot || null;
+        groups.clear();
+      }
       if (saved && !matches(saved.config.binding)) saved = null;
       try {
         if (!config) throw Error();
@@ -871,6 +1118,7 @@ window.createReportingDashboard = function (ports) {
         }
         if (numeric(c.id))
           for (const id of VALUE_SELECTS) {
+            if (id === 'board-pie-value' && !summed(c.id)) continue;
             const value = node('option', c.label);
             value.value = c.id;
             $(id).append(value);

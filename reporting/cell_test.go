@@ -231,27 +231,6 @@ func TestACellIsATextOrNoValue(t *testing.T) {
 	if got := r.Texts([]r.Cell{r.Text("a"), r.NoValue(), r.Text("")}); !slices.Equal(got, []string{"a", "", ""}) {
 		t.Errorf("%q", got)
 	}
-	if got, e := r.RequiredTexts(r.Cells("a", "")); e != nil || !slices.Equal(got, []string{"a", ""}) {
-		t.Error(got, e)
-	}
-	if _, e := r.RequiredTexts([]r.Cell{r.Text("a"), r.NoValue()}); !errors.Is(e, r.ErrIntegrity) {
-		t.Error(e)
-	}
-	if got, e := r.RequiredRows(nil); e != nil || got == nil || len(got) != 0 {
-		t.Error("no rows are an empty list:", got, e)
-	}
-	if _, e := r.RequiredRows([][]r.Cell{r.Cells("a"), {r.NoValue()}}); !errors.Is(e, r.ErrIntegrity) {
-		t.Error(e)
-	}
-	if got, e := r.RequiredTotals(nil); e != nil || got == nil || len(got) != 0 {
-		t.Error("no totals are an empty map:", got, e)
-	}
-	if got, e := r.RequiredTotals(map[string]r.Cell{"m": r.Text("1")}); e != nil || got["m"] != "1" {
-		t.Error(got, e)
-	}
-	if _, e := r.RequiredTotals(map[string]r.Cell{"m": r.NoValue()}); !errors.Is(e, r.ErrIntegrity) {
-		t.Error(e)
-	}
 }
 
 // TestTheStrictDecoderTakesANullOnlyWhereACellIs: the one exception to "no null" is the one type. A null is read where the value it
@@ -344,7 +323,7 @@ func (h holed) ReadPage(ctx context.Context, sc r.SourceContext, p r.PreparedRea
 	return page, e
 }
 
-// TestACellWithoutAValueGetsInNowhere: no column can declare that it may be absent, so a cell without a value is refused wherever a
+// TestACellWithoutAValueGetsInNowhere: of columns that do not declare that they are nullable, a cell without a value is refused wherever a
 // value enters the platform, as a value that is not of its column's type always was: in a source's page (a cell of any column, a
 // total), by the service that reads it for a query and by the worker that freezes it; in what a job publishes; in a group's key.
 func TestACellWithoutAValueGetsInNowhere(t *testing.T) {
@@ -454,8 +433,8 @@ func TestACellWithoutAValueGetsInNowhere(t *testing.T) {
 	}
 	none := g.Clone()
 	none.Key = []r.Cell{r.NoValue()}
-	if r.ValidGroupShape(none) {
-		t.Error("a key that holds a cell without a value is well formed")
+	if !r.ValidGroupShape(none) {
+		t.Error("whether a dimension may be without a value is the snapshot's to say, not the shape's")
 	}
 	if e := r.VerifyGroup(snap, none); !errors.Is(e, r.ErrInvalid) {
 		t.Errorf("a group whose key holds a cell without a value: %v", e)

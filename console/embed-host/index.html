@@ -12,7 +12,7 @@
 <!-- A stand-in for a product's page (S03-N, ADR 0006, docs/EMBEDDING.md). It is not served by the platform: serve this folder from the product's own origin,
      which the platform lists for the integration (-embed-origin integration=origin). Configuration is in the address of this page:
        ?platform=https://reporting.example&integration=brant&view=dashboard&dashboard=<id>
-     view is report (dataset=<id>[@<version>]), dashboard (dashboard=<id>) or document-designer (template=<id>[&version=<n>]). -->
+     view is report (dataset=<id>[@<version>] or report=<id>), dashboard (dashboard=<id>) or document-designer (template=<id>[&version=<n>]). -->
 <main>
   <h1>Product page (reference host)</h1>
   <p>The frame below is the platform's embed page. This page gives it the signed-in user's platform access token when it asks, and listens to its size and events. A real product's backend gets the token from the identity provider; here it is typed.</p>

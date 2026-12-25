@@ -146,7 +146,8 @@ const (
 
 // Schedule is one identity's scheduled report. Format is "" for a run that freezes the snapshot alone, else the export format ("xlsx" or a
 // configured one) of its artifact. NextRunAt is the occurrence the scheduler starts next, zero unless the schedule is active. Key and
-// RequestHash are the creation's idempotency, as a job's.
+// RequestHash are the creation's idempotency, as a job's. A schedule asks a query of its owner's, or it names a report (S28-E); one of a report
+// has no query and no as_of rule, since every run takes both from the report's version of that time.
 type Schedule struct {
 	ID          string
 	Owner       Owner
@@ -154,7 +155,8 @@ type Schedule struct {
 	RequestHash string
 	Name        string
 	Query       QuerySpec
-	Format      string `json:",omitempty"`
+	Report      *ScheduledReport `json:",omitempty"`
+	Format      string           `json:",omitempty"`
 	AsOf        string
 	Recurrence  Recurrence
 	State       string    `json:"-"`
@@ -163,13 +165,14 @@ type Schedule struct {
 	UpdatedAt   time.Time `json:"-"`
 }
 
-// ScheduleInput is what a person asks for in POST /schedules.
+// ScheduleInput is what a person asks for in POST /schedules: a query and its as_of rule, or a report.
 type ScheduleInput struct {
-	Name       string     `json:"name"`
-	Query      QuerySpec  `json:"query"`
-	Format     string     `json:"export_format,omitempty"`
-	AsOf       string     `json:"as_of,omitempty"`
-	Recurrence Recurrence `json:"recurrence"`
+	Name       string           `json:"name"`
+	Query      QuerySpec        `json:"query"`
+	Report     *ScheduledReport `json:"report,omitempty"`
+	Format     string           `json:"export_format,omitempty"`
+	AsOf       string           `json:"as_of,omitempty"`
+	Recurrence Recurrence       `json:"recurrence"`
 }
 
 // ValidScheduleName: 1..120 bytes of UTF-8 text without control characters, not blank, as the person wrote it (plainText).
@@ -178,9 +181,17 @@ func ValidScheduleName(n string) bool { return plainText(n, MaxScheduleNameBytes
 // ValidateSchedule is what a store holds every schedule to before it keeps one: its own fields and its definition, never the source's view of
 // the query (the service checks that against the catalog when the schedule is made, and the source product at every run).
 func ValidateSchedule(s Schedule) error {
-	if !validID(s.ID) || !s.Owner.Identity.Valid() || s.Owner.Integration == "" || s.Owner.Integration != s.Query.Integration || !validKey(s.Key) || len(s.RequestHash) != 64 ||
-		!ValidScheduleName(s.Name) || (s.Format != "" && s.Format != "xlsx" && !validFormat(s.Format)) ||
-		(s.AsOf != AsOfRunDate && s.AsOf != AsOfPreviousDay && s.AsOf != AsOfFixed) || s.Recurrence.Validate() != nil {
+	if !validID(s.ID) || !s.Owner.Identity.Valid() || s.Owner.Integration == "" || !validKey(s.Key) || len(s.RequestHash) != 64 ||
+		!ValidScheduleName(s.Name) || (s.Format != "" && s.Format != "xlsx" && !validFormat(s.Format)) || s.Recurrence.Validate() != nil {
+		return ErrInvalid
+	}
+	if s.Report != nil {
+		if !s.Report.valid() || !ValidScheduleName(s.Report.Name) || s.AsOf != "" || !noQuery(s.Query) {
+			return ErrInvalid
+		}
+		return nil
+	}
+	if s.Owner.Integration != s.Query.Integration || s.AsOf != AsOfRunDate && s.AsOf != AsOfPreviousDay && s.AsOf != AsOfFixed {
 		return ErrInvalid
 	}
 	if _, e := time.Parse("2006-01-02", s.Query.AsOf); e != nil {
@@ -222,8 +233,9 @@ func ValidDelivery(s string) bool {
 	return s == DeliveryNone || s == DeliveryPending || s == DeliveryDelivered || s == DeliveryFailed
 }
 
-// ScheduleRun is one occurrence of a schedule. Query and Format are frozen when the run starts (the schedule's, with the run's as_of), so
-// that a run does not depend on what is done to its schedule afterwards. The job ids are the jobs it submitted; the snapshot and artifact
+// ScheduleRun is one occurrence of a schedule. Query, or Report, and Format are frozen when the run starts (the schedule's, a query with the
+// run's as_of), so that a run does not depend on what is done to its schedule afterwards. Which version of a report it runs is known when its
+// snapshot is submitted, and that job says it. The job ids are the jobs it submitted; the snapshot and artifact
 // ids are theirs once they succeeded. Generation fences the scheduler that holds the run, as a job's fences its worker.
 type ScheduleRun struct {
 	ID          string
@@ -232,17 +244,18 @@ type ScheduleRun struct {
 	DueAt       time.Time
 	State       string `json:"-"`
 	Query       QuerySpec
-	Format      string    `json:",omitempty"`
-	SnapshotJob string    `json:"-"`
-	ExportJob   string    `json:"-"`
-	SnapshotID  string    `json:"-"`
-	ArtifactID  string    `json:"-"`
-	ErrorCode   string    `json:"-"`
-	Delivery    string    `json:"-"`
-	Attempts    int       `json:"-"`
-	Generation  int64     `json:"-"`
-	CreatedAt   time.Time `json:"-"`
-	FinishedAt  time.Time `json:"-"`
+	Report      *ScheduledReport `json:",omitempty"`
+	Format      string           `json:",omitempty"`
+	SnapshotJob string           `json:"-"`
+	ExportJob   string           `json:"-"`
+	SnapshotID  string           `json:"-"`
+	ArtifactID  string           `json:"-"`
+	ErrorCode   string           `json:"-"`
+	Delivery    string           `json:"-"`
+	Attempts    int              `json:"-"`
+	Generation  int64            `json:"-"`
+	CreatedAt   time.Time        `json:"-"`
+	FinishedAt  time.Time        `json:"-"`
 }
 
 // RunClaim is a run the scheduler holds for a lease, with the state its schedule had when it was claimed.
@@ -251,11 +264,16 @@ type RunClaim struct {
 	ScheduleState string
 }
 
-// StartRun makes the run of the schedule's occurrence due: the schedule's query with the as_of of its rule, in the recurrence's zone.
+// StartRun makes the run of the schedule's occurrence due: the schedule's query with the as_of of its rule, in the recurrence's zone, or its
+// report, which the scheduler resolves for the occurrence.
 func StartRun(s Schedule, due time.Time) (ScheduleRun, error) {
 	loc, err := s.Recurrence.location()
 	if err != nil {
 		return ScheduleRun{}, err
+	}
+	run := ScheduleRun{ID: NewID(), ScheduleID: s.ID, Owner: s.Owner, DueAt: due.UTC(), State: RunDue, Report: s.Report.Clone(), Format: s.Format, Delivery: DeliveryNone}
+	if s.Report != nil {
+		return run, nil
 	}
 	q := Normalize(s.Query)
 	switch s.AsOf {
@@ -265,7 +283,8 @@ func StartRun(s Schedule, due time.Time) (ScheduleRun, error) {
 		y, m, d := due.In(loc).Date()
 		q.AsOf = time.Date(y, m, d-1, 12, 0, 0, 0, time.UTC).Format("2006-01-02")
 	}
-	return ScheduleRun{ID: NewID(), ScheduleID: s.ID, Owner: s.Owner, DueAt: due.UTC(), State: RunDue, Query: q, Format: s.Format, Delivery: DeliveryNone}, nil
+	run.Query = q
+	return run, nil
 }
 
 // The runs' bounds and pace.

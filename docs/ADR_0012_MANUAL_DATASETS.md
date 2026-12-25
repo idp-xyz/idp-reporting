@@ -9,6 +9,19 @@ until the owner gives them. Implementation: S08-A (the data class: built, docs/S
 rest is accepted. ADR 0013 decides issuing from these datasets (S08-D). Written before ADR 0018 gave the platform roles; the
 decisions below say how the two meet.
 
+Note, 2026-12-24: the manual source is built (S31-F, docs/S31F_SCOPE.md) as the last step of ADR 0032's decision 8, whose order is the owner's (2026-12-23), under the
+owner's delegation of 2026-12-24. By CODING_STANDARDS.md that starts the work and is not the answer: the rest of this ADR stays `proposed`. What was built differs from what is
+written below in these points:
+
+- Decision 1: an engine of `adapters/direct`, not an adapter of its own; a connection is `{"adapter": "direct", "options": {"engine": "files"}}`.
+- **Decision 2: the rows are in the platform's own database** (migration 020), not in one of their own. The reason given below, that every row there belongs to one identity and may
+  expire, was true on 2026-11-06 and is not since S11-A, S28 and S31-B. It is a new question to the owner, the last one at the end.
+- Decision 3: who saved a version never confirms it, on any connection. A version's rows can be removed, on purpose and for good, while it is not in force (decision 4 says never):
+  personal data or a mistake must not have to stay.
+- Decision 5: replaced by ADR 0032 decisions 5 and 6, as that ADR says: the companies in the bindings, and the role `modeler`. Keeping files takes a modeler who may read everything.
+- Decision 7: the routes are under `/data-sources/{product}/files` in the platform's API, and the page is part of 数据集.
+- Decision 9: S08-B and S08-C are S31-F. S08-D (ADR 0013) is not built: ADR 0032 decision 10 rules out an official issue from a direct source.
+
 ## Context
 
 The platform reads data only through an adapter's four calls, `DescribeCatalog`, `PrepareRead`, `ReadPage` and
@@ -103,6 +116,9 @@ per query, as before), and it has no formulas and no attachments.
 
 - Should reports see draft versions? Proposed: no (decision 4). A draft is seen only in the editor.
 - Is one set of roles per connection enough (decision 5), or are roles per dataset needed from the start?
+- (2026-12-24, S31-F) **May the platform keep the rows that people enter until somebody removes them**, in its own database? Everything else it holds of business data expires. Recommended:
+  yes. No other system holds these rows, so a time limit would lose them, and a second database would be backed up and guarded by the same people. The other answers: a database of
+  their own (decision 2 as written), or a time limit after which a version that is not in force is emptied.
 
 ## Recommended answers to the open questions (2026-11-11; engineering's, not yet the owner's)
 

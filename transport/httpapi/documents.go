@@ -7,6 +7,7 @@ import (
 	"idp.local/reporting/doctemplates"
 	r "idp.local/reporting/reporting"
 	"net/http"
+	"slices"
 )
 
 // DocumentRenderer renders a document bound to a frozen row: the box values, the background
@@ -106,9 +107,14 @@ func authorizeDocument(req *http.Request, s *r.Service, p r.Principal, config do
 }
 
 // authorizeBanded is authorizeDocument for a 2.0 template: every field it names must be a column of the
-// dataset the caller may read, a group field a dimension (a metric cannot partition rows) and a group
-// sum a metric.
+// dataset the caller may read, a group field a dimension (a metric cannot partition rows), a group sum a
+// metric and a form of an instant (S26-C) on a field that holds instants. That a group sum's metric may be
+// added at all is acceptDocument's.
 func authorizeBanded(config doctemplates.Document, d r.Dataset, columns, metrics map[string]bool) error {
+	instants := map[string]bool{}
+	for _, c := range d.Columns {
+		instants[c.ID] = c.Instant()
+	}
 	if config.Group != nil {
 		dimensions := map[string]bool{}
 		for _, f := range d.Dimensions {
@@ -129,12 +135,34 @@ func authorizeBanded(config doctemplates.Document, d r.Dataset, columns, metrics
 			return r.ErrDenied
 		case it.Type == doctemplates.TypeText && it.Source == doctemplates.SourceGroupSum && (!columns[it.Field] || !metrics[it.Field]):
 			return r.ErrDenied
+		case it.Type == doctemplates.TypeText && it.Instant != "" && !instants[it.Field]:
+			return r.ErrUnsupported
 		case it.Type == doctemplates.TypeTable:
 			for _, c := range it.Columns {
 				if !columns[c.Field] {
 					return r.ErrDenied
 				}
+				if c.Instant != "" && !instants[c.Field] {
+					return r.ErrUnsupported
+				}
 			}
+		}
+	}
+	return nil
+}
+
+// acceptDocument says whether a template the caller may have is one the platform would bind, where the dataset alone tells: a group sum is
+// of a metric that its source declares may be added (NOT_SUMMED, S26-C, ADR 0028 decision 3). It is asked when a template is saved or
+// published. One that was stored before is still opened, to be corrected; its preview, its check and its issue meet the same refusal in
+// the binding.
+func acceptDocument(config doctemplates.Document, d r.Dataset) error {
+	if !config.Banded() {
+		return nil
+	}
+	for _, bi := range config.Items() {
+		it := bi.Item
+		if it.Type == doctemplates.TypeText && it.Source == doctemplates.SourceGroupSum && !slices.ContainsFunc(d.Columns, func(c r.Column) bool { return c.ID == it.Field && c.Summed() }) {
+			return doctemplates.Refuse(r.ErrUnsupported, doctemplates.Detail{Reason: doctemplates.ReasonNotSummed, Band: bi.Band, Element: it.ID, Column: it.Field})
 		}
 	}
 	return nil

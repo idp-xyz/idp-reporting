@@ -14,10 +14,27 @@
 // A presented export (S23-A) may add subtotal rows (bold under a rule, like the total row),
 // cell fills for its marks (one colour or "" per cell of each row) and a footnote; without a
 // presentation the keys are absent and the document is laid out exactly as before.
-#let subtotal-rows = d.at("subtotal_rows", default: ())
 #let fills = d.at("fills", default: none)
-#let cell-fill(x, y) = if y == 0 { luma(232) } else if fills != none and y - 1 < fills.len() and fills.at(y - 1).at(x) != "" {
-  rgb(fills.at(y - 1).at(x))
+
+// The table of the export, or of one of its summaries (S30-C).
+#let the-table(t, fills: none) = {
+  let subtotals = t.at("subtotal_rows", default: ())
+  table(
+    columns: t.widths.map(w => w * 1pt),
+    inset: (x: 4pt, y: 3pt),
+    stroke: 0.5pt + luma(150),
+    align: (x, y) => (if t.align.at(x) == "right" { right } else if t.align.at(x) == "center" { center } else { left }) + top,
+    fill: (x, y) => if y == 0 { luma(232) } else if fills != none and y - 1 < fills.len() and fills.at(y - 1).at(x) != "" {
+      rgb(fills.at(y - 1).at(x))
+    },
+    table.header(..t.header.map(c => text(weight: "bold", show-text(c)))),
+    ..t.rows.enumerate().map(((i, row)) => if subtotals.contains(i) {
+      (table.hline(stroke: 1pt + luma(60)),) + row.map(c => text(weight: "bold", show-text(c)))
+    } else { row.map(show-text) }).flatten(),
+    ..if t.total_row != none {
+      (table.hline(stroke: 1pt + luma(60)),) + t.total_row.map(c => text(weight: "bold", show-text(c)))
+    } else { () },
+  )
 }
 
 #set document(title: d.title)
@@ -50,20 +67,19 @@
 #block(below: 7pt, text(size: 13pt, weight: "bold", show-text(d.heading)))
 #block(below: 8pt, text(size: 7.5pt, fill: luma(60), if scope.len() == 0 { show-text(d.meta) } else { show-text(d.meta) + scope.map(line => linebreak() + line).join() }))
 
-#table(
-  columns: d.widths.map(w => w * 1pt),
-  inset: (x: 4pt, y: 3pt),
-  stroke: 0.5pt + luma(150),
-  align: (x, y) => (if d.align.at(x) == "right" { right } else if d.align.at(x) == "center" { center } else { left }) + top,
-  fill: cell-fill,
-  table.header(..d.header.map(c => text(weight: "bold", show-text(c)))),
-  ..d.rows.enumerate().map(((i, row)) => if subtotal-rows.contains(i) {
-    (table.hline(stroke: 1pt + luma(60)),) + row.map(c => text(weight: "bold", show-text(c)))
-  } else { row.map(show-text) }).flatten(),
-  ..if d.total_row != none {
-    (table.hline(stroke: 1pt + luma(60)),) + d.total_row.map(c => text(weight: "bold", show-text(c)))
-  } else { () },
-)
+// The summaries of a report (S30-C) stand before its rows, each under its name, a cross-tab wider than the page in parts one below the other.
+// The heading of a table stays with it.
+#for s in d.at("summaries", default: ()) {
+  block(above: 12pt, below: 5pt, sticky: true, text(size: 10.5pt, weight: "bold", show-text(s.heading)))
+  block(below: 5pt, sticky: true, text(size: 7.5pt, fill: luma(60), show-text(s.note)))
+  for part in s.parts { the-table(part) }
+  if s.at("footnote", default: none) != none { block(above: 6pt, text(size: 7.5pt, fill: luma(60), show-text(s.footnote))) }
+}
+#if d.at("rows_heading", default: none) != none {
+  block(above: 12pt, below: 5pt, sticky: true, text(size: 10.5pt, weight: "bold", d.rows_heading))
+}
+
+#if d.header != none { the-table(d, fills: fills) }
 
 #if d.empty { text(fill: luma(60), d.labels.empty) }
 #if d.total_list != none {

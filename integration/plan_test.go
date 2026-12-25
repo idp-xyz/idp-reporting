@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"idp.local/reporting/internal/capacity"
@@ -77,7 +78,7 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 	if e := postgres.InitProfile(ctx, admin, postgres.ProfileFixture); e != nil {
 		t.Fatal(e)
 	}
-	_, app, sweep := rlsRoles(t, admin)
+	mig, app, sweep := rlsRoles(t, admin)
 	sweepPool, e := pgxpool.New(ctx, dsnFor(sweep, ""))
 	if e != nil {
 		t.Fatal(e)
@@ -125,7 +126,9 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 		if e := postgres.Down(ctx, admin, 8, "test", false); e != nil {
 			t.Fatal(e)
 		}
-		if _, e := admin.Exec(ctx, "ANALYZE reporting_s01.jobs; ANALYZE reporting_s01.assets"); e != nil {
+		// Every statement that reads a job names the label's column, which issue_batches adds long after 009: here it is there without its
+		// index, so that the plans are those of the store without the indexes.
+		if _, e := admin.Exec(ctx, "ALTER TABLE reporting_s01.jobs ADD COLUMN batch text; ANALYZE reporting_s01.jobs; ANALYZE reporting_s01.assets"); e != nil {
 			t.Fatal(e)
 		}
 		for _, st := range postgres.CapacityStatementsForTests() {
@@ -137,7 +140,14 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 				}
 			}
 		}
+		if _, e := admin.Exec(ctx, "ALTER TABLE reporting_s01.jobs DROP COLUMN batch"); e != nil {
+			t.Fatal(e)
+		}
 		if e := postgres.Up(ctx, admin, 0, "test"); e != nil {
+			t.Fatal(e)
+		}
+		// The steps made tables again that the roles hold no right on until they are given them, as after any upgrade.
+		if e := errors.Join(postgres.Grants(ctx, admin, mig, app), postgres.GrantSweeper(ctx, admin, mig, app, sweep)); e != nil {
 			t.Fatal(e)
 		}
 		if _, e := admin.Exec(ctx, "ANALYZE reporting_s01.jobs; ANALYZE reporting_s01.assets"); e != nil {
@@ -182,6 +192,8 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 			}
 		}
 	})
+	// S24-B: the two statements that find jobs by the label of a batch, on the same seed (batch_test.go). Last: it labels jobs.
+	t.Run("the_statements_of_a_batchs_label_read_the_index_of_issue_batches", func(t *testing.T) { batchPlans(t, admin, pool, p) })
 }
 
 // sweepPlans holds the statements of the retention sweep (S04-B), run as the sweep role in the worker scope as the sweep runs them, to the plans that
@@ -195,14 +207,14 @@ func sweepPlans(t *testing.T, sweep *pgxpool.Pool) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if _, e = tx.Exec(ctx, "SELECT set_config('reporting.scope','worker',true)"); e != nil {
-			t.Fatal(e)
-		}
 		var raw []byte
-		if e = tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+st.SQL, st.Args(86400*1e6, 500)...).Scan(&raw); e != nil {
+		if _, e = tx.Exec(ctx, "SELECT set_config('reporting.scope','worker',true)"); e == nil {
+			e = tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+st.SQL, st.Args(86400*1e6, 500)...).Scan(&raw)
+		}
+		tx.Rollback(ctx) // before a failure ends the test: the pool waits for its connections to close
+		if e != nil {
 			t.Fatal(st.Name, e)
 		}
-		tx.Rollback(ctx)
 		var doc []map[string]any
 		if e = json.Unmarshal(raw, &doc); e != nil || len(doc) != 1 {
 			t.Fatal(string(raw), e)

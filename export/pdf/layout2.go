@@ -206,6 +206,10 @@ func (b *bandedLayout) place(pg *pageData, name string, band *doctemplates.Band,
 			case doctemplates.SourceGroupSum:
 				// The platform computed this number, and prints it as the table prints its totals: grouped digits,
 				// the scale the sum was bound with, whether or not the field is a column of the table.
+				// Values that are all absent have no sum, and nothing is printed for it (BindGroup lets one through of a nullable metric only).
+				if v == "" {
+					break
+				}
 				if !exactNumber.MatchString(v) {
 					return r.ErrIntegrity
 				}

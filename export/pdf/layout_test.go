@@ -46,7 +46,7 @@ func table(dims, metrics int, rows ...[]string) r.Snapshot {
 	for i := range metrics {
 		id := "m" + strconv.Itoa(i)
 		s.Query.Metrics = append(s.Query.Metrics, r.Ref{ID: id, Version: "1"})
-		s.Result.Columns = append(s.Result.Columns, r.Column{ID: id, Label: "金额" + strconv.Itoa(i), Type: "decimal", Scale: 2, Currency: "CNY"})
+		s.Result.Columns = append(s.Result.Columns, r.Column{ID: id, Label: "金额" + strconv.Itoa(i), Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum})
 		s.Result.Totals[id] = r.Text("1234567.89")
 	}
 	return s
@@ -127,7 +127,7 @@ func TestBuildPresentsTheSnapshotThroughALayout(t *testing.T) {
 	s := table(2, 2, []string{"华东", "2026", "1234567.89", "-0.50"}, []string{"华西", "2025", "-0.50", "1000.00"}, []string{"华东", "2025", "0.00", "999999999997.00"})
 	s.Result.Columns[3].Currency, s.Result.Columns[3].Unit = "", "笔"
 	p := presentation()
-	d, err := buildTable(s, &p, fakeMetrics(), created)
+	d, err := buildTable(s, &p, nil, fakeMetrics(), created)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,21 +163,32 @@ func TestBuildPresentsTheSnapshotThroughALayout(t *testing.T) {
 	if meta := d.Meta.(string); !strings.Contains(meta, "· 布局 0123456789abcdef0123456789abcdef@2") || !strings.Contains(meta, "finance.ledger@2026.10") || !strings.Contains(meta, "3 行") {
 		t.Errorf("meta %q", meta)
 	}
+	// S28-B: the table of the report the snapshot is a run of names no layout, and the file names the report's version instead.
+	of, run := p, s
+	of.LayoutID, of.LayoutVersion = "", 0
+	run.Report = &r.ReportRun{ID: "fedcba9876543210fedcba9876543210", Version: 4, Name: "分区账龄"}
+	named, e := buildTable(run, &of, nil, fakeMetrics(), created)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if meta := named.Meta.(string); !strings.Contains(meta, "· 报表 fedcba9876543210fedcba9876543210@4") || strings.Contains(meta, "布局") {
+		t.Errorf("meta %q", meta)
+	}
 	// The subtotal rows are measured in bold: the first column's widest text is the subtotal of 华东 (18 characters, as wide as the row
 	// above it), so with subtotals the column is wider than without them (the fake font sets a bold character wider than a plain one).
-	plain, _ := buildTable(s, &r.Presentation{Columns: p.Columns}, fakeMetrics(), created)
+	plain, _ := buildTable(s, &r.Presentation{Columns: p.Columns}, nil, fakeMetrics(), created)
 	if plain.Widths[0] >= d.Widths[0] {
 		t.Errorf("widths with a bold subtotal %v, without %v", d.Widths, plain.Widths)
 	}
 	// Without a title the dataset is the heading, as always.
 	untitled := presentation()
 	untitled.Title, untitled.Footnote = "", ""
-	if d, err = buildTable(s, &untitled, fakeMetrics(), created); err != nil || d.Heading != "finance.ledger" || d.Footnote != nil {
+	if d, err = buildTable(s, &untitled, nil, fakeMetrics(), created); err != nil || d.Heading != "finance.ledger" || d.Footnote != nil {
 		t.Errorf("untitled: heading %v footnote %v (%v)", d.Heading, d.Footnote, err)
 	}
 	// Every shown column a metric: the totals as a list, as a snapshot without dimensions prints them.
 	metrics := r.Presentation{Columns: []r.PresentedColumn{{ID: "m1", Align: r.AlignRight}, {ID: "m0", Align: r.AlignRight}}}
-	if d, err = buildTable(s, &metrics, fakeMetrics(), created); err != nil || d.TotalRow != nil || !jsonEqual(d.TotalList, []any{"金额1（笔）：1,234,567.89", "金额0（CNY）：1,234,567.89"}) {
+	if d, err = buildTable(s, &metrics, nil, fakeMetrics(), created); err != nil || d.TotalRow != nil || !jsonEqual(d.TotalList, []any{"金额1（笔）：1,234,567.89", "金额0（CNY）：1,234,567.89"}) {
 		t.Errorf("metrics only: totals %v / %v (%v)", d.TotalRow, d.TotalList, err)
 	}
 }
@@ -194,7 +205,7 @@ func TestAPlainBuildHasNoneOfThePresentationKeys(t *testing.T) {
 		}
 	}
 	// The whole presentation is the plain document, key for key.
-	same, err := buildTable(table(2, 2, []string{"华东", "2026", "1234567.89", "-0.50"}), nil, fakeMetrics(), created)
+	same, err := buildTable(table(2, 2, []string{"华东", "2026", "1234567.89", "-0.50"}), nil, nil, fakeMetrics(), created)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +218,7 @@ func TestBuildRefusesAPresentationThatDoesNotFitOrIsTooWide(t *testing.T) {
 	s := table(2, 2, []string{"华东", "2026", "1234567.89", "-0.50"})
 	p := presentation()
 	p.Columns[1].ID, p.SubtotalBy, p.Marks[1].Column = "d9", "d9", "d9"
-	if _, err := buildTable(s, &p, fakeMetrics(), created); !errors.Is(err, r.ErrIntegrity) {
+	if _, err := buildTable(s, &p, nil, fakeMetrics(), created); !errors.Is(err, r.ErrIntegrity) {
 		t.Errorf("a column the snapshot lacks: %v", err)
 	}
 	wide := table(MaxColumns+1, 0)
@@ -215,12 +226,12 @@ func TestBuildRefusesAPresentationThatDoesNotFitOrIsTooWide(t *testing.T) {
 	for _, c := range wide.Result.Columns {
 		whole.Columns = append(whole.Columns, r.PresentedColumn{ID: c.ID, Align: r.AlignLeft})
 	}
-	if _, err := buildTable(wide, &whole, fakeMetrics(), created); !errors.Is(err, r.ErrUnsupported) {
+	if _, err := buildTable(wide, &whole, nil, fakeMetrics(), created); !errors.Is(err, r.ErrUnsupported) {
 		t.Errorf("%d shown columns: %v", MaxColumns+1, err)
 	}
 	// The same snapshot with MaxColumns of its columns shown fits.
 	fits := r.Presentation{Columns: whole.Columns[:MaxColumns]}
-	if _, err := buildTable(wide, &fits, fakeMetrics(), created); err != nil {
+	if _, err := buildTable(wide, &fits, nil, fakeMetrics(), created); err != nil {
 		t.Errorf("%d shown columns of %d: %v", MaxColumns, MaxColumns+1, err)
 	}
 	// A character the fonts do not cover in a label, a title or a footnote is refused like a value.
@@ -231,7 +242,7 @@ func TestBuildRefusesAPresentationThatDoesNotFitOrIsTooWide(t *testing.T) {
 	} {
 		p := presentation()
 		change(&p)
-		if _, err := buildTable(s, &p, fakeMetrics('☃'), created); !errors.Is(err, r.ErrUnsupported) {
+		if _, err := buildTable(s, &p, nil, fakeMetrics('☃'), created); !errors.Is(err, r.ErrUnsupported) {
 			t.Errorf("%s with an uncovered character: %v", name, err)
 		}
 	}

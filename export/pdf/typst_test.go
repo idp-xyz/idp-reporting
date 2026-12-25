@@ -228,7 +228,7 @@ func TestTypstExportsThroughTheService(t *testing.T) {
 	if err != nil || !bytes.Equal(again, presented.Content) {
 		t.Errorf("two presented renders with the same clock differ (%v)", err)
 	}
-	pd, err := buildTable(snap, &presentation, newMeasurer(w.fonts), created)
+	pd, err := buildTable(snap, &presentation, nil, newMeasurer(w.fonts), created)
 	if err != nil || len(pd.Rows) != 6 || !slices.Equal(pd.SubtotalRows, []int{1, 3, 5}) || pd.Fills == nil || pd.Footnote == nil {
 		t.Fatalf("the presented document: %+v (%v)", pd, err)
 	}
@@ -302,7 +302,7 @@ func TestTypstExportsThroughTheService(t *testing.T) {
 	if err != nil || both.LayoutID != presentation.LayoutID || !bytes.HasPrefix(both.Content, []byte("%PDF-")) || bytes.Equal(both.Content, filtered.Content) || bytes.Equal(both.Content, presented.Content) {
 		t.Fatal(both.LayoutID, err)
 	}
-	bd, err := buildTable(narrowed, &presentation, newMeasurer(w.fonts), created)
+	bd, err := buildTable(narrowed, &presentation, nil, newMeasurer(w.fonts), created)
 	if err != nil || !slices.Equal(bd.Scope, scope) || !strings.Contains(flatten(bd.Footer), "快照 "+narrowed.ID+mark+" · ") || !strings.Contains(flatten(bd.Meta), "布局 "+presentation.LayoutID+"@3") {
 		t.Fatalf("the presented filtered document: scope %q, footer %q (%v)", bd.Scope, flatten(bd.Footer), err)
 	}
@@ -478,7 +478,7 @@ func TestTypstLaysOutDocuments(t *testing.T) {
 		if err != nil || !bytes.Equal(b, again) {
 			t.Fatalf("two presented renders with the same clock differ (%v)", err)
 		}
-		d, err := buildTable(many, &p, newMeasurer(w.fonts), created)
+		d, err := buildTable(many, &p, nil, newMeasurer(w.fonts), created)
 		if err != nil || len(d.Rows) != r.MaxRows+7 || len(d.SubtotalRows) != 7 || len(d.Fills) != r.MaxRows+7 {
 			t.Fatalf("%d rows, %d subtotal rows, %d fill rows (%v)", len(d.Rows), len(d.SubtotalRows), len(d.Fills), err)
 		}
@@ -985,7 +985,7 @@ func TestTypstRendersDocuments(t *testing.T) {
 	hardTableDoc := tableDoc("full", false)
 	hardTableDoc.Print = &doctemplates.PrintProfile{Mode: "full", OffsetX: -2.5, OffsetY: 3.1}
 	hardTableDoc.Table = &doctemplates.Table{X: 20, Y: 60, Width: 100, Height: 120, FontSize: 12, Columns: []doctemplates.TableColumn{{Field: "note", Width: 60}, {Field: "amount", Width: 40}}}
-	hardTableData := &doctemplates.TableData{Columns: []r.Column{{ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2}}, Metric: []bool{false, true}, Totals: map[string]string{}}
+	hardTableData := &doctemplates.TableData{Columns: []r.Column{{ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Aggregation: r.AggregateSum}}, Metric: []bool{false, true}, Totals: map[string]string{}}
 	hardCents := int64(0)
 	for i, v := range hard {
 		hardTableData.Rows = append(hardTableData.Rows, []string{v, fmt.Sprintf("%d.%02d", i*10, i)})
@@ -995,13 +995,13 @@ func TestTypstRendersDocuments(t *testing.T) {
 	// A column whose fractions grow row by row, next to an integer column.
 	mixedDoc := tableDoc("full", false)
 	mixedDoc.Table = &doctemplates.Table{X: 15, Y: 60, Width: 180, Height: 60, FontSize: 10, Columns: []doctemplates.TableColumn{{Field: "customer", Width: 100}, {Field: "mixed", Width: 40}, {Field: "count", Width: 40}}}
-	mixedData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "mixed", Label: "混合", Type: "decimal"}, {ID: "count", Label: "件数", Type: "integer"}}, Metric: []bool{false, true, true},
+	mixedData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "mixed", Label: "混合", Type: "decimal", Aggregation: r.AggregateSum}, {ID: "count", Label: "件数", Type: "integer", Aggregation: r.AggregateSum}}, Metric: []bool{false, true, true},
 		Rows: [][]string{{"a", "1", "3"}, {"b", "2.5", "-1"}, {"c", "0.125", "0"}, {"d", "-1", "10"}}, Totals: map[string]string{"mixed": "2.625", "count": "12"}}
 	// The variable layer with labels that wrap to three lines: the header's height is reserved
 	// although nothing of it is drawn.
 	wrapHeaderDoc := tableDoc("variables", false)
 	wrapHeaderDoc.Table = &doctemplates.Table{X: 15, Y: 60, Width: 180, Height: 80, FontSize: 10, Columns: []doctemplates.TableColumn{{Field: "customer", Width: 100}, {Field: "amount", Width: 40}, {Field: "count", Width: 40}}}
-	wrapHeaderData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户名称（合同主体，含分支机构及关联方）", Type: "string"}, {ID: "amount", Label: "应收账款未结余额合计", Type: "decimal", Scale: 2, Currency: "CNY"}, {ID: "count", Label: "Open invoices outstanding at the cut-off date", Type: "integer"}}, Metric: []bool{false, true, true},
+	wrapHeaderData := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户名称（合同主体，含分支机构及关联方）", Type: "string"}, {ID: "amount", Label: "应收账款未结余额合计", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}, {ID: "count", Label: "Open invoices outstanding at the cut-off date", Type: "integer", Aggregation: r.AggregateSum}}, Metric: []bool{false, true, true},
 		Rows: [][]string{{"甲", "1.00", "1"}, {"乙", "2.00", "2"}}, Totals: map[string]string{"amount": "3.00", "count": "3"}}
 	// One text column with blank rows among the values, and no metric at all.
 	blankDoc := tableDoc("full", false)
@@ -1022,7 +1022,7 @@ func TestTypstRendersDocuments(t *testing.T) {
 			width = 48
 		}
 		narrowDoc.Table.Columns = append(narrowDoc.Table.Columns, doctemplates.TableColumn{Field: id, Width: width})
-		narrowData.Columns = append(narrowData.Columns, r.Column{ID: id, Label: "指标" + strconv.Itoa(j), Type: "decimal", Scale: 2})
+		narrowData.Columns = append(narrowData.Columns, r.Column{ID: id, Label: "指标" + strconv.Itoa(j), Type: "decimal", Scale: 2, Aggregation: r.AggregateSum})
 		narrowData.Metric = append(narrowData.Metric, true)
 		total := int64(0)
 		for i := range 40 {
@@ -1189,7 +1189,7 @@ func TestNewRefusesBadLimits(t *testing.T) {
 // Chinese without spaces, English with spaces, a value's own line break, a run wider than the
 // cell) and an exact amount, with the exact total.
 func statementRows(n int) *doctemplates.TableData {
-	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}}, Metric: []bool{false, false, true}, Totals: map[string]string{}}
+	data := &doctemplates.TableData{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "note", Label: "备注", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}}, Metric: []bool{false, false, true}, Totals: map[string]string{}}
 	cents := int64(0)
 	for i := range n {
 		note := fmt.Sprintf("第%d行 备注：%s", i, strings.Repeat("甲乙丙丁", i%5))

@@ -43,6 +43,7 @@ console's own scripts in an embed mode. The query is exact: no other parameter, 
 | Route | Query besides `integration` and `parent` | The view |
 |---|---|---|
 | `/embed/report` | `dataset=<id>` or `dataset=<id>@<version>` | The report workbench: query panel, result table, exports, the column layout designer. The dataset is selected (an id with several versions in the catalog, one the identity cannot see, or an unknown one is refused with `RESOURCE_UNAVAILABLE`). |
+| `/embed/report` | `report=<32 hex id>`, in place of `dataset` | One report of the tenant's shared space, the version that is published (S28-E, ADR 0031 decision 6): its conditions, 运行, the table, the files it offers and its documents. There is no list, no editor and no schedule. A report that does not exist, is not published, or is bound to another integration than the frame's is `RESOURCE_UNAVAILABLE`. |
 | `/embed/dashboard` | `dashboard=<32 hex id>` | The dashboard designer with the query panel on top. The identity's saved dashboard (its latest version) is read once to learn its dataset, which is selected; the saved version opens when the authorized result is on the page. |
 | `/embed/document-designer` | `template=<32 hex id>`, optional `version=<1..20>` | The document designer (canvas, panels, previews, saved versions, release, official issue) with the query panel on top. Same as the dashboard; the version is the latest unless named. |
 
@@ -51,6 +52,8 @@ console's own scripts in an embed mode. The query is exact: no other parameter, 
 - The user still gives the company scope and the data date in the frame, as in the console; the resource named in the address is never
   opened before an authorized result is on the page, and a resource that is not the identity's, or is bound to another integration than the
   frame's, is `RESOURCE_UNAVAILABLE` (the same refusal as an unknown one).
+- A report's frame shows the report at once, with its conditions at their defaults, and reads nothing from the product before the user presses 运行. It does not take
+  the focus from the product's page when it opens.
 - The frame shows only that view: no navigation, no token form, no logout. The integration select offers only the frame's integration.
   Everything else (authorization, refusals, digest-checked downloads, the canvas, previews, issuing) is the console's code and the same API.
 
@@ -133,8 +136,8 @@ is exactly as authorized as the user's token.
 - DOM, against the real Go server (`console/embed.dom.test.mjs`): the protocol (ready to the exact origin, tokens from another origin or
   window ignored, token-request on 401 and the single retry, the signed-out state, identity change, renewal, resize, events, theme, unknown
   messages), no token in storage, URL, DOM, any request but the Bearer header or any message, the embed page equal to the console's views.
-- Real browser (`scripts/browser_embed_s03n.mjs`, Windows Chrome over CDP; local evidence, not CI): a host on one loopback origin frames the
-  platform on another; the three views work after the handoff; a host on a third origin, a host that claims the listed origin, an unlisted
+- Real browser (`scripts/browser_embed_s03n.mjs`; in CI since S28-E, job Browser): a host on one loopback origin frames the
+  platform on another; the three views and one report work after the handoff; a host on a third origin, a host that claims the listed origin, an unlisted
   frame under the listed host, the console and a malformed address are all refused by the browser; the CDP network log, the storage, the
   DOM and every message show where the token went. See the header of the script for how to run it.
 

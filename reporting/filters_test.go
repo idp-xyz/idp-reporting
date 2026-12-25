@@ -445,7 +445,7 @@ func TestCompareValuesIsExactForNumbersAndTextualOtherwise(t *testing.T) {
 			t.Errorf("%s %q %q: %d, want %d", c.col.Type, c.a, c.b, got, c.want)
 		}
 	}
-	if !r.OperatorFits("between", "date") || r.OperatorFits("between", "boolean") || r.OperatorFits("prefix", "integer") || !r.OperatorFits("eq", "boolean") || r.OperatorFits("in", "boolean") || r.OperatorFits("eq", "float") || r.OperatorFits("like", "string") {
+	if !r.OperatorFits("between", r.Column{Type: "date"}) || r.OperatorFits("between", r.Column{Type: "boolean"}) || r.OperatorFits("prefix", r.Column{Type: "integer"}) || !r.OperatorFits("eq", r.Column{Type: "boolean"}) || r.OperatorFits("in", r.Column{Type: "boolean"}) || r.OperatorFits("eq", r.Column{Type: "float"}) || r.OperatorFits("like", r.Column{Type: "string"}) {
 		t.Fatal("OperatorFits")
 	}
 }

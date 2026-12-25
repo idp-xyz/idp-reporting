@@ -21,6 +21,7 @@ func TestTheMetadataSheetSaysTheDataClassOfTheSnapshot(t *testing.T) {
 		"contract-simulator": "CONTRACT SIMULATOR / NOT REAL BUSINESS DATA",
 		"manual-entry":       "MANUAL ENTRY / NOT FROM A SOURCE PRODUCT",
 		"business-data":      "SOURCE PRODUCT DATA",
+		"direct-read":        "DIRECT READ / MEANING AND ACCESS CONFIGURED IN THE REPORTING PLATFORM",
 	}
 	// One note for each class of the closed set and for nothing else.
 	if got := slices.Sorted(maps.Keys(xlsx.DataClassNotes)); !slices.Equal(got, slices.Sorted(slices.Values(r.DataClasses))) || len(notes) != len(r.DataClasses) {
