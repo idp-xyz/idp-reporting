@@ -32,8 +32,8 @@ func Sparse() *Simulator {
 		{ID: "document.no", Label: "单据号", Type: "string"},
 		{ID: "customer.region", Label: "区域", Type: "string", Nullable: true},
 		{ID: "promise.date", Label: "承诺日期", Type: "date", Nullable: true},
-		{ID: "promise.amount", Label: "承诺金额", Type: "decimal", Scale: 2, Currency: "CNY", Nullable: true},
-		{ID: "promise.calls", Label: "催收次数", Type: "integer"},
+		{ID: "promise.amount", Label: "承诺金额", Type: "decimal", Scale: 2, Currency: "CNY", Nullable: true, Aggregation: r.AggregateSum},
+		{ID: "promise.calls", Label: "催收次数", Type: "integer", Aggregation: r.AggregateSum},
 	},
 		Filters: []r.FilterSpec{
 			{Field: "customer.region", Operators: []string{r.OpEq, r.OpNe, r.OpIn, r.OpNull, r.OpNotNull}},

@@ -1,12 +1,14 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"syscall"
 	"time"
 
+	"idp.local/reporting/adapters/direct"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/storage/objects"
 	"idp.local/reporting/storage/postgres"
@@ -26,7 +28,7 @@ type Report struct {
 	Directories    int
 	EmbedIntegr    int
 	Workers        int
-	Quotas         [4]int
+	Quotas         [5]int
 	StoreDSNSet    bool
 	ObjectKeysSet  bool
 	CertExpiresIn  time.Duration
@@ -37,6 +39,8 @@ type Report struct {
 	DesignStore                       string
 	// S15-A: the console's browser sign-in, and whether a confidential client's secret is in the environment.
 	SignIn, SignInSecretSet bool
+	// Direct counts the connections the platform reads a database through itself (S31-A).
+	Direct int
 }
 
 // Print writes the report as lines of `name: value`.
@@ -49,6 +53,9 @@ func (p Report) Print(w io.Writer) {
 	} else {
 		fmt.Fprintln(w, "adapters: none registered in this binary; the names are not checked")
 	}
+	if p.Direct > 0 {
+		fmt.Fprintf(w, "direct sources: %d, their options and datasets files read; check-connections asks the sources themselves\n", p.Direct)
+	}
 	fmt.Fprintf(w, "cursor keys: %d\n", p.CursorKeys)
 	fmt.Fprintf(w, "trusted kids: %d\n", len(p.TrustedKIDs))
 	fmt.Fprintf(w, "bindings: %d (sha256 %s), every product served by a connection of its tenant\n", p.Bindings, p.BindingsDigest)
@@ -58,7 +65,7 @@ func (p Report) Print(w io.Writer) {
 		fmt.Fprintln(w, "designs: in the private directories (one server each)")
 	}
 	fmt.Fprintf(w, "workers: %d\n", p.Workers)
-	fmt.Fprintf(w, "quotas: jobs_in_flight %d, stored_results %d, admissions_per_hour %d, queries_in_flight %d\n", p.Quotas[0], p.Quotas[1], p.Quotas[2], p.Quotas[3])
+	fmt.Fprintf(w, "quotas: jobs_in_flight %d, stored_results %d, admissions_per_hour %d, queries_in_flight %d, stored_rows %d\n", p.Quotas[0], p.Quotas[1], p.Quotas[2], p.Quotas[3], p.Quotas[4])
 	fmt.Fprintf(w, "object store: %t, pdf: %t, private directories: %d, embedding integrations: %d, sweep seconds: %d, simulators allowed: %t\n", p.ObjectStore, p.PDF, p.Directories, p.EmbedIntegr, p.SweepSeconds, p.AllowSimulator)
 	fmt.Fprintf(w, "browser sign-in: %t\n", p.SignIn)
 	if p.TLS {
@@ -144,6 +151,23 @@ func Check(cfg Config, reg Registry, getenv func(string) string) (Report, error)
 			return rep, &fileProblem{"pdf.fonts", "the directory does not exist"}
 		}
 	}
+	for _, c := range cfg.Connections {
+		if factory := reg[c.Adapter]; c.Adapter == DirectAdapter && factory != nil {
+			// The options and the datasets file, offline: the password is whatever the environment has, and no connection is made.
+			a, err := factory(c.Options, func(string) string { return "unread" })
+			var refused *direct.ConfigError
+			if errors.As(err, &refused) {
+				return rep, fmt.Errorf("the direct connection of integration %q: %s", c.Integration, refused.Text)
+			}
+			if err != nil {
+				return rep, fmt.Errorf("the direct connection of integration %q is refused (its text is not shown)", c.Integration)
+			}
+			if s, ok := a.(*direct.Source); ok {
+				rep.Direct++
+				s.Close()
+			}
+		}
+	}
 	for field, dir := range map[string]string{"layout_directory": cfg.LayoutDir, "dashboard_directory": cfg.DashboardDir, "template_directory": cfg.TemplateDir, "background_directory": cfg.BackgroundDir} {
 		if dir == "" {
 			continue
@@ -167,7 +191,7 @@ func Check(cfg Config, reg Registry, getenv func(string) string) (Report, error)
 	}
 	rep.EmbedIntegr = len(embed.Integrations())
 	q, _ := cfg.QuotaValues()
-	rep.Quotas = [4]int{q.JobsInFlight, q.StoredResults, q.AdmissionsPerHour, q.QueriesInFlight}
+	rep.Quotas = [5]int{q.JobsInFlight, q.StoredResults, q.AdmissionsPerHour, q.QueriesInFlight, q.StoredRows}
 	rep.Connections, rep.Workers, rep.Listen = len(cfg.Connections), cfg.WorkerCount(), cfg.Listen
 	rep.SweepSeconds, rep.AllowSimulator = cfg.Retention.SweepInterval, cfg.AllowSimulator
 	if dsn := getenv(StoreDSNEnv); dsn != "" {

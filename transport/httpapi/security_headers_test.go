@@ -10,13 +10,16 @@ import (
 	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/embedding"
 	"idp.local/reporting/layouts"
+	"idp.local/reporting/storage/memory"
 	"idp.local/reporting/transport/httpapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // headerRenderer previews and checks without Typst.
@@ -144,6 +147,15 @@ func TestEveryRouteAnswersWithTheSecurityHeaders(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	reportStore := memory.New(time.Now)
+	withReports, e := httpapi.WithReports(bare, service, auth, reportStore, v.store)
+	if e != nil {
+		t.Fatal(e)
+	}
+	report, e := reportStore.SaveReport(ctx, p.Identity, "", "", 0, financeReport("x"))
+	if e != nil {
+		t.Fatal(e)
+	}
 	const base = "/api/reporting/v1/"
 	// An identifier of the right shape that nothing holds.
 	const missing = "00000000000000000000000000000000"
@@ -196,12 +208,26 @@ func TestEveryRouteAnswersWithTheSecurityHeaders(t *testing.T) {
 			{"issue refused", "GET", base + "issues/" + missing, nil, 404, nil},
 			// The core API alone cannot issue; the template mount overrides this route.
 			{"issue unsupported", "POST", base + "issues", v.input(2), 422, nil},
+			// S24-B: nor can it plan issues; the listing of a batch, and a label that is none.
+			{"issue plan unsupported", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"all": true}}, 422, nil},
+			{"issues of a batch", "GET", base + "issues?batch=" + missing, nil, 200, nil},
+			{"issues of a batch refused", "GET", base + "issues?batch=x", nil, 400, nil},
 			// S24-A: the cancellation of the issued document, a refusal first; then the download's refusal of the cancelled file.
 			{"cancellation refused", "POST", base + "issues/" + missing + "/cancellation", map[string]any{"reason": "the wrong customer"}, 404, nil},
 			{"cancellation", "POST", base + "issues/" + issueID + "/cancellation", map[string]any{"reason": "the wrong customer"}, 200, nil},
 			{"artifact of a cancelled issue", "GET", base + "artifacts/" + issued.ArtifactID + "/content", nil, 409, nil},
 		}, private(base+"layouts", layout.ID, layout.ID, map[string]any{"id": "", "expected_version": 0, "layout": layouts.Document{Schema: "1.0", Binding: layouts.Binding{Integration: binding.Integration, Dataset: binding.Dataset}, Columns: []layouts.Column{{ID: catalog[0].Columns[0].ID, Align: "left"}}}})...)},
 		{"dashboards", withDashboards, private(base+"dashboards", board.ID, board.ID, map[string]any{"id": "", "expected_version": 0, "config": dashboards.Document{Schema: "1.0", Kind: "dashboard", Binding: dashboards.Binding{Integration: binding.Integration, Dataset: binding.Dataset}, Widgets: []dashboards.Widget{{Type: "metric", Field: &numeric}}}})},
+		{"reports", withReports, append(slices.DeleteFunc(private(base+"reports", report.ID, report.ID, map[string]any{"id": "", "expected_version": 0, "config": financeReport("y")}), func(c headerCase) bool {
+			return c.name == "get refused" // a report without a version is its latest
+		}), []headerCase{
+			{"get refused", "GET", base + "reports/" + missing, nil, 404, nil},
+			{"team list", "GET", base + "team/reports", nil, 200, nil},
+			{"team list refused", "GET", base + "team/reports?view=x", nil, 400, nil},
+			{"withdraw", "POST", base + "reports/" + report.ID + "/release", map[string]any{"action": "withdraw", "version": 0, "expected_revision": 1}, 200, nil},
+			{"delete", "DELETE", base + "reports/" + report.ID, nil, 200, nil},
+			{"delete refused", "DELETE", base + "reports/" + report.ID, nil, 404, nil},
+		}...)},
 		{"embedding", withEmbedding, []headerCase{
 			{"capabilities", "GET", base + "capabilities", nil, 200, nil},
 		}},
@@ -226,6 +252,12 @@ func TestEveryRouteAnswersWithTheSecurityHeaders(t *testing.T) {
 			{"saved preview refused", "POST", base + "document-templates/" + v.template + "/previews", map[string]any{}, 400, nil},
 			{"issue", "POST", base + "issues", v.input(2), 202, []string{"Location"}},
 			{"issue refused", "POST", base + "issues", map[string]any{}, 400, nil},
+			// S24-B: the plan of issues, answered, refused whole, refused at an item and refused for its size; and its twin of the shared space.
+			{"issue plan", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"all": true}}, 200, nil},
+			{"issue plan refused", "POST", base + "issue-plans", map[string]any{}, 400, nil},
+			{"issue plan refused at an item", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"rows": []int{0, 99}}}, 400, nil},
+			{"issue plan over a batch", "POST", base + "issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"rows": make([]int, 501)}}, 413, nil},
+			{"issue plan of the shared space refused", "POST", base + "team/issue-plans", map[string]any{"template_id": v.template, "version": 1, "snapshot_id": v.snapshot, "select": map[string]any{"all": true}}, 404, nil},
 		}...)},
 	}
 	keys := 0

@@ -194,6 +194,9 @@ func TestTheOpenAPIDescriptionIsTheProtocol(t *testing.T) {
 		for i := 0; i < typ.NumField(); i++ {
 			f := typ.Field(i)
 			tag := strings.Split(f.Tag.Get("json"), ",")
+			if tag[0] == "-" {
+				continue // no part of the protocol: a dataset's name is the platform's own (S31-B)
+			}
 			props = append(props, tag[0])
 			if !slices.Contains(tag[1:], "omitempty") {
 				required = append(required, tag[0])

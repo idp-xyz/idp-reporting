@@ -50,7 +50,19 @@ type Binding struct {
 	// Email is where the end of this person's scheduled runs is mailed (S16-B, ADR 0020's amendment): "" for none, else one address, an RFC
 	// 5322 addr-spec of printable ASCII, at most MaxEmailBytes. It is the operator's, as every field here: no token claim and no route writes it.
 	Email string
+	// Companies are, by product, the companies the person may read of a product whose source has nobody to ask (S31-A, ADR 0032 decision 5):
+	// 1..MaxCompanies ids, or EveryCompany alone. Which products need an entry is the server's to say. A product that is not in it has none.
+	Companies map[string][]string
 }
+
+// EveryCompany, alone in a binding's list of companies, is every company there is and every row that names none.
+const EveryCompany = "*"
+
+// The bounds of a binding's companies of one product.
+const (
+	MaxCompanies    = 1000
+	MaxCompanyBytes = 128
+)
 
 // The bounds of a binding's email (S16-B): one address, and the addresses one identity's bindings are mailed at together.
 const (
@@ -73,6 +85,7 @@ type subjectClient struct{ subject, clientID string }
 type binding struct {
 	principal r.Principal
 	email     string
+	companies map[string][]string
 }
 
 type configuration struct {
@@ -138,10 +151,70 @@ func (v *Verifier) Replace(c Config) error {
 			}
 			seen[product] = true
 		}
-		next.bindings[id] = binding{principal: p, email: b.Email}
+		companies := make(map[string][]string, len(b.Companies))
+		for product, list := range b.Companies {
+			if !seen[product] || !validCompanies(list) {
+				return ErrInvalidConfig
+			}
+			companies[product] = slices.Clone(list)
+		}
+		next.bindings[id] = binding{principal: p, email: b.Email, companies: companies}
 	}
 	v.current.Store(next)
 	return nil
+}
+
+// validCompanies: 1..MaxCompanies distinct ids of one line, or EveryCompany alone.
+func validCompanies(list []string) bool {
+	if len(list) == 0 || len(list) > MaxCompanies || len(list) > 1 && slices.Contains(list, EveryCompany) {
+		return false
+	}
+	seen := make(map[string]bool, len(list))
+	for _, c := range list {
+		if !text(c, MaxCompanyBytes) || seen[c] {
+			return false
+		}
+		seen[c] = true
+	}
+	return true
+}
+
+// Companies answers what the bindings in force let an identity read of a product whose rows the platform reads itself (S31-A): a list of
+// company ids, sorted, or EveryCompany alone. As Bound, it is of the identity whatever its client: when several bindings give it the
+// product, it reads only what all of them let it. false when no binding gives the identity the product, when one that does names no
+// companies of it, and when they share none.
+func (v *Verifier) Companies(i r.Identity, product string) ([]string, bool) {
+	if v == nil {
+		return nil, false
+	}
+	c := v.current.Load()
+	if c == nil || i.Issuer != c.issuer || !i.Valid() {
+		return nil, false
+	}
+	out := []string{EveryCompany}
+	found := false
+	for _, b := range c.bindings {
+		if b.principal.Identity != i || !slices.Contains(b.principal.Integrations, product) {
+			continue
+		}
+		list := b.companies[product]
+		if len(list) == 0 {
+			return nil, false
+		}
+		found = true
+		switch {
+		case slices.Contains(list, EveryCompany):
+		case slices.Contains(out, EveryCompany):
+			out = slices.Clone(list)
+		default:
+			out = slices.DeleteFunc(out, func(x string) bool { return !slices.Contains(list, x) })
+		}
+	}
+	if !found || len(out) == 0 {
+		return nil, false
+	}
+	slices.Sort(out)
+	return out, true
 }
 
 // validEmail is one address as a binding may name it: an RFC 5322 addr-spec as net/mail reads it, written bare (no display name, angle

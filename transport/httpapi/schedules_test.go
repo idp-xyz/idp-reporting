@@ -11,6 +11,7 @@ import (
 	"idp.local/reporting/adapters/contractsim"
 	"idp.local/reporting/export/xlsx"
 	r "idp.local/reporting/reporting"
+	"idp.local/reporting/reports"
 	"idp.local/reporting/storage/memory"
 	"idp.local/reporting/transport/httpapi"
 )
@@ -170,4 +171,89 @@ func TestScheduleRoutes(t *testing.T) {
 	if count["succeeded"] != 6 || count["refused"] != 8 || count["role"] != 3 {
 		t.Fatalf("%v", count)
 	}
+}
+
+// S28-E: a reader schedules a published report over the API with its parameters. The answer says the report and its labels, and no query; what
+// is refused is refused as a run of the report is, by name; and a run says which version it asked.
+func TestAReaderSchedulesAReport(t *testing.T) {
+	v := newReportHTTP(t)
+	schedules, e := r.NewSchedules(v.service, r.ScheduleOptions{Store: v.repo, Reports: reports.Scheduled{Store: v.repo, Catalog: v.service.Catalog},
+		Resolve: func(i r.Identity) (r.Principal, bool) {
+			p := contractsim.DemoPrincipal()
+			p.Subject = i.Subject
+			return p, i == p.Identity
+		}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	demo, _ := httpapi.DemoBearer(secret, contractsim.DemoPrincipal())
+	v.h, e = httpapi.WithSchedules(v.h, v.service, func(req *http.Request) (r.Principal, error) {
+		q, e := demo(req)
+		q.Subject, q.Roles, q.Integrations = v.subject, v.roles, v.products
+		return q, e
+	}, schedules)
+	if e != nil {
+		t.Fatal(e)
+	}
+	const path = "/api/reporting/v1/schedules"
+	id := v.as("anna").save(teamReports, "", 0, agingReport())
+	daily := map[string]any{"frequency": "daily", "at": "07:30", "timezone": "Asia/Shanghai"}
+	ask := func(change func(map[string]any, map[string]any)) map[string]any {
+		report := map[string]any{"id": id, "space": "team", "parameters": []map[string]any{{"id": "company", "values": []string{"company_demo"}}, {"id": "as_of", "relative": "yesterday"}}}
+		in := map[string]any{"name": "每日应收", "report": report, "export_format": "xlsx", "recurrence": daily}
+		if change != nil {
+			change(in, report)
+		}
+		return in
+	}
+	// Not published: a reader is told no more than that it is not there.
+	v.as("vera").ask(404, "POST", path, ask(nil))
+	v.as("boris").ask(200, "POST", teamReports+"/"+id+"/release", release("publish", 1, 0))
+	v.as("vera")
+	made := v.ask(201, "POST", path, ask(nil))
+	var view r.ScheduleView
+	if e := json.Unmarshal([]byte(made), &view); e != nil {
+		t.Fatal(e)
+	}
+	want := r.ScheduledReport{ID: id, Space: "team", Name: "应收账龄", Parameters: []r.ScheduledParameter{{ID: "company", Label: "公司", Values: []string{"company_demo"}}, {ID: "as_of", Label: "时点", Relative: "yesterday"}}}
+	if view.Report == nil || r.Digest(*view.Report) != r.Digest(want) || strings.Contains(made, `"query"`) || strings.Contains(made, `"as_of":`) {
+		t.Fatal(made)
+	}
+	const value = "company_secret"
+	parameters := func(all ...map[string]any) func(map[string]any, map[string]any) {
+		all = append([]map[string]any{}, all...)
+		return func(_, report map[string]any) { report["parameters"] = all }
+	}
+	company := map[string]any{"id": "company", "values": []string{"company_demo"}}
+	for name, c := range map[string]struct {
+		change func(in, report map[string]any)
+		status int
+		want   string
+	}{
+		"nothing for a required one":                 {parameters(), 400, `{"detail":{"reason":"REQUIRED","entry":"parameters.company"},"error":"INVALID_REQUEST"}`},
+		"one that is not there":                      {parameters(company, map[string]any{"id": "customer", "values": []string{value}}), 400, `{"detail":{"reason":"UNKNOWN","entry":"parameters.customer"},"error":"INVALID_REQUEST"}`},
+		"a value off the list":                       {parameters(company, map[string]any{"id": "bucket", "values": []string{value}}), 400, `{"detail":{"reason":"VALUE","entry":"parameters.bucket"},"error":"INVALID_REQUEST"}`},
+		"a query too":                                {func(in, _ map[string]any) { in["query"] = contractsim.FinancialQuery() }, 400, `{"error":"INVALID_REQUEST"}`},
+		"a rule for as_of":                           {func(in, _ map[string]any) { in["as_of"] = "run_date" }, 400, `{"error":"INVALID_REQUEST"}`},
+		"a name of its own":                          {func(_, report map[string]any) { report["name"] = "x" }, 400, `{"error":"INVALID_REQUEST"}`},
+		"another space":                              {func(_, report map[string]any) { report["space"] = "tenant" }, 400, `{"error":"INVALID_REQUEST"}`},
+		"neither":                                    {func(in, _ map[string]any) { delete(in, "report") }, 400, `{"error":"INVALID_REQUEST"}`},
+		"a report that is not there":                 {func(_, report map[string]any) { report["id"] = strings.Repeat("0", 32) }, 404, `{"error":"NOT_FOUND"}`},
+		"one of one's own by the id of a shared one": {func(_, report map[string]any) { delete(report, "space") }, 404, `{"error":"NOT_FOUND"}`},
+	} {
+		if b := v.ask(c.status, "POST", path, ask(c.change)); b != c.want {
+			t.Errorf("%s: %s", name, b)
+		}
+	}
+	if b := v.ask(200, "GET", path, nil); !strings.Contains(b, `"name":"应收账龄"`) || strings.Count(b, `"schedule_id"`) != 1 {
+		t.Fatal(b)
+	}
+	if b := v.ask(200, "POST", path+"/"+view.ID+"/pause", nil); !strings.Contains(b, `"state":"paused"`) || !strings.Contains(b, `"name":"应收账龄"`) {
+		t.Fatal(b)
+	}
+	// Withdrawn meanwhile: a paused schedule is not started again on a report that is not there for its owner.
+	v.as("boris").ask(200, "POST", teamReports+"/"+id+"/release", release("withdraw", 0, 1))
+	v.as("vera").ask(404, "POST", path+"/"+view.ID+"/resume", nil)
+	v.as("boris").ask(200, "POST", teamReports+"/"+id+"/release", release("publish", 1, 2))
+	v.as("vera").ask(200, "POST", path+"/"+view.ID+"/resume", nil)
 }

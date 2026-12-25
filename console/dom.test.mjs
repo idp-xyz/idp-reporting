@@ -21,11 +21,21 @@ const studioScript = await readFile(join(root, 'console/assets/studio.js'), 'utf
 const documentsScript = await readFile(join(root, 'console/assets/documents.js'), 'utf8');
 const libraryScript = await readFile(join(root, 'console/assets/library.js'), 'utf8');
 const issueScript = await readFile(join(root, 'console/assets/issue.js'), 'utf8');
+const issueBatchScript = await readFile(join(root, 'console/assets/issue-batch.js'), 'utf8');
 const boardScript = await readFile(join(root, 'console/assets/board.js'), 'utf8');
 const companiesScript = await readFile(join(root, 'console/assets/companies.js'), 'utf8');
 const filtersScript = await readFile(join(root, 'console/assets/filters.js'), 'utf8');
+const summariesScript = await readFile(join(root, 'console/assets/summaries.js'), 'utf8');
+const printsScript = await readFile(join(root, 'console/assets/prints.js'), 'utf8');
+const reportsScript = await readFile(join(root, 'console/assets/reports.js'), 'utf8');
+const filesScript = await readFile(join(root, 'console/assets/files.js'), 'utf8');
+const datasetsScript = await readFile(join(root, 'console/assets/datasets.js'), 'utf8');
+const reportEditorScript = await readFile(join(root, 'console/assets/report-editor.js'), 'utf8');
 const presentScript = await readFile(join(root, 'console/assets/present.js'), 'utf8');
 const token = randomBytes(32).toString('hex');
+// The demo's other two people (S12-D, S28-C): a colleague who may approve what the token's person made, and a reader who holds the viewer role alone.
+const colleagueToken = randomBytes(32).toString('hex'),
+  readerToken = randomBytes(32).toString('hex');
 const artifactDir = process.env.REPORTING_S03A_EVIDENCE_DIR;
 const pdfConfigured = ['REPORTING_TYPST', 'REPORTING_TYPST_SHA256', 'REPORTING_PDF_FONTS'].every(k => process.env[k]);
 if (process.env.REPORTING_PDF_REQUIRE === '1' && !pdfConfigured)
@@ -107,7 +117,16 @@ before(async () => {
       '100000',
       ...pdf,
     ],
-    {cwd: root, env: {...process.env, REPORTING_DEMO_TOKEN: token}, stdio: ['ignore', 'ignore', 'pipe']}
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        REPORTING_DEMO_TOKEN: token,
+        REPORTING_DEMO_COLLEAGUE_TOKEN: colleagueToken,
+        REPORTING_DEMO_READER_TOKEN: readerToken,
+      },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    }
   );
   url = await addressOf(child);
   for (let i = 0; i < 100; i++) {
@@ -147,7 +166,7 @@ function app(intercept, options) {
   const origin = options?.origin || url;
   const navigations = [];
   const dom = new JSDOM(html, {
-    url: origin + '/console/' + (options?.search || ''),
+    url: origin + '/console/' + (options?.search || '') + (options?.hash || ''),
     runScripts: 'outside-only',
     pretendToBeVisual: true,
     virtualConsole,
@@ -189,12 +208,19 @@ function app(intercept, options) {
   w.eval(versionsScript);
   w.eval(studioScript);
   w.eval(libraryScript);
+  w.eval(issueBatchScript);
   w.eval(issueScript);
   w.eval(boardScript);
   w.eval(documentsScript);
   w.eval(companiesScript);
   w.eval(filtersScript);
   w.eval(presentScript);
+  w.eval(reportEditorScript);
+  w.eval(summariesScript);
+  w.eval(printsScript);
+  w.eval(reportsScript);
+  w.eval(filesScript);
+  w.eval(datasetsScript);
   w.eval(script);
   const $ = id => w.document.getElementById(id);
   const input = (id, value) => {
@@ -6619,7 +6645,7 @@ test('a refusal says where: the notice names the reason and the place, check row
 test('a check answer whose detail or reasons are not the known shapes is shown as unverifiable', async () => {
   for (const row of [
     {row_index: 0, ok: false, code: 'UNSUPPORTED_COMBINATION', detail: {reason: 'WHATEVER'}},
-    {row_index: 0, ok: false, code: 'UNSUPPORTED_COMBINATION', detail: {reason: 'DOES_NOT_FIT', element: 'e99'}},
+    {row_index: 0, ok: false, code: 'UNSUPPORTED_COMBINATION', detail: {reason: 'DOES_NOT_FIT', element: 'e129'}},
     {row_index: 0, ok: true, detail: {reason: 'DOES_NOT_FIT'}},
     {row_index: 0, ok: true, reasons: ['cell:']},
     {row_index: 0, ok: true, reasons: ['longest:x1']},
@@ -10367,12 +10393,19 @@ test('the issue list shows 已过期并清除 for an issue whose file expired, k
 
 // Quotas (S04-D, docs/S04D_SCOPE.md D3): the refusal is 429 {error:'QUOTA_EXCEEDED',quota}; the console names the quota with the number the
 // capabilities state, leaves the page as it was, and takes any other shape for a response it cannot verify.
-const QUOTA_NUMBERS = {jobs_in_flight: 3, stored_results: 7, admissions_per_hour: 11, queries_in_flight: 5};
+const QUOTA_NUMBERS = {
+  jobs_in_flight: 3,
+  stored_results: 7,
+  admissions_per_hour: 11,
+  queries_in_flight: 5,
+  stored_rows: 9000000,
+};
 const QUOTA_TEXT = {
   jobs_in_flight: '已达到进行中任务上限 (3)，请等待任务完成或取消后再试',
   stored_results: '已达到保留结果上限 (7)，结果过期后自动释放',
   admissions_per_hour: '已达到每小时提交上限 (11)，请稍后再试',
   queries_in_flight: '查询进行中过多 (5)，请稍后再试',
+  stored_rows: '已达到超过一千行的结果合计可保留的行数 (9000000)，这些结果过期后自动释放',
 };
 function quotaServer(answer, numbers = QUOTA_NUMBERS) {
   return async (path, options) => {
@@ -10420,6 +10453,7 @@ test('the capabilities state the quotas in force, and the console shows them', a
       'jobs_in_flight',
       'queries_in_flight',
       'stored_results',
+      'stored_rows',
     ]);
     assert.ok(a.$('capability-details').textContent.includes('每小时提交 ' + caps.quotas.admissions_per_hour));
   } finally {
@@ -10467,6 +10501,7 @@ test('a refusal that is not exactly the quota shape is an unverifiable response,
     ['a fraction', {...QUOTA_NUMBERS, stored_results: 1.5}],
     ['text', {...QUOTA_NUMBERS, admissions_per_hour: '11'}],
     ['beyond the bound', {...QUOTA_NUMBERS, stored_results: 100001}],
+    ['rows beyond their bound', {...QUOTA_NUMBERS, stored_rows: 1000000001}],
   ]) {
     const a = app(async path => {
       if (path.endsWith('/capabilities')) {
@@ -10527,6 +10562,7 @@ test('a real server at its limit refuses with the quota notice', async () => {
       stored_results: 512,
       admissions_per_hour: 120,
       queries_in_flight: 4,
+      stored_rows: 5000000,
     });
     a.click('snapshot');
     await until(() => a.$('notice').textContent.includes('进行中任务上限 (1)'), 'quota notice from the real server');
@@ -11959,6 +11995,7 @@ test("S06-A: the studio's code writes no markup, no style attribute, loads nothi
     for (const [name, code] of [
       ['studio.js', studioScript],
       ['versions.js', versionsScript],
+      ['issue-batch.js', issueBatchScript],
       ['issue.js', issueScript],
       ['canvas.js', canvasScript],
       ['documents.js', documentsScript],
@@ -11986,7 +12023,7 @@ test("S06-A: the studio's code writes no markup, no style attribute, loads nothi
     }
     assert.equal(
       (html.match(/<script/g) || []).length,
-      (html.match(/<script src="\/console\/[a-z]+\.js" defer>/g) || []).length,
+      (html.match(/<script src="\/console\/[a-z-]+\.js" defer>/g) || []).length,
       "every script is one of the console's own files"
     );
     assert.match(html, /<link rel="stylesheet" href="\/console\/studio\.css">/);
@@ -13665,7 +13702,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
 });
 
 // ---- S06-C: the console shell, the sign-in card and the dashboard studio (docs/S06C_SCOPE.md, docs/STUDIO.md "控制台外壳" and "看板工作室") ----
-test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation column on every page that is not a studio; the sign-in card; the label, the title and the active row follow the page; S07-H: the workbench is the home, the data centre is the drawer's field list", async () => {
+test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation column on every page that is not a studio; the sign-in card; the label, the title and the active row follow the page; S28-C: the reports are the home, S07-H: the data centre is the drawer's field list", async () => {
   const a = app();
   try {
     const d = a.w.document;
@@ -13687,13 +13724,13 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
     assert.equal(header.querySelector('.wordmark b').textContent, 'REPORTING');
     assert.equal(
       a.$('shell-label').textContent,
-      '报表工作台',
-      'S07-H: a sign-in lands on the workbench; S09-C: the label is the page name'
+      '报表',
+      'S28-C: a sign-in lands on the reports; S09-C: the label is the page name'
     );
-    assert.equal(a.$('page-workspace').hidden, false);
-    assert.equal(d.title, 'IDP Reporting · 报表工作台');
-    assert.equal(header.querySelector('.wordmark').getAttribute('href'), '#workspace');
-    assert.equal(d.querySelector('.rail-brand').getAttribute('href'), '#workspace');
+    assert.equal(a.$('page-reports').hidden, false);
+    assert.equal(d.title, 'IDP Reporting · 报表');
+    assert.equal(header.querySelector('.wordmark').getAttribute('href'), '#reports');
+    assert.equal(d.querySelector('.rail-brand').getAttribute('href'), '#reports');
     assert.equal(header.querySelector('.environment').textContent, '合同模拟器');
     assert.equal(a.$('actor-label').textContent, 'user_a');
     assert.equal(a.$('logout').disabled, false);
@@ -13708,6 +13745,7 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
         b.getAttribute('aria-label'),
       ]),
       [
+        ['BUTTON', 'reports', '报表'],
         ['BUTTON', 'workspace', '报表工作台'],
         ['BUTTON', 'dashboard', '看板工作室'],
         ['BUTTON', 'library', '模板中心'],
@@ -13715,6 +13753,7 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
         ['BUTTON', 'issue', '正式出具'],
         ['BUTTON', 'panel:tasks', '任务工作区'],
         ['BUTTON', 'schedules', '定时报表'],
+        ['BUTTON', 'datasets', '数据集'],
         ['BUTTON', 'audit', '操作记录'],
         ['BUTTON', 'admin', '管理：数据源与绑定'],
         ['BUTTON', 'system', '能力与环境'],
@@ -13729,6 +13768,7 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
     for (const [page, h1, title] of [
       ['system', '能力与环境', '能力与环境'],
       ['workspace', '报表工作台', '报表工作台'],
+      ['reports', '报表', '报表'],
     ]) {
       d.querySelector('[data-page="' + page + '"]').click();
       const section = a.$('page-' + page);
@@ -13766,14 +13806,14 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
       ['studio-on', 'library-on', 'board-on'].map(c => d.body.classList.contains(c)),
       [false, true, false]
     );
-    // S07-H: no overview, no data centre; their addresses open the workbench, #catalog with the data drawer over it.
+    // S07-H: no overview, no data centre; an address that is none opens the first page, #catalog the workbench with the data drawer over it.
     assert.equal(a.$('page-overview'), null);
     assert.equal(a.$('page-catalog'), null);
     for (const old of ['overview', 'nowhere']) {
       a.w.location.hash = old;
       a.w.dispatchEvent(new a.w.HashChangeEvent('hashchange'));
-      assert.equal(a.$('page-workspace').hidden, false, old);
-      assert.equal(a.w.location.hash, '#workspace', old);
+      assert.equal(a.$('page-reports').hidden, false, old);
+      assert.equal(a.w.location.hash, '#reports', old);
     }
     a.w.location.hash = 'catalog';
     a.w.dispatchEvent(new a.w.HashChangeEvent('hashchange'));
@@ -14115,13 +14155,15 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
         b.querySelector('small').textContent,
       ]),
       [
-        ['workspace', '报表工作台', '报表'],
+        ['reports', '报表', '报表'],
+        ['workspace', '报表工作台', '工作台'],
         ['dashboard', '看板工作室', '看板'],
         ['library', '模板中心', '模板'],
         ['documents', '文档工作室', '文档'],
         ['issue', '正式出具', '出具'],
         ['panel:tasks', '任务工作区', '任务'],
         ['schedules', '定时报表', '定时'],
+        ['datasets', '数据集', '数据集'],
         ['audit', '操作记录', '记录'],
         ['admin', '管理：数据源与绑定', '管理'],
         ['system', '能力与环境', '能力'],
@@ -14729,6 +14771,7 @@ test(
       assert.deepEqual(
         [...d.querySelectorAll('.app-rail .nav-item')].map(b => b.dataset.page || 'panel:' + b.dataset.panel),
         [
+          'reports',
           'workspace',
           'dashboard',
           'library',
@@ -14736,6 +14779,7 @@ test(
           'issue',
           'panel:tasks',
           'schedules',
+          'datasets',
           'audit',
           'admin',
           'system',
@@ -15292,16 +15336,18 @@ test('S10-B: 能力与环境 lists each product with the state its catalog answe
       ]);
     down = 'shipment-contract-demo';
     await a.login();
-    await until(() => rows().length === 2 && rows().every(r => r[1] !== '检查中…'), 'both products checked');
+    await until(() => rows().length === 3 && rows().every(r => r[1] !== '检查中…'), 'every product checked');
     assert.deepEqual(rows(), [
       ['brant-contract-demo', '可用 · 1 个数据集'],
       ['shipment-contract-demo', '来源暂时不可用'],
+      ['transit-contract-demo', '可用 · 1 个数据集'],
     ]);
     assert.deepEqual(
       [...a.$('query-product').options].map(o => [o.value, o.textContent]),
       [
         ['brant-contract-demo', 'brant-contract-demo'],
         ['shipment-contract-demo', 'shipment-contract-demo（来源暂时不可用）'],
+        ['transit-contract-demo', 'transit-contract-demo'],
       ]
     );
     assert.equal(a.$('sh-no-products').hidden, true);
@@ -15310,7 +15356,7 @@ test('S10-B: 能力与环境 lists each product with the state its catalog answe
     const before = a.trace.filter(t => t.path.includes('/catalog?')).length;
     a.click('refresh-connections');
     await until(() => rows()[1][1] === '可用 · 1 个数据集', 'the second product answers');
-    assert.equal(a.trace.filter(t => t.path.includes('/catalog?')).length, before + 2);
+    assert.equal(a.trace.filter(t => t.path.includes('/catalog?')).length, before + 3);
     assert.equal(a.$('query-product').options[1].textContent, 'shipment-contract-demo');
     // Sign-out clears the list.
     a.click('logout');
@@ -15328,7 +15374,7 @@ test('S10-B: 能力与环境 lists each product with the state its catalog answe
     await until(
       () =>
         [...b.$('connection-list').querySelectorAll('.badge')].map(x => x.textContent).join() ===
-        '可用 · 1 个数据集,来源拒绝访问',
+        '可用 · 1 个数据集,来源拒绝访问,可用 · 1 个数据集',
       'the refusal'
     );
   } finally {
@@ -15499,6 +15545,38 @@ test('S12-B: 操作记录 lists the identity own actions from the server, newest
     assert.equal(admin.$('audit-scope').value, '');
   } finally {
     admin.close();
+  }
+});
+
+test('S28-A: the audit page has a word for every action and every kind of object the server records', async () => {
+  // The server's own lists: one it records and the page does not know would make the whole page unreadable.
+  const read = async name => await readFile(resolve(root, 'reporting', name), 'utf8');
+  const source = (await read('audit.go')) + (await read('issue_cancellation.go')) + (await read('print.go'));
+  // An entry of a list is a text or the name of a constant that holds one.
+  const listed = name =>
+    source
+      .match(new RegExp(name + ' += \\[\\]string\\{([^}]*)\\}'))[1]
+      .split(',')
+      .map(v => v.trim())
+      .map(v => (v.startsWith('"') ? v : source.match(new RegExp(v + '\\s+= ("[^"]+")'))[1]).slice(1, -1));
+  const actions = listed('AuditActions'),
+    kinds = listed('AuditObjectKinds');
+  assert.ok(actions.length >= 9 && kinds.length >= 11, 'the lists are read: ' + actions + ' ' + kinds);
+  const events = [
+    ...actions.map(action => ({action, object_kind: 'route'})),
+    ...kinds.map(object_kind => ({action: 'design.change', object_kind})),
+  ].map((e, n) => ({id: n.toString(16).padStart(32, '0'), at: '2026-12-24T08:00:00Z', outcome: 'succeeded', ...e}));
+  const a = app(async path => {
+    if (path.includes('/audit?')) return json(events);
+  });
+  try {
+    await a.login();
+    a.w.document.querySelector('[data-page="audit"]').click();
+    await until(() => a.$('audit-body').rows.length === events.length, 'every event is shown');
+    for (const row of a.$('audit-body').rows)
+      assert.match(row.cells[1].textContent + row.cells[3].textContent, /^[一-龥 ]+$/);
+  } finally {
+    a.close();
   }
 });
 
@@ -15699,6 +15777,8 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
         client_id: 'console',
         integrations: ['brant-contract-demo'],
         roles: ['viewer', 'administrator'],
+        // What the platform itself limits this binding to in the products it reads itself (S31-A).
+        companies: {'warehouse-direct-demo': ['SH01', 'SH02'], 'stock-direct-demo': ['*']},
       },
       {subject: 'user_b', client_id: 'console', integrations: ['brant-contract-demo'], roles: null},
     ],
@@ -15722,8 +15802,14 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
     assert.equal(admin.$('page-admin').hidden, false);
     await until(() => admin.$('admin-bindings').rows.length === 2, 'the view');
     const cells = (id, n) => [...admin.$(id).rows[n].cells].map(c => c.textContent);
-    assert.deepEqual(cells('admin-bindings', 0), ['user_a', 'console', 'brant-contract-demo', '查看、审计管理']);
-    assert.equal(cells('admin-bindings', 1)[3], '默认（查看、设计、发布、出具）');
+    assert.deepEqual(cells('admin-bindings', 0), [
+      'user_a',
+      'console',
+      'brant-contract-demo',
+      'warehouse-direct-demo：SH01、SH02；stock-direct-demo：全部',
+      '查看、审计管理',
+    ]);
+    assert.deepEqual(cells('admin-bindings', 1).slice(3), ['由来源产品决定', '默认（查看、设计、发布、出具）']);
     assert.deepEqual(cells('admin-connections', 1).slice(3), ['读取过期后仍保留', '未检查（不在您的绑定中）']);
     assert.equal(cells('admin-connections', 0)[3], '随读取一起过期');
     assert.match(admin.$('admin-summary').textContent, /aaaaaaaaaaaa/);
@@ -17160,6 +17246,7 @@ test("S20-B: the query panel's 筛选 and 排序 blocks are built from the datas
   const a = app(undefined, {companies: true});
   try {
     await a.login();
+    a.w.document.querySelector('[data-page="workspace"]').click();
     const n = narrowOf(a),
       d = a.w.document;
     // Both blocks, between the panel's meta line and its actions; each a named group.
@@ -17472,6 +17559,7 @@ test('S20-B: the 排序 block takes up to three keys in the order they apply, a 
   const a = app(queriesInto(bodies), {companies: true});
   try {
     await a.login();
+    a.w.document.querySelector('[data-page="workspace"]').click();
     const n = narrowOf(a);
     const ranks = () => [...a.$('query-sort-rows').querySelectorAll('.narrow-rank')].map(r => r.textContent);
     // One key, descending: the largest balance first; the scope is the whole dataset, only ordered.
@@ -17792,7 +17880,8 @@ test("S20-B: the value control follows the column's type and the operator (a dat
     n.type('line.count', '3\n2');
     assert.deepEqual(await sends(), [{field: 'line.count', operator: 'in', value: '["3","2"]'}]);
     n.press('filter', 'line.count', '移除筛选');
-    // A decimal of four places, declared with one operator: the word, not a choice; exactly the column's scale.
+    // A decimal of four places, declared with one operator: the word, not a choice; sent with exactly the column's scale, the zeros put on
+    // for the person (S28-C), and refused with more places than that.
     n.add('filter', 'fee.rate');
     assert.deepEqual(n.read('filter', 'fee.rate'), {
       name: '费率',
@@ -17803,13 +17892,19 @@ test("S20-B: the value control follows the column's type and the operator (a dat
       buttons: ['移除筛选：费率'],
     });
     assert.equal(n.controls('fee.rate')[0].placeholder, '0.0000');
-    for (const wrong of ['0.5', '1', '.5000', '0.50000', '0,5000', '1e3']) {
+    for (const wrong of ['.5000', '1.', '01', '0.50000', '0,5000', '1e3', '1.2.3']) {
       n.type('fee.rate', wrong);
-      await refused('筛选“费率”的值须写成 4 位小数，例如 100.0000。');
+      await refused('筛选“费率”的值须是数字，最多 4 位小数，例如 100.0000。');
     }
-    for (const right of ['0.5000', '-0.0001', '12.3400']) {
-      n.type('fee.rate', right);
-      assert.deepEqual(await sends(), [{field: 'fee.rate', operator: 'lt', value: right}], right);
+    for (const [typed, sent] of [
+      ['0.5000', '0.5000'],
+      ['-0.0001', '-0.0001'],
+      ['0.5', '0.5000'],
+      ['1', '1.0000'],
+      ['-9007199254740993', '-9007199254740993.0000'],
+    ]) {
+      n.type('fee.rate', typed);
+      assert.deepEqual(await sends(), [{field: 'fee.rate', operator: 'lt', value: sent}], typed);
     }
     n.press('filter', 'fee.rate', '移除筛选');
     // A boolean: 是 / 否, true / false on the wire.
@@ -18252,7 +18347,10 @@ test("S20-B: a snapshot restored from the tasks shows the filters and the sort i
     view();
     await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'the snapshot again');
     assert.deepEqual(resultRows(a), [AR.b]);
-    assert.equal(a.$('result-subtitle').textContent, '同一快照分页 · 原数据时点 · 原快照时区 · 筛选与排序以原快照为准');
+    assert.equal(
+      a.$('result-subtitle').textContent,
+      '同一快照分页 · 原数据时点 · Asia/Shanghai · 筛选与排序以原快照为准'
+    );
     assert.equal(evidenceLines(a)[0], '筛选与排序：本会话没有这个快照的查询，以原快照为准');
     assert.ok(evidenceLines(a).some(s => s.startsWith('查询摘要 ')));
     assert.deepEqual(totalCard(a), ['应收余额 · 原范围合计 / CNY', '-0.24']);
@@ -19082,7 +19180,10 @@ test('S23-B B6: a narrowed snapshot (S20-B) through a layout with subtotals: the
       'the table as today: no layout is bound to a snapshot the page cannot name the dataset of'
     );
     assert.equal(a.$('result-layout-title').hidden, true);
-    assert.equal(a.$('result-subtitle').textContent, '同一快照分页 · 原数据时点 · 原快照时区 · 筛选与排序以原快照为准');
+    assert.equal(
+      a.$('result-subtitle').textContent,
+      '同一快照分页 · 原数据时点 · Asia/Shanghai · 筛选与排序以原快照为准'
+    );
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
@@ -19259,3 +19360,3460 @@ test('S26-B: the group of the rows without a value is named in words, and is not
     a.close();
   }
 });
+
+// ---- S26-C: instants, and metrics that are no sums (docs/ADR_0028, decisions 2 and 3; docs/S26C_SCOPE.md) ----
+// The demo's shipments in transit, as Shanghai's clocks show them: when each was picked up and delivered, the pieces (a sum) and the hours
+// (not one: the source's figure for the whole read is the longest). The expected times are written out, not computed.
+const TRANSIT = {
+  1: ['TR-1', 'express', 'US', '2026-10-24 10:30:00', '2026-10-26 01:05:30', '12', '38.6'],
+  2: ['TR-2', 'express', 'DE', '2026-10-24 23:59:59', '2026-10-26 18:00:00', '3', '42.0'],
+  3: ['TR-3', 'standard', 'US', '2026-10-25 00:00:00', '', '40', ''],
+  4: ['TR-4', 'standard', 'GB', '2026-10-25 09:20:00', '2026-10-26 11:00:00', '1', '25.7'],
+  5: ['TR-5', 'standard', 'US', '2026-10-26 08:10:00', '', '6', ''],
+};
+const transitRows = (...n) => n.map(i => TRANSIT[i]);
+async function transit(a) {
+  await a.login();
+  change(a, a.$('query-product'), 'transit-contract-demo');
+  await until(() => a.$('query-dataset').value === 'shipments.transit@1.0.0' && !a.$('preview').disabled, 'transit');
+  a.w.document.querySelector('[data-page="workspace"]').click();
+}
+const cards = a =>
+  [...a.$('result-summary').querySelectorAll('.summary-card')].map(c => [
+    c.querySelector('small').textContent,
+    c.querySelector('strong').textContent,
+    c.title,
+  ]);
+const heads = a => [...a.$('result-table').tHead.rows[0].cells].map(c => c.textContent);
+
+test("S26-C: an instant is chosen as a date and a time of the dataset's timezone, sent as the instant it is, and shown as the local time under a header that names the zone; a total that is no sum is called the source's overall figure", async () => {
+  const bodies = [];
+  const a = app(queriesInto(bodies), {companies: true});
+  try {
+    await transit(a);
+    // The fields: the types in words, and which metric is not summed.
+    assert.match(a.$('sh-fields-list').textContent, /揽收时间日期时间/);
+    assert.match(a.$('sh-fields-list').textContent, /在途小时小数 · h 不相加/);
+    assert.equal(/件数整数不相加/.test(a.$('sh-fields-list').textContent), false);
+    await previewNow(a);
+    assert.deepEqual(resultRows(a), transitRows(1, 2, 3, 4, 5));
+    assert.deepEqual(heads(a), [
+      '运单号',
+      '服务',
+      '目的国',
+      '揽收时间（Asia/Shanghai）',
+      '签收时间（Asia/Shanghai）',
+      '件数',
+      '在途小时 (h)',
+    ]);
+    const cells = a.$('result-table').tBodies[0].rows;
+    assert.equal(cells[0].cells[4].title, '2026-10-25T17:05:30Z', 'the exact text is there');
+    assert.equal(cells[2].cells[4].title, '没有值');
+    assert.deepEqual(cards(a), [
+      ['件数 · 原范围合计', '62', ''],
+      ['在途小时 · 原范围的整体值 / h', '42.0', '来源给出的整体值，不是各行之和'],
+    ]);
+    // Delivered from ten in the morning of the 26th in Shanghai: 02:00 in UTC, which leaves out the one delivered at five past one.
+    const n = narrowOf(a);
+    n.add('filter', 'shipment.delivered_at');
+    const row = n.read('filter', 'shipment.delivered_at');
+    assert.equal(row.name, '签收时间（Asia/Shanghai）');
+    assert.deepEqual(row.controls, ['datetime-local']);
+    assert.deepEqual(row.choices, ['不小于 ✓', '不大于', '大于', '小于', '介于', '没有值', '有值']);
+    assert.equal(
+      n.controls('shipment.delivered_at')[0].getAttribute('aria-label'),
+      '签收时间（Asia/Shanghai） 的筛选值'
+    );
+    assert.match(n.hint.textContent, /筛选“签收时间”还没有值/);
+    n.type('shipment.delivered_at', '2026-10-26T10:00:00');
+    await previewNow(a);
+    assert.deepEqual(bodies.at(-1).filters, [
+      {field: 'shipment.delivered_at', operator: 'ge', value: '2026-10-26T02:00:00Z'},
+    ]);
+    assert.equal(bodies.at(-1).timezone, 'Asia/Shanghai');
+    assert.deepEqual(resultRows(a), transitRows(2, 4));
+    assert.deepEqual(
+      cards(a).map(c => c.slice(0, 2)),
+      [
+        ['件数 · 筛选后范围合计', '4'],
+        ['在途小时 · 筛选后范围的整体值 / h', '42.0'],
+      ]
+    );
+    assert.match(evidenceLines(a).join('\n'), /签收时间（Asia\/Shanghai） 不小于 2026-10-26 10:00:00/);
+    // 介于 keeps the time as its first; from later to earlier is said before the query is sent.
+    n.choose('filter', 'shipment.delivered_at', 'between');
+    n.type('shipment.delivered_at', '2026-10-26T09:00:00', 1);
+    assert.match(n.hint.textContent, /起始值大于结束值/);
+    n.type('shipment.delivered_at', '2026-10-26T11:00:00', 1);
+    await previewNow(a);
+    assert.equal(bodies.at(-1).filters[0].value, '["2026-10-26T02:00:00Z","2026-10-26T03:00:00Z"]');
+    assert.deepEqual(resultRows(a), transitRows(4));
+    assert.match(evidenceLines(a).join('\n'), /介于 2026-10-26 10:00:00 至 2026-10-26 11:00:00/);
+    // 属于: a time a line, as it is written on the page or as an exact text.
+    n.press('filter', 'shipment.delivered_at', '移除筛选');
+    n.add('filter', 'shipment.picked_up_at');
+    n.choose('filter', 'shipment.picked_up_at', 'in');
+    assert.match(n.controls('shipment.picked_up_at')[0].placeholder, /每行一个时间，如 2026-10-26 10:00:00/);
+    n.type('shipment.picked_up_at', '2026-10-24 10:30\nabc');
+    assert.match(n.hint.textContent, /筛选“揽收时间”的值须是日期和时间/);
+    n.type('shipment.picked_up_at', '2026-10-24 10:30\n2026-10-24T16:00:00Z');
+    await previewNow(a);
+    assert.equal(bodies.at(-1).filters[0].value, '["2026-10-24T02:30:00Z","2026-10-24T16:00:00Z"]');
+    assert.deepEqual(resultRows(a), transitRows(1, 3));
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test("S26-C: the console's clock is the server's: three forms, a time the clocks show twice with its offset, a time they skip refused, and no machine's own timezone", async () => {
+  const a = app();
+  try {
+    const {clock, isInstant} = a.w.reportingPresent;
+    // The cases of reporting/instant_test.go, one for one.
+    for (const [zone, v, second, minute, date] of [
+      ['Asia/Shanghai', '2026-10-25T17:05:30Z', '2026-10-26 01:05:30', '2026-10-26 01:05', '2026-10-26'],
+      ['UTC', '2026-10-25T17:05:30Z', '2026-10-25 17:05:30', '2026-10-25 17:05', '2026-10-25'],
+      ['America/New_York', '2026-07-01T03:59:59Z', '2026-06-30 23:59:59', '2026-06-30 23:59', '2026-06-30'],
+      ['Europe/Berlin', '2026-10-24T23:59:59Z', '2026-10-25 01:59:59', '2026-10-25 01:59', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T00:00:00Z', '2026-10-25 02:00:00+02:00', '2026-10-25 02:00+02:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T00:59:59Z', '2026-10-25 02:59:59+02:00', '2026-10-25 02:59+02:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T01:00:00Z', '2026-10-25 02:00:00+01:00', '2026-10-25 02:00+01:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-10-25T02:00:00Z', '2026-10-25 03:00:00', '2026-10-25 03:00', '2026-10-25'],
+      ['Europe/Berlin', '2026-03-29T00:59:59Z', '2026-03-29 01:59:59', '2026-03-29 01:59', '2026-03-29'],
+      ['Europe/Berlin', '2026-03-29T01:00:00Z', '2026-03-29 03:00:00', '2026-03-29 03:00', '2026-03-29'],
+      [
+        'Australia/Lord_Howe',
+        '2026-04-04T14:45:00Z',
+        '2026-04-05 01:45:00+11:00',
+        '2026-04-05 01:45+11:00',
+        '2026-04-05',
+      ],
+      [
+        'Australia/Lord_Howe',
+        '2026-04-04T15:15:00Z',
+        '2026-04-05 01:45:00+10:30',
+        '2026-04-05 01:45+10:30',
+        '2026-04-05',
+      ],
+    ]) {
+      const c = clock(zone);
+      assert.deepEqual(
+        [c.show(v), c.show(v, 'second'), c.show(v, 'minute'), c.show(v, 'date')],
+        [second, second, minute, date],
+        zone + ' ' + v
+      );
+      // What it shows to the second is read back as the instant it was.
+      assert.equal(c.read(c.show(v)).value, v);
+      assert.equal(c.read(c.show(v)).twice, false);
+    }
+    const berlin = clock('Europe/Berlin');
+    assert.deepEqual({...berlin.read('2026-10-25T02:30')}, {value: '2026-10-25T00:30:00Z', twice: true}, 'the earlier');
+    assert.deepEqual({...berlin.read('2026-03-29T02:30')}, {why: 'skipped'});
+    for (const text of ['', '2026-10-25', '2026-02-30 10:00', '2026-10-25 24:00', '10:00', '2026-10-25 10:00 CET'])
+      assert.deepEqual({...berlin.read(text)}, {why: 'form'}, text);
+    assert.deepEqual({...clock('Asia/Shanghai').read('0001-01-01 00:00')}, {why: 'range'});
+    // A zone the browser does not have is shown in UTC, which it says; an empty one and the machine's own too.
+    for (const zone of ['Mars/Base', '', 'Local', undefined])
+      assert.deepEqual([clock(zone).zone, clock(zone).show('2026-10-25T17:05:30Z')], ['UTC', '2026-10-25 17:05:30']);
+    for (const v of ['2026-10-25T17:05:30Z', '0001-01-01T00:00:00Z', '9999-12-31T23:59:59Z'])
+      assert.equal(isInstant(v), true);
+    for (const v of [
+      '2026-10-25',
+      '2026-10-25T17:05:30',
+      '2026-10-25T17:05:30.5Z',
+      '2026-02-29T00:00:00Z',
+      '0000-01-01T00:00:00Z',
+      null,
+    ])
+      assert.equal(isInstant(v), false, String(v));
+  } finally {
+    a.close();
+  }
+});
+
+test('S26-C: a time that the clocks of the dataset show twice says which of the two is meant, and one they skip is refused before the query is sent', async () => {
+  const a = app(
+    async (path, options) => {
+      if (!/\/catalog\?integration_id=transit/.test(path)) return undefined;
+      const real = await (await fetch(url + path, options)).json();
+      real[0].timezone = 'Europe/Berlin';
+      return json(real);
+    },
+    {companies: true}
+  );
+  try {
+    await transit(a);
+    const n = narrowOf(a),
+      field = 'shipment.delivered_at',
+      note = () => n.row('filter', field).querySelector('.narrow-note');
+    n.add('filter', field);
+    assert.equal(n.read('filter', field).name, '签收时间（Europe/Berlin）');
+    assert.equal(note().hidden, true);
+    n.type(field, '2026-10-25T02:30:00');
+    assert.equal(note().hidden, false);
+    assert.match(
+      note().textContent,
+      /^2026-10-25 02:30(:00)? 在 Europe\/Berlin 出现两次，按较早的一次计：2026-10-25 02:30:00\+02:00。$/
+    );
+    assert.equal(n.hint.hidden, true);
+    n.type(field, '2026-03-29T02:30:00');
+    assert.equal(note().hidden, true);
+    assert.match(n.hint.textContent, /在 Europe\/Berlin 不存在：那时时钟拨快/);
+    assert.equal(a.$('preview').disabled, true);
+    n.type(field, '2026-03-29T03:30:00');
+    assert.equal(a.$('preview').disabled, false);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S26-C: a layout shows an instant to the minute or as a day, marks one typed as a local time, subtotals the declared sum alone, is kept by the server, and the workbook says the same', async () => {
+  const a = app(undefined, {companies: true});
+  let snapshot;
+  try {
+    await transit(a);
+    a.click('snapshot');
+    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    const shown = label => a.w.document.querySelector('#designer-columns [aria-label="' + label + ' 显示"]');
+    assert.deepEqual(
+      [...shown('揽收时间').options].map(o => [o.value, o.textContent]),
+      [
+        ['second', '到秒'],
+        ['minute', '到分'],
+        ['date', '只到日期'],
+      ]
+    );
+    change(a, shown('揽收时间'), 'date');
+    change(a, shown('签收时间'), 'minute');
+    change(a, a.$('layout-subtotals'), 'shipment.service_code');
+    a.click('layout-mark-add');
+    change(a, ld.rule(ld.rules(a)[0]).column, 'shipment.delivered_at');
+    change(a, ld.rule(ld.rules(a)[0]).when, 'eq');
+    let value = ld.rule(ld.rules(a)[0]).value;
+    assert.equal(value.value, '2026-10-26 01:05:30', 'it starts from a value the column has');
+    bTypeIn(a, value, '2026-10-26');
+    assert.match(a.$('layout-status').textContent, /标记规则 1：日期时间列比较的值须是日期和时间/);
+    bTypeIn(a, value, '2026-10-26 11:00:00');
+    const layout = layoutJSON(a);
+    assert.equal(layout.schema_version, '1.1');
+    assert.deepEqual(
+      layout.columns.filter(c => c.format).map(c => [c.id, c.format]),
+      [
+        ['shipment.picked_up_at', {datetime: 'date'}],
+        ['shipment.delivered_at', {datetime: 'minute'}],
+      ]
+    );
+    assert.deepEqual(layout.marks, [
+      {column: 'shipment.delivered_at', when: 'eq', value: '2026-10-26T03:00:00Z', mark: 'good'},
+    ]);
+    const want = [
+      ['TR-1', 'express', 'US', '2026-10-24', '2026-10-26 01:05', '12', '38.6'],
+      ['TR-2', 'express', 'DE', '2026-10-24', '2026-10-26 18:00', '3', '42.0'],
+      ['小计', '', '', '', '', '15', ''],
+      ['TR-3', 'standard', 'US', '2026-10-25', '', '40', ''],
+      ['TR-4', 'standard', 'GB', '2026-10-25', '2026-10-26 11:00', '1', '25.7'],
+      ['TR-5', 'standard', 'US', '2026-10-26', '', '6', ''],
+      ['小计', '', '', '', '', '47', ''],
+    ];
+    assert.deepEqual(tableCells(a), want);
+    assert.equal(tableTitles(a)[2][6], '来源没有声明这个指标可以相加，所以没有小计');
+    assert.equal(tableTitles(a)[4][4], '2026-10-26T03:00:00Z');
+    assert.deepEqual(
+      [...a.$('result-table').tBodies[0].rows].map(r => /\bmark-good\b/.test(r.cells[4].className)),
+      [false, false, false, false, true, false, false]
+    );
+    a.click('layout-server-save');
+    await until(() => /已保存布局|版本 1/.test(a.$('layout-server-status').textContent), 'saved');
+    // The workbook of it, cell for cell: the date-time cells are numbers of days, the exact texts beside them; no subtotal of the hours.
+    a.click('export');
+    await until(() => a.downloads.some(d => /\.xlsx$/.test(d.name)), 'the workbook');
+    const files = unzip(Buffer.from(await a.downloads.find(d => /\.xlsx$/.test(d.name)).blob.arrayBuffer()));
+    const data = sheetRows(files, 'Data');
+    assert.deepEqual(Object.values(data[0]).slice(3, 7), [
+      '揽收时间（Asia/Shanghai）',
+      '揽收时间（Asia/Shanghai）（精确）',
+      '签收时间（Asia/Shanghai）',
+      '签收时间（Asia/Shanghai）（精确）',
+    ]);
+    assert.equal(data[1].G, '2026-10-25T17:05:30Z');
+    assert.ok(Math.abs(Number(data[1].F) - (46321 + 3930 / 86400)) < 1e-6, 'the 26th, 01:05:30: ' + data[1].F);
+    snapshot = a.trace.find(t => /\/snapshots\/[a-f0-9]{32}\/rows/.test(t.path)).path.match(/[a-f0-9]{32}/)[0];
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+  // The rows of a snapshot say its timezone: a reader without the query shows the same times.
+  const page = await (await rest('/snapshots/' + snapshot + '/rows?limit=2')).json();
+  assert.equal(page.timezone, 'Asia/Shanghai');
+});
+
+test('S26-C: a pie is drawn of a declared sum alone: the choice offers no other, a board that has one opens and says why, saving it is refused with the reason, and a card says when a figure is no sum', async () => {
+  const a = app(undefined, {companies: true});
+  try {
+    await transit(a);
+    await previewNow(a);
+    const values = id => [...a.$(id).options].map(o => o.value);
+    assert.deepEqual(values('board-pie-value'), ['shipment.pieces']);
+    assert.deepEqual(values('board-value'), ['shipment.pieces', 'shipment.transit_hours']);
+    change(a, a.$('board-category'), 'shipment.picked_up_at');
+    change(a, a.$('board-value'), 'shipment.transit_hours');
+    a.click('board-add-bar');
+    change(a, a.$('board-metric'), 'shipment.transit_hours');
+    a.click('board-add-metric');
+    a.click('board-add-pie');
+    const widgets = () => [...a.$('board-widgets').children];
+    assert.match(widgets()[0].textContent, /揽收时间 按 Asia\/Shanghai 时间显示。/);
+    assert.match(widgets()[0].textContent, /第 1 行 · 2026-10-24 10:30:00/);
+    assert.match(widgets()[1].textContent, /来源给出的整体值，不是各行之和 · h42\.0/);
+    assert.equal(widgets()[2].querySelectorAll('.board-slice').length, 5);
+    // A board of an earlier day, or of a file.
+    const board = {
+      schema_version: '1.0',
+      kind: 'dashboard',
+      binding: {integration_id: 'transit-contract-demo', dataset: {id: 'shipments.transit', version: '1.0.0'}},
+      widgets: [{type: 'pie', category: 'shipment.no', field: 'shipment.transit_hours'}],
+    };
+    a.$('board-json').value = JSON.stringify(board);
+    a.click('board-open');
+    assert.equal(widgets().length, 1);
+    assert.equal(widgets()[0].querySelectorAll('.board-slice').length, 0);
+    assert.match(widgets()[0].textContent, /饼图的扇区是占总和的份额：来源没有声明这个指标可以相加/);
+    const asked = a.trace.length;
+    a.click('board-server-save');
+    assert.match(a.$('board-status').textContent, /第 1 个组件不能保存：饼图的扇区是占总和的份额/);
+    assert.equal(a.trace.length, asked, 'nothing is sent');
+    const refused = await rest('/dashboards', {
+      method: 'POST',
+      body: JSON.stringify({id: '', expected_version: 0, config: board}),
+    });
+    assert.equal(refused.status, 400, 'and the server refuses it');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S26-C: the template designer offers a group sum of the declared sums alone and three forms for an instant; a template with a sum that is none opens, and is refused with the reason when it is saved, here and by the server', async () => {
+  const a = app(undefined, {companies: true});
+  const text = (id, source, field, y, extra = {}) => ({
+    id,
+    type: 'text',
+    source,
+    text: '',
+    field,
+    wrap: false,
+    x: 0,
+    y,
+    width: 120,
+    height: 8,
+    font_size: 10,
+    align: 'left',
+    bold: false,
+    ...extra,
+  });
+  const template = (sum, extra = {}) => ({
+    schema_version: '2.0',
+    kind: 'document',
+    binding: {integration_id: 'transit-contract-demo', dataset: {id: 'shipments.transit', version: '1.0.0'}},
+    group: {fields: ['shipment.service_code']},
+    bands: {
+      detail: {
+        elements: [
+          {
+            id: 'e3',
+            type: 'table',
+            x: 0,
+            width: 190,
+            font_size: 10,
+            columns: [
+              {field: 'shipment.no', width: 60},
+              {field: 'shipment.picked_up_at', width: 130, ...extra},
+            ],
+          },
+        ],
+      },
+      document_footer: {height: 30, elements: [text('e4', 'group_sum', sum, 0)]},
+    },
+  });
+  try {
+    await transit(a);
+    await previewNow(a);
+    a.w.document.querySelector('[data-page="documents"]').click();
+    cv.load(a, template('shipment.pieces'));
+    // The table's column: to the second unless it says otherwise; another field takes the form away.
+    assert.equal(a.$('doc2-col-datetime-0'), null);
+    chg(a, 'doc2-col-datetime-1', 'minute');
+    assert.deepEqual(el2(a, 'e3').columns[1], {field: 'shipment.picked_up_at', width: 130, datetime: 'minute'});
+    chg(a, 'doc2-col-datetime-1', 'second');
+    assert.equal(Object.hasOwn(el2(a, 'e3').columns[1], 'datetime'), false);
+    chg(a, 'doc2-col-datetime-1', 'date');
+    chg(a, 'doc2-col-field-1', 'shipment.pieces');
+    assert.equal(Object.hasOwn(el2(a, 'e3').columns[1], 'datetime'), false);
+    // A text of a field of instants; its form goes with the field.
+    a.$('doc2-add-band').value = 'document_footer';
+    a.$('doc2-field').value = 'shipment.delivered_at';
+    clickId(a, 'doc2-add-field');
+    const id = cv.selected(a)[0];
+    chg(a, 'doc2-p-datetime', 'date');
+    assert.equal(el2(a, id).datetime, 'date');
+    chg(a, 'doc2-p-field', 'shipment.no');
+    assert.equal(Object.hasOwn(el2(a, id), 'datetime'), false);
+    assert.equal(a.$('doc2-p-datetime'), null);
+    // A group sum: the pieces, whichever field is chosen, and no other metric is offered.
+    chg(a, 'doc2-p-source', 'group_sum');
+    assert.equal(el2(a, id).field, 'shipment.pieces');
+    assert.deepEqual(
+      [...a.$('doc2-p-field').options].map(o => o.value),
+      ['shipment.pieces']
+    );
+    // What the server would not take is not taken here either: a form on another field, an unknown one.
+    for (const bad of [template('shipment.pieces', {datetime: 'hour'}), template('shipment.pieces', {datetime: ''})]) {
+      a.$('doc-json').value = JSON.stringify(bad);
+      a.click('doc-json-open');
+      assert.notEqual(a.$('doc-status').textContent, READY);
+    }
+    const misplaced = template('shipment.pieces');
+    misplaced.bands.document_footer.elements.push(text('e5', 'field', 'shipment.no', 10, {datetime: 'date'}));
+    a.$('doc-json').value = JSON.stringify(misplaced);
+    a.click('doc-json-open');
+    assert.match(a.$('doc-status').textContent, /e5：“时间显示”只能用于日期时间字段/);
+    // A template of an earlier day: it opens, and is not saved.
+    cv.load(a, template('shipment.transit_hours'));
+    const asked = a.trace.length;
+    a.click('doc-server-save');
+    assert.match(a.$('doc-status').textContent, /e4：来源没有声明这个指标可以相加，不能做分组合计。请移除它/);
+    assert.equal(a.trace.length, asked, 'nothing is sent');
+    const refused = await rest('/document-templates', {
+      method: 'POST',
+      body: JSON.stringify({id: '', expected_version: 0, config: template('shipment.transit_hours')}),
+    });
+    const problem = await refused.json();
+    assert.equal(refused.status, 422);
+    assert.equal(a.w.reportingRefusal.valid(problem.detail), true);
+    assert.match(
+      a.w.reportingRefusal.text(problem.detail, {'shipment.transit_hours': '在途小时'}),
+      /^来源没有声明这个指标可以相加，不能做分组合计 · 单据尾带 · 元素 e4 · 列 在途小时（shipment\.transit_hours）$/
+    );
+    // 1.x to 2.0: the source's figure of the hours has no group sum to stand for it.
+    const one = {
+      schema_version: '1.0',
+      kind: 'document',
+      binding: template('').binding,
+      elements: [
+        {
+          id: 'n1',
+          source: 'total',
+          field: 'shipment.transit_hours',
+          text: '',
+          x: 10,
+          y: 30,
+          width: 100,
+          height: 10,
+          font_size: 10,
+          align: 'left',
+        },
+      ],
+    };
+    a.$('doc-json').value = JSON.stringify(one);
+    a.click('doc-json-open');
+    clickId(a, 'doc-convert');
+    assert.match(a.$('doc-status').textContent, /文本框 n1 是来源给出的整体值/);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S28-C: the reports page (reports.js) -------------------------------------------------------------------------------------------
+// asPerson answers a request to the API as one of the demo's people: the token's person designs, the colleague approves, the reader reads.
+async function asPerson(secret, method, path, body, key) {
+  const r = await fetch(url + '/api/reporting/v1' + path, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + secret,
+      'Content-Type': 'application/json',
+      ...(key ? {'Idempotency-Key': key} : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const answer = await r.json();
+  assert.ok(r.ok, method + ' ' + path + ' ' + r.status + ' ' + JSON.stringify(answer));
+  return answer;
+}
+const AGING = {id: 'receivables.aging', version: '1.0.0'};
+// A report of the receivables: the companies, the date and the bucket are asked, the largest customer code comes first, the table shows two
+// columns under names of its own.
+const agingReport = (name, changes) => ({
+  schema_version: '1.0',
+  name,
+  description: '每个客户还没有收回的金额',
+  folder: '财务',
+  binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+  parameters: [
+    {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
+    {id: 'as_of', label: '截止日期', required: true, target: {kind: 'as_of'}, default: {relative: 'yesterday'}},
+    {
+      id: 'bucket',
+      label: '账龄段',
+      help: '不选就是全部',
+      target: {kind: 'filter', field: 'aging.bucket', operator: 'in'},
+    },
+  ],
+  fixed: {},
+  sort: [{field: 'customer.id', direction: 'desc'}],
+  presentations: [
+    {
+      kind: 'table',
+      table: {
+        title: '客户应收',
+        footnote: '单位：元',
+        columns: [
+          {id: 'customer.id', align: 'left', label: '客户'},
+          {id: 'ar.open_balance', align: 'right', label: '未收'},
+        ],
+      },
+    },
+  ],
+  export_formats: ['xlsx'],
+  ...changes,
+});
+async function publishReport(document) {
+  const saved = await asPerson(token, 'POST', '/team/reports', {id: '', expected_version: 0, config: document});
+  await asPerson(colleagueToken, 'POST', '/team/reports/' + saved.id + '/release', {
+    action: 'publish',
+    version: saved.version,
+    expected_revision: 0,
+  });
+  return saved.id;
+}
+const linkTo = (a, name) =>
+  [...a.$('reports-shelves').querySelectorAll('.report-link')].find(l => l.querySelector('b').textContent === name);
+// A click on a link of the page: the harness takes over anchors, so the address is followed here.
+async function followLink(a, link) {
+  a.w.location.hash = link.getAttribute('href');
+  a.w.dispatchEvent(new a.w.HashChangeEvent('hashchange'));
+  await until(() => a.$('report-run') || a.$('reports-one-view').querySelector('.empty'), 'report opened');
+}
+const parameterOf = (a, id) => a.$('report-form').querySelector('[data-parameter="' + id + '"]');
+const tick = (a, field, value) => {
+  const box = field.querySelector('input[value="' + value + '"]');
+  box.checked = !box.checked;
+  box.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+};
+const runReport = a => a.click('report-run');
+
+test('S28-C: a person who may only read signs in, opens a published report by name, changes a condition, runs it, reads the table and takes the workbook, and never meets a design tool', async () => {
+  const name = '客户应收 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(agingReport(name));
+  const a = app(undefined, {companies: true});
+  try {
+    await a.login(readerToken);
+    assert.equal(a.$('page-reports').hidden, false, 'the first page');
+    await until(() => linkTo(a, name), 'the report in the list');
+    const link = linkTo(a, name);
+    assert.equal(link.closest('section').querySelector('h2').textContent, '团队报表');
+    assert.equal(link.querySelector('.report-about').textContent, '每个客户还没有收回的金额');
+    assert.equal(link.getAttribute('href'), '#reports/team/' + id);
+    await followLink(a, link);
+    assert.equal(a.w.location.hash, '#reports/team/' + id, 'a report has its address');
+    assert.equal(a.$('report-name').textContent, name);
+    assert.equal(a.w.document.activeElement, a.$('report-name'));
+    // The one company the source lists is chosen; the date says what yesterday is; the bucket may stay empty.
+    assert.equal(parameterOf(a, 'company').querySelector('input[type=checkbox]').checked, true);
+    assert.equal(a.$('report-param-as_of').value, 'yesterday');
+    assert.match(parameterOf(a, 'as_of').querySelector('.report-param-now').textContent, /^现在是 \d{4}-\d{2}-\d{2}$/);
+    assert.match(parameterOf(a, 'bucket').textContent, /不选就是全部/);
+    a.$('report-param-as_of').value = '';
+    a.$('report-param-as_of').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    const date = parameterOf(a, 'as_of').querySelector('input[type=date]');
+    date.value = '2026-10-26';
+    date.dispatchEvent(new a.w.Event('input', {bubbles: true}));
+    tick(a, parameterOf(a, 'bucket'), 'current');
+    tick(a, parameterOf(a, 'bucket'), '1_30');
+    runReport(a);
+    await until(() => a.$('report-table'), 'the table of the run');
+    const table = a.$('report-table');
+    assert.deepEqual(
+      [...table.tHead.rows[0].cells].map(c => c.textContent),
+      ['客户', '未收']
+    );
+    assert.deepEqual(
+      [...table.tBodies[0].rows].map(r => [...r.cells].map(c => c.textContent)),
+      [
+        ['customer_b', '-0.24'],
+        ['customer_a', '100.25'],
+      ]
+    );
+    assert.equal(a.$('report-result-title').textContent, '客户应收');
+    assert.match(
+      a.$('report-outcome').querySelector('.panel-heading p').textContent,
+      /^公司 .+ · 截止日期 2026-10-26 · 账龄段 current、1_30 · 2 行$/
+    );
+    assert.equal(a.$('report-totals').querySelector('strong').textContent, '100.01');
+    assert.match(a.$('report-totals').textContent, /筛选后范围合计/);
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 1, 'the workbook');
+    assert.equal(a.downloads[0].name, name + '.xlsx');
+    const sheets = unzip(Buffer.from(await a.downloads[0].blob.arrayBuffer()));
+    const strings = sheets.get('xl/sharedStrings.xml').toString();
+    assert.ok(strings.includes('单位：元') && strings.includes('customer_b') && !strings.includes('customer_c'));
+    await until(() => !a.$('report-run').disabled, 'the page at rest');
+    // What was asked of the server is the report's routes and the run's own, and no design's.
+    const asked = [
+      ...new Set(a.trace.map(t => t.method + ' ' + t.path.replace(/[a-f0-9]{32}/g, '{id}').split('?')[0])),
+    ];
+    for (const path of asked) assert.doesNotMatch(path, /layouts|dashboards|document-|POST .*(queries|snapshot-jobs)/);
+    for (const page of ['library', 'documents', 'dashboard'])
+      assert.equal(a.w.document.querySelector('#page-' + page).hidden, true);
+    // The run is in the task list under the report's name, with what it was run with, and opens again without running again.
+    const row = [...a.$('tasks-body').rows].find(
+      r => r.cells[0].querySelector('b').textContent === '报表“' + name + '”版本 1'
+    );
+    assert.match(row.cells[0].textContent, /账龄段 current、1_30/);
+    const runs = () => a.trace.filter(t => t.path.endsWith('/runs')).length;
+    assert.equal(runs(), 1);
+    a.w.document.querySelector('[data-page="system"]').click();
+    [...row.querySelectorAll('button')].find(b => b.textContent === '打开报表').click();
+    await until(
+      () => !a.$('page-reports').hidden && a.$('report-table') && a.$('report-run').disabled === false,
+      'shown again'
+    );
+    assert.equal(runs(), 1);
+    a.click('logout');
+    assert.equal(a.$('page-reports').textContent.includes('customer_a'), false, 'nothing of the run stays');
+    assert.equal(a.w.localStorage.length + a.w.sessionStorage.length, 0);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test("S28-C: the list puts the team's reports first, each in its folder, finds by name, description and folder, names a product that does not answer, and says what to do when there is none", async () => {
+  const item = (id, name, folder, changes) => ({
+    id: id.repeat(32),
+    version: 2,
+    latest_version: 2,
+    published_version: 2,
+    name,
+    description: '',
+    folder,
+    binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+    saved_at: '2026-12-01T00:00:00Z',
+    available: true,
+    ...changes,
+  });
+  let team = {
+      reports: [
+        item('a', '月末应收', '财务', {description: '按客户'}),
+        item('b', '在途超时', '运营', {latest_version: 4}),
+        item('c', '杂项', ''),
+      ],
+      unavailable: ['erp'],
+    },
+    my = {
+      reports: [item('d', '我的草稿', '', {published_version: 0}), item('e', '旧版数据', '', {available: false})],
+      unavailable: ['erp', 'tms'],
+    },
+    broken = false;
+  const a = app(path => {
+    if (broken && /\/team\/reports/.test(path)) return problem(503, 'RESOURCE_UNAVAILABLE');
+    if (/\/team\/reports\?view=all$/.test(path)) return json(team);
+    if (/v1\/reports\?view=all$/.test(path)) return json(my);
+    return undefined;
+  });
+  try {
+    await a.login();
+    await until(() => linkTo(a, '月末应收'), 'the list');
+    const shape = () =>
+      [...a.$('reports-shelves').querySelectorAll('h2,h3,.report-link b')].map(n => n.tagName + ' ' + n.textContent);
+    assert.deepEqual(shape(), [
+      'H2 团队报表',
+      'H3 财务',
+      'B 月末应收',
+      'H3 运营',
+      'B 在途超时',
+      'H3 未归入文件夹',
+      'B 杂项',
+      'H2 我的报表',
+      'B 我的草稿',
+      'B 旧版数据',
+    ]);
+    assert.equal(linkTo(a, '我的草稿').getAttribute('href'), '#reports/my/' + 'd'.repeat(32));
+    assert.equal(linkTo(a, '我的草稿').querySelector('.pill').textContent, '未发布');
+    assert.equal(linkTo(a, '旧版数据').querySelector('.pill').textContent, '数据集已更换版本');
+    assert.equal(linkTo(a, '月末应收').querySelector('.pill'), null);
+    assert.equal(linkTo(a, '在途超时').querySelector('.pill').textContent, '有未发布的版本 4');
+    assert.equal(
+      a.$('reports-unavailable').textContent,
+      '产品 erp、tms 现在没有应答，它们的报表暂时不在列表里。请稍后刷新。'
+    );
+    for (const [text, found] of [
+      ['客户', ['月末应收']],
+      ['运营', ['在途超时']],
+      ['草稿', ['我的草稿']],
+      ['没有这个', []],
+    ]) {
+      a.input('reports-search', text);
+      assert.deepEqual(
+        [...a.$('reports-shelves').querySelectorAll('.report-link b')].map(b => b.textContent),
+        found
+      );
+    }
+    assert.match(a.$('reports-shelves').textContent, /没有符合的报表/);
+    a.input('reports-search', '');
+    team = my = {reports: [], unavailable: []};
+    a.click('reports-refresh');
+    await until(() => /还没有你能运行的报表/.test(a.$('reports-shelves').textContent), 'nothing yet');
+    assert.equal(a.$('reports-unavailable').hidden, true);
+    a.click('reports-to-workspace');
+    assert.equal(a.$('page-workspace').hidden, false);
+    // A list that cannot be read says so and offers another try; one that is not the documented shape is not shown.
+    broken = true;
+    a.w.document.querySelector('[data-page="reports"]').click();
+    await until(() => /报表列表没有读到/.test(a.$('reports-shelves').textContent), 'the failure');
+    broken = false;
+    team = {reports: [{...item('a', 'x', ''), id: '../x'}], unavailable: []};
+    [...a.$('reports-shelves').querySelectorAll('button')].find(b => b.textContent === '重试').click();
+    await until(() => /服务返回了无法验证的响应/.test(a.$('reports-shelves').textContent), 'the shape');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S28-C: a run says what is missing before it asks, names the parameter the server refused, the way to a smaller result, a version published meanwhile, and can be cancelled', async () => {
+  const name = '条件 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(
+    agingReport(name, {
+      parameters: [
+        {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
+        {id: 'as_of', label: '截止日期', required: true, target: {kind: 'as_of'}},
+      ],
+      fixed: {filters: [{field: 'aging.bucket', operator: 'in', value: {values: ['current', '1_30']}}]},
+    })
+  );
+  let answer = null,
+    held = null;
+  const bodies = [],
+    keys = [];
+  const a = app(
+    async (path, options) => {
+      if (/\/runs$/.test(path)) {
+        bodies.push(JSON.parse(options.body));
+        keys.push(options.headers['Idempotency-Key']);
+        if (answer) return answer();
+      }
+      if (held && /\/jobs\/[a-f0-9]{32}(\/cancel)?$/.test(path)) return held(path);
+      return undefined;
+    },
+    {hash: '#reports/team/' + id}
+  );
+  try {
+    await a.login(readerToken);
+    await until(() => a.$('report-run'), 'the report by its address');
+    const note = () => a.$('report-note').textContent;
+    assert.equal(a.$('report-fixed').textContent, '报表已定的条件：账龄区间 属于 current、1_30');
+    runReport(a);
+    assert.equal(note(), '还没有填“公司”。');
+    assert.equal(a.w.document.activeElement.id, 'report-param-company');
+    a.input('report-param-company', 'company_demo, company_demo');
+    runReport(a);
+    assert.equal(note(), '“公司”里有重复的公司。');
+    a.input('report-param-company', 'company_demo');
+    runReport(a);
+    assert.equal(note(), '还没有填“截止日期”。');
+    assert.equal(bodies.length, 0, 'nothing was asked');
+    const date = parameterOf(a, 'as_of').querySelector('input[type=date]');
+    date.value = '2026-10-26';
+    date.dispatchEvent(new a.w.Event('input', {bubbles: true}));
+    const settled = () => until(() => !a.$('report-run').disabled, 'settled');
+    answer = () => json({error: 'INVALID_REQUEST', detail: {reason: 'VALUE', entry: 'parameters.company'}}, 400);
+    runReport(a);
+    await settled();
+    assert.equal(note(), '“公司” 的值不被接受：请核对格式与可选范围。');
+    assert.equal(a.w.document.activeElement.id, 'report-param-company');
+    assert.deepEqual(bodies[0], {
+      version: 1,
+      parameters: [
+        {id: 'company', values: ['company_demo']},
+        {id: 'as_of', values: ['2026-10-26']},
+      ],
+    });
+    answer = () => json({error: 'BUDGET_EXCEEDED'}, 413);
+    runReport(a);
+    await settled();
+    assert.equal(note(), '结果超过一次运行的上限（1000 行）。请用 “公司” 把范围缩小后再运行。');
+    // An answer that never came: the same conditions are asked again under the same key, so that nothing runs twice.
+    answer = () => {
+      throw new TypeError('network');
+    };
+    runReport(a);
+    await settled();
+    runReport(a);
+    await settled();
+    assert.equal(keys.at(-1), keys.at(-2));
+    assert.notEqual(keys.at(-2), keys.at(-3));
+    // A refusal of the source is said in the person's words.
+    answer = () => json({error: 'AUTH_SCOPE_DENIED'}, 403);
+    runReport(a);
+    await settled();
+    assert.match(note(), /当前身份无权访问/);
+    // Cancelled while it waits.
+    answer = null;
+    const job = state => ({
+      job_id: 'f'.repeat(32),
+      kind: 'snapshot',
+      state,
+      report: {id, version: 1, space: 'team', name},
+    });
+    held = path => json(job(path.endsWith('/cancel') ? 'cancelled' : 'queued'));
+    answer = () => json(job('queued'), 202);
+    runReport(a);
+    await until(() => !a.$('report-cancel').hidden, 'a run to cancel');
+    a.click('report-cancel');
+    await until(() => note() === '已取消，没有生成结果。', 'cancelled');
+    assert.equal(a.$('report-run').disabled, false);
+    held = answer = null;
+    // Another version is published: the page opens it and says so instead of running what the person has not seen.
+    await asPerson(token, 'POST', '/team/reports', {id, expected_version: 1, config: agingReport(name + ' 二')});
+    await asPerson(colleagueToken, 'POST', '/team/reports/' + id + '/release', {
+      action: 'publish',
+      version: 2,
+      expected_revision: 1,
+    });
+    runReport(a);
+    await until(() => a.$('report-name') && a.$('report-name').textContent === name + ' 二', 'the new version');
+    assert.match(a.$('notice').textContent, /刚发布了新版本/);
+    assert.ok(parameterOf(a, 'bucket'));
+    // Withdrawn: the address says that there is no such report.
+    await asPerson(colleagueToken, 'POST', '/team/reports/' + id + '/release', {
+      action: 'withdraw',
+      version: 0,
+      expected_revision: 2,
+    });
+    a.click('logout');
+  } finally {
+    a.close();
+  }
+  const b = app(undefined, {hash: '#reports/team/' + id});
+  try {
+    await b.login(readerToken);
+    await until(() => /这张报表打不开/.test(b.$('reports-one-view').textContent), 'withdrawn');
+    assert.match(b.$('reports-one-view').textContent, /没有这张报表，或它已经撤回/);
+    assert.equal(b.$('reports-one-view').querySelector('.report-back').getAttribute('href'), '#reports');
+    assert.equal(b.errors.length, 0, b.errors.join('|'));
+  } finally {
+    b.close();
+  }
+});
+
+test('S28-C: the subtotals and the totals of a report are of all its rows, read page by page; a page that does not fit the others is not shown', async () => {
+  const name = '小计 ' + randomBytes(3).toString('hex');
+  const base = agingReport(name);
+  const id = await publishReport({
+    ...base,
+    parameters: base.parameters.slice(0, 2),
+    presentations: [
+      {
+        kind: 'table',
+        table: {
+          columns: [
+            {id: 'aging.bucket', align: 'left'},
+            {id: 'ar.open_balance', align: 'right'},
+          ],
+          subtotals: {by: 'aging.bucket'},
+        },
+      },
+    ],
+  });
+  let columns = null,
+    broken = false;
+  const rows = Array.from({length: 150}, (_, i) => [
+    'c' + String(i).padStart(3, '0'),
+    i % 2 ? 'current' : '1_30',
+    '0.10',
+  ]);
+  const a = app(
+    async (path, options) => {
+      const m = /\/snapshots\/([a-f0-9]{32})\/rows\?limit=100(&cursor=next)?$/.exec(path);
+      if (!m) return undefined;
+      const page = await (await fetch(url + path.split('&')[0], options)).json();
+      columns = page.columns;
+      return json({
+        ...page,
+        rows: m[2] ? rows.slice(100) : rows.slice(0, 100),
+        next_cursor: m[2] ? undefined : 'next',
+        total_row_count: m[2] && broken ? 151 : 150,
+        totals: {'ar.open_balance': '15.00'},
+      });
+    },
+    {hash: '#reports/team/' + id, companies: true}
+  );
+  try {
+    await a.login(readerToken);
+    await until(() => a.$('report-run'), 'the report');
+    runReport(a);
+    await until(() => a.$('report-table'), 'the table');
+    assert.equal(columns.length, 3);
+    const body = [...a.$('report-table').tBodies[0].rows];
+    assert.equal(body.length, 152);
+    assert.deepEqual(
+      body.filter(r => r.classList.contains('layout-subtotal')).map(r => r.cells[1].textContent),
+      ['7.50', '7.50']
+    );
+    broken = true;
+    runReport(a);
+    await until(() => /无法验证/.test(a.$('report-note').textContent), 'refused');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// S29-D (ADR 0033): a result of more than a thousand rows, whose pages this answers as the server does.
+const LARGE = 12345;
+const largeRow = i => ['c' + String(i + 1).padStart(5, '0'), i % 2 ? 'current' : '1_30', '0.10'];
+const largeRows = change => async (path, options) => {
+  const m = /\/snapshots\/([a-f0-9]{32})\/rows\?limit=(\d+)(?:&from=(\d+)|&cursor=at-(\d+))?$/.exec(path);
+  if (!m) return undefined;
+  const limit = Number(m[2]),
+    from = Number(m[3] || m[4] || 0);
+  const page = await (await fetch(url + path.split('&')[0], options)).json();
+  const rows = Array.from({length: Math.min(limit, LARGE - from)}, (_, i) => largeRow(from + i));
+  const answer = {
+    ...page,
+    rows,
+    from,
+    next_cursor: from + limit < LARGE ? 'at-' + (from + limit) : undefined,
+    total_row_count: LARGE,
+    totals: {'ar.open_balance': '1234.50'},
+  };
+  const changed = change && change(from, answer);
+  return changed || json(answer);
+};
+
+test('S29-D: a report of more than a thousand rows is shown a page at a time, any page of it, with the totals of all its rows; its file is taken whole', async () => {
+  const name = '大结果 ' + randomBytes(3).toString('hex');
+  const base = agingReport(name);
+  const id = await publishReport({
+    ...base,
+    parameters: base.parameters.slice(0, 2),
+    presentations: [
+      {
+        kind: 'table',
+        table: {
+          footnote: '单位：元',
+          columns: [
+            {id: 'customer.id', align: 'left'},
+            {id: 'aging.bucket', align: 'left'},
+            {id: 'ar.open_balance', align: 'right'},
+          ],
+          subtotals: {by: 'aging.bucket'},
+        },
+      },
+    ],
+  });
+  let broken = '',
+    exported = null;
+  const workbook = Buffer.alloc(9 << 20, 'x');
+  workbook.write('PK\x03\x04', 0, 'latin1');
+  const pages = largeRows((from, page) => {
+    if (from !== 200) return null;
+    if (broken === 'gone') return json({error: 'RESOURCE_UNAVAILABLE'}, 404);
+    if (broken === 'short') return json({...page, rows: page.rows.slice(1)});
+    if (broken === 'grown') return json({...page, total_row_count: LARGE + 1});
+    return null;
+  });
+  const asked = [];
+  const a = app(
+    async (path, options) => {
+      if (/\/rows\?/.test(path)) asked.push(path.replace(/^.*\?/, ''));
+      if (exported && (path.endsWith('/exports') || path.endsWith('/jobs/' + 'e'.repeat(32)))) return exported();
+      if (/\/artifacts\/[a-f0-9]{32}\/content$/.test(path))
+        return new Response(workbook, {
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'X-Content-SHA256': createHash('sha256').update(workbook).digest('hex'),
+          },
+        });
+      return pages(path, options);
+    },
+    {hash: '#reports/team/' + id, companies: true}
+  );
+  const place = () => a.$('report-page-info').textContent,
+    cells = () => [...a.$('report-table').tBodies[0].rows].map(r => r.cells[0].textContent),
+    off = () => ['first', 'back', 'next', 'last'].map(n => (a.$('report-page-' + n).disabled ? '-' : n)).join(' '),
+    note = () => a.$('report-note').textContent;
+  try {
+    await a.login(readerToken);
+    await until(() => a.$('report-run'), 'the report');
+    runReport(a);
+    await until(() => a.$('report-table'), 'the first page');
+    assert.deepEqual(asked, ['limit=100'], 'one page and no more');
+    assert.equal(place(), '第 1 到 100 行，共 12345 行 · 第 1 / 124 页');
+    assert.equal(off(), '- - next last');
+    assert.deepEqual([cells().length, cells()[0], cells()[99]], [100, 'c00001', 'c00100']);
+    assert.equal(a.$('report-table').querySelectorAll('.layout-subtotal').length, 0);
+    assert.match(a.$('report-totals').textContent, /1234\.50/);
+    assert.deepEqual(
+      [...a.$('report-large').children].map(n => n.textContent),
+      ['结果超过 1000 行，按页显示；合计是全部 12345 行的。', '按“账龄区间”的小计不在屏幕上，在下载的 Excel 里。']
+    );
+    assert.match(a.$('report-outcome').textContent, /单位：元/);
+    // The last page, the one before, and one in the middle by its number; the table stays the element it is.
+    const table = a.$('report-table');
+    a.$('report-page-last').focus();
+    a.click('report-page-last');
+    await until(() => /第 124 \/ 124 页/.test(place()), 'the last page');
+    assert.equal(place(), '第 12301 到 12345 行，共 12345 行 · 第 124 / 124 页');
+    assert.deepEqual([cells().length, cells()[0], cells()[44]], [45, 'c12301', 'c12345']);
+    assert.equal(off(), 'first back - -');
+    assert.equal(a.w.document.activeElement.id, 'report-page-number', 'the keyboard is not lost with the button');
+    a.click('report-page-back');
+    await until(() => /第 123 \//.test(place()), 'the page before');
+    a.input('report-page-number', '62');
+    a.$('report-page-number').dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+    await until(() => /第 62 \//.test(place()), 'a page by its number');
+    assert.equal(cells()[0], 'c06101');
+    assert.equal(a.$('report-table'), table);
+    assert.deepEqual(asked, ['limit=100', 'limit=100&from=12300', 'limit=100&from=12200', 'limit=100&from=6100']);
+    for (const wrong of ['0', '125', '1.5', '']) {
+      a.input('report-page-number', wrong);
+      a.click('report-page-go');
+      assert.equal(note(), '页码须在 1 到 124 之间。', wrong);
+    }
+    assert.equal(asked.length, 4);
+    // A page that is gone, or is not the one asked for, is said; the page on show stays, and the next try is a new one.
+    for (const [kind, said] of [
+      ['gone', /^第 3 页没有打开。.*(过期|没有)/],
+      ['short', /^第 3 页没有打开。.*无法验证/],
+      ['grown', /^第 3 页没有打开。.*无法验证/],
+    ]) {
+      broken = kind;
+      a.input('report-page-number', '3');
+      a.click('report-page-go');
+      await until(() => !table.hasAttribute('aria-busy'), kind);
+      assert.match(note(), said, kind);
+      assert.equal(cells()[0], 'c06101');
+      assert.equal(a.$('report-page-number').value, '62');
+    }
+    broken = '';
+    a.input('report-page-number', '3');
+    a.click('report-page-go');
+    await until(() => /第 3 \//.test(place()), 'the third page');
+    assert.equal(note(), '');
+    // The file: refused in words when its subtotals have no order to be made in; then nine megabytes, whole.
+    exported = () => json({error: 'SUBTOTAL_NEEDS_ORDER'}, 409);
+    a.click('report-export-xlsx');
+    await until(() => /要先按小计的那一列排序/.test(note()), 'the refusal of the file');
+    assert.equal(cells()[0], 'c00201', 'the result stays');
+    const job = (state, more) => ({
+      job_id: 'e'.repeat(32),
+      kind: 'export',
+      state,
+      report: {id, version: 1, space: 'team', name},
+      ...more,
+    });
+    exported = () => json(job('succeeded', {artifact_id: 'd'.repeat(32)}), 202);
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 1 || /没有生成/.test(note()), 'the workbook');
+    assert.equal(a.downloads.length, 1, note());
+    assert.equal(a.downloads[0].blob.size, workbook.length);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S29-D: the workbench opens any page of a large snapshot; what is not for it says so and leaves the result on show', async () => {
+  const a = app(async (path, options) => {
+    if (path.endsWith('/capabilities')) {
+      const caps = await (await fetch(url + path, options)).json();
+      if (!caps.formats.includes('pdf')) caps.formats.push('pdf');
+      return json(caps);
+    }
+    if (path.endsWith('/exports')) return json({error: 'RESULT_TOO_LARGE'}, 409);
+    return largeRows()(path, options);
+  });
+  const info = () => a.$('page-info').textContent,
+    first = () => a.$('result-table').tBodies[0].rows[0].cells[0].textContent;
+  try {
+    await a.login();
+    a.configure();
+    assert.equal(a.$('page-number').disabled, true);
+    a.click('snapshot');
+    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'the snapshot');
+    assert.equal(info(), '第 1 页 · 共 12345 行');
+    assert.equal(a.$('export-pdf').disabled, true);
+    assert.match(a.$('export-pdf').title, /PDF 只用于不超过 1000 行的结果/);
+    a.click('last-page');
+    await until(() => info().startsWith('第 494 页') && !a.$('page-number').disabled, 'the last page');
+    assert.equal(a.$('result-table').tBodies[0].rows.length, 20);
+    assert.equal(first(), 'c12326');
+    assert.equal(a.$('last-page').disabled && a.$('next-page').disabled, true);
+    const jump = value => {
+      a.$('page-number').value = value;
+      a.$('page-number').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    };
+    jump('250');
+    await until(() => info().startsWith('第 250 页') && !a.$('next-page').disabled, 'a page in the middle');
+    assert.equal(first(), 'c06226');
+    a.click('next-page');
+    await until(() => info().startsWith('第 251 页') && !a.$('next-page').disabled, 'the next one');
+    assert.equal(first(), 'c06251');
+    jump('495');
+    assert.match(a.$('notice').textContent, /页码须在 1 到 494 之间/);
+    assert.equal(a.$('page-number').value, '251');
+    a.click('export');
+    await until(() => /结果超过 1000 行：可以按页查看/.test(a.$('notice').textContent), 'the refusal');
+    assert.equal(first(), 'c06251', 'the result stays');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test("S28-C: a condition has the control its field calls for: a period in words or its two ends, an instant in the timezone of the dataset, a closed list as choices, a free list and a number as text; a draft of one's own runs with them, and its document is previewed over a row", async () => {
+  const template = await asPerson(token, 'POST', '/document-templates', {
+    id: '',
+    expected_version: 0,
+    config: {
+      schema_version: '1.0',
+      kind: 'document',
+      binding: {integration_id: 'transit-contract-demo', dataset: {id: 'shipments.transit', version: '1.0.0'}},
+      elements: [
+        {
+          id: 'n1',
+          source: 'row',
+          field: 'shipment.no',
+          text: '',
+          x: 10,
+          y: 30,
+          width: 80,
+          height: 10,
+          font_size: 10,
+          align: 'left',
+        },
+      ],
+    },
+  });
+  const name = '在途 ' + randomBytes(3).toString('hex');
+  const filter = (id, label, field, operator, more) => ({
+    id,
+    label,
+    target: {kind: 'filter', field, operator},
+    ...more,
+  });
+  const saved = await asPerson(token, 'POST', '/reports', {
+    id: '',
+    expected_version: 0,
+    config: {
+      schema_version: '1.0',
+      name,
+      binding: {integration_id: 'transit-contract-demo', dataset: {id: 'shipments.transit', version: '1.0.0'}},
+      parameters: [
+        {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
+        filter('picked', '揽收', 'shipment.picked_up_at', 'between', {default: {relative: 'last_month'}}),
+        filter('service', '服务', 'shipment.service_code', 'eq', {required: true}),
+        filter('country', '目的国', 'shipment.destination_country', 'in', {default: {values: ['US', 'DE']}}),
+        filter('signed', '签收早于', 'shipment.delivered_at', 'lt'),
+        filter('hours', '在途不少于', 'shipment.transit_hours', 'ge'),
+      ],
+      fixed: {as_of: {values: ['2026-10-26']}, filters: [{field: 'shipment.delivered_at', operator: 'not_null'}]},
+      sort: [{field: 'shipment.picked_up_at', direction: 'asc'}],
+      presentations: [
+        {
+          kind: 'table',
+          table: {
+            columns: [
+              {id: 'shipment.no', align: 'left'},
+              {id: 'shipment.picked_up_at', align: 'left'},
+              {id: 'shipment.transit_hours', align: 'right'},
+            ],
+          },
+        },
+        {kind: 'document', label: '签收单', template: {id: template.id, version: template.version}},
+      ],
+      export_formats: ['xlsx'],
+    },
+  });
+  const runs = [],
+    previews = [];
+  const a = app(
+    async (path, options) => {
+      if (path.endsWith('/capabilities')) {
+        const caps = await (await fetch(url + path, options)).json();
+        if (!caps.formats.includes('pdf')) caps.formats.push('pdf');
+        return json(caps);
+      }
+      if (path.endsWith('/runs')) runs.push(JSON.parse(options.body));
+      if (path.endsWith('/previews')) {
+        previews.push([path, JSON.parse(options.body)]);
+        const pdf = Buffer.from('%PDF-1.7 /Type /Page');
+        return new Response(pdf, {
+          headers: {
+            'Content-Type': 'application/pdf',
+            'X-Content-SHA256': createHash('sha256').update(pdf).digest('hex'),
+          },
+        });
+      }
+      return undefined;
+    },
+    {companies: true}
+  );
+  try {
+    await a.login();
+    await until(() => linkTo(a, name), 'my own report');
+    assert.equal(linkTo(a, name).closest('section').querySelector('h2').textContent, '我的报表');
+    assert.equal(linkTo(a, name).querySelector('.pill').textContent, '未发布');
+    await followLink(a, linkTo(a, name));
+    assert.equal(a.w.location.hash, '#reports/my/' + saved.id);
+    // Each control by its field and operator.
+    const kinds = id =>
+      [
+        ...parameterOf(a, id).querySelectorAll(
+          '.report-param-value input,.report-param-value select,.report-param-value textarea'
+        ),
+      ].map(c => (c.tagName === 'INPUT' ? c.type : c.tagName.toLowerCase()));
+    assert.deepEqual(kinds('picked'), ['select', 'datetime-local', 'datetime-local']);
+    assert.deepEqual(kinds('service'), ['select']);
+    assert.deepEqual(kinds('country'), ['textarea']);
+    assert.deepEqual(kinds('signed'), ['select', 'datetime-local']);
+    assert.deepEqual(kinds('hours'), ['text']);
+    for (const field of a.$('report-form').querySelectorAll('.report-param')) {
+      const label = field.querySelector('.report-param-head label');
+      if (field.dataset.parameter !== 'company') assert.ok(a.$(label.htmlFor), label.textContent + ' is labelled');
+    }
+    const relative = [...a.$('report-param-picked').options].map(o => o.value);
+    assert.deepEqual(relative, ['', 'this_month', 'last_month', 'last_7_days', 'last_30_days', 'this_year']);
+    assert.match(
+      parameterOf(a, 'picked').querySelector('.report-param-now').textContent,
+      /^现在是 \d{4}-\d{2}-01 00:00:00 – \d{4}-\d{2}-\d{2} 23:59:59$/,
+      'the period in the timezone of the dataset'
+    );
+    assert.equal(parameterOf(a, 'country').querySelector('textarea').value, 'US\nDE');
+    assert.match(a.$('report-fixed').textContent, /^报表已定的条件：数据时点 2026-10-26；签收时间 .+$/);
+    const note = () => a.$('report-note').textContent;
+    runReport(a);
+    assert.equal(note(), '还没有填“服务”。');
+    const service = parameterOf(a, 'service').querySelector('select');
+    service.value = 'express';
+    service.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    // Another period in words is resolved when the report runs; two ends of one's own are said in the timezone of the dataset.
+    const period = a.$('report-param-picked');
+    period.value = 'this_year';
+    period.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    assert.equal(
+      parameterOf(a, 'picked').querySelector('.report-param-now').textContent,
+      '运行时按 Asia/Shanghai 的日历计算'
+    );
+    period.value = '';
+    period.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    const ends = [...parameterOf(a, 'picked').querySelectorAll('input[type="datetime-local"]')];
+    const type = (input, value) => {
+      input.value = value;
+      input.dispatchEvent(new a.w.Event('input', {bubbles: true}));
+      input.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    };
+    type(ends[0], '2026-10-24T00:00:00');
+    type(ends[1], '2026-10-23T00:00:00');
+    runReport(a);
+    assert.notEqual(note(), '', 'the end is before the start');
+    assert.equal(runs.length, 0);
+    type(ends[1], '2026-10-24T23:59:59');
+    const hours = parameterOf(a, 'hours').querySelector('input');
+    type(hours, 'many');
+    runReport(a);
+    assert.equal(runs.length, 0, 'a number');
+    assert.equal(a.w.document.activeElement, hours);
+    type(hours, '40');
+    runReport(a);
+    await until(() => a.$('report-table'), 'the run');
+    assert.deepEqual(runs, [
+      {
+        version: 1,
+        parameters: [
+          {id: 'company', values: ['company_demo']},
+          {id: 'picked', values: ['2026-10-23T16:00:00Z', '2026-10-24T15:59:59Z']},
+          {id: 'service', values: ['express']},
+          {id: 'country', values: ['US', 'DE']},
+          {id: 'signed'},
+          {id: 'hours', values: ['40.0']},
+        ],
+      },
+    ]);
+    // TR-2 is the one express shipment of that day of Shanghai to one of the two countries that took forty hours or more.
+    assert.deepEqual(
+      [...a.$('report-table').tBodies[0].rows].map(r => [...r.cells].map(c => c.textContent)),
+      [['TR-2', '2026-10-24 23:59:59', '42.0']]
+    );
+    assert.ok(a.$('report-export-xlsx'));
+    // The document: a preview of the pinned version over a row of this run.
+    const button = [...a.$('report-outcome').querySelectorAll('.report-documents button')].find(
+      b => b.textContent === '签收单'
+    );
+    assert.equal(button.disabled, false);
+    a.input('report-document-row', '2');
+    button.click();
+    assert.equal(note(), '行号须在 1 到 1 之间。');
+    assert.equal(previews.length, 0);
+    a.input('report-document-row', '1');
+    button.click();
+    await until(() => a.downloads.length === 1, 'the preview');
+    assert.equal(previews.length, 1);
+    assert.match(previews[0][0], new RegExp('/v1/document-templates/' + template.id + '/previews$'));
+    assert.equal(previews[0][1].version, template.version);
+    assert.equal(previews[0][1].row_index, 0);
+    // Coming back, my latest runs are there: one of them is shown again without another run.
+    a.w.document.querySelector('[data-page="reports"]').click();
+    await until(() => !a.$('reports-list-view').hidden && linkTo(a, name), 'the list again');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S28-E: a schedule of a report ----------------------------------------------------------------------------------------------------
+test('S28-E: a reader sets a report to run by itself with the conditions on the page; the list names the report and them; a run opens in its report, and one that was refused says what to do', async () => {
+  const name = '每日应收 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(agingReport(name));
+  const runs = [];
+  let sent = null;
+  const a = app(
+    async (path, options) => {
+      if (/\/schedules\/[0-9a-f]{32}\/runs\?/.test(path) && runs.length) return json(runs);
+      if (path.endsWith('/schedules') && options.method === 'POST') sent = JSON.parse(options.body);
+    },
+    {companies: true}
+  );
+  try {
+    await a.login(readerToken);
+    // Without a report or a query there is nothing to schedule: the page says where one starts.
+    a.w.document.querySelector('[data-page="schedules"]').click();
+    await until(() => !a.$('schedules-new').disabled, 'the page');
+    a.click('schedules-new');
+    assert.equal(a.$('page-reports').hidden, false);
+    assert.match(a.$('notice').textContent, /打开一张报表/);
+    await until(() => linkTo(a, name), 'the report in the list');
+    await followLink(a, linkTo(a, name));
+    tick(a, parameterOf(a, 'bucket'), 'current');
+    a.click('report-schedule');
+    assert.equal(a.$('sc-d-new').hidden, false);
+    assert.match(a.$('sc-lead').textContent, /^按这张报表/);
+    assert.match(
+      a.$('sc-query').textContent,
+      new RegExp('^报表“' + name + '” · 每次运行当时已发布的版本 · 公司 .+ · 截止日期 昨天 · 账龄段 current$')
+    );
+    assert.equal(a.$('sc-asof-field').hidden, true, "the date is the report's condition");
+    assert.equal(a.$('sc-dates').hidden, true);
+    assert.deepEqual([a.$('sc-name').value, a.$('sc-timezone').value], [name, 'Asia/Shanghai']);
+    assert.deepEqual([[...a.$('sc-format').options].map(o => o.value), a.$('sc-format').value], [['', 'xlsx'], 'xlsx']);
+    a.$('sc-name').value = '应'.repeat(41);
+    a.click('sc-create');
+    await until(() => !a.$('sc-error').hidden, 'a name the server would refuse');
+    assert.match(a.$('sc-error').textContent, /40 个汉字/);
+    a.$('sc-name').value = '每天的应收';
+    a.click('sc-create');
+    const listed = () => [...a.$('schedules-body').rows].find(r => r.cells[0].textContent.startsWith('每天的应收'));
+    await until(() => !a.$('page-schedules').hidden && listed(), 'the schedule listed');
+    assert.deepEqual(sent.report, {
+      id,
+      parameters: [
+        {id: 'company', values: ['company_demo']},
+        {id: 'as_of', relative: 'yesterday'},
+        {id: 'bucket', values: ['current']},
+      ],
+      space: 'team',
+    });
+    assert.equal('query' in sent || 'as_of' in sent, false);
+    const link = listed().cells[1].querySelector('a');
+    assert.deepEqual([link.textContent, link.getAttribute('href')], ['报表“' + name + '”', '#reports/team/' + id]);
+    assert.deepEqual(
+      [...listed().cells[1].querySelectorAll('.sc-note')].map(n => n.textContent),
+      ['公司 company_demo；截止日期 昨天；账龄段 current', '每次运行当时已发布的版本 · Excel']
+    );
+    // A run of it is a run of the report: it opens there, with what it was run with. Its job is one the reader really has.
+    const made = await asPerson(
+      readerToken,
+      'POST',
+      '/team/reports/' + id + '/runs',
+      {
+        version: 1,
+        parameters: [
+          {id: 'company', values: ['company_demo']},
+          {id: 'as_of', values: ['2026-10-26']},
+        ],
+      },
+      's28e-' + id
+    );
+    let job = made;
+    await until(() => {
+      if (job.state !== 'succeeded') asPerson(readerToken, 'GET', '/jobs/' + made.job_id).then(j => (job = j));
+      return job.state === 'succeeded';
+    }, 'the run done');
+    const run = {
+      schedule_id: 'd'.repeat(32),
+      due_at: '2026-11-10T00:00:00Z',
+      delivery: 'none',
+      as_of: '2026-10-26',
+    };
+    runs.push(
+      {...run, run_id: '1'.repeat(32), state: 'refused', as_of: '', error_code: 'REPORT_PARAMETERS_CHANGED'},
+      {
+        ...run,
+        run_id: '2'.repeat(32),
+        state: 'succeeded',
+        snapshot_job_id: job.job_id,
+        snapshot_id: job.snapshot_id,
+        report: job.report,
+        result_expires_at: job.result_expires_at,
+      }
+    );
+    const press = text => [...listed().querySelectorAll('button')].find(b => b.textContent === text).click();
+    press('运行记录');
+    await until(() => a.$('schedule-runs-body').rows.length === 2, 'the runs');
+    const [refused, ran] = a.$('schedule-runs-body').rows;
+    assert.match(refused.cells[2].textContent, /被拒绝 REPORT_PARAMETERS_CHANGED.*重新设一个定时/);
+    assert.equal(refused.cells[4].querySelector('button'), null);
+    assert.match(ran.cells[2].textContent, /报表版本 1/);
+    [...ran.querySelectorAll('button')].find(b => b.textContent === '查看结果').click();
+    await until(() => !a.$('page-reports').hidden && a.$('report-table'), 'the run in its report');
+    assert.equal(a.w.location.hash, '#reports/team/' + id);
+    assert.equal(a.$('report-table').tBodies[0].rows.length, 3);
+    // A run that names no job for its report, or a schedule that is of neither kind, is not believed.
+    runs.splice(0, 2, {...runs[1], snapshot_job_id: undefined});
+    a.w.document.querySelector('[data-page="schedules"]').click();
+    await until(() => /无法验证/.test(a.$('notice').textContent), 'refused');
+    // A date that will not move is said before the schedule is made.
+    await followLink(a, listed().cells[1].querySelector('a'));
+    a.$('report-param-as_of').value = '';
+    a.$('report-param-as_of').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    const dated = value => {
+      const date = parameterOf(a, 'as_of').querySelector('input[type=date]');
+      date.value = value;
+      date.dispatchEvent(new a.w.Event('input', {bubbles: true}));
+    };
+    dated('');
+    a.click('report-schedule');
+    assert.match(a.$('report-note').textContent, /截止日期/, 'a condition that is missing is said first');
+    assert.equal(a.$('sc-d-new').hidden, true);
+    dated('2026-10-26');
+    a.click('report-schedule');
+    assert.equal(a.$('sc-dates').hidden, false);
+    assert.match(a.$('sc-dates').textContent, /^“截止日期” 填的是固定日期/);
+    a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+    // Afterwards the dialog of a query is a query's again.
+    a.w.document.querySelector('[data-page="workspace"]').click();
+    a.configure();
+    a.click('preview');
+    await until(() => !a.$('schedule-from-result').disabled, 'a result');
+    a.click('schedule-from-result');
+    assert.deepEqual([a.$('sc-asof-field').hidden, a.$('sc-dates').hidden], [false, true]);
+    assert.match(a.$('sc-lead').textContent, /^使用当前查询/);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S28-E: a schedule is offered on the version it would run, and not where the deployment has none', async () => {
+  const name = '有草稿的应收 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(agingReport(name));
+  await asPerson(token, 'POST', '/team/reports', {id, expected_version: 1, config: agingReport(name + ' 二')});
+  const a = app(undefined, {companies: true});
+  try {
+    await a.login();
+    a.w.location.hash = '#reports/team/' + id;
+    a.w.dispatchEvent(new a.w.HashChangeEvent('hashchange'));
+    await until(() => a.$('report-version'), 'the published version');
+    assert.match(a.$('report-version').textContent, /版本 1/);
+    assert.ok(a.$('report-schedule'));
+    a.click('report-other-version');
+    await until(() => /版本 2/.test(a.$('report-version')?.textContent || ''), 'the draft');
+    assert.equal(a.$('report-schedule'), null);
+  } finally {
+    a.close();
+  }
+  const off = app(async path => {
+    if (path.startsWith('/api/reporting/v1/schedules')) return problem(404, 'NOT_FOUND');
+  });
+  try {
+    await off.login(readerToken);
+    off.w.document.querySelector('[data-page="schedules"]').click();
+    await until(() => !off.$('schedules-off').hidden, 'the notice');
+    off.w.location.hash = '#reports/team/' + id;
+    off.w.dispatchEvent(new off.w.HashChangeEvent('hashchange'));
+    await until(() => off.$('report-run'), 'the report');
+    assert.equal(off.$('report-schedule'), null);
+  } finally {
+    off.close();
+  }
+  // Withdrawn while the page was open: the dialog says that, and a deployment without schedules what it is.
+  const other = await publishReport(agingReport('将撤回的应收 ' + randomBytes(3).toString('hex')));
+  for (const gone of [true, false]) {
+    const b = app(
+      async path => {
+        if (!gone && path.startsWith('/api/reporting/v1/schedules')) return problem(404, 'NOT_FOUND');
+      },
+      {companies: true}
+    );
+    try {
+      await b.login(readerToken);
+      b.w.location.hash = '#reports/team/' + other;
+      b.w.dispatchEvent(new b.w.HashChangeEvent('hashchange'));
+      await until(() => b.$('report-schedule'), 'the button');
+      b.click('report-schedule');
+      assert.equal(b.$('sc-d-new').hidden, false, b.$('report-note').textContent);
+      assert.deepEqual(
+        [...b.$('sc-format').options].map(o => o.textContent),
+        ['不生成文件', 'Excel']
+      );
+      if (gone)
+        await asPerson(colleagueToken, 'POST', '/team/reports/' + other + '/release', {
+          action: 'withdraw',
+          version: 0,
+          expected_revision: 1,
+        });
+      b.click('sc-create');
+      await until(() => !b.$('sc-error').hidden, 'the refusal');
+      assert.equal(b.$('sc-error').textContent, gone ? '报表已撤回发布或已删除。' : '当前部署没有开启定时报表。');
+      assert.equal(b.$('sc-d-new').hidden, false);
+    } finally {
+      b.close();
+    }
+    if (gone)
+      await asPerson(colleagueToken, 'POST', '/team/reports/' + other + '/release', {
+        action: 'publish',
+        version: 1,
+        expected_revision: 2,
+      });
+  }
+});
+
+// ---- S28-D: a report made from a result, edited, published (report-editor.js, reports.js) ------------------------------------------------
+const choose = (a, element, value) => {
+  element.value = value;
+  element.dispatchEvent(new a.w.Event('input', {bubbles: true}));
+  element.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+};
+const buttonOf = (element, text) =>
+  [...element.querySelectorAll('button')].find(b => b.textContent === text || b.getAttribute('aria-label') === text);
+const conditionOf = (a, key) => a.$('report-conditions').querySelector('[data-condition="' + key + '"]');
+const deciderOf = row => [...row.querySelectorAll('select')].find(s => /由谁决定$/.test(s.getAttribute('aria-label')));
+// The workbench's result of a dataset, narrowed as the caller says, shown and at rest.
+async function resultOf(a, dataset, narrow) {
+  a.w.document.querySelector('[data-page="workspace"]').click();
+  if (dataset) {
+    const value = [...a.$('query-dataset').options].map(o => o.value).find(v => v.startsWith(dataset + '@'));
+    a.$('query-dataset').value = value;
+    a.$('query-dataset').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+  }
+  const box = a.w.document.querySelector('#query-companies-list input');
+  if (box) box.checked = true;
+  else a.input('query-companies', 'company_demo');
+  if (narrow) narrow();
+  a.click('preview');
+  await until(() => !a.$('result-table-wrap').hidden && !a.$('report-from-result').disabled, 'the result');
+}
+async function editorFromResult(a) {
+  a.click('report-from-result');
+  await until(() => a.w.location.hash === '#reports/new' && !a.$('reports-edit-view').hidden, 'the editor');
+}
+const stored = async (secret, path) => asPerson(secret, 'GET', path);
+
+test('S28-D: a designer saves a result as a report, decides what its reader chooses and what is fixed, makes its table on the data, saves; a colleague publishes; a reader runs it', async () => {
+  const name = '超期应收 ' + randomBytes(3).toString('hex');
+  const a = app(undefined, {companies: true});
+  let id;
+  try {
+    await a.login();
+    await resultOf(a, 'receivables.aging', () => {
+      a.w.document.querySelector('[aria-label="添加筛选：账龄区间"]').click();
+      a.w.document.querySelector('[aria-label="账龄区间 的运算符"] input[value="in"]').click();
+      const row = a.w.document.querySelector('.query-panel');
+      for (const v of ['current', '1_30']) {
+        const box = [...row.querySelectorAll('input[type=checkbox]')].find(b => b.value === v);
+        box.checked = true;
+        box.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+      }
+    });
+    await editorFromResult(a);
+    assert.equal(a.w.location.hash, '#reports/new');
+    assert.equal(a.$('page-reports').hidden, false);
+    assert.equal(a.$('reports-edit-view').hidden, false);
+    assert.equal(a.$('report-editor-title').textContent, '新报表');
+    // What the query asked is what the reader is asked: the companies without a default, the date as today, the bucket from its values.
+    assert.equal(deciderOf(conditionOf(a, 'companies')).value, 'reader');
+    assert.equal(conditionOf(a, 'companies').querySelectorAll('input[type=checkbox]:checked').length, 0);
+    assert.equal(conditionOf(a, 'as_of').querySelector('#report-condition-1-value').value, 'today');
+    const bucket = conditionOf(a, 'filter:aging.bucket:in');
+    assert.equal(deciderOf(bucket).value, 'reader');
+    assert.deepEqual(
+      [...bucket.querySelectorAll('.report-param-value input:checked')].map(b => b.value),
+      ['current', '1_30']
+    );
+    assert.match(a.$('reports-edit-view').textContent, /固定的条件不是权限/);
+    // A name is asked for before anything is sent.
+    a.click('report-save');
+    assert.equal(a.$('report-editor-note').textContent, '请写报表的名称。');
+    assert.equal(a.w.document.activeElement, a.$('report-edit-name'));
+    a.input('report-edit-name', name);
+    a.input('report-edit-folder', '财务');
+    // The bucket is the author's decision from here on, and keeps its values.
+    choose(a, deciderOf(bucket), 'author');
+    const fixed = conditionOf(a, 'filter:aging.bucket:in');
+    assert.equal(deciderOf(fixed).value, 'author');
+    assert.equal(a.w.document.activeElement, deciderOf(fixed), 'the focus stays on what was changed');
+    assert.equal(fixed.querySelectorAll('.report-param-value input:checked').length, 2);
+    // The order of the rows.
+    buttonOf(a.$('report-add-sort'), '添加排序：客户').click();
+    choose(a, a.w.document.querySelector('[aria-label="客户 的方向"]'), 'desc');
+    // The table is made on the workbench, over the result that is there, and comes back; the person's own layout is untouched.
+    a.click('report-design-table');
+    assert.equal(a.$('page-workspace').hidden, false);
+    assert.equal(a.$('report-table-bar').hidden, false);
+    assert.match(a.$('report-table-name').textContent, new RegExp(name));
+    await until(() => !a.$('report-table-use').disabled, 'the table on the data');
+    assert.equal(a.$('report-designer').open, true);
+    a.input('layout-title', '超期应收明细');
+    const label =
+      a.w.document.querySelector('#designer-columns input[aria-label$="的标签"]') ||
+      a.w.document.querySelector('#designer-columns input[type=text]') ||
+      a.w.document.querySelector('#designer-columns input:not([type=checkbox])');
+    choose(a, label, '客户号');
+    a.click('report-table-use');
+    assert.equal(a.w.location.hash, '#reports/new');
+    assert.equal(a.$('report-table-bar').hidden, true);
+    assert.equal(a.$('report-columns').querySelector('li').textContent, '客户号');
+    assert.match(a.$('reports-edit-view').textContent, /标题“超期应收明细”/);
+    assert.equal(a.$('report-edit-name').value, name, 'what was written before is still there');
+    a.click('report-save');
+    await until(() => a.$('report-version'), 'the saved report');
+    assert.equal(a.$('report-name').textContent, name);
+    assert.equal(a.$('report-version').textContent, '版本 1 · 草稿');
+    // The one who saved it may try it and not publish it.
+    assert.equal(a.$('report-publish').disabled, true);
+    assert.equal(a.$('report-approval').textContent, '这一版由你保存，要另一位发布者来发布。');
+    id = /^#reports\/team\/([a-f0-9]{32})$/.exec(a.w.location.hash)[1];
+    const {config} = await stored(token, '/team/reports/' + id);
+    assert.deepEqual(config, {
+      schema_version: '1.0',
+      name,
+      folder: '财务',
+      binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+      parameters: [
+        {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
+        {id: 'as_of', label: '数据时点', required: true, target: {kind: 'as_of'}, default: {relative: 'today'}},
+      ],
+      fixed: {filters: [{field: 'aging.bucket', operator: 'in', value: {values: ['current', '1_30']}}]},
+      sort: [{field: 'customer.id', direction: 'desc'}],
+      presentations: [{kind: 'table', table: config.presentations[0].table}],
+      export_formats: config.export_formats,
+    });
+    assert.equal(config.presentations[0].table.title, '超期应收明细');
+    assert.equal(config.presentations[0].table.columns[0].label, '客户号');
+    assert.ok(config.export_formats.includes('xlsx'));
+    runReport(a);
+    await until(() => a.$('report-table'), 'the draft runs');
+    assert.equal(a.$('report-table').tHead.rows[0].cells[0].textContent, '客户号');
+    // The workbench has the person's own layout again.
+    a.w.document.querySelector('[data-page="workspace"]').click();
+    assert.equal(a.$('layout-title').value, '');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+  const b = app(undefined, {companies: true});
+  try {
+    await b.login(colleagueToken);
+    await until(() => linkTo(b, name), 'the draft in the list');
+    assert.match(linkTo(b, name).querySelector('.report-marks').textContent, /未发布/);
+    await followLink(b, linkTo(b, name));
+    assert.equal(b.$('report-publish').disabled, false);
+    b.click('report-publish');
+    await until(() => !b.$('rp-d-publish').hidden && !b.$('rp-publish-confirm').disabled, 'the confirmation');
+    assert.match(b.$('rp-publish-summary').textContent, /将发布的版本版本 1/);
+    b.click('rp-publish-confirm');
+    await until(() => b.$('report-version')?.textContent === '版本 1 · 已发布', 'published');
+    assert.match(b.$('notice').textContent, /版本 1 已发布：能读这些数据的同事现在看得到它。/);
+    assert.equal(b.$('report-publish'), null);
+    assert.equal(b.errors.length, 0, b.errors.join('|'));
+  } finally {
+    b.close();
+  }
+  const c = app(undefined, {companies: true});
+  try {
+    await c.login(readerToken);
+    await until(() => linkTo(c, name), 'the published report');
+    await followLink(c, linkTo(c, name));
+    assert.equal(c.$('report-edit'), null, 'a reader is offered no tool');
+    assert.equal(c.$('report-versions'), null);
+    assert.match(c.$('report-form').textContent, /账龄区间 属于 current、1_30/);
+    runReport(c);
+    await until(() => c.$('report-table'), 'the run');
+    c.w.document.querySelector('[data-page="workspace"]').click();
+    // The stylesheet hides what the role does not allow (the browser checks see it hidden).
+    assert.ok(c.w.document.body.classList.contains('no-designer'));
+    assert.ok(c.$('report-from-result').classList.contains('needs-designer'));
+    // The editor's addresses are nobody's who does not design.
+    c.w.location.hash = '#reports/new';
+    c.w.dispatchEvent(new c.w.HashChangeEvent('hashchange'));
+    assert.equal(c.$('reports-list-view').hidden, false);
+    assert.equal(c.$('reports-edit-view').hidden, true);
+    assert.equal(c.errors.length, 0, c.errors.join('|'));
+  } finally {
+    c.close();
+  }
+});
+
+test('S28-D: conditions are added, ordered, renamed, required, given a default or fixed; what is missing or wrong is said at its place before anything is sent, and what the server refuses is said of its condition', async () => {
+  const sent = [];
+  let answer = null;
+  const a = app(async (path, options) => {
+    if (options.method === 'POST' && /\/reports$/.test(path)) {
+      sent.push([path, JSON.parse(options.body)]);
+      return answer;
+    }
+  });
+  const note = () => a.$('report-editor-note').textContent;
+  const refuse = (status, code, detail) =>
+    new Response(JSON.stringify({error: code, detail}), {status, headers: {'Content-Type': 'application/json'}});
+  try {
+    await a.login();
+    a.$('query-product').value = 'transit-contract-demo';
+    a.$('query-product').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    await until(() => /^shipment/.test(a.$('query-dataset').value), 'the other product');
+    await resultOf(a);
+    await editorFromResult(a);
+    a.input('report-edit-name', '在途');
+    const add = label => buttonOf(a.$('report-add-condition'), '添加条件：' + label).click();
+    const labels = [...a.$('report-add-condition').querySelectorAll('button')].map(b => b.dataset.field);
+    assert.ok(labels.includes('shipment.transit_hours') && labels.includes('shipment.delivered_at'), labels.join());
+    const nameOf = field =>
+      buttonOf(
+        a.$('report-add-condition'),
+        [...a.$('report-add-condition').querySelectorAll('button')].find(b => b.dataset.field === field).textContent
+      ).textContent;
+    const hours = nameOf('shipment.transit_hours'),
+      signed = nameOf('shipment.delivered_at'),
+      picked = nameOf('shipment.picked_up_at');
+    // Whether there is a value cannot be asked of a reader.
+    add(signed);
+    const operator = () => a.w.document.querySelector('[aria-label="' + signed + ' 的关系"]');
+    choose(a, operator(), 'not_null');
+    const signedRow = conditionOf(a, 'filter:shipment.delivered_at:not_null');
+    assert.equal(deciderOf(signedRow).value, 'author');
+    assert.equal(deciderOf(signedRow).disabled, true);
+    // A number the reader chooses, under a name of the author's, required, with a default that must be a number.
+    add(hours);
+    const at = () => conditionOf(a, 'filter:shipment.transit_hours:ge');
+    choose(a, a.w.document.querySelector('[aria-label="' + hours + ' 的关系"]'), 'ge');
+    assert.equal(at().querySelector('[id$="-label"]').value, hours + '不小于');
+    choose(a, at().querySelector('[id$="-label"]'), '至少多少小时');
+    const required = at().querySelector('[id$="-required"]');
+    required.checked = true;
+    required.dispatchEvent(new a.w.Event('change', {bubbles: true}));
+    const value = at().querySelector('.report-param-value input');
+    choose(a, value, 'many');
+    a.click('report-save');
+    assert.match(note(), /须是数字/);
+    assert.equal(a.w.document.activeElement, value);
+    choose(a, value, '40');
+    // A period by its word, fixed by the author; a fixed condition needs its value.
+    add(picked);
+    choose(a, a.w.document.querySelector('[aria-label="' + picked + ' 的关系"]'), 'between');
+    choose(a, deciderOf(conditionOf(a, 'filter:shipment.picked_up_at:between')), 'author');
+    a.click('report-save');
+    assert.equal(note(), '“' + picked + '”由报表固定，请给出它的值。');
+    change(
+      a,
+      conditionOf(a, 'filter:shipment.picked_up_at:between').querySelector('.report-param-value select'),
+      'last_month'
+    );
+    // The number is asked first.
+    for (let i = 0; i < 3; i++) buttonOf(at(), '上移：' + hours).click();
+    assert.equal(a.$('report-conditions').firstElementChild, at());
+    assert.equal(buttonOf(at(), '上移：' + hours).disabled, true);
+    assert.equal(sent.length, 0);
+    // The server's refusals, each at its condition.
+    for (const [status, code, detail, text] of [
+      [
+        422,
+        'UNSUPPORTED_COMBINATION',
+        {reason: 'VALUE', entry: 'parameters.transit_hours_ge'},
+        '“' + hours + '不小于” 的值不被接受',
+      ],
+      [
+        422,
+        'UNSUPPORTED_COMBINATION',
+        {reason: 'NOT_PUBLISHED', entry: 'fixed.filters.1'},
+        '“' + picked + '” 不在数据集公布的范围里',
+      ],
+      [422, 'UNSUPPORTED_COMBINATION', {reason: 'NOT_COVERED', entry: 'filters.shipment.no'}, '必须有值'],
+      [400, 'INVALID_REQUEST', {reason: 'SHAPE', entry: 'folder'}, '文件夹不被接受'],
+      [422, 'UNSUPPORTED_COMBINATION', {reason: 'TABLE'}, '请在工作台调整表格'],
+      [403, 'AUTH_ROLE_DENIED', undefined, '没有执行此操作的角色'],
+    ]) {
+      answer = refuse(status, code, detail);
+      const n = sent.length;
+      a.click('report-save');
+      await until(() => sent.length === n + 1 && !a.$('report-save').disabled, 'refused');
+      assert.ok(note().includes(text), note());
+      assert.equal(a.$('report-edit-name').value, '在途', 'nothing is lost');
+    }
+    const {config, expected_version, id} = sent[0][1];
+    assert.equal(sent[0][0].endsWith('/team/reports'), true);
+    assert.deepEqual([id, expected_version], ['', 0]);
+    assert.deepEqual(
+      config.parameters.map(p => p.id),
+      ['transit_hours_ge', 'company', 'as_of']
+    );
+    assert.deepEqual(config.parameters[0], {
+      id: 'transit_hours_ge',
+      label: '至少多少小时',
+      required: true,
+      target: {kind: 'filter', field: 'shipment.transit_hours', operator: 'ge'},
+      default: {values: ['40.0']},
+    });
+    assert.deepEqual(config.fixed, {
+      filters: [
+        {field: 'shipment.delivered_at', operator: 'not_null'},
+        {field: 'shipment.picked_up_at', operator: 'between', value: {relative: 'last_month'}},
+      ],
+    });
+    // The space may be one's own; a condition may go again.
+    choose(a, a.$('report-edit-space'), 'my');
+    buttonOf(at(), '移除条件：' + hours).click();
+    assert.equal(at(), null);
+    answer = refuse(422, 'UNSUPPORTED_COMBINATION', {reason: 'TABLE'});
+    a.click('report-save');
+    await until(() => sent.length === 7, 'the last');
+    assert.equal(sent[6][0].endsWith('/v1/reports'), true);
+    assert.deepEqual(
+      sent[6][1].config.parameters.map(p => p.id),
+      ['company', 'as_of']
+    );
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S28-D: what is not saved stays until it is saved or given up: another new report waits, the list names what is open, a version saved elsewhere loses nothing, and signing out forgets all of it', async () => {
+  const name = '修改中 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(agingReport(name));
+  const a = app(undefined, {companies: true});
+  try {
+    await a.login();
+    await until(() => linkTo(a, name), 'the list');
+    await followLink(a, linkTo(a, name));
+    a.click('report-edit');
+    await until(() => a.$('report-editor-title'), 'the editor');
+    assert.equal(a.w.location.hash, '#reports/team/' + id + '/edit');
+    assert.equal(a.$('report-editor-dirty').hidden, true);
+    assert.equal(a.$('report-leave').textContent, '返回');
+    // Every part of the saved report is on the page, and its ids are kept.
+    assert.equal(conditionOf(a, 'filter:aging.bucket:in').querySelector('[id$="-help"]').value, '不选就是全部');
+    a.input('report-edit-description', '改过的说明');
+    assert.equal(a.$('report-editor-dirty').hidden, false);
+    // To the workbench and into a new report, then back to the list: both are named there.
+    await resultOf(a, 'receivables.aging');
+    await editorFromResult(a);
+    a.input('report-edit-name', '第一张');
+    await resultOf(a, 'receivables.aging');
+    a.click('report-from-result');
+    await until(() => a.$('report-editor-waiting'), 'the other one waits');
+    assert.equal(a.$('report-edit-name').value, '第一张');
+    a.w.document.querySelector('[data-page="reports"]').click();
+    assert.deepEqual(
+      [...a.$('reports-unsaved').querySelectorAll('button')].map(b => b.textContent),
+      [name, '第一张']
+    );
+    buttonOf(a.$('reports-unsaved'), '第一张').click();
+    a.click('report-editor-replace');
+    await until(() => a.$('report-edit-name').value === '' && !a.$('report-editor-waiting'), 'the other query');
+    // Giving up asks once more.
+    a.click('report-leave');
+    assert.equal(a.$('report-leave').textContent, '确认放弃');
+    a.click('report-leave');
+    assert.equal(a.$('reports-list-view').hidden, false);
+    assert.deepEqual(
+      [...a.$('reports-unsaved').querySelectorAll('button')].map(b => b.textContent),
+      [name]
+    );
+    // Somebody else saves a version of the report meanwhile.
+    await asPerson(colleagueToken, 'POST', '/team/reports', {
+      id,
+      expected_version: 1,
+      config: agingReport(name, {description: '同事的说明'}),
+    }).catch(() =>
+      asPerson(token, 'POST', '/team/reports', {
+        id,
+        expected_version: 1,
+        config: agingReport(name, {description: '同事的说明'}),
+      })
+    );
+    buttonOf(a.$('reports-unsaved'), name).click();
+    assert.equal(a.$('report-edit-description').value, '改过的说明');
+    a.click('report-save');
+    await until(() => /别处已经保存了更新的版本/.test(a.$('report-editor-note').textContent), 'the conflict');
+    assert.equal(a.$('report-edit-description').value, '改过的说明', 'the changes are kept');
+    a.click('report-save');
+    await until(() => a.$('report-version')?.textContent === '版本 3 · 未发布', 'saved');
+    const {config} = await stored(token, '/team/reports/' + id);
+    assert.deepEqual(config, agingReport(name, {description: '改过的说明'}), 'nothing else of it changed');
+    a.click('report-other-version');
+    await until(() => a.$('report-version')?.textContent === '版本 1 · 已发布', 'the published one');
+    a.click('report-edit');
+    await until(() => a.$('report-edit-name'), 'the editor again');
+    a.input('report-edit-name', '不该留下的名字');
+    a.click('logout');
+    assert.equal(a.w.document.body.innerHTML.includes('不该留下的名字'), false);
+    await a.login();
+    // The address is the editor's still: it opens on what is saved.
+    await until(() => a.$('report-edit-name'), 'signed in again');
+    assert.equal(a.$('report-edit-name').value, name);
+    a.w.document.querySelector('[data-page="reports"]').click();
+    assert.equal(a.$('reports-unsaved').hidden, true);
+    assert.equal(a.w.localStorage.length + a.w.sessionStorage.length, 0);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test("S28-D: a report's history: an older version is opened, edited into the next one and published again; it is withdrawn, then deleted; a publish that somebody forestalled is offered again", async () => {
+  const name = '历史 ' + randomBytes(3).toString('hex');
+  const my = await asPerson(colleagueToken, 'POST', '/team/reports', {
+    id: '',
+    expected_version: 0,
+    config: agingReport(name, {description: '第一版'}),
+  }).catch(() => null);
+  // The demo's colleague may design too; were it not so, the token's person makes it and the colleague publishes.
+  const maker = my ? colleagueToken : token,
+    other = my ? token : colleagueToken;
+  const id = (
+    my ||
+    (await asPerson(token, 'POST', '/team/reports', {
+      id: '',
+      expected_version: 0,
+      config: agingReport(name, {description: '第一版'}),
+    }))
+  ).id;
+  await asPerson(maker, 'POST', '/team/reports', {
+    id,
+    expected_version: 1,
+    config: agingReport(name, {description: '第二版'}),
+  });
+  const a = app(undefined, {companies: true});
+  try {
+    await a.login(other);
+    await until(() => linkTo(a, name), 'the list');
+    await followLink(a, linkTo(a, name));
+    assert.equal(a.$('report-version').textContent, '版本 2 · 草稿');
+    a.click('report-versions');
+    await until(() => !a.$('rp-d-versions').hidden && /当前发布：无/.test(a.$('rp-version-note').textContent), 'read');
+    const cards = () => [...a.$('rp-version-list').querySelectorAll('.version-card')];
+    assert.deepEqual(
+      cards().map(c => c.querySelector('strong').textContent),
+      ['v2', 'v1']
+    );
+    cards()[1].click();
+    a.click('rp-ver-restore');
+    await until(() => a.$('report-version')?.textContent === '版本 1 · 草稿', 'the older version on show');
+    assert.match(a.$('reports-one-view').textContent, /第一版/);
+    // Somebody publishes version 2 while the confirmation for version 1 is open.
+    a.click('report-publish');
+    await until(() => !a.$('rp-d-publish').hidden && !a.$('rp-publish-confirm').disabled, 'the confirmation');
+    await asPerson(other, 'POST', '/team/reports/' + id + '/release', {
+      action: 'publish',
+      version: 2,
+      expected_revision: 0,
+    });
+    a.click('rp-publish-confirm');
+    await until(
+      () =>
+        !a.$('rp-d-publish').hidden &&
+        a.$('rp-publish-confirm').textContent === '重试' &&
+        !a.$('rp-publish-confirm').disabled,
+      'offered again'
+    );
+    assert.match(a.$('rp-publish-summary').textContent, /当前发布版本 2/);
+    a.click('rp-publish-confirm');
+    await until(() => a.$('report-version')?.textContent === '版本 1 · 已发布', 'published');
+    // What is published cannot be deleted; it is withdrawn first.
+    a.click('report-versions');
+    await until(() => !a.$('rp-d-versions').hidden && !a.$('rp-release-withdraw').hidden, 'may be withdrawn');
+    a.click('rp-release-withdraw');
+    await until(() => a.$('report-version')?.textContent === '版本 1 · 草稿', 'withdrawn');
+    assert.match(a.$('notice').textContent, /已撤回发布/);
+    if (a.$('report-edit')) {
+      a.click('report-edit');
+      await until(() => a.$('report-edit-description'), 'the editor');
+      assert.equal(a.$('report-edit-description').value, '第一版', 'from the version on show');
+      assert.match(a.$('reports-edit-view').textContent, /从版本 1 的内容改起。保存后是版本 3/);
+      a.click('report-save');
+      await until(() => a.$('report-version')?.textContent === '版本 3 · 草稿', 'the next version');
+      a.click('report-edit');
+      await until(() => a.$('report-delete'), 'the editor of the latest');
+      a.click('report-delete');
+      a.click('report-delete');
+      await until(() => !a.$('reports-list-view').hidden && a.$('reports-shelves').textContent, 'deleted');
+      await until(() => !linkTo(a, name), 'gone from the list');
+    }
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S29-D: the editor says what the subtotals of a dataset with large results need, until the rows are ordered so', async () => {
+  const name = '顺序 ' + randomBytes(3).toString('hex'),
+    config = agingReport(name);
+  config.presentations[0].table.columns.push({id: 'aging.bucket', align: 'left'});
+  config.presentations[0].table.subtotals = {by: 'aging.bucket'};
+  delete config.sort;
+  const saved = await asPerson(token, 'POST', '/reports', {id: '', expected_version: 0, config});
+  for (const large of [true, false]) {
+    const a = app(
+      async (path, options) => {
+        if (!path.includes('/catalog?')) return undefined;
+        const list = await (await fetch(url + path, options)).json();
+        return json(
+          list.map(d =>
+            large && d.dataset.id === 'receivables.aging'
+              ? {...d, max_rows: 50000, sorts: [...d.sorts, {field: 'aging.bucket', directions: ['asc']}]}
+              : d
+          )
+        );
+      },
+      {hash: '#reports/my/' + saved.id + '/edit'}
+    );
+    try {
+      await a.login();
+      await until(() => a.$('report-columns'), 'the editor');
+      if (!large) {
+        assert.equal(a.$('report-subtotal-order'), null);
+        continue;
+      }
+      assert.match(a.$('report-subtotal-order').textContent, /要把“账龄区间”设为第一个排序/);
+      buttonOf(a.$('report-add-sort'), '添加排序：客户').click();
+      buttonOf(a.$('report-add-sort'), '添加排序：账龄区间').click();
+      assert.ok(a.$('report-subtotal-order'), 'another column before it is no help');
+      buttonOf(a.$('reports-edit-view'), '移除排序：客户').click();
+      assert.equal(a.$('report-subtotal-order'), null);
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+});
+
+test('S28-D: a report whose dataset version left the catalogue is moved to the one that is there, without the columns it no longer has; its documents are the published templates of its space', async () => {
+  const id = 'ab'.repeat(16),
+    template = 'cd'.repeat(16),
+    old = {id: 'receivables.aging', version: '0.9.0'};
+  const config = agingReport('旧版数据', {
+    binding: {integration_id: 'brant-contract-demo', dataset: old},
+    fixed: {filters: [{field: 'aging.colour', operator: 'eq', value: {values: ['red']}}]},
+  });
+  config.presentations[0].table.columns.push({id: 'aging.colour', align: 'left', label: '颜色'});
+  const saves = [];
+  const a = app(async (path, options) => {
+    if (path.endsWith('/team/reports/' + id + '/release'))
+      return json({revision: 0, published_version: 0, history: []});
+    if (path.endsWith('/team/reports/' + id))
+      return json({id, version: 4, config, saved_at: '2026-12-01T00:00:00Z', saved_by_me: false, available: false});
+    if (/\/team\/document-templates$/.test(path))
+      return json([
+        {
+          id: template,
+          version: 5,
+          published_version: 3,
+          name: '对账单',
+          binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+        },
+        {
+          id: 'ef'.repeat(16),
+          version: 1,
+          published_version: 0,
+          name: '草稿模板',
+          binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+        },
+        {
+          id: '12'.repeat(16),
+          version: 1,
+          published_version: 1,
+          name: '别的数据',
+          binding: {integration_id: 'brant-contract-demo', dataset: old},
+        },
+      ]);
+    if (options.method === 'POST' && path.endsWith('/team/reports')) {
+      saves.push(JSON.parse(options.body));
+      return problem(503, 'RESOURCE_UNAVAILABLE');
+    }
+  });
+  try {
+    await a.login();
+    a.w.location.hash = '#reports/team/' + id;
+    a.w.dispatchEvent(new a.w.HashChangeEvent('hashchange'));
+    await until(() => a.$('reports-one-view').querySelector('.empty'), 'cannot be run');
+    assert.match(a.$('reports-one-view').textContent, /数据集已更换版本/);
+    buttonOf(a.$('reports-one-view'), '编辑').click();
+    await until(() => a.$('report-editor-moved'), 'moved');
+    assert.match(a.$('report-editor-moved').textContent, /已改用数据集版本 1\.0\.0。新版本没有的已去掉：颜色。/);
+    a.click('report-save');
+    assert.match(a.$('report-editor-note').textContent, /“aging\.colour”在这个版本的数据集里没有公布/);
+    buttonOf(a.$('report-conditions'), '移除条件：aging.colour').click();
+    a.click('report-documents-read');
+    await until(() => a.$('report-add-document'), 'the templates');
+    assert.deepEqual(
+      [...a.$('report-add-document').querySelectorAll('button')].map(b => b.textContent),
+      ['对账单']
+    );
+    buttonOf(a.$('report-add-document'), '对账单').click();
+    a.input('report-document-0', '客户对账单');
+    a.click('report-save');
+    await until(() => saves.length === 1 && !a.$('report-save').disabled, 'sent');
+    assert.equal(saves[0].expected_version, 4);
+    assert.deepEqual(saves[0].config.binding.dataset, AGING);
+    assert.deepEqual(saves[0].config.fixed, {});
+    assert.deepEqual(
+      saves[0].config.presentations[0].table.columns.map(c => c.id),
+      ['customer.id', 'ar.open_balance']
+    );
+    assert.deepEqual(saves[0].config.presentations[1], {
+      kind: 'document',
+      label: '客户对账单',
+      template: {id: template, version: 3},
+    });
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S30: the summaries of a report (summaries.js, reports.js, report-editor.js) and the groups of a chart (dashboard.js) ------------------
+// The shipments of TRANSIT, added up by hand: express 12 + 3 = 15 pieces of 2 shipments, standard 40 + 1 + 6 = 47 of 3. In Shanghai TR-1 and
+// TR-2 were picked up on the 24th, TR-3 and TR-4 on the 25th, TR-5 on the 26th; TR-3 and TR-5 have no delivery.
+const SHIPMENTS = {id: 'shipments.transit', version: '1.0.0'};
+const byService = changes => ({
+  kind: 'summary',
+  label: '按服务',
+  summary: {rows: [{field: 'shipment.service_code'}], metrics: [{id: 'shipment.pieces'}], count: '票数', ...changes},
+});
+const summedReport = (name, presentations, changes) => ({
+  schema_version: '1.0',
+  name,
+  binding: {integration_id: 'transit-contract-demo', dataset: SHIPMENTS},
+  parameters: [{id: 'company', label: '公司', required: true, target: {kind: 'companies'}}],
+  fixed: {as_of: {relative: 'yesterday'}},
+  presentations,
+  export_formats: ['xlsx'],
+  ...changes,
+});
+const shipmentTable = {
+  kind: 'table',
+  table: {
+    columns: [
+      {id: 'shipment.no', align: 'left'},
+      {id: 'shipment.pieces', align: 'right'},
+    ],
+  },
+};
+// The rows of a table with their headings, the cells of one row joined; a cell over several columns once.
+const lined = table => [...table.rows].map(r => [...r.cells].map(c => c.textContent).join(' | '));
+const summaryTable = (a, i) => a.$('report-summary-' + i + '-table');
+async function runSummed(a) {
+  await until(() => a.$('report-run'), 'the report');
+  runReport(a);
+  await until(() => a.$('report-summaries') && !a.$('report-run').disabled, 'the run');
+}
+
+test('S30-B: a reader sees the summaries of a report above its rows, looks at one in another way, takes the workbook as it is on the page, and goes back to the settings of the report', async () => {
+  const name = '运单汇总 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(
+    summedReport(name, [
+      byService({chart: 'bar', footnote: '不含在途。'}),
+      {
+        kind: 'summary',
+        label: '服务与目的国',
+        summary: {
+          rows: [{field: 'shipment.service_code', label: '产品'}, {field: 'shipment.destination_country'}],
+          metrics: [{id: 'shipment.pieces', label: '总件数'}],
+          order: {by: 'metric', metric: 0, direction: 'desc'},
+        },
+      },
+      shipmentTable,
+    ])
+  );
+  const sent = [];
+  const a = app(
+    async (path, options) => {
+      if (/\/(summaries|exports)$/.test(path)) sent.push([path.split('/').at(-1), JSON.parse(options.body)]);
+    },
+    {hash: '#reports/team/' + id, companies: true}
+  );
+  try {
+    await a.login(readerToken);
+    await runSummed(a);
+    await until(() => summaryTable(a, 0) && summaryTable(a, 1), 'both summaries');
+    assert.deepEqual(sent, [
+      [
+        'summaries',
+        {
+          summaries: [
+            {rows: [{field: 'shipment.service_code'}], metrics: ['shipment.pieces']},
+            {
+              rows: [{field: 'shipment.service_code'}, {field: 'shipment.destination_country'}],
+              metrics: ['shipment.pieces'],
+              order: {by: 'metric', direction: 'desc'},
+            },
+          ],
+        },
+      ],
+    ]);
+    assert.deepEqual(lined(summaryTable(a, 0)), [
+      '服务 | 件数 | 票数',
+      'express | 15 | 2',
+      'standard | 47 | 3',
+      '合计 | 62 | 5',
+    ]);
+    assert.deepEqual(lined(summaryTable(a, 1)), [
+      '产品 | 目的国 | 总件数',
+      'standard | US | 46',
+      'standard | GB | 1',
+      'standard | 小计 | 47',
+      'express | US | 12',
+      'express | DE | 3',
+      'express | 小计 | 15',
+      '合计 |  | 62',
+    ]);
+    const first = a.$('report-summary-0'),
+      order = [...a.$('report-outcome').querySelectorAll('h3')].map(h => h.textContent);
+    assert.deepEqual(order.slice(-3), ['按服务', '服务与目的国', '明细'], 'the summaries stand before the rows');
+    assert.match(first.textContent, /分组：服务共 5 行/);
+    assert.match(first.textContent, /不含在途。/);
+    assert.deepEqual(
+      [...first.querySelectorAll('.summary-bars > li')].map(li => [
+        li.querySelector('.summary-bar-name').textContent,
+        li.querySelector('strong').textContent,
+        li.querySelector('.summary-bar').style.width,
+      ]),
+      [
+        ['express', '15', '31.914%'],
+        ['standard', '47', '100%'],
+      ]
+    );
+    // Another way: by the day of the pick-up in the dataset's timezone, across. Nothing of the report changes.
+    assert.equal(a.$('report-summary-0-back').hidden, true);
+    a.click('report-summary-0-turn');
+    assert.equal(a.$('report-summary-0-turn').getAttribute('aria-expanded'), 'true');
+    choose(a, a.$('report-summary-0-form-across'), 'shipment.picked_up_at');
+    a.$('report-summary-0-form-across-by').focus();
+    choose(a, a.$('report-summary-0-form-across-by'), 'day');
+    await until(() => /2026-10-26/.test(summaryTable(a, 0).textContent), 'the cross-tab');
+    assert.deepEqual(sent.at(-1), [
+      'summaries',
+      {
+        summaries: [
+          {
+            rows: [{field: 'shipment.service_code'}],
+            across: {field: 'shipment.picked_up_at', by: 'day'},
+            metrics: ['shipment.pieces'],
+          },
+        ],
+      },
+    ]);
+    assert.deepEqual(lined(summaryTable(a, 0)), [
+      '服务 | 2026-10-24 | 2026-10-25 | 2026-10-26 | 合计',
+      '件数 | 票数 | 件数 | 票数 | 件数 | 票数 | 件数 | 票数',
+      'express | 15 | 2 |  | 0 |  | 0 | 15 | 2',
+      'standard |  | 0 | 41 | 2 | 6 | 1 | 47 | 3',
+      '合计 | 15 | 2 | 41 | 2 | 6 | 1 | 62 | 5',
+    ]);
+    assert.equal(a.w.document.activeElement.id, 'report-summary-0-form-across-by', 'the keyboard stays');
+    assert.equal(a.$('report-summary-0-title').textContent, '按服务 × 揽收时间', 'it is no longer what its name says');
+    // The workbook has what is on the page: the first summary as it was turned, the second as the report has it.
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 1, 'the workbook');
+    const [, request] = sent.at(-1);
+    assert.deepEqual(
+      request.summaries.map(v => [v.label, v.summary.rows.length, (v.summary.across || {}).by]),
+      [
+        ['按服务 × 揽收时间', 1, 'day'],
+        ['服务与目的国', 2, undefined],
+      ]
+    );
+    const files = unzip(Buffer.from(await a.downloads[0].blob.arrayBuffer())),
+      strings = files.get('xl/sharedStrings.xml').toString();
+    for (const word of ['2026-10-24', '服务与目的国', '总件数', '不含在途。']) assert.ok(strings.includes(word), word);
+    await until(() => !a.$('report-summary-0-back').disabled && !a.$('report-run').disabled, 'at rest');
+    a.click('report-summary-0-back');
+    await until(() => summaryTable(a, 0).rows.length === 4, 'as the report has it');
+    assert.equal(a.$('report-summary-0-back').hidden, true);
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 2, 'the second workbook');
+    assert.equal(sent.at(-1)[1].summaries, undefined);
+    assert.equal(a.w.localStorage.length + a.w.sessionStorage.length, 0);
+    a.click('logout');
+    assert.equal(a.$('page-reports').textContent.includes('express'), false, 'nothing of the run stays');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-B: a summary that is refused says why and leaves the others; an answer that is not of what was asked is not shown; both may be asked for again', async () => {
+  const name = '运单汇总 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(
+    summedReport(name, [byService(), {...byService({count: undefined}), label: '第二份'}], {export_formats: undefined})
+  );
+  let change = null;
+  const asked = [];
+  const a = app(
+    async (path, options) => {
+      if (!path.endsWith('/summaries')) return undefined;
+      asked.push(JSON.parse(options.body).summaries.length);
+      return change ? change(await (await fetch(url + path, options)).json(), asked.at(-1)) : undefined;
+    },
+    {hash: '#reports/team/' + id, companies: true}
+  );
+  const refusal = (reason, entry) =>
+    json({error: 'SUMMARY_REFUSED', request_id: 'r', detail: {reason, entry, limit: 60}}, 422);
+  const failed = i => a.$('report-summary-' + i).querySelector('.report-wrong');
+  try {
+    await a.login(readerToken);
+    // The first of two is refused: the second is asked for again without it, and is shown.
+    change = (answer, n) => (n === 2 ? refusal('TOO_MANY_LINES', '0') : json(answer));
+    await runSummed(a);
+    await until(() => summaryTable(a, 1) && failed(0), 'one of the two');
+    assert.deepEqual(asked, [2, 1]);
+    assert.match(failed(0).textContent, /分组太多，这一页放不下/);
+    assert.equal(summaryTable(a, 0), null);
+    assert.equal(a.$('report-table'), null, 'a report without a table of the rows has none');
+    // What the page does not believe: another snapshot, a row left out, a figure that is no exact number, a line too few.
+    const lies = [
+      r => (r.snapshot_id = '0'.repeat(32)),
+      r => (r.summaries[0].rows = 4),
+      r => (r.summaries[0].lines[0].count = 1),
+      r => (r.summaries[0].lines[0].sums[0] = '1e3'),
+      r => (r.summaries[0].total.sums = []),
+      r => r.summaries[0].lines.pop(),
+      r => (r.summaries[0].lines[0].kind = 'average'),
+      r => (r.summaries = []),
+    ];
+    for (const lie of lies) {
+      change = answer => {
+        lie(answer);
+        return json(answer);
+      };
+      const before = asked.length;
+      a.click('report-summary-0-again');
+      await until(
+        () => asked.length > before && failed(0) && !a.$('report-summary-0').querySelector('[aria-busy]'),
+        'said'
+      );
+      assert.match(failed(0).textContent, /^汇总没有算出来。.*无法验证/, String(lie));
+    }
+    change = null;
+    a.click('report-summary-0-again');
+    await until(() => summaryTable(a, 0), 'asked for again');
+    assert.deepEqual(lined(summaryTable(a, 0)).at(-1), '合计 | 62 | 5');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-B: the author gives a report its summaries: groups, across, figures, order and the first few; what no longer goes together is put right; a report may have summaries and no table of the rows', async () => {
+  const name = '只有汇总 ' + randomBytes(3).toString('hex');
+  const saved = await asPerson(token, 'POST', '/reports', {
+    id: '',
+    expected_version: 0,
+    config: summedReport(name, [shipmentTable]),
+  });
+  const a = app(undefined, {hash: '#reports/my/' + saved.id + '/edit', companies: true});
+  const at = name => a.$('report-summary-0-form-' + name);
+  const latest = async () => (await stored(token, '/reports/' + saved.id)).config;
+  try {
+    await a.login();
+    await until(() => a.$('report-summary-add'), 'the editor');
+    a.click('report-summary-add');
+    // The first is by the first dimension that is no date, of the first figure that may be added.
+    assert.equal(at('row-0').value, 'shipment.no');
+    assert.deepEqual(
+      [...at('metric-0').closest('fieldset').querySelectorAll('label')].map(l => l.textContent),
+      ['件数', '行数'],
+      'the hours are no sum and are not offered'
+    );
+    choose(a, at('row-0'), 'shipment.service_code');
+    assert.equal(a.$('report-summary-0-label').value, '按服务', 'its name follows until somebody gives one');
+    choose(a, at('chart'), 'pie');
+    choose(a, at('order'), 'metric.0');
+    assert.equal(at('direction').value, 'desc');
+    choose(a, at('top'), '1');
+    // Across: a pie is of one row of groups, and goes.
+    choose(a, at('across'), 'shipment.delivered_at');
+    assert.equal(at('across-by').value, 'month');
+    assert.equal(at('chart').value, '');
+    assert.ok(![...at('chart').options].some(o => o.value === 'pie'));
+    // Another level: the first few are for one level.
+    choose(a, at('across'), '');
+    a.click('report-summary-0-form-row-more');
+    assert.equal(at('top'), null);
+    assert.equal(at('row-1').value, 'shipment.no');
+    choose(a, at('row-1'), 'shipment.destination_country');
+    a.input('report-summary-0-label', '服务与国家');
+    a.input('report-summary-0-form-row-1-label', '目的地');
+    a.input('report-summary-0-form-footnote', '按票。');
+    choose(a, at('metric-0-grouping'), '');
+    // A second one before it, and no table of the rows.
+    a.click('report-summary-add');
+    choose(a, a.$('report-summary-1-form-row-0'), 'shipment.picked_up_at');
+    assert.equal(a.$('report-summary-1-form-row-0-by').value, 'month');
+    a.click('report-summary-1-form-count');
+    a.click('report-summary-1-form-metric-0');
+    a.click('report-summary-1-up');
+    assert.equal(a.$('report-summary-1-label').value, '服务与国家');
+    a.click('report-table-off');
+    assert.match(a.$('reports-edit-view').textContent, /这张报表没有明细表，页面和文件里只有汇总。/);
+    a.click('report-save');
+    await until(() => a.$('report-version'), 'saved');
+    assert.deepEqual((await latest()).presentations, [
+      {
+        kind: 'summary',
+        label: '按揽收时间',
+        summary: {rows: [{field: 'shipment.picked_up_at', by: 'month'}], count: '行数'},
+      },
+      {
+        kind: 'summary',
+        label: '服务与国家',
+        summary: {
+          rows: [{field: 'shipment.service_code'}, {field: 'shipment.destination_country', label: '目的地'}],
+          metrics: [{id: 'shipment.pieces', format: {grouping: false, negative: 'minus', zero: 'digits'}}],
+          order: {by: 'metric', direction: 'desc'},
+          footnote: '按票。',
+        },
+      },
+    ]);
+    assert.deepEqual((await latest()).export_formats, ['xlsx'], 'a report of summaries has files');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-D: a chart of a dashboard draws the groups of the whole snapshot, once each, and the rows of the page when it does not say so; it is saved with the board', async () => {
+  const asked = [];
+  let refuse = false;
+  const a = app(
+    async (path, options) => {
+      if (!path.endsWith('/summaries')) return undefined;
+      asked.push(JSON.parse(options.body).summaries);
+      if (refuse) return problem(503, 'RESOURCE_UNAVAILABLE');
+    },
+    {companies: true}
+  );
+  const chartOf = i => a.$('board-widgets').children[i],
+    scope = i => chartOf(i).querySelector('.board-scope'),
+    offered = i => [...scope(i).options].map(o => o.textContent);
+  try {
+    await transit(a);
+    await previewNow(a);
+    a.w.document.querySelector('[data-page="dashboard"]').click();
+    choose(a, a.$('board-category'), 'shipment.service_code');
+    choose(a, a.$('board-value'), 'shipment.pieces');
+    a.click('board-add-bar');
+    choose(a, a.$('board-line-category'), 'shipment.picked_up_at');
+    choose(a, a.$('board-line-value'), 'shipment.pieces');
+    a.click('board-add-line');
+    choose(a, a.$('board-line-value'), 'shipment.transit_hours');
+    a.click('board-add-line');
+    assert.equal(chartOf(0).querySelectorAll('.board-chart-row').length, 5, 'the rows of the page');
+    assert.deepEqual(offered(0), [
+      '当前页的行',
+      '整个结果 · 全部分组',
+      '整个结果 · 前 5 组',
+      '整个结果 · 前 10 组',
+      '整个结果 · 前 20 组',
+    ]);
+    assert.deepEqual(offered(1), [
+      '当前页的行',
+      ...['按日', '按周', '按月', '按季度', '按年'].map(p => '整个结果 · ' + p),
+    ]);
+    assert.equal(scope(2).disabled, true, 'hours are no sum');
+    // A preview has not every row.
+    choose(a, scope(0), 'all');
+    assert.match(chartOf(0).textContent, /先冻结快照/);
+    choose(a, scope(1), 'by.day');
+    assert.deepEqual(asked, []);
+    a.w.document.querySelector('[data-page="workspace"]').click();
+    a.click('snapshot');
+    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    a.w.document.querySelector('[data-page="dashboard"]').click();
+    await until(
+      () => a.$('board-widgets').querySelector('.summary-bars') && chartOf(1).querySelector('svg'),
+      'the groups'
+    );
+    assert.deepEqual(asked, [
+      [
+        {
+          rows: [{field: 'shipment.service_code'}],
+          metrics: ['shipment.pieces'],
+          order: {by: 'metric', metric: 0, direction: 'desc'},
+        },
+        {rows: [{field: 'shipment.picked_up_at', by: 'day'}], metrics: ['shipment.pieces']},
+      ],
+    ]);
+    assert.equal(chartOf(0).querySelector('h3').textContent, '件数 · 服务');
+    assert.deepEqual(lined(chartOf(0).querySelector('.summary-table')), [
+      '服务 | 件数',
+      'standard | 47',
+      'express | 15',
+      '合计 | 62',
+    ]);
+    assert.deepEqual(lined(chartOf(1).querySelector('.summary-table')), [
+      '揽收时间（Asia/Shanghai） | 件数',
+      '2026-10-24 | 15',
+      '2026-10-25 | 41',
+      '2026-10-26 | 6',
+      '合计 | 62',
+    ]);
+    // Moving a chart asks for nothing; a new choice asks for that one alone, and a failure is said and tried again.
+    [...chartOf(1).querySelectorAll('.board-controls button')].find(b => b.textContent === '上移').click();
+    assert.ok(chartOf(0).querySelector('svg'));
+    assert.equal(asked.length, 1);
+    refuse = true;
+    choose(a, scope(1), 'top.5');
+    await until(() => /汇总没有算出来。/.test(chartOf(1).textContent), 'said');
+    assert.equal(asked.length, 2);
+    assert.equal(asked[1].length, 1);
+    assert.equal(asked[1][0].top, 5);
+    refuse = false;
+    [...chartOf(1).querySelectorAll('button')].find(b => b.textContent === '重试').click();
+    await until(() => chartOf(1).querySelector('.summary-bars'), 'tried again');
+    // It is a part of the board.
+    a.click('board-server-save');
+    await until(() => /已保存看板/.test(a.$('board-server-status').textContent), 'saved');
+    const id = /[a-f0-9]{32}/.exec(a.$('board-server-status').textContent)[0];
+    const {config} = await stored(token, '/dashboards/' + id + '?version=1');
+    assert.deepEqual(
+      config.widgets.map(w => w.groups),
+      [{by: 'day'}, {top: 5}, undefined]
+    );
+    choose(a, scope(1), '');
+    assert.equal(chartOf(1).querySelectorAll('.board-chart-row').length, 5);
+    // A file that asks for what cannot be is refused whole.
+    for (const groups of [{by: 'day'}, {top: 0}, {top: 101}, {top: 5, by: 'day'}, {sum: true}, null, []]) {
+      a.$('board-json').value = JSON.stringify({
+        ...config,
+        widgets: [{type: 'bar', category: 'shipment.service_code', field: 'shipment.pieces', groups}],
+      });
+      a.click('board-open');
+      assert.match(a.$('board-status').textContent, /整个结果的分组需要/, JSON.stringify(groups));
+    }
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S30-B: a chart draws from exact numbers: values below zero, groups without a value, a share too small to see, more groups than fit, and says what it leaves out', async () => {
+  const a = app();
+  try {
+    const {model, chart} = a.w.reportingSummaries;
+    const dataset = {
+      columns: [
+        {id: 'c', label: '客户', type: 'string'},
+        {id: 'n', label: '金额', type: 'decimal', aggregation: 'sum'},
+      ],
+      dimensions: ['c'],
+      metrics: [{id: 'n'}],
+      timezone: 'UTC',
+    };
+    const of = (values, rest) => {
+      const line = (kind, key, v, more) => ({kind, key, count: 1, sums: [v], ...more});
+      return model(
+        {rows: [{field: 'c'}], metrics: [{id: 'n'}]},
+        {
+          rows: values.length,
+          lines: [
+            ...values.map((v, i) => line('group', ['k' + i], v)),
+            ...(rest ? [line('rest', [], rest, {groups: 3})] : []),
+          ],
+          total: line('total', [], '0'),
+        },
+        dataset
+      );
+    };
+    const bars = chart('bar', of(['100000000000000000000.01', '-50000000000000000000.005', null, '0']));
+    assert.deepEqual(
+      [...bars.querySelectorAll('.summary-bar-line')].map(l => {
+        const bar = l.querySelector('.summary-bar');
+        return [bar ? bar.style.left + ' ' + bar.style.width : '', l.querySelector('strong').textContent];
+      }),
+      [
+        ['33.333% 66.667%', '100,000,000,000,000,000,000.01'],
+        ['0% 33.333%', '-50,000,000,000,000,000,000.005'],
+        ['', '没有值'],
+        ['33.333% 0%', '0'],
+      ]
+    );
+    assert.ok(bars.querySelectorAll('.summary-below').length === 1);
+    const pie = chart('pie', of(['99999', '1', '-5', null, '0'], '100000'));
+    assert.deepEqual(
+      [...pie.querySelectorAll('.summary-legend li')].map(li => li.textContent),
+      ['k050.0%', 'k1<0.1%', '其余 3 项50.0%']
+    );
+    assert.match(pie.textContent, /有 3 组没有值，或不大于零，不在图上，在表里。/);
+    assert.match(chart('pie', of(['-1', '0'])).textContent, /没有大于零的组，画不出饼图。/);
+    const many = chart('bar', of(Array.from({length: 40}, (_, i) => String(i + 1))));
+    assert.equal(many.querySelectorAll('li').length, 30);
+    assert.match(many.textContent, /共 40 组，图上是前 30 组，其余在表里。/);
+    const eleven = chart('pie', of(Array.from({length: 11}, () => '1')));
+    assert.equal(eleven.querySelectorAll('path').length, 8);
+    assert.equal(eleven.querySelectorAll('li')[7].textContent, '其余36.4%');
+    const line = chart('line', of(['1', null, '3', '2']));
+    assert.equal(line.querySelectorAll('polyline').length, 1, 'nothing is drawn across a group without a value');
+    assert.equal(line.querySelectorAll('circle').length, 3);
+    assert.equal(line.querySelectorAll('.summary-hit').length, 4);
+    assert.match(chart('bar', of([null, null])).textContent, /这些组都没有值，没有可以画的。/);
+    assert.equal(chart('', of(['1'])), null);
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S32-B: the documents of a run, printed without a number (prints.js, reports.js, report-editor.js) --------------------------------------
+const statementTemplate = changes => ({
+  schema_version: '2.0',
+  kind: 'document',
+  binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+  group: {fields: ['customer.id']},
+  bands: {
+    page_header: {height: 15, elements: [text2('e1', 'field', '', 'customer.id', 0, 2, 100, 10, 14, 'left')]},
+    detail: {
+      elements: [
+        {
+          id: 'e2',
+          type: 'table',
+          x: 0,
+          width: 190,
+          font_size: 9,
+          columns: [
+            {field: 'aging.bucket', width: 100},
+            {field: 'ar.open_balance', width: 90},
+          ],
+        },
+      ],
+    },
+  },
+  ...changes,
+});
+const teamTemplate = async config =>
+  (await asPerson(token, 'POST', '/team/document-templates', {id: '', expected_version: 0, config})).id;
+// A report of the receivables whose reader may print a statement for each customer.
+const printedReport = (name, template, changes) => {
+  const base = agingReport(name);
+  return {
+    ...base,
+    parameters: base.parameters.slice(0, 2),
+    sort: [{field: 'customer.id', direction: 'asc'}],
+    presentations: [
+      ...base.presentations,
+      {kind: 'document', label: '只看的', template: {id: template, version: 1}},
+      {kind: 'document', label: '对账单', template: {id: template, version: 1}, print: true},
+    ],
+    ...changes,
+  };
+};
+async function openRun(a) {
+  await until(() => a.$('report-run'), 'the report');
+  a.$('report-param-as_of').value = '';
+  a.$('report-param-as_of').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+  const date = parameterOf(a, 'as_of').querySelector('input[type=date]');
+  date.value = '2026-10-26';
+  date.dispatchEvent(new a.w.Event('input', {bubbles: true}));
+  runReport(a);
+  await until(() => a.$('report-table') && !a.$('report-run').disabled, 'the run');
+}
+const printItems = a =>
+  [...a.$('report-print-list').querySelectorAll('.print-item')].map(l => ({
+    text: l.querySelector('.print-key').textContent,
+    help: l.querySelector('.help').textContent,
+    on: l.querySelector('input').checked,
+    shown: !l.hidden,
+    tick: l.querySelector('input'),
+  }));
+
+test(
+  'S32-B: a reader opens the printing of a run, takes one document out and gets the others as one PDF without a number; the task list and the audit say what it was',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const name = '客户对账 ' + randomBytes(3).toString('hex');
+    const id = await publishReport(printedReport(name, await teamTemplate(statementTemplate())));
+    const a = app(undefined, {companies: true, hash: '#reports/team/' + id});
+    try {
+      await a.login(readerToken);
+      await openRun(a);
+      const customers = [...new Set([...a.$('report-table').tBodies[0].rows].map(r => r.cells[0].textContent))];
+      assert.ok(customers.length >= 2, customers.join());
+      const box = a.$('report-prints');
+      assert.equal(box.querySelector('h3').textContent, '打印单据');
+      assert.deepEqual(
+        [...box.querySelectorAll('.result-actions button')].map(b => b.textContent),
+        ['对账单'],
+        'only what the report lets be printed'
+      );
+      a.click('report-print-open-2');
+      await until(() => a.$('report-print-plan') || /。/.test(a.$('report-print-note').textContent), 'the plan', 20000);
+      assert.ok(a.$('report-print-plan'), a.$('report-print-note').textContent);
+      assert.equal(a.w.document.activeElement.id, 'report-print-go');
+      assert.equal(
+        a.$('report-print-title').textContent,
+        '对账单共 ' + customers.length + ' 份，' + customers.length + ' 页'
+      );
+      assert.deepEqual(
+        printItems(a).map(i => [i.text, i.on]),
+        customers.map(c => [c, true])
+      );
+      assert.equal(a.$('report-print-search'), null, 'a few need no search');
+      printItems(a)[0].tick.click();
+      assert.equal(
+        a.$('report-print-chosen').textContent,
+        '已选 ' + (customers.length - 1) + ' 份，' + (customers.length - 1) + ' 页'
+      );
+      a.click('report-print-go');
+      await until(
+        () => a.downloads.length === 1 || /没有生成/.test(a.$('report-note').textContent),
+        'the print',
+        20000
+      );
+      assert.equal(a.downloads.length, 1, a.$('report-note').textContent);
+      assert.equal(a.downloads[0].name, name + '-对账单.pdf');
+      const pdf = Buffer.from(await a.downloads[0].blob.arrayBuffer());
+      assert.equal(pdf.subarray(0, 5).toString('latin1'), '%PDF-');
+      assert.equal([...pdf.toString('latin1').matchAll(/\/MediaBox/g)].length, customers.length - 1, 'a page each');
+      await until(() => !a.$('report-print-go').disabled, 'the page at rest');
+      assert.equal(
+        a.$('report-note').textContent,
+        '已下载 ' + (customers.length - 1) + ' 份单据的打印文件。打开后按实际大小打印。'
+      );
+      const row = [...a.$('tasks-body').rows].find(r => /^打印/.test(r.cells[0].textContent));
+      assert.equal(
+        row.cells[0].querySelector('b').textContent,
+        '打印 ' + (customers.length - 1) + ' 份单据 · “' + name + '”版本 1'
+      );
+      const audit = await asPerson(readerToken, 'GET', '/audit?limit=20');
+      const event = audit.find(e => e.action === 'report.print');
+      assert.deepEqual(
+        [event.object_kind, event.object_id, event.outcome],
+        ['export', row.cells[1].textContent, 'succeeded']
+      );
+      const asked = a.trace.filter(t => t.method === 'POST').map(t => t.path.replace(/[a-f0-9]{32}/g, '{id}'));
+      for (const path of asked) assert.doesNotMatch(path, /\/issues|document-/);
+      a.w.document.querySelector('[data-page="system"]').click();
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+);
+
+test('S32-B: many documents are found, chosen and divided into as many files as they take; those that cannot be printed are named; a file that fails says which ones are there', async () => {
+  const name = '波次 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(printedReport(name, await teamTemplate(statementTemplate())));
+  const COUNT = 24,
+    pdf = Buffer.from('%PDF-1.7 a print');
+  let plan,
+    answer,
+    ended = 'succeeded';
+  const items = Array.from({length: COUNT}, (_, i) =>
+    i === 5
+      ? {
+          key: ['单 5'],
+          rows: 2,
+          error: 'UNSUPPORTED_COMBINATION',
+          detail: {reason: 'DOES_NOT_FIT', band: 'page_header', element: 'e1'},
+        }
+      : i === 6
+        ? {key: ['单 6'], rows: 1200, error: 'RESULT_TOO_LARGE'}
+        : {key: [i === 7 ? null : '单 ' + i], rows: 3, pages: 2, size: 100}
+  );
+  const whole = {fields: ['customer.id'], items, limits: {documents: 500, pages: 20, size: 100000}};
+  const prints = [];
+  const job = (n, state, more) => ({
+    job_id: String(n).repeat(32),
+    kind: 'export',
+    state,
+    format: 'pdf',
+    report: {id, version: 1, space: 'team', name},
+    print: {template_id: 'c'.repeat(32), template_version: 1, documents: prints[n - 1].body.documents.length},
+    ...more,
+  });
+  const a = app(
+    async (path, options) => {
+      if (path.endsWith('/capabilities')) {
+        const real = await (await fetch(url + path, options)).json();
+        return json({...real, printing: true});
+      }
+      if (path.endsWith('/print-plans')) return plan ? plan(JSON.parse(options.body)) : json(whole);
+      if (path.endsWith('/prints')) {
+        prints.push({body: JSON.parse(options.body), key: options.headers['Idempotency-Key']});
+        return answer ? answer(prints.length) : json(job(prints.length, 'queued'), 202);
+      }
+      const asked = /\/jobs\/([1-9])\1{31}(\/cancel)?$/.exec(path);
+      if (asked) {
+        const n = Number(asked[1]);
+        if (asked[2]) return json(job(n, (ended = 'cancelled')));
+        return json(
+          ended === 'succeeded' || ended === n + 1
+            ? job(n, 'succeeded', {artifact_id: 'd'.repeat(32)})
+            : ended === 'running' || ended === 'cancelled'
+              ? job(n, ended)
+              : job(n, 'failed', {error_code: 'BUDGET_EXCEEDED'})
+        );
+      }
+      if (/\/artifacts\/d{32}\/content$/.test(path))
+        return new Response(pdf, {
+          headers: {
+            'Content-Type': 'application/pdf',
+            'X-Content-SHA256': createHash('sha256').update(pdf).digest('hex'),
+          },
+        });
+      return undefined;
+    },
+    {companies: true, hash: '#reports/team/' + id}
+  );
+  const chosen = () => a.$('report-print-chosen').textContent,
+    note = () => a.$('report-note').textContent,
+    open = async () => {
+      a.click('report-print-open-2');
+      await until(() => a.$('report-print-note').textContent !== '正在排版…', 'an answer');
+    },
+    rest = () => until(() => !a.$('report-run').disabled, 'at rest');
+  try {
+    await a.login(readerToken);
+    await openRun(a);
+    await open();
+    assert.equal(a.$('report-print-title').textContent, '对账单共 24 份，44 页');
+    assert.deepEqual(
+      [...a.$('report-print-refused').querySelectorAll('li')].map(l => l.textContent),
+      ['单 5放不下：值比所在的框、列或页更宽或更高 · 页眉带 · 元素 e1', '单 6一份单据超过 1000 行']
+    );
+    assert.equal(a.$('report-print-refused').querySelector('p').textContent, '2 份不能打印，不在文件里：');
+    assert.equal(printItems(a).length, 22);
+    assert.equal(printItems(a)[5].text, '没有值');
+    assert.deepEqual([printItems(a)[0].help, chosen()], ['3 行 · 2 页', '已选 22 份，44 页一个文件放不下，分成 3 个']);
+    // Three files of at most twenty pages, one after the other, in the order of the run.
+    a.click('report-print-go');
+    await until(() => a.downloads.length === 3, 'three files', 15000);
+    await rest();
+    assert.deepEqual(
+      a.downloads.map(d => d.name),
+      [1, 2, 3].map(n => name + '-对账单-' + n + '.pdf')
+    );
+    const good = items.map((_, i) => i).filter(i => i !== 5 && i !== 6);
+    assert.deepEqual(
+      prints.map(p => p.body.documents),
+      [good.slice(0, 10), good.slice(10, 20), good.slice(20)]
+    );
+    assert.equal(new Set(prints.map(p => p.key)).size, 3, 'each file is a request of its own');
+    assert.ok(prints.every(p => p.body.presentation === 2 && /^[a-f0-9]{32}$/.test(p.body.snapshot_id)));
+    assert.equal(note(), '已下载 22 份单据的打印文件。打开后按实际大小打印。');
+    // Found by a part of its name: all and none are of what is found.
+    a.click('report-print-none');
+    assert.deepEqual([chosen(), a.$('report-print-go').disabled], ['还没有选单据', true]);
+    a.input('report-print-search', '单 1');
+    assert.deepEqual(
+      printItems(a)
+        .filter(i => i.shown)
+        .map(i => i.text),
+      ['单 1', ...Array.from({length: 10}, (_, i) => '单 1' + i)]
+    );
+    assert.match(a.$('report-print-plan').textContent, /找到 11 份/);
+    a.click('report-print-all');
+    printItems(a)[1].tick.click();
+    assert.equal(chosen(), '已选 10 份，20 页');
+    a.input('report-print-search', '');
+    assert.equal(printItems(a).filter(i => i.on).length, 10);
+    // The second of three fails: the first is on the disk, and it is said.
+    a.click('report-print-all');
+    prints.length = a.downloads.length = 0;
+    ended = 2;
+    a.click('report-print-go');
+    await until(() => /没有生成/.test(note()), 'the failure', 15000);
+    assert.equal(note(), '前 1 个文件已经下载，第 2 个没有生成。请少选一些单据再试。');
+    assert.deepEqual([a.downloads.length, prints.length], [1, 2]);
+    await rest();
+    assert.equal(a.$('report-print-go').disabled, false, 'it can be tried again');
+    assert.equal(a.$('report-export-xlsx').disabled, false);
+    // Cancelled while the first is made.
+    prints.length = a.downloads.length = 0;
+    ended = 'running';
+    a.click('report-print-go');
+    await until(() => /正在生成第 1 个打印文件，共 3 个…/.test(note()) && !a.$('report-cancel').hidden, 'on its way');
+    assert.equal(a.$('report-print-go').disabled, true);
+    a.click('report-cancel');
+    await rest();
+    assert.equal(note(), '已取消，没有生成文件。');
+    assert.deepEqual([a.downloads.length, a.$('report-print-go').disabled], [0, false]);
+    // The report was replaced between.
+    ended = 'succeeded';
+    prints.length = 0;
+    answer = () => json({error: 'IDEMPOTENCY_CONFLICT', detail: {reason: 'SUPERSEDED', entry: 'version'}}, 409);
+    a.click('report-print-go');
+    await until(() => /没有生成/.test(note()), 'superseded');
+    assert.equal(note(), '打印文件没有生成。这张报表换了版本，或已经撤回：请重新打开并运行后再打印。');
+    // Answers of a job that is not this print, and plans that cannot be: nothing is believed.
+    answer = n =>
+      json({...job(n, 'queued'), print: {template_id: 'c'.repeat(32), template_version: 1, documents: 3}}, 202);
+    a.click('report-print-go');
+    await until(() => /无法验证/.test(note()), 'another print');
+    answer = null;
+    for (const [what, said] of [
+      [() => json({error: 'RESULT_TOO_LARGE'}, 409), '这次运行的行太多，不能打印（最多 20000 行）。请先缩小范围。'],
+      [() => json({error: 'BUDGET_EXCEEDED', count: 2400}, 413), '这次运行的单据超过 2000 份，请先缩小范围。'],
+      [
+        () => json({error: 'UNSUPPORTED_COMBINATION', detail: {reason: 'NOT_PRINTED', entry: 'presentations.2'}}, 422),
+        '这张单据不能打印：请联系报表的发布者。',
+      ],
+      [() => json({...whole, fields: ['no.such']}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, items: [{key: [], rows: 1, pages: 1, size: 1}]}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, items: [{key: ['x'], rows: 1, pages: 21, size: 1}]}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, items: [{key: ['x'], rows: 1}]}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, more: 1}), '服务返回了无法验证的响应。'],
+    ]) {
+      plan = what;
+      await open();
+      assert.equal(a.$('report-print-note').textContent, said);
+      assert.equal(a.$('report-print-plan'), null);
+    }
+    // When none can be printed there is nothing to choose.
+    plan = () => json({...whole, items: [items[5]]});
+    await open();
+    assert.equal(a.$('report-print-go'), null);
+    assert.equal(a.$('report-print-refused').querySelectorAll('li').length, 1);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S32-B: a server that does not print offers no printing, and a version that is not published is not printed', async () => {
+  const name = '草稿对账 ' + randomBytes(3).toString('hex');
+  const template = await teamTemplate(statementTemplate());
+  const saved = await asPerson(token, 'POST', '/team/reports', {
+    id: '',
+    expected_version: 0,
+    config: printedReport(name, template),
+  });
+  for (const printing of [false, true]) {
+    const a = app(
+      async (path, options) => {
+        if (!path.endsWith('/capabilities')) return undefined;
+        const real = await (await fetch(url + path, options)).json();
+        return json({...real, printing});
+      },
+      {companies: true, hash: '#reports/team/' + saved.id}
+    );
+    try {
+      await a.login(token);
+      await openRun(a);
+      assert.equal(!!a.$('report-prints'), printing);
+      if (printing) {
+        assert.equal(a.$('report-print-open-2').disabled, true);
+        assert.equal(a.$('report-print-note').textContent, '这个版本还没有发布，发布之后才能打印。');
+      }
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+});
+
+test('S32-B: a designer lets the reader print a document in the editor; saving keeps it, and a template with an issue number is refused in words', async () => {
+  const name = '可打印 ' + randomBytes(3).toString('hex');
+  const plain = await teamTemplate(statementTemplate()),
+    numbered = await teamTemplate({
+      ...statementTemplate(),
+      schema_version: '2.1',
+      bands: {
+        page_header: {height: 15, elements: [text2('e1', 'issue_number', '', '', 0, 2, 100, 10, 10, 'left')]},
+        detail: statementTemplate().bands.detail,
+      },
+    });
+  const report = printedReport(name, plain);
+  report.presentations = [
+    report.presentations[0],
+    {kind: 'document', label: '对账单', template: {id: plain, version: 1}},
+    {kind: 'document', label: '发票', template: {id: numbered, version: 1}},
+  ];
+  const saved = await asPerson(token, 'POST', '/team/reports', {id: '', expected_version: 0, config: report});
+  const a = app(undefined, {companies: true, hash: '#reports/team/' + saved.id});
+  const latest = () => asPerson(token, 'GET', '/team/reports/' + saved.id);
+  const editing = async () => {
+    await until(() => buttonOf(a.$('reports-one-view'), '编辑'), 'the report');
+    buttonOf(a.$('reports-one-view'), '编辑').click();
+    await until(() => a.$('report-document-print-0'), 'the editor');
+  };
+  try {
+    await a.login(token);
+    await editing();
+    assert.deepEqual([a.$('report-document-print-0').checked, a.$('report-document-print-1').checked], [false, false]);
+    a.$('report-document-print-0').click();
+    a.$('report-document-print-1').click();
+    a.click('report-save');
+    await until(() => !/^(正在保存…)?$/.test(a.$('report-editor-note').textContent), 'the answer');
+    assert.equal(
+      a.$('report-editor-note').textContent,
+      '单据“发票” 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。'
+    );
+    a.$('report-document-print-1').click();
+    a.click('report-save');
+    await until(() => !a.$('report-editor-note') || a.$('reports-one-view').hidden === false, 'saved');
+    assert.deepEqual(
+      (await latest()).config.presentations.map(p => p.print),
+      [undefined, true, undefined]
+    );
+    // Opened again and saved for another reason, the mark stays; taken off, it goes.
+    await editing();
+    assert.deepEqual([a.$('report-document-print-0').checked, a.$('report-document-print-1').checked], [true, false]);
+    a.$('report-document-print-0').click();
+    a.click('report-save');
+    await until(() => !a.$('report-editor-note') || a.$('reports-one-view').hidden === false, 'saved again');
+    assert.deepEqual(
+      (await latest()).config.presentations.map(p => p.print),
+      [undefined, undefined, undefined]
+    );
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S24-C: many documents of one snapshot issued one by one, and a document cancelled (issue-batch.js, issue.js, ADR 0025) ------------------
+const rowTemplate = (name, binding) => ({
+  schema_version: '1.0',
+  kind: 'document',
+  name,
+  binding,
+  elements: [
+    {
+      id: 'n1',
+      source: 'literal',
+      field: '',
+      text: name,
+      x: 10,
+      y: 25,
+      width: 190,
+      height: 12,
+      font_size: 18,
+      align: 'left',
+    },
+  ],
+});
+// A published template of one's own, a frozen snapshot of its dataset, and the issue page with the template picked.
+async function issueReady(a, make) {
+  await a.login();
+  a.configure();
+  a.click('snapshot');
+  await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+  const [id, version] = a.$('query-dataset').value.split('@');
+  const config = make({integration_id: a.$('query-product').value, dataset: {id, version}});
+  const saved = await asPerson(token, 'POST', '/document-templates', {id: '', expected_version: 0, config});
+  await asPerson(token, 'POST', '/document-templates/' + saved.id + '/release', {
+    action: 'publish',
+    version: 1,
+    expected_revision: 0,
+  });
+  a.w.document.querySelector('[data-page="issue"]').click();
+  const radio = () => [...a.$('issue-templates').querySelectorAll('input')].find(r => r.value === saved.id);
+  await until(radio, 'the template listed');
+  if (!radio().checked) radio().click();
+  await until(() => !a.$('issue-batch-open').disabled, 'ready to issue');
+  return saved.id;
+}
+const batchItems = a =>
+  [...a.$('issue-batch-list').querySelectorAll('.print-item')].map(l => ({
+    text: l.querySelector('.print-key').textContent,
+    help: l.querySelector('.help').textContent,
+    tick: l.querySelector('input'),
+  }));
+const batchListed = a =>
+  until(
+    () => a.$('issue-batch-list').children.length && !/正在列出/.test(a.$('issue-batch-note').textContent),
+    'the plan'
+  );
+const batchPosts = a => a.trace.filter(t => t.method === 'POST' && /\/issues$/.test(t.path));
+
+test(
+  'S24-C: the rows of a snapshot are listed, two are issued as one batch, one of them is cancelled with a reason, and the batch opened again offers it and the row left out',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const bodies = [];
+    const a = app((path, options) => {
+      if (options?.method === 'POST' && path.endsWith('/issues')) bodies.push(JSON.parse(options.body));
+    });
+    try {
+      const name = '批量 ' + tagOf();
+      const template = await issueReady(a, binding => rowTemplate(name, binding));
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.deepEqual(
+        batchItems(a).map(i => [i.text.slice(0, 5), i.tick.checked]),
+        [
+          ['第 1 行', true],
+          ['第 2 行', true],
+          ['第 3 行', true],
+        ]
+      );
+      assert.equal(a.$('issue-batch-chosen').textContent, '已选 3 份');
+      assert.match(a.$('issue-batch-ends').textContent, /^这份快照还能出具 \d+ 分钟$/);
+      // The rows a person writes, and what is not a list of rows.
+      a.input('issue-batch-rows', '3-1');
+      a.click('issue-batch-list-rows');
+      assert.match(a.$('issue-batch-note').textContent, /^行号请写成“1-20, 25”这样/);
+      a.input('issue-batch-rows', '1-2，3');
+      a.click('issue-batch-list-rows');
+      await until(() => !a.$('issue-batch-go').closest('[hidden]') && batchItems(a).length === 3, 'listed again');
+      batchItems(a)[1].tick.click();
+      assert.equal(a.$('issue-batch-chosen').textContent, '已选 2 份');
+      a.click('issue-batch-go');
+      assert.equal(a.$('sh-d-issue').hidden, false);
+      assert.equal(a.$('issue-confirm').textContent, '出具 2 份');
+      assert.match(a.$('issue-summary').textContent, /2 份，每份有自己的编号和文件/);
+      assert.equal(bodies.length, 0, 'nothing is issued before the yes');
+      a.click('issue-confirm');
+      await until(() => /^已出具 2 份，编号/.test(a.$('issue-batch-note').textContent), 'issued', 30000);
+      assert.deepEqual(
+        bodies.map(b => b.row_index),
+        [0, 2]
+      );
+      assert.match(bodies[0].batch, /^[a-f0-9]{32}$/);
+      assert.equal(bodies[1].batch, bodies[0].batch, 'one label');
+      assert.equal(new Set(batchPosts(a).map(t => t.key)).size, 2, 'a key each');
+      assert.equal(a.downloads.length, 0, 'nothing is downloaded by itself');
+      const after = batchItems(a);
+      assert.match(after[0].help, /^No\. /);
+      assert.equal(after[1].help, '');
+      assert.deepEqual(
+        after.map(i => [i.tick.checked, i.tick.disabled]),
+        [
+          [false, true],
+          [false, false],
+          [false, true],
+        ]
+      );
+      // The register shows the batch, and all of it again.
+      await until(() => a.$('issue-records-note').textContent === '这一批 2 条', 'the batch in the register');
+      const rows = () => [...a.$('issue-records-body').rows];
+      const number = after[0].help;
+      const record = () => rows().find(r => r.cells[0].textContent === number);
+      const voidOf = r => [...r.querySelectorAll('button')].find(b => b.textContent === '作废…');
+      // The cancellation: a reason is needed; the product answers; the record says so and hands out nothing.
+      voidOf(record()).click();
+      assert.equal(a.$('sh-d-void').hidden, false);
+      assert.equal(a.w.document.activeElement.id, 'issue-void-reason');
+      assert.match(a.$('issue-void-summary').textContent, new RegExp(number + '模板' + name + ' · 版本 1单据第 1 行'));
+      const submit = () =>
+        a.$('issue-void-form').dispatchEvent(new a.w.Event('submit', {bubbles: true, cancelable: true}));
+      submit();
+      assert.equal(a.$('issue-void-note').textContent, '请写明作废理由。');
+      a.input('issue-void-reason', '客户退回：金额有误');
+      submit();
+      await until(() => a.$('sh-d-void').hidden, 'cancelled');
+      await until(() => /^已作废/.test(record().cells[1].textContent), 'the record');
+      assert.match(record().cells[1].textContent, /^已作废\d{4}-\d\d-\d\dT[\d:]+Z · 客户退回：金额有误$/);
+      assert.equal(record().cells[7].textContent, '不再提供下载');
+      assert.equal(a.$('notice').textContent, number + ' 已作废，文件不再提供下载。');
+      assert.equal(rows().filter(r => voidOf(r)).length, 1, 'the other one can still be cancelled');
+      assert.deepEqual(
+        batchItems(a).map(i => [i.help, i.tick.disabled]),
+        [
+          [number + ' 已作废', false],
+          ['', false],
+          [after[2].help, true],
+        ],
+        'the list of the batch follows'
+      );
+      a.click('issue-records-all');
+      await until(() => /^\d+ 条$/.test(a.$('issue-records-note').textContent), 'the whole register');
+      // Opened again, the batch offers the cancelled document and the one left out, and leaves the choice to the person.
+      a.click('issue-batch-close');
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.deepEqual(
+        batchItems(a).map(i => [i.tick.checked, i.tick.disabled]),
+        [
+          [false, false],
+          [false, false],
+          [false, true],
+        ]
+      );
+      assert.equal(a.$('issue-batch-note').textContent, '这份快照已经出具了 1 份，还有 2 份：请勾选要出具的。');
+      assert.equal(a.$('issue-batch-go').disabled, true);
+      const task = [...a.$('tasks-body').rows].map(r => r.textContent);
+      assert.ok(template && task);
+      const audit = await asPerson(token, 'GET', '/audit?limit=20');
+      assert.ok(audit.some(e => e.action === 'issue.cancel' && e.outcome === 'succeeded'));
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+);
+
+test(
+  'S24-C: a batch waits for a quota, asks again with the same key after a lost answer, goes on past a document that fails, and stops when told; what is left keeps its tick',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const asked = [];
+    let held = null;
+    const a = app(async (path, options) => {
+      if (options?.method !== 'POST' || !path.endsWith('/issues')) return;
+      const row = JSON.parse(options.body).row_index;
+      asked.push([row, options.headers['Idempotency-Key']]);
+      const times = asked.filter(x => x[0] === row).length;
+      if (row === 0 && times === 1)
+        return new Response(JSON.stringify({error: 'QUOTA_EXCEEDED', quota: 'jobs_in_flight'}), {
+          status: 429,
+          headers: {'Content-Type': 'application/json'},
+        });
+      if (row === 0 && times === 2) {
+        // The server admits it and the answer is lost.
+        await fetch(url + path, options);
+        throw new TypeError('network');
+      }
+      if (row === 1 && times === 1) return problem(422, 'UNSUPPORTED_COMBINATION');
+      if (held) await held;
+    });
+    try {
+      await issueReady(a, binding => rowTemplate('批量停 ' + tagOf(), binding));
+      a.click('issue-batch-open');
+      await batchListed(a);
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => /份没有出具，原因写在名单里/.test(a.$('issue-batch-note').textContent), 'the end', 30000);
+      assert.equal(a.$('issue-batch-note').textContent, '已出具 2 份，1 份没有出具，原因写在名单里。');
+      const first = asked.filter(x => x[0] === 0);
+      assert.equal(first.length, 3);
+      assert.equal(new Set(first.map(x => x[1])).size, 1, 'the same request each time');
+      const items = batchItems(a);
+      assert.match(items[0].help, /^No\. /);
+      assert.match(items[1].help, /^没有出具：/);
+      assert.match(items[2].help, /^No\. /);
+      const label = a.trace.map(t => /batch=([a-f0-9]{32})/.exec(t.path)).find(Boolean)[1];
+      assert.equal((await asPerson(token, 'GET', '/issues?batch=' + label + '&limit=100')).length, 2, 'none twice');
+      // The one that failed is issued by itself, under a new key.
+      items[1].tick.click();
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => /^已出具 1 份，编号/.test(a.$('issue-batch-note').textContent), 'the rest', 30000);
+      const second = asked.filter(x => x[0] === 1);
+      assert.notEqual(second[1][1], second[0][1]);
+      // Frozen again, the template is still picked. Stop: what was submitted ends, what was not keeps its tick and is issued afterwards.
+      const frozen = async () => {
+        const jobs = a.$('tasks-body').rows.length;
+        a.w.document.querySelector('[data-page="workspace"]').click();
+        a.click('snapshot');
+        await until(
+          () =>
+            a.$('tasks-body').rows.length > jobs &&
+            !a.$('export').disabled &&
+            a.$('result-kind').textContent === '冻结快照',
+          'frozen again'
+        );
+        a.w.document.querySelector('[data-page="issue"]').click();
+        await until(() => !a.$('issue-batch-open').disabled, 'ready');
+        assert.equal(a.$('issue-batch').hidden, true, 'the list of the other snapshot is gone');
+        a.click('issue-batch-open');
+        await batchListed(a);
+        await until(() => batchItems(a).every(i => !i.tick.disabled), 'the new snapshot');
+      };
+      await frozen();
+      assert.deepEqual(
+        batchItems(a).map(i => i.tick.checked),
+        [true, true, true]
+      );
+      const before = asked.length;
+      let release;
+      held = new Promise(done => (release = done));
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => asked.length === before + 1, 'the first is on its way');
+      const leaving = new a.w.Event('beforeunload', {cancelable: true});
+      a.w.dispatchEvent(leaving);
+      assert.equal(leaving.defaultPrevented, true, 'the browser asks before the page is closed');
+      assert.equal(a.$('issue-batch-close').disabled, true);
+      a.click('issue-batch-stop');
+      assert.match(a.$('issue-batch-note').textContent, /^正在停止/);
+      release();
+      held = null;
+      const stopped = '已停止。已出具 1 份，还有 2 份没有出具，仍然勾着。';
+      await until(() => a.$('issue-batch-note').textContent === stopped, 'at rest', 30000);
+      assert.equal(asked.length, before + 1);
+      assert.equal(a.$('issue-batch-chosen').textContent, '已选 2 份');
+      // Another snapshot: a row's place means another row, so nothing is ticked for the person.
+      await frozen();
+      assert.equal(
+        a.$('issue-batch-note').textContent,
+        '换了快照，行号的意思变了，所以没有替你勾选：请核对后勾选要出具的行。'
+      );
+      assert.equal(a.$('issue-batch-chosen').textContent, '还没有选单据');
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+      a.click('logout');
+      assert.equal(a.$('issue-batch').hidden, true);
+      assert.equal(a.$('issue-batch-list').children.length, 0);
+    } finally {
+      a.close();
+    }
+  }
+);
+
+test(
+  'S24-C: a product that refuses a cancellation, does not answer, or cannot be asked is told apart; without the role nothing is offered',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    let refuse = () => problem(403, 'AUTH_SCOPE_DENIED'),
+      cancels = true,
+      roles = null;
+    const intercept = async (path, options) => {
+      if (/\/cancellation$/.test(path)) return refuse();
+      if (path.endsWith('/capabilities') && !cancels) {
+        const c = await (await fetch(url + path, options)).json();
+        return json({
+          ...c,
+          issue_cancellation: Object.fromEntries(Object.keys(c.issue_cancellation).map(k => [k, false])),
+        });
+      }
+      if (path.endsWith('/session') && roles)
+        return json({...(await (await fetch(url + path, options)).json()), roles});
+    };
+    const voids = a => [...a.$('issue-records-body').querySelectorAll('button')].filter(b => b.textContent === '作废…');
+    const a = app(intercept);
+    try {
+      await issueReady(a, binding => rowTemplate('不作废 ' + tagOf(), binding));
+      a.click('issue-go');
+      a.click('issue-confirm');
+      await until(() => a.downloads.length === 1 && voids(a).length, 'issued', 30000);
+      voids(a)[0].click();
+      a.input('issue-void-reason', '订单取消');
+      const answer = async said => {
+        a.$('issue-void-form').dispatchEvent(new a.w.Event('submit', {bubbles: true, cancelable: true}));
+        await until(() => !a.$('issue-void-confirm').disabled, 'answered');
+        assert.match(a.$('issue-void-note').textContent, said);
+        assert.equal(a.$('sh-d-void').hidden, false, 'the dialog stays with what was written');
+        assert.equal(a.$('issue-void-reason').value, '订单取消');
+      };
+      await answer(/^来源产品不同意作废/);
+      refuse = () => problem(503, 'AUTHORITY_UNAVAILABLE');
+      await answer(/^没有得到确认，这份单据可能已经在来源产品里作废。.*不会重复作废。$/);
+      refuse = () => {
+        throw new TypeError('network');
+      };
+      await answer(/^没有得到确认/);
+      refuse = () => problem(422, 'UNSUPPORTED_COMBINATION');
+      await answer(/请到来源产品里办理/);
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+    cancels = false;
+    for (const who of [null, ['viewer']]) {
+      roles = who;
+      const b = app(intercept);
+      try {
+        await b.login();
+        b.w.location.hash = '#issue';
+        b.w.dispatchEvent(new b.w.Event('hashchange'));
+        await until(() => b.$('issue-records-body').rows.length, 'the register');
+        assert.equal(voids(b).length, 0);
+        assert.equal(b.$('issue-void-where').hidden, !!who, 'an issuer is told where to go');
+      } finally {
+        b.close();
+      }
+    }
+  }
+);
+
+test(
+  'S24-C: the groups of a snapshot are listed by their keys; one that cannot be issued is named and left out, too many say how to have fewer, and the groups left over are ticked in the next snapshot',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const plans = [];
+    let many = false,
+      expired = false;
+    const a = app(async (path, options) => {
+      if (options?.method !== 'POST') return;
+      if (path.endsWith('/issue-plans')) {
+        const body = JSON.parse(options.body);
+        plans.push(body);
+        if (many)
+          return new Response(JSON.stringify({error: 'BUDGET_EXCEEDED', count: 812}), {
+            status: 413,
+            headers: {'Content-Type': 'application/json'},
+          });
+        const at = body.select.groups?.findIndex(g => g[0] === groups[0]);
+        if (body.select.all || at >= 0)
+          return new Response(
+            JSON.stringify({
+              error: 'UNSUPPORTED_COMBINATION',
+              detail: {reason: 'DOES_NOT_FIT', band: 'page_header', element: 'e1'},
+              item: Math.max(at ?? 0, 0),
+            }),
+            {status: 422, headers: {'Content-Type': 'application/json'}}
+          );
+      }
+      if (expired && path.endsWith('/issues')) return problem(409, 'INTEGRITY_FAILURE');
+    });
+    let groups = [];
+    try {
+      const id = await issueReady(a, binding => {
+        // The customers, in the order of the snapshot.
+        groups = [...new Set([...a.$('result-table').tBodies[0].rows].map(r => r.cells[0].textContent))];
+        return {...statementTemplate(), binding};
+      });
+      assert.ok(id && groups.length >= 2, groups.join());
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.equal(a.$('issue-batch-rows').closest('.issue-row').hidden, true, 'a template of groups asks for no rows');
+      assert.deepEqual(
+        batchItems(a).map(i => i.text),
+        groups.slice(1)
+      );
+      assert.match(a.$('issue-batch-refused').textContent, /^1 份不能出具：.*放不下/);
+      assert.ok(a.$('issue-batch-refused').textContent.includes(groups[0]));
+      assert.deepEqual(plans[0].select, {all: true});
+      assert.deepEqual(plans[1].select, {groups: groups.slice(1).map(g => [g])});
+      // The snapshot stops being issued from: what is left is ticked again in the next one, by its key.
+      expired = true;
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => /没有出具/.test(a.$('issue-batch-note').textContent), 'stopped');
+      expired = false;
+      a.click('issue-batch-close');
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.equal(
+        a.$('issue-batch-note').textContent,
+        '上一个快照没有出具完的 ' + (groups.length - 1) + ' 份已经勾上，请核对。'
+      );
+      a.click('issue-batch-close');
+      many = true;
+      a.click('issue-batch-open');
+      await until(() => /812/.test(a.$('issue-batch-note').textContent), 'too many');
+      assert.equal(
+        a.$('issue-batch-note').textContent,
+        '这份快照是 812 份单据，一次最多出具 500 份：请先用筛选缩小数据范围，分几次出具。'
+      );
+      assert.equal(a.$('issue-batch-go').closest('.print-plan').hidden, true);
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+);

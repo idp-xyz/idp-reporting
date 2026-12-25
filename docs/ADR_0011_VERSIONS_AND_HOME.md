@@ -51,7 +51,8 @@ The workbench's empty state says only 从一个已发布的数据集开始 and �
 4. **One publication path.** 发布 opens 发布前确认 in all three designers, with 保存并发布 when there are unsaved
    changes or no saved version yet. The layout designer loses both of its refusals. A refusal that remains (a binding
    that no longer matches the data, a conflict) says what is missing instead of the generic query message.
-5. **The workbench is the home.** A sign-in lands on the workbench. The rail brand and the wordmark lead there. The
+5. **The workbench is the home.** (Amended by ADR 0031 decision 5, S28-C: the first page is the list of reports; the workbench is 工作台 in the rail, and
+   `#catalog` still opens it with the data drawer.) A sign-in lands on the workbench. The rail brand and the wordmark lead there. The
    overview page and the rail's 概览 item are removed. `#overview` opens the workbench, and so does any unknown page.
    While the workbench has no result, its empty state shows the overview's three steps (选择已发布数据集, 预览并创建快照,
    生成 Excel 并下载) with a link to the manual's 十分钟上手. They go away with the first result.

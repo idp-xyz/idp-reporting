@@ -93,7 +93,7 @@ func TestAPresentedBuildCarriesTheSameScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := r.Presentation{LayoutID: "0123456789abcdef0123456789abcdef", LayoutVersion: 2, Title: "分区账龄", Columns: []r.PresentedColumn{{ID: "d1", Align: r.AlignLeft}, {ID: "m0", Label: "应收", Align: r.AlignRight}}}
-	d, err := buildTable(s, &p, fakeMetrics(), created)
+	d, err := buildTable(s, &p, nil, fakeMetrics(), created)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAPresentedBuildCarriesTheSameScope(t *testing.T) {
 	}
 	// Without filters a presented document has no scope either.
 	s.Query.Filters, s.Query.Sort = nil, nil
-	if d, err = buildTable(s, &p, fakeMetrics(), created); err != nil || d.Scope != nil || d.Footer != plainFooter {
+	if d, err = buildTable(s, &p, nil, fakeMetrics(), created); err != nil || d.Scope != nil || d.Footer != plainFooter {
 		t.Errorf("an unfiltered presented document: scope %q footer %v (%v)", d.Scope, d.Footer, err)
 	}
 }
@@ -330,7 +330,7 @@ func TestTheScopeIsCheckedAgainstTheFontsAndTheColumns(t *testing.T) {
 	s := narrowedTable()
 	s.Result.Columns[0].Label = "区域" + string(missing)
 	p := r.Presentation{LayoutID: "0123456789abcdef0123456789abcdef", LayoutVersion: 1, Columns: []r.PresentedColumn{{ID: "m0", Align: r.AlignRight}}}
-	if _, err := buildTable(s, &p, fakeMetrics(missing), created); !errors.Is(err, r.ErrUnsupported) {
+	if _, err := buildTable(s, &p, nil, fakeMetrics(missing), created); !errors.Is(err, r.ErrUnsupported) {
 		t.Errorf("a label only the scope prints: %v; want unsupported", err)
 	}
 	// A line break or a tab in a label is printed as the headers print it: a break ends the line, a tab is a space.
@@ -353,7 +353,7 @@ func TestTheScopeIsCheckedAgainstTheFontsAndTheColumns(t *testing.T) {
 			t.Errorf("%s: %v; want an integrity failure", name, err)
 		}
 		p := presentation()
-		if _, err := buildTable(s, &p, fakeMetrics(), created); !errors.Is(err, r.ErrIntegrity) {
+		if _, err := buildTable(s, &p, nil, fakeMetrics(), created); !errors.Is(err, r.ErrIntegrity) {
 			t.Errorf("%s, presented: %v; want an integrity failure", name, err)
 		}
 	}

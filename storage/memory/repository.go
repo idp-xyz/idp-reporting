@@ -31,6 +31,12 @@ type Store struct {
 	// cancellations are the cancellations of issued documents (S24-A), by the id of the issue record: kept once, never changed, never
 	// swept. auditDown, when set, is what every write of an audit event fails with (SetAuditFailure).
 	cancellations map[string]r.IssueCancellationRecord
+	reports       map[string]*storedReport      // S28-A, by id; made by the first report
+	directReads   map[string]*storedRead        // S31-A, by id; made by the first read
+	datasets      map[datasetKey]*storedDataset // S31-B; made by the first dataset
+	files         map[datasetKey]*storedFile    // S31-F; made by the first file
+	directOrder   uint64                        // counts the reads kept, which is their order
+	parts         map[partKey]*storedPart       // S29-A; made by the first part
 	auditDown     error
 }
 
@@ -140,8 +146,16 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 	if _, ok := s.jobs[j.ID]; ok {
 		return r.Job{}, r.ErrConflict
 	}
+	// The bound of a batch (S24-B): counted under the same lock as the insert, after the replay is settled and before the quotas, as
+	// PostgreSQL counts it under the identity's advisory lock.
+	if j.Batch != "" && s.labelled(j.Owner.Identity, j.Batch) >= r.MaxIssueBatch {
+		return r.Job{}, r.ErrBatchFull
+	}
 	if q := s.overQuota(j.Owner.Identity, quotas, j.Kind); q != "" {
 		return r.Job{}, &r.QuotaError{Quota: q}
+	}
+	if j.LargeRows > 0 && s.storedRows(j.Owner.Identity) >= quotas.StoredRows {
+		return r.Job{}, &r.QuotaError{Quota: r.QuotaStoredRows}
 	}
 	if len(s.jobs) >= 10000 {
 		return r.Job{}, r.ErrBudget
@@ -155,6 +169,18 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 	s.admitted[j.ID] = s.now()
 	s.order = append(s.order, j.ID)
 	return clone(j)
+}
+
+// labelled counts the jobs the identity has under the label of a batch (S24-B): its own alone, in every state and of every age, under any
+// integration. Only issue jobs carry a label (r.ValidateAdmission). Called under the mutex.
+func (s *Store) labelled(i r.Identity, batch string) int {
+	n := 0
+	for _, j := range s.jobs {
+		if j.Owner.Identity == i && j.Batch == batch {
+			n++
+		}
+	}
+	return n
 }
 
 // overQuota names the first quota (jobs in flight, stored results, admissions per hour) that the identity has reached, or "". Only the
@@ -254,10 +280,19 @@ func (s *Store) Cancel(ctx context.Context, i r.Identity, id string) (r.Job, err
 	return clone(v)
 }
 func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error) {
+	return s.claim(ctx, lease, true)
+}
+
+// ClaimSmall implements r.Repository.
+func (s *Store) ClaimSmall(ctx context.Context, lease time.Duration) (*r.Claim, error) {
+	return s.claim(ctx, lease, false)
+}
+
+func (s *Store) claim(ctx context.Context, lease time.Duration, large bool) (*r.Claim, error) {
 	if e := ctx.Err(); e != nil {
 		return nil, e
 	}
-	if lease < time.Second || lease > 5*time.Minute {
+	if !r.ValidLease(lease) {
 		return nil, r.ErrInvalid
 	}
 	s.mu.Lock()
@@ -265,6 +300,9 @@ func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error
 	// In admission order, as the durable store claims by creation time.
 	for _, id := range s.order {
 		j := s.jobs[id]
+		if j.LargeRows > 0 && !large {
+			continue
+		}
 		if j.State == "queued" || (j.State == "running" && !j.LeaseUntil.After(s.now())) {
 			// A job that cannot be copied as it is stored is what the durable store cannot decode: it is failed at its claim, terminally,
 			// and the next job is claimed, so that it neither blocks the jobs behind it nor is claimed again. Kind and generation are
@@ -323,12 +361,18 @@ func (s *Store) Publish(ctx context.Context, c r.Claim, p r.Publication) error {
 		if _, exists := s.snapshots[p.Snapshot.ID]; exists {
 			return r.ErrConflict
 		}
+		if e := s.keepParts(p.Snapshot.ID, p.Snapshot.Owner, p.Snapshot.Result.Parts, p.Snapshot.ExpiresAt); e != nil {
+			return e
+		}
 		s.snapshots[p.Snapshot.ID] = *p.Snapshot
 		j.SnapshotID = p.Snapshot.ID
 	}
 	if p.Artifact != nil {
 		if _, exists := s.artifacts[p.Artifact.ID]; exists {
 			return r.ErrConflict
+		}
+		if e := s.keepParts(p.Artifact.ID, p.Artifact.Owner, p.Artifact.Parts, p.Artifact.ExpiresAt); e != nil {
+			return e
 		}
 		if p.Issue != nil {
 			if _, exists := s.issues[p.Issue.ID]; exists {
@@ -464,19 +508,19 @@ func (s *Store) RecordCancellation(ctx context.Context, i r.Identity, c r.IssueC
 	return c, nil
 }
 func (s *Store) Issues(ctx context.Context, i r.Identity, integrations []string, limit int) ([]r.Job, error) {
-	return s.listing(ctx, i, integrations, limit, r.MaxIssueListing, "issue", "", "")
+	return s.listing(ctx, i, integrations, limit, r.MaxIssueListing, "issue", "", "", "")
 }
 func (s *Store) Jobs(ctx context.Context, i r.Identity, l r.JobListing) ([]r.Job, error) {
 	if !l.Valid() {
 		return nil, r.ErrInvalid
 	}
-	return s.listing(ctx, i, l.Integrations, l.Limit, r.MaxJobListing, l.Kind, l.State, l.Before)
+	return s.listing(ctx, i, l.Integrations, l.Limit, r.MaxJobListing, l.Kind, l.State, l.Before, l.Batch)
 }
 
 // listing is an identity's jobs under the given integrations, newest first (the order of admission, reversed), at most limit of them;
 // kind and state "" mean any; before "" means from the newest, else from the job admitted before that one (which must be the identity's,
-// under these integrations, or the page is empty).
-func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string, limit, most int, kind, state, before string) ([]r.Job, error) {
+// under these integrations, or the page is empty); batch "" means any job, else the jobs admitted under that label (S24-B).
+func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string, limit, most int, kind, state, before, batch string) ([]r.Job, error) {
 	if e := ctx.Err(); e != nil {
 		return nil, e
 	}
@@ -496,7 +540,7 @@ func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string
 	}
 	for n := from; n >= 0 && len(out) < limit; n-- {
 		j := s.jobs[s.order[n]]
-		if (kind == "" || j.Kind == kind) && (state == "" || j.State == state) && j.Owner.Identity == i && slices.Contains(integrations, j.Owner.Integration) {
+		if (kind == "" || j.Kind == kind) && (state == "" || j.State == state) && (batch == "" || j.Batch == batch) && j.Owner.Identity == i && slices.Contains(integrations, j.Owner.Integration) {
 			c, e := clone(j)
 			if e != nil {
 				return nil, e
@@ -541,6 +585,8 @@ func (s *Store) Sweep(ctx context.Context, o r.SweepOptions) (r.SweepResult, err
 	// of a sweep that was cut short too: that it reconciled the bucket and since when, or that it left objects behind (S25-B1).
 	var began listing
 	defer func() { s.record(res, began, e != nil, o.Grace) }()
+	res.DirectReads = s.deleteExpiredReads(false)
+	res.Parts = s.deleteExpiredParts(false)
 	// One kind of row at a time, in batches until a batch is short: each takes the lock, picks at most Batch rows by the store's
 	// clock as it is then, changes them and lets go. The objects the rows named are deleted after the lock is let go (the row first, then
 	// the object: ADR 0007 decision 4); one that cannot be deleted is left for the reconciliation.
@@ -628,6 +674,8 @@ func (s *Store) reconcileWhenDue(ctx context.Context, objects r.ObjectStore, o r
 
 // dryRun counts what the three steps would do in turn, under the lock.
 func (s *Store) dryRun(o r.SweepOptions, res *r.SweepResult) {
+	res.DirectReads = s.deleteExpiredReads(true)
+	res.Parts = s.deleteExpiredParts(true)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.retention(o.Grace)

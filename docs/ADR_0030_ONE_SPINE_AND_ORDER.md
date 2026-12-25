@@ -117,3 +117,10 @@ over every read and every disclosure.
    hardware of docs/CAPACITY.md, as S30's design target.
 3. **May S16-C and D wait until M5?** Recommended: yes. Schedules work today without them (S16-A and B); S16-D is taken up
    again with the schedule of a report in S28's ADR.
+
+Note, 2026-12-25. The owner has not answered these three. On 2026-12-24 the owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"), and M1 to M5 were
+built on the recommended answers, against the sentence above that none is built before the owner has answered. By CODING_STANDARDS.md that delegation starts the work and is not the answer, so the questions stay open. What was built says of them:
+
+1. A result of 1,000,000 rows is frozen, paged, exported whole and summarised (ADR 0033, docs/CAPACITY.md "Large results"); a database the platform reads itself gives at most 100,000.
+2. A summary of 1,000,000 rows takes under 1 second at p95, four at once 1.5 seconds (ADR 0036, docs/CAPACITY.md).
+3. S16-C and S16-D waited. A schedule belongs to a report since S28-E, and each reader schedules a shared report for themselves, which is most of what S16-D was for.

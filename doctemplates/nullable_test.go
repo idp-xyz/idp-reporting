@@ -59,7 +59,7 @@ func TestATemplateOverAbsentValues(t *testing.T) {
 	}
 	// 1.x: a row's value, a total and a table.
 	one := r.Snapshot{Owner: r.Owner{Integration: "source"}, Query: r.QuerySpec{Dataset: r.Ref{ID: "d", Version: "1"}, Dimensions: []string{"customer"}, Metrics: []r.Ref{{ID: "amount"}}},
-		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string", Nullable: true}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Nullable: true}}, Rows: [][]r.Cell{{r.Text("a"), none}}, Totals: map[string]r.Cell{"amount": none}}}
+		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string", Nullable: true}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Nullable: true, Aggregation: r.AggregateSum}}, Rows: [][]r.Cell{{r.Text("a"), none}}, Totals: map[string]r.Cell{"amount": none}}}
 	if v, e := doctemplates.Bind(document(), one, 0); e != nil || v["n1"] != "" {
 		t.Errorf("a row's absent value: %v %v", v, e)
 	}

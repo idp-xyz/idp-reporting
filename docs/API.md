@@ -14,15 +14,16 @@ it does not change the simulator data classification or qualify a real issuer.
 | Method and path | Request / response |
 |---|---|
 | GET /session | Trusted authenticated platform identity and integration IDs; no token, business data or service credentials. The integrations are the principal's that the server has a connection for (ADR 0016); a bound product without a connection is not listed `roles` (S12-A) are the binding's effective roles. |
-| (every route) | S12-A (ADR 0018): a route needs a role, from its pattern: a `.../release` a `publisher`, `POST /issues` and (S24-A) `POST /issues/{id}/cancellation` an `issuer`, any other change of a layout, dashboard, template, background or image (and its catalog, a sample's copy) a `designer`; reading, querying, freezing, exporting, previews and checks a `viewer`. A principal without it gets 403 `{"error":"AUTH_ROLE_DENIED"}` before the route does anything. |
-| GET /audit?limit=N&before=ID&scope=tenant | S12-B (ADR 0018): people's actions, newest first (N 1..200, default 50): the caller's own `{id, at, action, object_kind, object_id?, outcome, code?}`; with `scope=tenant` (the `administrator` role, else 403 `AUTH_ROLE_DENIED`) the tenant's and issuer's, each with its `subject`. Recorded: `design.change`, `design.release`, `issue.submit`, `export.submit`, `artifact.download`, `role.refused`, (S16-A) `schedule.change` and `schedule.run`, and (S24-A) `issue.cancel`, each with its outcome (`succeeded`, `refused`, `failed`); a publication, a withdrawal, an official issue and the cancellation of one are first recorded as `requested` and refused with 503 `{"error":"AUDIT_UNAVAILABLE"}` when that cannot be written. The `succeeded` event of `issue.cancel` is written with the cancellation itself, in one step ("Cancelling an issued document" below). 404 when the server keeps no audit. |
+| (every route) | S12-A (ADR 0018): a route needs a role, from its pattern: a `.../release` a `publisher`, `POST /issues` and (S24-A) `POST /issues/{id}/cancellation` an `issuer`, any other change of a layout, dashboard, template, background, image or report (and its catalog, a sample's copy) a `designer`; reading, querying, freezing, exporting, previews and checks a `viewer`. A principal without it gets 403 `{"error":"AUTH_ROLE_DENIED"}` before the route does anything. |
+| GET /audit?limit=N&before=ID&scope=tenant | S12-B (ADR 0018): people's actions, newest first (N 1..200, default 50): the caller's own `{id, at, action, object_kind, object_id?, outcome, code?}`; with `scope=tenant` (the `administrator` role, else 403 `AUTH_ROLE_DENIED`) the tenant's and issuer's, each with its `subject`. Recorded: `design.change`, `design.release`, `issue.submit`, `export.submit`, `report.print` (S32-A: its `object_id` is the print job's id, which stands on every page), `artifact.download`, `role.refused`, (S16-A) `schedule.change` and `schedule.run`, and (S24-A) `issue.cancel`, each with its outcome (`succeeded`, `refused`, `failed`); a publication, a withdrawal, an official issue and the cancellation of one are first recorded as `requested` and refused with 503 `{"error":"AUDIT_UNAVAILABLE"}` when that cannot be written. The `succeeded` event of `issue.cancel` is written with the cancellation itself, in one step ("Cancelling an issued document" below). 404 when the server keeps no audit. |
 | /team/document-templates…, POST /team/issues | S12-C (ADR 0018): the template routes over the tenant's shared design space instead of the caller's own (same bodies, roles and audit). Every version records who saved it; `GET /team/document-templates/{id}?version=N` answers `saved_by_me`; publishing a version by the person who saved it is 409 `{"error":"APPROVAL_REQUIRED"}` (another publisher approves by publishing it); a withdrawal is any publisher's. An issue of a team template reads its publication in the shared space. The samples copy into the caller's own space. |
-| POST /schedules | S16-A (ADR 0020, "Scheduled reports" below): `{name, query, export_format?, as_of?, recurrence}` + one Idempotency-Key → 201 the schedule and `Location`. A `viewer`'s. 400 for a request outside the forms, 422 for a dataset or format the server does not have, 403 for a product the caller does not hold, 429 `QUOTA_EXCEEDED` with `quota: "schedules"` over the limit. |
+| /reports…, /team/reports… | S28-A (ADR 0031, "Reports" below): the reports of one's own space and of the tenant's shared one: list, open, save, publish, withdraw, delete. Reading is a `viewer`'s, saving and deleting a `designer`'s, publishing and withdrawing a `publisher`'s. Always mounted. |
+| POST /schedules | S16-A (ADR 0020, "Scheduled reports" below): `{name, query, export_format?, as_of?, recurrence}`, or (S28-E) `{name, report, export_format?, recurrence}`, + one Idempotency-Key → 201 the schedule and `Location`. A `viewer`'s. 400 for a request outside the forms, 422 for a dataset or format the server does not have, 403 for a product the caller does not hold, 429 `QUOTA_EXCEEDED` with `quota: "schedules"` over the limit. |
 | GET /schedules?limit=N&before=ID | The caller's schedules under the products the caller holds, newest first (N 1..100, default 50); `before` is the last `schedule_id` of the previous page. |
-| GET /schedules/{id} | One of the caller's schedules: `{schedule_id, name, integration_id, state, recurrence, as_of, export_format?, query, next_run_at?, created_at}`. Another identity's or a deleted one is 404. |
+| GET /schedules/{id} | One of the caller's schedules: `{schedule_id, name, integration_id, state, recurrence, as_of?, export_format?, query?, report?, next_run_at?, created_at}`: `query` and `as_of`, or `report`. Another identity's or a deleted one is 404. |
 | POST /schedules/{id}/pause, POST /schedules/{id}/resume, DELETE /schedules/{id} | No body. The schedule after the change (`paused` without `next_run_at`; `active` from the next occurrence after now, the catalog checked again; `deleted`, then 404). Each is `schedule.change` in the audit. |
-| GET /schedules/{id}/runs?limit=N&before=ID | The schedule's runs, newest occurrence first: `{run_id, schedule_id, due_at, state, as_of, snapshot_job_id?, export_job_id?, snapshot_id?, artifact_id?, export_format?, error_code?, delivery, finished_at?}`. The jobs and results are read through their own routes, as the owner. |
-| GET /capabilities | Exact simulator capability profile; production_approved=false. `quotas` (S04-D) is `{jobs_in_flight, stored_results, admissions_per_hour, queries_in_flight}`, the numbers in force for every identity; see "Quotas" below. `embedding` (S03-N) is true when embedding is configured for at least one of the caller's integrations, else false (never the origins); see "Embedding" below. `issue_cancellation` (S24-A, ADR 0025) is an object with one boolean per product the server serves for the caller (the session's `integrations`): whether a cancellation of an issued document can be asked of that product; see "Cancelling an issued document" below |
+| GET /schedules/{id}/runs?limit=N&before=ID | The schedule's runs, newest occurrence first: `{run_id, schedule_id, due_at, state, as_of, report?, snapshot_job_id?, export_job_id?, snapshot_id?, artifact_id?, export_format?, error_code?, delivery, finished_at?}`. The jobs and results are read through their own routes, as the owner. |
+| GET /capabilities | Exact simulator capability profile; production_approved=false. `quotas` (S04-D) is `{jobs_in_flight, stored_results, admissions_per_hour, queries_in_flight, stored_rows}` (the last since S29-A), the numbers in force for every identity; see "Quotas" below. `embedding` (S03-N) is true when embedding is configured for at least one of the caller's integrations, else false (never the origins); see "Embedding" below. `printing` (S32-A) says whether the documents of a report's run can be printed here; see "Reports" below. `issue_cancellation` (S24-A, ADR 0025) is an object with one boolean per product the server serves for the caller (the session's `integrations`): whether a cancellation of an issued document can be asked of that product; see "Cancelling an issued document" below |
 | GET /catalog?integration_id=… | Only a product explicitly allowed for the authenticated principal. Each dataset version carries, when it declares any, `filters: [{field, operators, values?, required?}]` and `sorts: [{field, directions}]` (S20-A, ADR 0023): the columns a query may narrow by and order by, with their operators, an optional closed list of values and whether a filter on the field is required. Each entry also carries `data_class` (S08-A, ADR 0012 decision 6, "Data class" below): where the data of that connection comes from, `contract-simulator`, `manual-entry` or `business-data` |
 | GET /companies?integration_id=… | S19-B (ADR 0015): the companies the principal may choose in that product, under the catalog's authority and refusals (`integration_id` exactly once, else 400; a product the principal does not hold 403). Exactly `{"supported": true, "partial": false, "companies": [{"id", "name"}, …]}`: at most 1000 entries in the product's order, each id and name 1–128 characters, no id twice; for an adapter without the capability `{"supported": false, "partial": false, "companies": []}` (200, not an error); `partial` true when the product cut the list, and the person may still type an id. The list is advisory: a read still names company ids and the source authorizes it as before; nothing of it is stored, cached across requests or logged, and the answer carries the API's `Cache-Control: no-store`. The source's failure is the catalogue's 503; a list outside the bounds is 409 `INTEGRITY_FAILURE` and none of it is shown. A `viewer`'s |
 | POST /queries | QuerySpec from S00 examples; typed columns, string cells, totals, completeness, issues, evidence. `filters` and `sort` within what the catalog entry declares (below); the rows and the totals are the narrowed scope's |
@@ -30,9 +31,10 @@ it does not change the simulator data classification or qualify a real issuer.
 | GET /jobs?limit=N&kind=K&state=S&before=ID | S07-E: `kind` (snapshot, export, issue) and `state` (queued, running, succeeded, failed, cancelled) narrow the page; `before` is the last `job_id` of the previous page and the page starts strictly after it (a `before` that is not the caller's job under the caller's integrations gives `[]`). Each key at most once and not empty, anything else 400. A page shorter than `limit` is the last. The caller's jobs of every kind under the integrations the caller holds, newest first (N 1..100, default 50; any other query is 400): the job view of each (`job_id, kind, state, snapshot_id, format, artifact_id, error_code, issue, expired, result_expires_at`) as `GET /jobs/{id}` shows it, without asking the source: the listing authorizes no result, the reads do (`GET /jobs/{id}`, the snapshot's rows, the artifact's content). Another identity's jobs are never listed; an identity without integrations gets `[]`. An issue record that cannot be read as published is 409 for the whole page, as in `GET /issues` (S07-C, docs/S07C_SCOPE.md) |
 | GET /jobs/{id} | Owner-scoped status; current source authority even after success. A job that succeeded and whose source read has expired is not re-authorized (there is no result left to authorize): it answers 200 with `expired: true`, its own state and ids, and, for an issue, the number from its record; the same after retention deleted its snapshot and artifact (S04-B, "Retention" below). While the result is served the view says until when: `result_expires_at` (S25-C, "Until when a result is served" below) |
 | POST /jobs/{id}/cancel | Empty body; idempotent cleanup; no output references returned. A running issue job is not cancelled (the source product may already hold a reservation for it): it is returned unchanged, and a queued one is cancelled |
-| GET /snapshots/{id}/rows?limit=1&cursor=… | Frozen rows; total_row_count; HMAC cursor bound to owner/product/query/snapshot; limits 1..100 |
+| GET /snapshots/{id}/rows?limit=1&cursor=… or &from=N | Frozen rows; total_row_count; `from`, how many rows come before the page's first; `from=N` asks for the page after the first N rows and goes with no cursor (S29-A); `timezone`, the frozen query's, which the instants of a `datetime` column are shown in (S26-C); HMAC cursor bound to owner/product/query/snapshot; limits 1..100 |
+| POST /snapshots/{id}/summaries | S30-A. `{summaries: [{rows, across?, metrics?, order?, top?}…]}` → the rows of the snapshot in groups, with exact sums ("Summaries" below) |
 | POST /exports | `{ "snapshot_id": "…", "format": "pdf", "layout_id": "…" }` + one Idempotency-Key; asynchronous. `format` is optional: absent or `xlsx` is the workbook, `pdf` needs a server started with PDF (listed in capabilities `formats`); other values are 422 UNSUPPORTED_COMBINATION. The job view carries `format` for non-workbook exports. `layout_id` (S23-A, ADR 0024, "Layouts and presented exports" below) is optional: the export is rendered through the latest saved version of that layout and the job view carries `layout: {id, version}`. The file of a snapshot whose query has filters or a sort says so (S20-C, "The exports say the scope" below) |
-| GET /artifacts/{id}/content | Current whole-scope authority, expiry, private XLSX (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `report-{id}.xlsx`) or PDF (`application/pdf`, `report-{id}.pdf`), exact byte length and SHA-256; an issued PDF is named `issued-<issue id>.pdf` (the console saves it as `issued-<number>.pdf`). The file of an issue that was cancelled is not handed out: 409 `{"error":"ISSUE_CANCELLED"}` (S24-A, ADR 0025 decision 4) |
+| GET /artifacts/{id}/content | Current whole-scope authority, expiry, private XLSX (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `report-{id}.xlsx`) or PDF (`application/pdf`, `report-{id}.pdf`), exact byte length and SHA-256; an issued PDF is named `issued-<issue id>.pdf` (the console saves it as `issued-<number>.pdf`). The file of an issue that was cancelled is not handed out: 409 `{"error":"ISSUE_CANCELLED"}` (S24-A, ADR 0025 decision 4). The workbook of a large result is up to 256 MiB, sent as it is read (S29-B): a part that is not what it was ends the connection before the length is reached |
 
 The standalone HTML/CSS/JS console is served at /console/. Static assets contain
 no credentials or private rows; they do not bypass protected API routes.
@@ -54,7 +56,8 @@ which take no value: `"value": ""`), its
 most 128 characters; `true` or `false`; a string of 1..128 characters without control characters; from the entry's closed `values` when
 it has them and the operator is `eq`, `ne` or `in`. `in` and `between` carry their values in `value` as a JSON array of strings as text
 (`"value": "[\"current\",\"1_30\"]"`): 1..32 for `in`, exactly 2 in ascending order for `between` (the first not greater than the second,
-compared as the column's type compares: exactly for numbers, as text for dates and strings). A row without a value in the field matches `null` alone, never `ne` (S26-B). A field the entry marks `required`
+compared as the column's type compares: exactly for numbers, as text for dates, instants and strings). An instant is written
+`YYYY-MM-DDTHH:MM:SSZ`, in UTC (S26-C); no other spelling of it is taken, an offset among them. A row without a value in the field matches `null` alone, never `ne` (S26-B). A field the entry marks `required`
 must be filtered exactly once. At most 3 `sort` keys `{field, direction}`, in the order they apply, each on a declared field in a declared
 direction (`asc`, `desc`), no field twice. Anything else — an undeclared field, operator or direction, a value off the list or malformed, a
 required filter missing or doubled — is 422 `UNSUPPORTED_COMBINATION`, as any combination the catalog does not publish; the platform never
@@ -62,26 +65,39 @@ evaluates a filter itself. The source product applies them in its own transactio
 rows **and totals** are the narrowed scope's, in the order asked, stable across pages. The normalized query sorts the filters by field,
 operator and value and keeps the sort keys in their order; `query_hash`, the frozen snapshot and the evidence cover both, so a narrowed
 snapshot is another snapshot than the whole dataset's, and its exports say what narrowed and ordered it (S20-C, "The exports say the
-scope" below). The demo's two datasets declare: `receivables.aging` — `customer.id` eq/ne/in/prefix,
+scope" below). The demo's datasets declare: `receivables.aging` — `customer.id` eq/ne/in/prefix,
 `aging.bucket` eq/in from `current 1_30 31_60 61_90 90+`, `ar.open_balance` lt/le/gt/ge/between; sorts `ar.open_balance` and `customer.id`
 asc/desc; `shipments.daily` — `shipment.destination_country` eq/in, `shipment.service_code` eq, `shipment.count` ge/le; sorts
-`shipment.count` and `shipment.destination_country` asc/desc.
+`shipment.count` and `shipment.destination_country` asc/desc; `shipments.transit` (S26-C) — `shipment.picked_up_at` eq/in and the five
+ranges, `shipment.delivered_at` the five ranges and null/not_null, `shipment.transit_hours` ge/le/null/not_null, and two of its
+dimensions; sorts the two instants and the hours asc/desc.
 
-Cells and totals are strings with declared types (string/date/boolean/integer/
+Cells and totals are strings with declared types (string/date/datetime/boolean/integer/
 decimal), scale, currency and unit. In a column that declares `nullable: true` (S26-B, ADR 0028 decision 1) a cell, and the total of a
 metric, may be `null`: there is no value. It is not the empty string and never a zero; a column without the key has a value in every row. No float64 business conversion. Totals cover
 the full original authorized result. A truncated preview says `preview`; a
 partial snapshot page says `page`; all rows says `complete`. Snapshot paging does
 not reread the source. Cursor alone confers no access.
 
+**Instants** (S26-C, ADR 0028 decision 2). A value of a `datetime` column is the text `YYYY-MM-DDTHH:MM:SSZ`: UTC, whole seconds. It is
+stored, compared, grouped and digested as that text; what a person reads is the local time of the dataset's `timezone`, which a catalog
+entry declares and, since S26-C, a page of a snapshot carries (`GET /snapshots/{id}/rows`: `timezone`). Every export names that timezone where
+it shows an instant, and a local time that the zone's clocks show twice is followed by its offset, `2026-10-25 02:30:00+01:00`.
+
+**Which metrics are added** (S26-C, ADR 0028 decision 3). A metric's column may declare `aggregation`: `sum`, on an `integer` or `decimal`
+column only, or `none`. A column without the key is `none`. The platform adds the values of a `sum` metric and of no other, in a layout's
+subtotals, a template's group sums, the carried sums of a document's table and a pie; `totals` holds the source's own figure of every
+metric, which for one that is no sum is not the sum of its rows.
+
 **Data class** (S08-A, ADR 0012 decision 6, docs/S08A_SCOPE.md). `evidence.data_class` of every result says where its data comes from, in
-the word of the adapter the connection reads through, one of a closed set of three:
+the word of the adapter the connection reads through, one of a closed set of four:
 
 | `data_class` | What it says | PDF footer | Workbook `Metadata`, row `data_class` |
 |---|---|---|---|
 | `contract-simulator` | a contract simulator's synthetic data, never real business data | `合同模拟器 / 合成数据（非真实业务数据）` | `CONTRACT SIMULATOR / NOT REAL BUSINESS DATA` |
 | `manual-entry` | data people typed in or pasted (the manual source, ADR 0012), not a source product's | `手工录入（非来源产品数据）` | `MANUAL ENTRY / NOT FROM A SOURCE PRODUCT` |
 | `business-data` | a source product's data: what every adapter that says nothing serves, the generic `http` adapter among them | `来源产品数据` | `SOURCE PRODUCT DATA` |
+| `direct-read` | what the platform read of a business database, or of a system's API, itself (the `direct` adapter, S31-A, ADR 0032): what the columns mean and whose rows a person may read are configured in the platform, and no source product vouches for either | `直连读取（口径与权限由报表平台配置）` | `DIRECT READ / MEANING AND ACCESS CONFIGURED IN THE REPORTING PLATFORM` |
 
 The word says where the data comes from and nothing of whether it is true: the platform cannot know that, so a source product's data is
 called that and nothing more. A client learns it before it reads a row from `data_class` on each entry of `GET /catalog`
@@ -96,14 +112,16 @@ cell for cell.
 (below): `contract-simulator` for the demo and for a production server whose configuration allows simulators, `business-data` for a
 production server. `data_class` says where **one connection's data** comes from. They meet in one rule: a server whose header says
 `business-data` has no connection whose data class is `contract-simulator` (it refuses to start with one), so its results are
-`business-data` or `manual-entry`; a server whose header says `contract-simulator` may serve data of any class.
+`business-data`, `manual-entry` or `direct-read`; a server whose header says `contract-simulator` may serve data of any class.
 
 The workbook has Data/Totals/Metadata sheets. Since S23-A (ADR 0024 decision 3) a `decimal` or
 `integer` column of the Data sheet is numeric cells with an Excel number format derived from the
 column's scale (and the layout's format, when there is one), each followed by a text column
 `<label>（精确）` that holds the exact frozen string; a numeric cell is written only when the exact
 string survives a float64 and comes back as the same digits at the column's scale, else the cell
-is text too and `Metadata` counts it in `inexact_cells`. The `Totals` sheet has `value` beside
+is text too and `Metadata` counts it in `inexact_cells`. A `datetime` column follows the same rule (S26-C):
+date-time cells that hold the local time of the dataset's timezone, which the header names, each followed
+by the exact UTC text; an instant before 1900-03-01 of that local time is text and counted. The `Totals` sheet has `value` beside
 `exact_value` under the same rule. Every other cell is text: exact decimals, negative values and
 integers beyond JavaScript/Excel precision survive unchanged in the exact columns; external
 strings beginning '=' do not generate formulas, and no formula is ever generated (a layout's
@@ -187,6 +205,7 @@ demo has the matching directories, and previews when it has the PDF flags:
 | POST /issues | Official issue under the source product's authority (S03-G, docs/S03G_SCOPE.md; S03-H, docs/S03H_SCOPE.md, docs/ADR_0003_SOURCE_CONFIRMED_ISSUE.md): `{template_id, version, snapshot_id, row_index}` (a schema 2.0 template: `row_index` or `group`, see "Issue by group" below) with an Idempotency-Key admits a job of kind "issue" (202, `Location: /jobs/{id}`); the version must be the published one (409 TEMPLATE_NOT_PUBLISHED), the row must exist (400), the fields and background must be authorized (403), and the snapshot's integration must have an adapter that can issue, else 422 UNSUPPORTED_COMBINATION, nothing admitted; the job view carries `issue: {template_id, template_version, template_sha256, row_index}` (a group issue: `group` in place of `row_index`), and the product's `number` once the job succeeded (read from its record), wherever the job is shown: the 202 of a request repeated with the key of a job that has succeeded (a client whose answer was lost asks again), `GET /jobs/{id}` and the 200 of `POST /jobs/{id}/cancel` |
 | GET /issues?limit=N | The caller's issue jobs, newest first (N 1..100, default 25): `issue_id, integration_id` (S24-A: the product the issue was made under), `state, error_code, template_*, snapshot_id, row_index` (a group issue: `group`) for every job, and, once it succeeded, its record: `number` (the product's string, such as `AR-000012`), `artifact_id, snapshot_sha256, sha256, pages, stamp, issued_at` and the product's references `reservation_ref, confirmation_ref, confirmed_at` (RFC 3339, UTC), and `expired: true` once the file is no longer served (S04-B), until then `result_expires_at` (S25-C). A queued, running, failed or cancelled job has none of them; a failed job shows no number even when the product had reserved one (it is voided there), unless it failed with ISSUE_UNRECONCILED, where the product may still hold it. An issue whose document the source product cancelled (S24-A) carries `cancellation: {ref, cancelled_at, reason}` and keeps every other field, its `state` (`succeeded`) included |
 | GET /issues/{id} | One issue job with its record; 404 for any other job or another identity's. The listing and the record read fail closed: a record that cannot be read as published (tampered, missing) is 409 INTEGRITY_FAILURE for the whole page. A succeeded issue job's `GET /jobs/{id}` re-authorizes the source and checks the download like an export's while the snapshot's read is valid; once it expired the job view says `expired: true` without asking the source (S04-B; the download is 409 inside the grace period and 404 once swept), and `GET /issues/{id}` answers with `expired: true` and the unchanged record; the job view also requires the artifact to claim the record and the record to name the artifact (409 otherwise) |
+| POST /issue-plans | S24-B (ADR 0025, "Issuing a batch" below): `{template_id, version, snapshot_id, select}`; an `issuer`'s. The documents a selection of the snapshot is, each checked as `POST /issues` checks one. Admits and stores nothing. POST /team/issue-plans is the same for a template of the shared space |
 | POST /issues/{id}/cancellation | S24-A (ADR 0025, "Cancelling an issued document" below): exactly `{"reason": "…"}` (1..200 characters on one line; strict JSON, at most 4 KiB), no Idempotency-Key (the issue id is the key). An `issuer`'s, for an issue of the caller's own that succeeded. The platform asks the issue's source product within the request, and the product decides; with its receipt the platform records the cancellation and answers 200 with the issue as `GET /issues/{id}` shows it, now with `cancellation: {ref, cancelled_at, reason}`. Asking again answers the same, without asking the product again. 422 when the product cannot be asked (`issue_cancellation` in the capabilities), 404 for another identity's issue or anything that is no issue, 409 for an issue job that did not succeed, the product's refusal as 403, its outage as 503 |
 
 An issue job (S03-G) freezes the published version's canonical configuration and digest, the snapshot and the
@@ -312,9 +331,10 @@ UNSUPPORTED_COMBINATION as ever, may add `detail` to the problem answer, `{"erro
 `reason` is one of `DOES_NOT_FIT` (a value wider or taller than its box or column, a carried label or sum that does
 not fit its column, a table row taller than a page), `NOT_COVERED` (a character the fonts lack, a control character, a
 leading combining mark, the preview banner's text in an issued document), `INCONSISTENT_GROUP` (a field that is not a
-group field differs between the rows of a group), `TOO_MANY_PAGES` (over 100) and `BAND_OVERFLOW` (a band, or the
+group field differs between the rows of a group), `NOT_SUMMED` (S26-C: a group sum of a metric that does not declare
+`aggregation: "sum"`), `TOO_MANY_PAGES` (over 100) and `BAND_OVERFLOW` (a band, or the
 table's header and total row, taller than the space its page leaves). The place is names and indices, never a value:
-`band` (a 2.0 band), `element` (a 1.x box id `n1`-`n24`, a 2.0 element id `e1`-`e64`), `row` (the snapshot's global
+`band` (a 2.0 band), `element` (a 1.x box id `n1`-`n24`, a 2.0 element id `e1`-`e128`), `row` (the snapshot's global
 row index, 0-based: a table row's, or the first row that differs in a group) and `column` (the table column's field id).
 For 1.x the place is the box or the table column; for 2.0 also the band. A client that ignores `detail` works as
 before; the console shows it and, for 1.x, outlines the box or column on the canvas. Codes and statuses do not change.
@@ -339,14 +359,16 @@ that is not a group field); without `group` it is one document per row, as a 1.x
 stamp's. The heights of the page header, document header and page footer plus the least detail band (the table's
 header, brought-forward, one body and carry-forward row, one line each at the table's type size) must fit the safe
 region. Element positions are in millimetres on the 0.1 mm grid, relative to the band (which starts at x 10 mm); ids
-`e1`-`e64` are unique in the template, at most 64 elements and 24 per band, a template at most 64 KiB, at most 12 table
+`e1`-`e128` are unique in the template, at most 128 elements and 96 per band, a template at most 64 KiB, at most 12 table
 columns. Elements, each with exactly the keys of its `type` (unknown keys and unknown types are refused; `barcode`,
 `qrcode`, `image` and the text source `issue_number` are schema 2.1, below, and refused in a 2.0 document):
 
 - `text`: `id type source text field wrap x y width height font_size align bold`. `source` is `literal` (`text`, at most
   256 characters, no control; with `wrap` up to 1024 and line breaks), `field` (`field` of the dataset; the value of
-  the group: a group field, or any field that has the same value in every row of the group, else INCONSISTENT_GROUP),
-  `group_sum` (`field` a metric, whether or not it is a column of the table: the exact decimal sum of the group's
+  the group: a group field, or any field that has the same value in every row of the group, else INCONSISTENT_GROUP; a
+  field of instants prints the local time and, after it, the timezone, `2026-10-26 01:05:30（Asia/Shanghai）`, and its text may
+  have one more key, `datetime`: `second` as without it, `minute`, or `date`, which prints the day alone; S26-C),
+  `group_sum` (`field` a metric that declares `aggregation: "sum"`, else NOT_SUMMED, whether or not it is a column of the table: the exact decimal sum of the group's
   frozen values, kept at the longest fraction or the column's scale, bound exactly and printed as the table prints its
   totals, with thousands separators; unlike a 1.x `total`, which is the source's own value and prints as it is, this
   number is the platform's, so one amount never has two formats on a page; the grouped text is the one that must fit
@@ -361,8 +383,10 @@ columns. Elements, each with exactly the keys of its `type` (unknown keys and un
   (`grey1` to `grey4`, luma 245, 232, 215, 190); never both none and 0. Lines and rectangles are drawn under the texts.
 - `table` (detail band only): `id type x width font_size columns`, `font_size` 8-12, `columns` of `{field, width}`
   (at least 8 mm, adding up to `width`) with an optional `align` (left, centre, right: the default is right for a
-  metric, else left) and an optional literal `label` in place of the dataset's header (with no currency or unit
-  suffix). The table keeps the 1.3 behaviour over the group's rows: header on every page, wrapped cells, brought-forward
+  metric, else left), an optional literal `label` in place of the dataset's header (with no currency or unit
+  suffix) and, on a field of instants alone, an optional `datetime` (`second`, `minute`, `date`; the header names the timezone,
+  a `label` too; S26-C). A metric that is no sum has no carried sum; the total row prints the source's own total of it in a document
+  of the whole snapshot, and nothing for one group of several. The table keeps the 1.3 behaviour over the group's rows: header on every page, wrapped cells, brought-forward
   and carry-forward rows, a total row, exact sums; a group's table has no snapshot-wide total to check.
 
 Amounts stay the product's: the platform sums printed metric values for presentation only (carries, table totals and
@@ -373,7 +397,9 @@ the first and last, the one with the most and the one with the fewest rows (`fir
 `fewest_rows`), for each `field` and `group_sum` text the groups with the longest and the shortest value
 (`longest:<id>`, `shortest:<id>`) and for each table column the group with the longest cell (`cell:<field>`), each
 by its first row, at most 50. Authorization checks every field the template names (a group field a dimension: 422 for a
-metric; a group sum a metric; a table column or text field a column the caller may read: 403). A 2.0 template is issued by group (S03-K), under the source product's authority exactly as a 1.x row is: see "Issue by
+metric; a group sum a metric; a table column or text field a column the caller may read: 403). That a group sum's metric is a sum
+is asked when a template is saved or published and when it is bound, 422 with `NOT_SUMMED`, and not when it is listed or opened: a
+template from before S26-C stays open to its owner. A 2.0 template is issued by group (S03-K), under the source product's authority exactly as a 1.x row is: see "Issue by
 group" below.
 
 Issue by group (S03-K, docs/S03K_SCOPE.md, ADR 0004 decision 7). A schema 2.0 template makes one document per row group, and
@@ -486,6 +512,13 @@ Authorization adds to 2.0's: the `field` of a barcode or QR code must be a colum
 `POST /document-checks` and `samples: "boundary"` also pick the groups with the longest field value of each code. A renderer that cannot draw
 2.1 (an implementation of neither `RenderWith` nor `CheckIssueWith`/`IssueWith`) refuses such a template with 422 UNSUPPORTED_COMBINATION; the
 PDF writer implements all three.
+
+**Results of more than 1000 rows** (S29, docs/ADR_0033_LARGE_RESULTS.md). A dataset of the catalog that has `max_rows` (1001..1000000) may be read for as
+many rows. `POST /queries` of it answers the first rows with the totals of all of them (`completeness: "preview"`). A snapshot of it with more than 1000
+rows or 1 MiB is a *large* one: its pages are asked for by cursor or by `from`, and it is exported as XLSX. Everything that needs all of its rows
+at once refuses it with 409 `{"error":"RESULT_TOO_LARGE"}`: the PDF (but for one of summaries, S30-C), document previews and checks, and issues. An export with subtotals by a
+column that is not the first sort of the snapshot's query is 409 `{"error":"SUBTOTAL_NEEDS_ORDER"}`. A snapshot that stays within 1000 rows and 1 MiB is
+like any other, whatever its dataset declares.
 
 Configured fixture budgets: 1,000 rows, 1 MiB result, 8 MiB artifact, 50 source rows
 per page, 20 s work timeout and 30 s repository lease. These are test-profile
@@ -603,7 +636,33 @@ the platform's register not knowing.
 
 **The audit.** `issue.cancel` on the issue's id: `requested` for every request the role allowed, then `refused` or `failed` for one
 that was not carried out, and `succeeded`, once, for the cancellation that was recorded, written with it. A repeat of a recorded
-cancellation leaves `requested` alone. No event carries the reason, the number or a reference. The console's 作废 is S24-C.
+cancellation leaves `requested` alone. No event carries the reason, the number or a reference. The console asks from the register of its issue page (S24-C).
+
+## Issuing a batch (S24-B, docs/ADR_0025_ISSUE_OPERATIONS.md, docs/S24B_SCOPE.md)
+
+A batch is many ordinary issues. The client asks what they are, makes one label, and issues them itself, a few at a time.
+
+```json
+POST /issue-plans
+{"template_id": "5d2a…c1", "version": 3, "snapshot_id": "7b1e…04", "select": {"all": true}}
+
+200
+{"total": 2, "items": [{"group": ["SO-1001"], "row_count": 3}, {"group": [null], "row_count": 1}], "issue_until": "2026-12-24T09:12:40Z"}
+```
+
+`select` is exactly one of `{"all": true}`, `{"rows": [0, 4]}` (a template issued by row) and `{"groups": [["SO-1001"], [null]]}` (a template
+issued by group: the key values in the order of its group fields; `null` names the rows without a value). An item is what `POST /issues` takes:
+`row_index`, or `group`. The items are in the snapshot's order whatever order the selection had. `issue_until` is when the product's read ends: from then on
+nothing is issued from this snapshot, and what is left needs a new one.
+
+A plan refuses what `POST /issues` would refuse, with the same codes. A refusal that belongs to one document carries its place in the selection,
+counted from 0: `{"error": "UNSUPPORTED_COMBINATION", "detail": {…}, "item": 17}`. More than 500 documents are
+`413 {"error": "BUDGET_EXCEEDED", "count": 812}`: narrow the snapshot, or select fewer.
+
+Then one `POST /issues` for each item, each with an Idempotency-Key of its own and the same `batch`, 32 lowercase hexadecimal digits the client
+makes at random. `GET /issues?batch=<id>&limit=100` lists the batch, newest first, and `&before=<issue_id>` the page after that issue. One identity has at most 500
+issues under a label (`413 BUDGET_EXCEEDED`; waiting does not help). `429 QUOTA_EXCEEDED` is the caller's quota of jobs in flight or in the last hour: wait and
+ask again with the same key. A document that fails has failed alone; the others stand.
 
 ## Layouts and presented exports (S23-A, docs/ADR_0024_TABLE_REPORT_FORMATTING.md, docs/S23A_SCOPE.md)
 
@@ -636,18 +695,20 @@ what the exports print:
 - A column's `label` (1..64) replaces the dataset's label and its currency and unit in the header; `align` gains `center`; `format` is
   allowed on a `decimal` or `integer` column only: `grouping` (default `true`), `negative` `minus` | `parentheses` (default `minus`), `zero`
   `digits` | `dash` (default `digits`; the dash is `—`). A format changes how the digits are shown, never which: no rounding, scaling or
-  unit conversion.
+  unit conversion. On a `datetime` column a format has one key and no other, `datetime`: `second` (what a column without a format is shown
+  to), `minute` or `date` (S26-C).
 - `subtotals.by` names a column of the layout that is a dimension of the dataset. The rows are partitioned by its exact frozen strings,
   the groups ordered by their first row and the snapshot's order kept inside, and each group is followed by a 小计 row with the exact
-  decimal sum of each shown metric (the rule the document tables use for their totals); a cell without a value is left out of the sum, a
+  decimal sum of each shown metric that declares `aggregation: "sum"` (the rule the document tables use for their totals), and nothing for
+  another (S26-C); a cell without a value is left out of the sum, a
   group none of whose cells has one shows no sum, and the rows without a value in the subtotal column are a group of their own (S26-B). The source's 合计 row is shown as it came.
 - `marks` is 1..8 rules `{column, when, value?, mark}`: `when` is `lt le gt ge eq ne` on a numeric column (an exact decimal comparison with
-  `value`, an exact decimal string) or `eq ne blank` on any other column (an exact string comparison; `blank` is the empty string and takes
+  `value`, an exact decimal string) or `eq ne blank` on any other column (an exact string comparison, of a `datetime` column with the UTC text; `blank` is the empty string and takes
   no `value`); on a nullable column of any type `blank` is allowed and matches a cell without a value too, which no other relation matches
   (S26-B); `mark` is `good`, `warn`, `bad` or `note`, a closed palette with one light colour each, the same on screen, in the PDF and in
   the workbook. The first rule that holds colours the cell; a mark never hides a row, changes a value or adds text.
 - Bounds and refusals (400 INVALID_REQUEST): 100 columns, 8 marks, 64 KiB, unknown keys, a 1.0 document with a 1.1 key, a format on a
-  column that is not numeric, a subtotal column that is not a dimension or not in the layout, a mark whose column is not in the layout or
+  column that is neither numeric nor `datetime`, or with the keys of the other, a subtotal column that is not a dimension or not in the layout, a mark whose column is not in the layout or
   whose relation does not fit the column's type. A column the dataset does not have is 403, as before.
 
 `POST /exports` with `layout_id`: the layout must be readable by the caller (the caller's own, or the tenant's shared space; else 404) and
@@ -676,25 +737,44 @@ that one origin; the API itself is unchanged by embedding and needs no CORS: the
 `Authorization: Bearer` header as the console. `GET /capabilities` carries `embedding: true|false` for the caller's integrations (`httpapi.WithEmbedding`;
 the core API alone says false).
 
-## Retention (S04-B, docs/S04B_SCOPE.md, docs/OPERATIONS.md "Retention")
+## Retention (S04-B, ADR 0026, docs/OPERATIONS.md "Retention")
 
-A snapshot and the artifacts made from it live as long as the source read they were made from (the expiry every
-download and page already enforces) plus a grace period of 24 hours by the store's clock; then a sweep deletes them.
+What the platform makes from a source read has a time of its own, fixed when the job that makes it is admitted (ADR 0026, S25-A):
+
+| Result | Made by | Served until |
+|---|---|---|
+| a working snapshot | `POST /snapshot-jobs` | the read's own expiry, at most 15 minutes |
+| an export file | `POST /exports` | `retention.results` after the read (default 7 days) |
+| the snapshot of a scheduled run | the scheduler | the same |
+| an issued document's file | `POST /issues` | `retention.issued` after the read (default 10 years) |
+
+The last three outlive the read only as far as the source product vouches for the read's scope, and only over a connection whose operator
+declares `kept_results` (docs/DEPLOYMENT.md). With a product that vouches for nothing every result ends with its read. A result is
+deleted by the sweep once its time and a grace period of 24 hours, by the store's clock, are past.
+
+**Every page and every download asks the source product**, also years later: whether the person's current rights still cover the whole
+scope the read was frozen on. A refusal is 403 `AUTH_SCOPE_DENIED`, a product that cannot be asked is 503 `AUTHORITY_UNAVAILABLE`, and
+nothing is served on the owner's word alone.
+
 An issue record is never deleted; a job keeps its row, and once its results are gone its payload is reduced to what
 its view and the audit need (no query, no prepared read, no columns; the ids and the request hash stay).
 
 What the API says, at each stage, for a job that succeeded:
 
-- Read valid: as before; no `expired` field.
-- Read expired, inside the grace: `GET /jobs/{id}` answers 200 with `expired: true`, `state: "succeeded"`, the same
+- The result lasts: no `expired`; `result_expires_at` says until when (below). For a kept result this goes on after the read. What still
+  needs the read itself is refused then: `POST /issues` from a kept snapshot is 403, since the product checks the row against its own
+  frozen rows, while its pages and its exports go on.
+- The result is over, inside the grace: `GET /jobs/{id}` answers 200 with `expired: true`, `state: "succeeded"`, the same
   `snapshot_id`/`artifact_id` and, for an issue, `issue.number`; the source is not asked. `GET /issues` entries and
   `GET /issues/{id}` carry `expired: true` with the record unchanged. `GET /snapshots/{id}/rows` and
-  `GET /artifacts/{id}/content` are refused as they always were for an expired read (409 INTEGRITY_FAILURE with the
-  contract simulators).
+  `GET /artifacts/{id}/content` are refused (409 INTEGRITY_FAILURE).
 - Swept: the same views with the same ids and `expired: true`; `GET /snapshots/{id}/rows`, `GET /artifacts/{id}/content`,
   `POST /exports` and `POST /issues` naming the snapshot are 404 NOT_FOUND; a request repeated with the Idempotency-Key
   of a swept job is 403 (as the replay of an expired job always was); `POST /jobs/{id}/cancel` answers the job unchanged.
   Never a 500, never an integrity failure caused by the sweep.
+
+An export file does not need its snapshot: it is served, and authorized, after the working snapshot it was made from is gone. The file of
+an issue whose document was cancelled is 409 `ISSUE_CANCELLED` for as long as it is held (S24-A).
 
 `expired` is present only when true and only on a job that succeeded; the console refuses any other value. A failed or
 cancelled job is reduced like any other once its own read's expiry plus the grace is past; its view does not change.
@@ -714,11 +794,12 @@ as `expires_at`.
 
 Every identity (tenant, issuer, subject) is bounded in what it may hold: `jobs_in_flight` (queued and running jobs, default 8),
 `stored_results` (snapshots and export files not yet expired, default 512) and `admissions_per_hour` (jobs
-admitted in the last hour, default 120), all by the store's clock, and, since S04-G, `queries_in_flight` (below). `GET /capabilities` carries
+admitted in the last hour, default 120), all by the store's clock, and, since S04-G, `queries_in_flight` (below); since S29-A also `stored_rows`: the
+rows of large results, of their files and of the platform's own large reads that have not expired (default 5,000,000). `GET /capabilities` carries
 the numbers in force:
 
 ```json
-"quotas": {"jobs_in_flight": 8, "stored_results": 512, "admissions_per_hour": 120, "queries_in_flight": 4}
+"quotas": {"jobs_in_flight": 8, "stored_results": 512, "admissions_per_hour": 120, "queries_in_flight": 4, "stored_rows": 5000000}
 ```
 
 An issued document is not a stored result (S25-B1, docs/ADR_0026_RESULT_LIFETIME.md decision 7): neither its record nor its file counts
@@ -734,7 +815,7 @@ Retry-After: 60
 {"error":"QUOTA_EXCEEDED","quota":"jobs_in_flight"}
 ```
 
-`quota` is one of `jobs_in_flight`, `stored_results`, `admissions_per_hour` (the first reached, in that order; `queries_in_flight` has its own refusal, below) and the body carries
+`quota` is one of `jobs_in_flight`, `stored_results`, `admissions_per_hour`, `stored_rows` (the first reached, in that order; the last only for a snapshot of a dataset with `max_rows` and the export of a large result; `queries_in_flight` has its own refusal, below) and the body carries
 nothing else: no count, no limit, nothing of another identity. Nothing is admitted and there is no `Location`. The refusal is
 the identity's own state, so a later request may succeed: when a job finishes or is cancelled (`jobs_in_flight`), when results expire
 (`stored_results`), or as the hour passes (`admissions_per_hour`); `Retry-After: 60` is a fair wait, not a promise. A replay of an
@@ -772,7 +853,7 @@ HTTP/1.1 413 Request Entity Too Large
 
 | Routes | Bound |
 |---|---|
-| `POST /queries`, `POST /snapshot-jobs` | 64 KiB |
+| `POST /queries`, `POST /snapshot-jobs`, `POST /snapshots/{id}/summaries` | 64 KiB |
 | `POST /exports`, `POST /issues`, `POST /issues/{id}/cancellation`, `POST /layouts/{id}/release`, `POST /dashboards/{id}/release`, `POST /document-templates/{id}/release`, `PUT /document-templates/{id}/catalog`, `POST /document-templates/samples/{kind}/previews` | 4 KiB |
 | `POST /layouts`, `POST /dashboards`, `POST /document-templates`, `POST /document-templates/samples/{kind}/copy`, `POST /document-templates/{id}/previews`, `POST /document-previews`, `POST /document-checks`, `POST /document-backgrounds`, `POST /document-images` | 1 MiB (`MaxResultBytes`; an image or a background is base64 of at most 512 KiB, which fits) |
 | `POST /jobs/{id}/cancel` | no body: one byte is read and a body is 400 |
@@ -792,7 +873,7 @@ Retry-After: 1
 This 503 is the process's own; it is not the 503 of an unavailable authorization source or object store (those carry other codes and the object
 store's has `Retry-After: 10`). The console shows "服务繁忙，请稍后再试" for it.
 
-**Queries in flight.** `POST /queries` and `GET /snapshots/{id}/rows` share one per-identity bound in the service, `queries_in_flight` (default 4,
+**Queries in flight.** `POST /queries`, `GET /snapshots/{id}/rows` and `POST /snapshots/{id}/summaries` share one per-identity bound in the service, `queries_in_flight` (default 4,
 1..64; `-quota-queries`), counted per process. Beyond it:
 
 ```
@@ -802,6 +883,28 @@ Retry-After: 1
 ```
 
 Nothing was run (the source product was not asked). Unlike the three durable quotas this one is not shared between processes.
+
+## Summaries (S30-A, docs/S30A_SCOPE.md, ADR 0036)
+
+`POST /snapshots/{id}/summaries` gives the rows of a frozen snapshot of the caller's in groups. It is no job: the answer comes with the request, and nothing is kept. The checks are those of `GET /snapshots/{id}/rows`; for a large result the source is asked again before the answer.
+
+```json
+{"summaries": [{"rows": [{"field": "customer"}, {"field": "shipped_at", "by": "month"}], "metrics": ["charge"], "order": {"by": "metric", "metric": 0, "direction": "desc"}}]}
+```
+
+- `rows` are one to three dimensions, one inside the other, and `across` is one more for a cross-tab. A `date` or `datetime` may have `by`: `day`, `week` (ISO), `month`, `quarter` or `year`, in the dataset's timezone.
+- `metrics` are up to eight metrics that the catalogue calls `"aggregation": "sum"`. The number of rows is always there.
+- `order` is by `key` (the default, ascending), `count` or `metric`, in every level. `top` (1..100, one level only) keeps the first groups and adds one line for the rest.
+
+The answer is `{snapshot_id, summaries: [{rows, across?, lines, total}]}`, in the order asked. A line is `{kind, key, count, sums, across?}`: `kind` is `group`, `subtotal` (after the groups it is of, with the key of its level), `rest` (with `groups`, how many) or `total`; a `key` or a sum without a value is `null`; the periods read `2026-12-25`,
+`2026-W52`, `2026-12`, `2026-Q4`, `2026`. The `across` of a line has the figures of each group of the summary's `across`, in its order.
+
+**The sums over all groups are held to the totals the source gave.** If one differs the answer is 409 `INTEGRITY_FAILURE` and no summary: the source has called something a sum that is none, or the rows are not what it totalled.
+
+**A chart of a dashboard** (S30-D) may have `groups` beside its `category` and `field`: `{"by": "month"}` for a date or an instant, `{"top": 5}` or `{}` for another dimension. The console then draws the answer of this route and not the rows of the page. A save or a publication is 400 when the category is no dimension, `by` is missing for a date or given
+for another, or the field may not be added.
+
+A refusal has `detail: {reason, entry, limit?}`, the entry as `0.rows.1`: 400 for `SHAPE` and `TWICE`; 422 for `NOT_A_DIMENSION`, `NOT_A_DATE` and `NOT_SUMMED`; 413 for `TOO_MANY_GROUPS` (100,000 in one request), `TOO_MANY_ACROSS` (60) and `TOO_MANY_LINES` (5,000 lines, fewer when each has many figures).
 
 ## Browser sign-in (S15-A, ADR 0019, docs/S15A_SCOPE.md)
 
@@ -846,6 +949,166 @@ mailed to the owner, at the `email` of the owner's binding in the bindings file 
 outcome, the ids and a link to the console's 定时报表 page, never a row, a query, an attachment or the file; `delivery` is the attempt as a
 whole. An official issue is never scheduled. The console's 定时报表 page (S18-A) makes a schedule from the current query and lists the runs.
 
+**A schedule of a report** (S28-E, ADR 0031 decision 5, docs/S28E_SCOPE.md) has `report` in place of `query`, and no `as_of`:
+
+```json
+{"name": "每日应收", "export_format": "xlsx", "recurrence": {…},
+ "report": {"id": "…", "space": "team", "parameters": [{"id": "company", "values": ["company_demo"]}, {"id": "as_of", "relative": "yesterday"}]}}
+```
+
+`space` is `team` for the tenant's shared space and absent for a report of one's own. The parameters are a run's ("Reports" below): one that is left out takes
+the report's default at every run, one with neither `values` nor `relative` is left out of the query. The report is resolved when the schedule is made and when it
+is resumed, and refused as a run of it would be: 404 for one that is not published, 400 or 422 with `detail`. Answers add the report's `name` and the parameters'
+`label`s as they were then. `export_format` is one of the report's `export_formats`; the file is the report's table.
+
+At each occurrence the server takes the version published at that time (of one's own reports the latest), resolves the relative dates for the occurrence's day in
+the dataset's timezone, and submits the run as the owner. The run's `report` says the version and the resolved values, as a job's does. A report that cannot be run as
+the schedule asks ends the run `refused`, submits nothing, and leaves the schedule as it is:
+
+| `error_code` | Why |
+|---|---|
+| `REPORT_WITHDRAWN` | it is not published any more, or was deleted |
+| `REPORT_PARAMETERS_CHANGED` | the published version needs a parameter the schedule lacks, or no longer takes a parameter or a value it has |
+| `REPORT_FORMAT_REMOVED` | the published version is not offered as the schedule's file any more |
+| `REPORT_DOES_NOT_FIT` | the version no longer fits its dataset, which changed under it |
+
+A dataset version that is not in the owner's catalog is `AUTH_SCOPE_DENIED`, as for a query. The webhook and the mail carry the same code.
+
+## Reports (S28-A, docs/ADR_0031_THE_REPORT.md, docs/S28A_SCOPE.md)
+
+A report is a versioned document: which dataset it reads, which values of the query the reader chooses, what is fixed, and how the answer is shown. It holds
+no row and gives no right. The routes are the same in both spaces; `/reports` is the caller's own and `/team/reports` the tenant's shared one.
+
+| Route | Answer |
+|---|---|
+| GET /reports?view=V | `{reports: [{id, version, latest_version, published_version, name, description, folder, binding, saved_at, available}], unavailable: [integration_id]}`, by folder (those without one last) and name. `published` lists the published versions, `all` the latest version of every report. The default is `all` in one's own space and `published` in the shared one, where `all` is a designer's or a publisher's. |
+| GET /reports/{id}?version=N | A version (the latest without `version`): `{id, version, config, saved_at, available, saved_by_me?, defaults?}`. In the shared space a designer's or a publisher's. |
+| GET /reports/{id}/published | The published version, as a reader opens it. 404 when there is none. |
+| POST /reports | `{id, expected_version, config}` → 201 the version. As for the other designs: `""` and 0 for a new one, else the latest version read (stale is 409). At most 256 KiB. |
+| GET, POST /reports/{id}/release | The history; `{action, version, expected_revision}` publishes or withdraws. In the shared space whoever saved the version, or a template version it pins, cannot publish it (409 `APPROVAL_REQUIRED`). |
+| DELETE /reports/{id} | No body → `{id, state: "deleted"}`. A published report is 409: withdraw it first. |
+| POST /reports/{id}/runs | S28-B. `{version?, parameters?: [{id, values} or {id, relative}]}` with an `Idempotency-Key` → 202 a snapshot job, `Location`. A `viewer`'s. |
+| POST /reports/{id}/exports | S28-B. `{snapshot_id, format?, summaries?}` with an `Idempotency-Key` → 202 an export job of a run through the report's summaries and table. A `viewer`'s. |
+| POST /reports/{id}/print-plans | S32-A. `{snapshot_id, presentation}` → the documents a run is, how large each is and which cannot be printed. A `viewer`'s. |
+| POST /reports/{id}/prints | S32-A. `{snapshot_id, presentation, documents: [n…]}` with an `Idempotency-Key` → 202 an export job of format `pdf`: those documents as one file, without a number. A `viewer`'s; audited as `report.print`. |
+
+**Who sees a report.** Whoever could run it now: the caller is bound to its product, and the product's catalogue, as it answers this caller at this moment,
+holds the report's dataset version. A listing asks every product once, all at the same time, for at most 5 seconds each. A product that does not answer is in
+`unavailable` and its reports are left out; one the caller is not bound to, or that refuses the caller, is not mentioned. Opening a report whose dataset
+version the caller's catalogue lacks is 403 `AUTH_SCOPE_DENIED` with `detail` `DATASET_ABSENT`. For those who work on a report `available: false` marks it in
+the listing, and it opens while the catalogue holds another version of the dataset.
+
+**The document.** `schema_version` `"1.0"`, `name`, `description?`, `folder?`, `binding`, `parameters?`, `fixed`, `sort?`, `presentations`, `export_formats?`; at
+most 128 KiB.
+
+- A parameter is `{id, label, help?, required?, target, default?}`. Its `target` is `{kind: "companies"}`, `{kind: "as_of"}` or `{kind: "filter", field, operator}`,
+  a filter the dataset publishes. `fixed` is `{company_ids?, as_of?, filters?}`. The companies and the as-of date are each a parameter (always `required`) or
+  fixed; so is every filter the dataset requires. Nothing is decided twice. **A fixed value is no restriction**: a reader who may query the dataset can ask for
+  the rest.
+- A value is `{values: [text…]}` or `{relative: name}`. A relative date is a day (`today`, `yesterday`, `month_start`, `last_month_end`) for the as-of date and an
+  operator with one value, or a period (`this_month`, `last_month`, `last_7_days`, `last_30_days`, `this_year`) for `between`. It is resolved when the report
+  runs, on the calendar of the dataset's timezone. On a `datetime` column `ge` and `lt` take the day's first second and `gt` and `le` its last. `defaults` of an
+  opened report are the parameters' defaults as a run at that moment would take them.
+- A presentation is `{kind: "table", label?, table}`, at most one, whose `table` is what a layout 1.1 says of its columns, subtotals and marks ("Layouts and
+  presented exports"), or `{kind: "document", label, template: {id, version}, print?}`, a template version of the same space bound to the same dataset version. `print: true`
+  lets whoever opens the report print it (below): 400 on a table, 422 `NOT_PRINTED` for a template of schema 1.x or one that shows an issue number.
+- Or (S30-B) `{kind: "summary", label, summary}`, whose `summary` is what "Summaries" below asks for, with how it is shown: `rows: [{field, by?, label?}]`, `across?`, `metrics: [{id, label?, format?}]`,
+  `count?` (the heading of the number of rows; needed without metrics), `order?`, `top?`, `chart?` (`bar`, `line` or `pie`, with one level of groups; a pie with nothing across) and `footnote?`. A report has at most eight presentations. Its refusals add
+  `NOT_A_DIMENSION`, `NOT_A_DATE` and `NOT_SUMMED`.
+
+**A refusal says where.** `detail` is `{reason, entry}`, the entry as a path of the document (`parameters.period`, `fixed.filters.1`, `presentations.0`) and never a
+value. Reasons: `SHAPE`, `NOT_PUBLISHED` (the dataset does not publish the field, operator, direction), `NOT_COVERED` (something a query needs is not decided),
+`TWICE`, `VALUE`, `TEMPLATE`, `FORMAT` (the deployment does not make it, or the report does not offer it; 422), `TABLE`, `DATASET_ABSENT` (403), and for a run
+`REQUIRED`, `UNKNOWN` and `SUPERSEDED` (409).
+
+**A run** (S28-B, docs/S28B_SCOPE.md) is the caller's own snapshot: the parameters are resolved into a query, which the source authorizes for the caller as it does
+any other. A parameter that is left out takes its default; one given with neither `values` nor `relative` is cleared; a `required` one without a value is 400
+`REQUIRED`. `version` is the version the caller was shown. A reader's is the published one, and 409 `SUPERSEDED` says that another was published since; a designer
+or a publisher may name any version. Without it the published version is run in the shared space and the latest in one's own. 422 with `detail` says that the
+dataset changed under its version and no longer fits the report.
+
+The job view of a run, and of its export, has `report`: `{id, version, space?, name, parameters?: [{id, label, values}]}`, the values as they were resolved. Once
+retention has cleared the job's query the parameters are gone and the rest stays. The rows are read from `/snapshots/{id}/rows`, a document from the template's
+`previews`.
+
+**An export of a run** shows the summaries and the table of the version that was run, over the same frozen rows, with the report's name as title when the table has none. It is 422
+for a snapshot that is not a run of this report, and 422 `FORMAT` for a format the report does not offer. The workbook's `Metadata` ends, after the query's scope,
+with `report_name | <name>`, `report_id | <id>`, `report_version | <n>` and a row `report_parameter | <id> | <label> | <value>…` per parameter; every workbook of a
+run's snapshot has them. The PDF's meta line ends with `报表 <id>@<n>`.
+
+`summaries: [{label, summary}]` in the request (S30-C) are shown in place of the report's, as the reader has them on the page; an empty list is a file without any. They are held to the run's columns: 422 with the entry `summaries.<n>.…`. The workbook has a sheet for each before `Data`, and in `Metadata`
+`summary_<n> | <sheet> | rows | … | across | … | metrics | …`. The PDF of a large result has the summaries alone; without any it is 409 `RESULT_TOO_LARGE`.
+
+**A print of a run** (S32-A, docs/S32A_SCOPE.md, ADR 0034) is one PDF of documents that have no number: the pick lists of a wave, the labels of its cartons. `presentation` is the place, from 0, of a `document` with `print: true` among the report's
+`presentations`. The run must be of the version that is published now, in one's own space too: 409 `SUPERSEDED` otherwise, and when the report was withdrawn.
+
+- The plan is `{fields, items: [{key, rows, pages, size} or {key, rows, error, detail?}], limits: {documents, pages, size}}`: every document of the run in the order of its first row. `key` is its values of `fields` (the template's group, or the first dimensions of the run when the template makes a document of each row), `null` for one that is
+  absent. `error` and `detail` say why one cannot be printed, as a preview of it would; the others can. More than 2,000 documents are 413 `BUDGET_EXCEEDED` with `count`. A run of more than 20,000 rows, or of 16 MiB of them, is 409 `RESULT_TOO_LARGE`.
+- `documents` are places in the plan's `items`, ascending and each once: 400 otherwise, 404 for a place the run has not. **One print is within `limits`** (500 documents, 1000 pages, 12 MiB of `size`): more than 500 documents is 413 with `count`, and a print over the pages or the size, or with a document that has an `error`, ends as a failed
+  job (`BUDGET_EXCEEDED`, `UNSUPPORTED_COMBINATION`) without a file. A client divides a larger selection by the plan's numbers.
+- Every page has `PRINTED 2026-12-24 14:03:11 +08:00 - <job id>` in the strip that the template keeps free: the time in the report's timezone. The job's view has `print: {template_id, template_version, documents}` beside `report`, also after retention. In every other way it is an export job: its quotas, its lifetime, and the source asked again before
+  the render and at every download. `GET /capabilities` says in `printing` whether the server prints.
+
+## Datasets of directly read products (S31-B, docs/S31B_SCOPE.md, ADR 0032)
+
+Mounted when a connection of the server is `"adapter": "direct"`. Every route needs the `modeler` role (else 403 `AUTH_ROLE_DENIED`). `{p}` is one of the caller's products:
+403 for one that is not, 404 for one that a source product answers for. The bodies' definition is `DatasetDefinition` of docs/openapi.json; its fields are described in
+docs/DEPLOYMENT.md "Reading a database directly".
+
+| Route | Meaning |
+|---|---|
+| GET /data-sources | `{data_sources: [{integration_id, datasets, files?, keeper?}]}`: the caller's directly read products; `datasets` is `platform`, or `file` for one whose datasets only the operator changes. `files` is true for a product whose tables are files people keep in the platform, `keeper` when the caller may see and change their rows ("Files kept in the platform" below) |
+| GET /data-sources/{p}/relations | `{relations: [{schema, name, kind, comment?} \| {query, kind, comment?, as_of?}]}`: the tables and views the account may read in the allowed schemas, at most 2000, and the operator's own queries; of an API, the operator's requests (`kind` `request`, S31-E); of a product of files, those in force (`kind` `file`, S31-F). `as_of` `{column, match?}` is the business date that a dataset over a request must have, because the API is asked for it; with `match` `on` it cannot be `up_to` |
+| GET /data-sources/{p}/columns?schema=&name= or ?query= | `{columns: [{name, type, family, nullable, comment?}]}`; 404 for a relation that is not allowed or not readable |
+| POST /data-sources/{p}/checks | `{definition}` → `{problems: [{path, column?, code}]}`: everything wrong with it, of itself or else with the source as it is now. None: a publication would be accepted |
+| POST /data-sources/{p}/previews | `{definition, companies, as_of}` → `{columns, rows, more, at, problem?}`: at most 50 rows, of companies the bindings give the caller (403 otherwise). Nothing is kept |
+| GET /data-sources/{p}/datasets | `{kept_in, datasets: [{id, name, description, latest_version, published_versions, revision, saved_at}], file_datasets: [{version, definition}]}` |
+| POST /data-sources/{p}/datasets | `{expected_version, definition}` → 201 `{version, definition, saved_at, saved_by_me}`. `expected_version` 0 makes the dataset the definition's `id` names; else it is the latest version that was read (409 when stale) |
+| GET /data-sources/{p}/datasets/{id}?version=N | A version, the latest without `version` |
+| DELETE /data-sources/{p}/datasets/{id} | 409 while a version is published. The id is not given again |
+| GET /data-sources/{p}/datasets/{id}/release | `{revision, published_versions, history: [{revision, action, version, at}]}` |
+| POST /data-sources/{p}/datasets/{id}/release | `{action: publish\|withdraw, version, expected_revision}` → the release state. 409 `APPROVAL_REQUIRED` for a publication by whoever saved the version |
+
+A definition that is refused is 400 `{"error":"INVALID_REQUEST","problems":[{"path":"columns[2].type","column":"qty","code":"SOURCE_TYPE_DOES_NOT_FIT"}]}`, all of the problems at once. A
+save is held to the definition's own rules; a publication also to the source, and is 503 when the source does not answer. A withdrawal asks the source nothing.
+A preview that meets data that does not fit is 200 with `problem` and no rows. A product whose datasets are its file's answers 422 to every route that opens or changes one.
+Saves and deletions are recorded in the audit as `design.change`, publications and withdrawals as `design.release` before they run, of kind `dataset`.
+
+A source's time without a zone is read on the clock the definition names, the dataset's (`local`) or `utc`. Where the zone's clocks are put back, the hour they show twice is the
+second one; where they are put forward, a time they skip is read on the clock from before the change. The business date of a row is its date on that clock.
+
+In `GET /catalog` an entry of such a product has the dataset's `name`, and its `description` when there is one. No name of the source is in the catalogue.
+
+## Files kept in the platform (S31-F, docs/S31F_SCOPE.md, ADR 0012)
+
+A product whose connection says `"engine": "files"` has no source outside the platform: its tables are what people give it. The routes stand beside the datasets of the
+same product, need the `modeler` role, and are 404 for any other product. Every modeler sees which files there are and, through `/relations` and `/columns`, what columns
+those in force have. **All the other routes are for a modeler who may read everything of the product** (`*`, or the scope `All`): 403 `AUTH_SCOPE_DENIED` for another,
+because a file holds the rows of every company.
+
+| Route | Meaning |
+|---|---|
+| POST /data-sources/{p}/file-checks | `{file_id?, text, types?}` → `{columns, sample, problems, problem_count, notes, look?, current?, change?, dataset_problems?}`: what the table holds, or the first 100 things wrong with it by row and column. Nothing is kept. `look` counts the rows and the values of each column and has the exact sum of every column of numbers; `current` is the same of the version in force, `change` the rows that come and go, `dataset_problems` the published datasets that could not be read from it |
+| GET /data-sources/{p}/files | `{files: [{id, name, latest_version, current_version, revision, rows, saved_at}]}`; `current_version` 0: none is in force |
+| POST /data-sources/{p}/files | `{id, name, expected_version, text, types?}` → 201 `{version, name, rows, saved_at, saved_by_me, emptied}`. `expected_version` 0 makes a new file; else it is the latest version that was read (409 when stale). Nobody reads a version until another person confirms it |
+| GET /data-sources/{p}/files/{id}?version=N | `{file, columns, look, current?, change?, dataset_problems}`: a version, the latest without `version`, beside the one in force |
+| GET /data-sources/{p}/files/{id}/rows?version=N&from=M | `{version, from, total, columns, rows}`: at most 100 rows from the M-th |
+| GET /data-sources/{p}/files/{id}/versions | `{versions: [{version, name, rows, saved_at, saved_by_me, emptied}]}`, the latest first |
+| DELETE /data-sources/{p}/files/{id}/versions/{version} | Removes the rows of a version for good; 409 for the one in force. That it was there is kept |
+| DELETE /data-sources/{p}/files/{id} | Removes the file and the rows of all its versions; 409 while a version is in force, or with `used_by` while a published dataset is read from it. The id is not given again |
+| GET /data-sources/{p}/files/{id}/release | `{revision, current_version, history: [{revision, action, version, at}]}` |
+| POST /data-sources/{p}/files/{id}/release | `{action: confirm\|suspend, version, expected_revision}` → the release state. `confirm` is 409 `APPROVAL_REQUIRED` for whoever saved the version, and 400 with `dataset_problems` when a published dataset could not be read from it. An earlier version is confirmed again to go back to it. `suspend` needs no second person |
+
+**A table** is text with a header line: cells separated by tabs, as a spreadsheet copies them, or by commas (CSV, RFC 4180). At most 10,000 rows, 200 columns and 4 MiB of
+values; the body at most 1 MiB. A column is text, whole numbers, decimals, dates, times or true/false: what `types` says, else what it was in the file's latest version, else
+what all its values fit. Numbers may be grouped by thousands. A percentage, a currency sign, a negative in parentheses, a date without the year first, a spreadsheet's error
+value and a number its spreadsheet had already cut to scientific notation are refused, not guessed. `notes` are what was accepted and is worth a look, such as a last row that
+looks like a total.
+
+A table that is refused is 400 `{"error":"INVALID_REQUEST","file_problems":[{"row":7,"column":3,"code":"NOT_A_NUMBER"}],"problem_count":1}`; no value is in the answer. While
+no version of a file is in force, what is read from it is 409 `INTEGRITY_FAILURE`. The evidence of a result names the version it was made from: `source_watermark`
+`budget-2026@3`. Saves, removals and deletions are recorded in the audit as `design.change`, confirmations and suspensions as `design.release` before they run, of kind `file`.
+
 ## The configuration in force (S18-B, docs/S18_SCOPE.md)
 
 `GET /api/reporting/v1/admin/configuration` answers an administrator (the `administrator` role, else 403 `AUTH_ROLE_DENIED`, recorded as
@@ -861,6 +1124,8 @@ whole. An official issue is never scheduled. The console's 定时报表 page (S1
 ```
 
 `kept_results` says whether the connection declares kept results (S25-C, ADR 0026; false for an adapter that has no such option).
+A binding with a product the platform reads directly (`"adapter": "direct"`, S31-A) also has `companies`: by product, the companies the person may read,
+`{"wms": ["1000", "1100"]}` or `{"wms": ["*"]}`, every row.
 `roles: null` is a binding that names none (the default roles). The digests are the ones the start and reload log lines give. Nothing of an
 adapter's options, no secret, no key and of the webhook only its host. No route writes a connection or a binding (ADR 0016; ADR 0021 proposes
 what could change). A query string is 400.

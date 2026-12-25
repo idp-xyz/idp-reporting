@@ -3,9 +3,9 @@
   "jsonSchemaDialect": "https://spec.openapis.org/oas/3.1/dialect/base",
   "info": {
     "title": "Reporting source protocol",
-    "version": "1.4",
-    "summary": "What a source product implements so that the reporting platform's adapter `http` reads it (S19-A; revision 1.1 adds the optional companies route, S19-B, and a dataset's optional filters and sorts declarations with a query's filters and sort, S20-A, ADR 0023; the revision of S24-A adds the optional issue-cancellations route, ADR 0025; the revision of S25-B2 adds a read's optional scope_expires_at, ADR 0026).",
-    "description": "docs/SOURCE_HTTP_PROTOCOL.md is the prose reference and wins where they differ; TestTheOpenAPIDescriptionIsTheProtocol (adapters/httpsource) holds this file to the bodies the adapter sends and accepts. Every request is POST with a JSON body of at most 1 MiB; every answer is application/json of at most 1 MiB, one object, no unknown field, no null, no duplicate key, nothing after it. Values are strings where the platform has exact decimals. The issue routes are needed only for a connection whose issuance is rows or groups; the companies route only for a connection with companies true (ADR 0015); the issue-cancellations route only for a connection with cancellation true, which needs an issuance (ADR 0025). A dataset may declare filters and sorts (S20-A); a query then carries them, and the source applies them as parameters. A read may say until when the source vouches for its scope (scope_expires_at, ADR 0026): the source then answers authorize for the read until that time, also after expires_at, and the platform takes a scope beyond expires_at only from a connection with kept_results true."
+    "version": "1.6",
+    "summary": "What a source product implements so that the reporting platform's adapter `http` reads it (S19-A; revision 1.1 adds the optional companies route, S19-B, and a dataset's optional filters and sorts declarations with a query's filters and sort, S20-A, ADR 0023; the revision of S24-A adds the optional issue-cancellations route, ADR 0025; the revision of S25-B2 adds a read's optional scope_expires_at, ADR 0026; the revision of S29-A adds a dataset's optional max_rows and, for such a dataset, pages of up to 1000 rows, ADR 0033).",
+    "description": "docs/SOURCE_HTTP_PROTOCOL.md is the prose reference and wins where they differ; TestTheOpenAPIDescriptionIsTheProtocol (adapters/httpsource) holds this file to the bodies the adapter sends and accepts. Every request is POST with a JSON body of at most 1 MiB; every answer is application/json of at most 1 MiB, one object, no unknown field, no null, no duplicate key, nothing after it. Values are strings where the platform has exact decimals. The issue routes are needed only for a connection whose issuance is rows or groups; the companies route only for a connection with companies true (ADR 0015); the issue-cancellations route only for a connection with cancellation true, which needs an issuance (ADR 0025). A dataset may declare filters and sorts (S20-A); a query then carries them, and the source applies them as parameters. A read may say until when the source vouches for its scope (scope_expires_at, ADR 0026): the source then answers authorize for the read until that time, also after expires_at, and the platform takes a scope beyond expires_at only from a connection with kept_results true. A dataset may declare max_rows (ADR 0033) when a read of it may have more than 1000 rows and 1 MiB in all: the platform then asks for pages of up to 1000 rows, each answer still at most 1 MiB, so a page may have fewer rows than were asked for."
   },
   "servers": [
     {
@@ -1136,6 +1136,7 @@
             "enum": [
               "string",
               "date",
+              "datetime",
               "boolean",
               "integer",
               "decimal"
@@ -1158,6 +1159,14 @@
           "nullable": {
             "type": "boolean",
             "description": "true: a value of the column may be absent, and is then null: in a row, as the metric's total and in a group's key (ADR 0028). Absent: every cell has a value."
+          },
+          "aggregation": {
+            "type": "string",
+            "enum": [
+              "sum",
+              "none"
+            ],
+            "description": "Of a metric: whether its values may be added (ADR 0028). sum, on an integer or a decimal only: the total over any set of rows of one read is the exact sum of their values. none, or absent: it is not, and the platform adds nothing of it."
           }
         }
       },
@@ -1218,6 +1227,12 @@
             },
             "description": "The columns a query of this version may order by, with their directions. A field at most once. Absent: no sort is accepted.",
             "maxItems": 8
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1001,
+            "maximum": 1000000,
+            "description": "How many rows a read of this version may have, when that is more than 1000 (ADR 0033). Absent: at most 1000 rows and 1 MiB in all."
           }
         },
         "description": "A published dataset version. The lists of filters and sorts are part of the version, as the columns are: a change is a new version."
@@ -1668,7 +1683,8 @@
           "limit": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100
+            "maximum": 1000,
+            "description": "How many rows the platform asks for: 1..100, and up to 1000 for a dataset that declares max_rows. A page may have fewer."
           }
         }
       },

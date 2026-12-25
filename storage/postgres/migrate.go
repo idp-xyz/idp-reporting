@@ -386,6 +386,46 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("%d cancellations of issued documents (the register would show them as issued again and hand out their files while they last; the source products keep their own records of them) and the audit's events of cancellations", n), nil
 		}
+	case reportsVersion:
+		// The reports are people's work (S28-A), in both spaces, and the tables are dropped with them.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.reports WHERE state='active'").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d reports with their versions and releases, and the audit's events of reports", n), nil
+		}
+	case directReadsVersion:
+		// The reads a direct source keeps (S31-A) last minutes: what the step would take is what the jobs still running on them need.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.direct_reads WHERE data IS NOT NULL AND expires_at > clock_timestamp()").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d reads of direct sources that have not expired (they expire within fifteen minutes; the jobs that still read them would fail)", n), nil
+		}
+	case partsVersion:
+		// The rows of the large results in force (S29-A): their snapshots would stay and could no longer be read.
+		if err := tx.QueryRow(ctx, "SELECT count(DISTINCT asset_id) FROM reporting_s01.asset_parts WHERE expires_at > clock_timestamp()").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("the rows or the file of %d large results that have not expired (the jobs that made them stay, and what they made can no longer be opened)", n), nil
+		}
+	case datasetsVersion:
+		// The datasets are people's work (S31-B), and every report and result of a directly read product without a file rests on them.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.datasets WHERE state='active'").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d datasets with their versions and releases (the reports made on them can no longer be run, nor what was made from them be opened), and the audit's events of datasets", n), nil
+		}
+	case filesVersion:
+		// The files are tables no system holds (S31-F): what the step would take is there and nowhere else that the platform knows of.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.files WHERE state='active'").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d files that people keep in the platform, with every version of their rows (the datasets made on them can no longer be read), and the audit's events of files", n), nil
+		}
 	case keptResultsVersion:
 		// The ledger's word on which sweeps reconciled the object store, on the objects each left behind and on since when the bucket is
 		// settled (S25-B1) goes with the step; the counts of what each sweep deleted stay. A row that says since when the bucket is
@@ -397,9 +437,44 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("the record of which sweeps reconciled the object store and of the objects they left behind (%d rows of the sweeps ledger say one or the other; the counts of what each sweep deleted stay)", n), nil
 		}
+	case erasuresVersion:
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.erasures").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("the record of %d erasures (whose results were deleted before their time, when and by whom)", n), nil
+		}
+	case reportPrintsVersion:
+		// The audit's events of prints (S32-A) are the only record of who printed what once the jobs are reduced; the jobs themselves stay and a
+		// binary older than the step does not know what they are.
+		var jobs int64
+		if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM reporting_s01.audit_events WHERE action = 'report.print'), (SELECT count(*) FROM reporting_s01.jobs WHERE kind = 'export' AND data ? 'Print')").Scan(&n, &jobs); err != nil {
+			return "", err
+		}
+		if n > 0 || jobs > 0 {
+			return fmt.Sprintf("%d of the audit's events of prints, and the use of %d print jobs (a binary older than this step reads them as corrupt)", n, jobs), nil
+		}
+	case issueBatchesVersion:
+		// The label of a batch (S24-B) is part of the request a labelled issue job's key binds. The step drops the label's column and
+		// leaves the payloads, so no row is lost; what is lost is the jobs' readability for the version the step goes back to: a binary
+		// older than the step computes the request without the label, and reads a labelled job as corrupt. The count is read from the
+		// step's own index, which holds the labelled jobs alone.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.jobs WHERE batch IS NOT NULL").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("the use of %d issue jobs that carry the label of a batch: a binary older than this step reads them as corrupt (INTEGRITY_FAILURE for their views and for the issue listing of their identities; one that is still queued is failed at its claim). Their issue records and files are not touched, and the labels stay in the jobs' payloads, from which this step fills its column again", n), nil
+		}
 	}
 	return "", nil
 }
+
+// issueBatchesVersion is the step that gives the label of a batch its column and its index (issue_batches, S24-B). TestMigrationSetRules
+// holds the number to the step's name, so that a step renumbered before it is merged cannot leave the down step's rule on another.
+const issueBatchesVersion = 22
+
+// reportPrintsVersion is the step that lets the audit record a print (report_prints, S32-A), held to its name by TestMigrationSetRules.
+const reportPrintsVersion = 23
 
 // keptResultsVersion is the step that readies the store for results kept beyond their read (kept_results, S25-B1): the index of the
 // stored-results count without the issued files, and the ledger's record of the reconciliations and of the objects left behind.

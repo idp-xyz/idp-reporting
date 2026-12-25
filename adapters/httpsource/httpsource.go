@@ -599,12 +599,15 @@ func (a *Adapter) ReadPage(ctx context.Context, sc r.SourceContext, p r.Prepared
 	if err := sendable("pages", sc, p); err != nil {
 		return r.SourcePage{}, err
 	}
-	if limit < 1 || limit > protocol.MaxPageRows || len(cursor) > protocol.MaxCursor || (cursor != "" && !protocol.Printable(cursor, protocol.MaxCursor)) {
+	if limit < 1 || limit > protocol.MaxLargePageRows || len(cursor) > protocol.MaxCursor || (cursor != "" && !protocol.Printable(cursor, protocol.MaxCursor)) {
 		return r.SourcePage{}, fail("pages", "the limit or the cursor is out of the protocol's bounds", r.ErrInvalid)
 	}
 	d, err := a.dataset(ctx, sc, p.Dataset)
 	if err != nil {
 		return r.SourcePage{}, err
+	}
+	if limit > protocol.MaxPageRows && d.MaxRows == 0 {
+		return r.SourcePage{}, fail("pages", "the dataset declares no large read and the limit is one's", r.ErrInvalid)
 	}
 	var out protocol.PageResponse
 	wire, read := protocol.ContextOf(sc), protocol.ReadOf(p)

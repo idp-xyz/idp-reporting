@@ -36,6 +36,11 @@ func TestAuditActionOfEachRouteClass(t *testing.T) {
 		// S24-A (ADR 0025 decision 2): a cancellation must not run unrecorded, as the issue it cancels; reading an issue records nothing.
 		{"POST", "POST /api/reporting/v1/issues/{id}/cancellation", "issue.cancel", "issue", true},
 		{"GET", "GET /api/reporting/v1/issues/{id}", "", "", false},
+		// S24-B (ADR 0025 decision 8): a plan of issues admits nothing and stores nothing, an audit event included; the issue of a
+		// template of the shared space is recorded as every issue is.
+		{"POST", "POST /api/reporting/v1/issue-plans", "", "", false},
+		{"POST", "POST /api/reporting/v1/team/issue-plans", "", "", false},
+		{"POST", "POST /api/reporting/v1/team/issues", "issue.submit", "issue", true},
 		{"POST", "POST /api/reporting/v1/jobs/{id}/cancel", "", "", false},
 		{"POST", "POST /api/reporting/v1/exports", "export.submit", "export", false},
 		{"GET", "GET /api/reporting/v1/artifacts/{id}/content", "artifact.download", "artifact", false},

@@ -57,6 +57,11 @@ const jobReducible = `j.state IN ('succeeded','failed','cancelled') AND j.source
 AND jsonb_typeof(j.data) = 'object' AND NOT (j.data ? 'Reduced')
 AND j.data_sha256 = encode(sha256(convert_to(j.data::text,'UTF8')),'hex')`
 
+// reducePicked reduces the jobs a CTE named picked has: it keeps every key of the payload but the frozen read (Query, Prepared, Columns) and what
+// a report was asked with, and marks it; the digest is that of the new canonical text, as every writer of the store makes it.
+const reducePicked = `reduced AS (SELECT j.id, ((j.data - 'Query' - 'Prepared' - 'Columns') #- '{Report,parameters}') || '{"Reduced": true}'::jsonb AS d FROM reporting_s01.jobs j JOIN picked ON picked.id = j.id)
+UPDATE reporting_s01.jobs u SET data = reduced.d, data_sha256 = encode(sha256(convert_to(reduced.d::text,'UTF8')),'hex') FROM reduced WHERE u.id = reduced.id`
+
 var (
 	deleteArtifacts = `WITH ` + cutoff + `, picked AS (
 SELECT a.id FROM ` + artifactFrom("a") + ` WHERE ` + artifactGoes("a") + `
@@ -69,15 +74,25 @@ SELECT a.id FROM reporting_s01.assets a, c WHERE ` + snapshotGoes("a") + `
 ORDER BY a.expires_at, a.id FOR UPDATE OF a SKIP LOCKED LIMIT $2)
 DELETE FROM reporting_s01.assets d USING picked WHERE d.id = picked.id AND d.kind = 'snapshot'`
 
-	// The reduction keeps every key of the payload but the frozen read (Query, Prepared, Columns) and marks it; the digest is that of the
-	// new canonical text, as every writer of the store makes it.
 	reduceJobs = `WITH ` + cutoff + `, picked AS (
 SELECT j.id FROM reporting_s01.jobs j, c WHERE ` + jobReducible + `
 AND (j.snapshot_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets s WHERE s.id = j.snapshot_id))
 AND (j.artifact_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets a WHERE a.id = j.artifact_id))
 ORDER BY j.created_at, j.id FOR UPDATE OF j SKIP LOCKED LIMIT $2),
-reduced AS (SELECT j.id, (j.data - 'Query' - 'Prepared' - 'Columns') || '{"Reduced": true}'::jsonb AS d FROM reporting_s01.jobs j JOIN picked ON picked.id = j.id)
-UPDATE reporting_s01.jobs u SET data = reduced.d, data_sha256 = encode(sha256(convert_to(reduced.d::text,'UTF8')),'hex') FROM reduced WHERE u.id = reduced.id`
+` + reducePicked
+
+	// The expired reads of the direct sources (018) go without a grace: nothing can be served from them. The grace is a parameter of
+	// every statement of a sweep and has no part in this one.
+	deleteDirectReads = `WITH picked AS (
+SELECT d.id FROM reporting_s01.direct_reads d WHERE d.expires_at < clock_timestamp() AND $1::bigint IS NOT NULL
+ORDER BY d.expires_at, d.id FOR UPDATE OF d SKIP LOCKED LIMIT $2)
+DELETE FROM reporting_s01.direct_reads d USING picked WHERE d.id = picked.id`
+
+	// The parts of large results (021) go as the reads do: their time is their snapshot's, or their read's while no snapshot was published.
+	deleteParts = `WITH picked AS (
+SELECT p.asset_id, p.number FROM reporting_s01.asset_parts p WHERE p.expires_at < clock_timestamp() AND $1::bigint IS NOT NULL
+ORDER BY p.expires_at, p.asset_id, p.number FOR UPDATE OF p SKIP LOCKED LIMIT $2)
+DELETE FROM reporting_s01.asset_parts p USING picked WHERE p.asset_id = picked.asset_id AND p.number = picked.number`
 
 	// A dry run counts what the three steps would do in turn: the jobs whose assets are still stored count as reduced when those assets
 	// are among the ones the sweep deletes.
@@ -85,6 +100,8 @@ UPDATE reporting_s01.jobs u SET data = reduced.d, data_sha256 = encode(sha256(co
 SELECT (SELECT count(*) FROM ` + artifactFrom("a") + ` WHERE ` + artifactGoes("a") + `),
 (SELECT count(*) FROM ` + artifactFrom("a") + ` WHERE ` + artifactGoes("a") + ` AND a.data ? 'Object'),
 (SELECT count(*) FROM reporting_s01.assets a, c WHERE ` + snapshotGoes("a") + `),
+(SELECT count(*) FROM reporting_s01.direct_reads WHERE expires_at < clock_timestamp()),
+(SELECT count(*) FROM reporting_s01.asset_parts WHERE expires_at < clock_timestamp()),
 (SELECT count(*) FROM reporting_s01.jobs j, c WHERE ` + jobReducible + `
 AND (j.snapshot_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets s, c WHERE s.id = j.snapshot_id AND NOT COALESCE(` + snapshotGoes("s") + `, false)))
 AND (j.artifact_id = '' OR NOT EXISTS (SELECT 1 FROM ` + artifactFrom("a") + ` WHERE a.id = j.artifact_id AND NOT COALESCE(` + artifactGoes("a") + `, false))))`
@@ -94,7 +111,7 @@ const sweepLockTimeout = "10s"
 
 // Sweep runs one retention sweep on the store (see the comment of this file and r.SweepOptions) on its rows alone: the objects the deleted
 // artifacts named are not deleted (SweepWithObjects does that); they wait for a reconciliation, which the result counts as ObjectsLeft. The
-// connected role needs DELETE on and UPDATE on assets (the row locks), UPDATE on jobs and INSERT on the sweeps ledger (the sweep role of
+// connected role needs DELETE on and UPDATE on assets, direct_reads and asset_parts (the row locks), UPDATE on jobs and INSERT on the sweeps ledger (the sweep role of
 // `reporting-migrate roles`, or the migrator); for a dry run, INSERT on the ledger alone. It refuses a store that is not at the binary's schema
 // version. Whatever happens, a ledger row records the counts of what was done, and the result carries them (also with the error of a sweep that
 // failed part way).
@@ -121,7 +138,7 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions, objects r.
 		// A dry run reads the rows of every identity, so it too is a transaction of the worker scope (S04-C).
 		var named int
 		e = asWorker(ctx, pool, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, countSweep, grace).Scan(&res.Artifacts, &named, &res.Snapshots, &res.Jobs)
+			return tx.QueryRow(ctx, countSweep, grace).Scan(&res.Artifacts, &named, &res.Snapshots, &res.DirectReads, &res.Parts, &res.Jobs)
 		})
 		if objects != nil {
 			res.Objects = named
@@ -137,7 +154,7 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions, objects r.
 			for _, step := range []struct {
 				sql   string
 				count *int
-			}{{deleteSnapshots, &res.Snapshots}, {reduceJobs, &res.Jobs}} {
+			}{{deleteDirectReads, &res.DirectReads}, {deleteParts, &res.Parts}, {deleteSnapshots, &res.Snapshots}, {reduceJobs, &res.Jobs}} {
 				if e = batches(ctx, pool, step.sql, grace, o.Batch, step.count, &res.Batches); e != nil {
 					break
 				}
@@ -153,8 +170,8 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions, objects r.
 	// none says since when the bucket is settled: the next sweeps read it to know whether the bucket is due (bucketSettled).
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if _, le := pool.Exec(record, `INSERT INTO reporting_s01.sweeps(dry_run, complete, grace_seconds, batch, artifacts, snapshots, jobs, batches, objects, orphans, reconciled, objects_left, settled_from) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		o.DryRun, complete, int64(o.Grace/time.Second), o.Batch, res.Artifacts, res.Snapshots, res.Jobs, res.Batches, res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began)); le != nil {
+	if _, le := pool.Exec(record, `INSERT INTO reporting_s01.sweeps(dry_run, complete, grace_seconds, batch, artifacts, snapshots, jobs, batches, objects, orphans, reconciled, objects_left, settled_from, direct_reads, parts) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		o.DryRun, complete, int64(o.Grace/time.Second), o.Batch, res.Artifacts, res.Snapshots, res.Jobs, res.Batches, res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts); le != nil {
 		e = unrecorded(e, le)
 	}
 	return res, e
@@ -301,10 +318,12 @@ func sweepable(ctx context.Context, pool *pgxpool.Pool, dryRun, readsLedger bool
 	if st.Legacy || st.Current() != st.Latest() {
 		return fmt.Errorf("schema at version %d, the binary needs %d (run reporting-migrate up): %w", st.Current(), st.Latest(), r.ErrDenied)
 	}
-	var del, lock, upd, ins, sel bool
+	var del, lock, upd, ins, sel, reads, parts bool
 	if e = pool.QueryRow(ctx, `SELECT has_table_privilege(current_user,'reporting_s01.assets','DELETE'), has_table_privilege(current_user,'reporting_s01.assets','UPDATE'),
 has_table_privilege(current_user,'reporting_s01.jobs','UPDATE'), has_table_privilege(current_user,'reporting_s01.sweeps','INSERT'),
-has_table_privilege(current_user,'reporting_s01.sweeps','SELECT')`).Scan(&del, &lock, &upd, &ins, &sel); e != nil {
+has_table_privilege(current_user,'reporting_s01.sweeps','SELECT'),
+has_table_privilege(current_user,'reporting_s01.direct_reads','DELETE') AND has_table_privilege(current_user,'reporting_s01.direct_reads','UPDATE'),
+has_table_privilege(current_user,'reporting_s01.asset_parts','DELETE') AND has_table_privilege(current_user,'reporting_s01.asset_parts','UPDATE')`).Scan(&del, &lock, &upd, &ins, &sel, &reads, &parts); e != nil {
 		return e
 	}
 	var missing []string
@@ -316,6 +335,12 @@ has_table_privilege(current_user,'reporting_s01.sweeps','SELECT')`).Scan(&del, &
 	}
 	if !dryRun && !upd {
 		missing = append(missing, "UPDATE on jobs")
+	}
+	if !dryRun && !reads {
+		missing = append(missing, "DELETE and UPDATE on direct_reads")
+	}
+	if !dryRun && !parts {
+		missing = append(missing, "DELETE and UPDATE on asset_parts")
 	}
 	if !ins {
 		missing = append(missing, "INSERT on sweeps")

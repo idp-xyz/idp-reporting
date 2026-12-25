@@ -58,6 +58,7 @@ var dataClasses = map[string]string{
 	r.DataClassSimulator: "合同模拟器 / 合成数据（非真实业务数据）",
 	r.DataClassManual:    "手工录入（非来源产品数据）",
 	r.DataClassBusiness:  "来源产品数据",
+	r.DataClassDirect:    "直连读取（口径与权限由报表平台配置）",
 }
 
 // document is data.json. Every printed string in it was checked against the fonts: the values
@@ -88,6 +89,9 @@ type document struct {
 	SubtotalRows []int             `json:"subtotal_rows,omitempty"`
 	Fills        [][]string        `json:"fills,omitempty"`
 	Scope        []string          `json:"scope,omitempty"`
+	// Summaries stand before the rows and RowsHeading over them (S30-C). A file of summaries alone has no Header.
+	Summaries   []summary `json:"summaries,omitempty"`
+	RowsHeading string    `json:"rows_heading,omitempty"`
 }
 
 // shown is the table as it is printed, before it is measured: the header texts, the alignment and kind of each column, the rows (every
@@ -107,9 +111,13 @@ type shown struct {
 	meta      string // appended to the meta line
 }
 
-// headerText is a column's header: its label with its currency and unit, as every export prints it.
-func headerText(c r.Column) string {
+// headerText is a column's header: its label with its currency and unit, or the timezone its instants are shown in, as every export
+// prints it.
+func headerText(c r.Column, clock *r.Clock) string {
 	label := printable(c.Label)
+	if c.Instant() && clock != nil {
+		return printable(clock.Label(label))
+	}
 	switch {
 	case c.Currency != "" && c.Unit != "":
 		label += "（" + printable(c.Currency) + " · " + printable(c.Unit) + "）"
@@ -129,12 +137,19 @@ func plainTable(s r.Snapshot) (*shown, error) {
 		return nil, fmt.Errorf("pdf: %d columns do not fit a page: %w", len(cols), r.ErrUnsupported)
 	}
 	dims := len(s.Query.Dimensions)
+	clock, err := r.ClockFor(s.Query.Timezone, cols)
+	if err != nil {
+		return nil, err
+	}
 	numeric := func(j int) bool { return r.NumericColumnType(cols[j].Type) }
 	// What is printed is a cell's text, and nothing for a value that is not there.
 	value := func(j int, cell r.Cell) (string, error) {
 		v, has, e := cell.In(cols[j])
 		if e != nil || !has {
 			return "", e
+		}
+		if cols[j].Instant() {
+			return clock.Show(v, r.InstantSecond)
 		}
 		if j < dims || !numeric(j) {
 			return printable(v), nil
@@ -146,7 +161,7 @@ func plainTable(s r.Snapshot) (*shown, error) {
 	}
 	t := &shown{heading: printable(s.Query.Dataset.ID)}
 	for j, c := range cols {
-		t.header = append(t.header, headerText(c))
+		t.header = append(t.header, headerText(c, clock))
 		t.numeric = append(t.numeric, numeric(j))
 		align := "left"
 		if numeric(j) {
@@ -205,14 +220,18 @@ func presentedTable(s r.Snapshot, p r.Presentation) (*shown, error) {
 		return nil, fmt.Errorf("pdf: %d columns do not fit a page: %w", len(table.Columns), r.ErrUnsupported)
 	}
 	t := &shown{heading: printable(s.Query.Dataset.ID), footnote: printable(table.Footnote), meta: fmt.Sprintf(" · 布局 %s@%d", table.LayoutID, table.LayoutVersion)}
+	if table.LayoutID == "" && s.Report != nil {
+		// The table of the report the snapshot is a run of (S28-B): the file names the report's version, as it names a layout's.
+		t.meta = fmt.Sprintf(" · 报表 %s@%d", s.Report.ID, s.Report.Version)
+	}
 	if table.Title != "" {
 		t.heading = printable(table.Title)
 	}
 	for _, c := range table.Columns {
 		if c.Label != "" {
-			t.header = append(t.header, printable(c.Label))
+			t.header = append(t.header, printable(c.Header()))
 		} else {
-			t.header = append(t.header, headerText(c.Source))
+			t.header = append(t.header, headerText(c.Source, c.Clock))
 		}
 		t.numeric = append(t.numeric, c.Numeric())
 		t.align = append(t.align, c.Align)
@@ -257,12 +276,14 @@ type pieces struct {
 // build turns a snapshot into the template's data. It refuses characters the fonts do not
 // cover and snapshots too wide for a page, and never computes or rounds a value.
 func build(s r.Snapshot, m *measurer, created time.Time) (*document, error) {
-	return buildTable(s, nil, m, created)
+	return buildTable(s, nil, nil, m, created)
 }
 
 // buildTable is build for the whole snapshot (p nil) or for the presentation p (S23-A): the same measuring, fitting and checking of every
 // printed character, over what plainTable or presentedTable say is printed.
-func buildTable(s r.Snapshot, p *r.Presentation, m *measurer, created time.Time) (*document, error) {
+//
+// The groupings are the presentation's summaries, which stand before the rows; without columns the document is of them alone.
+func buildTable(s r.Snapshot, p *r.Presentation, groupings []present.Grouping, m *measurer, created time.Time) (*document, error) {
 	cols := s.Result.Columns
 	if len(cols) == 0 || len(cols) != len(s.Query.Dimensions)+len(s.Query.Metrics) {
 		return nil, r.ErrIntegrity
@@ -274,9 +295,12 @@ func buildTable(s r.Snapshot, p *r.Presentation, m *measurer, created time.Time)
 	}
 	var t *shown
 	var err error
-	if p == nil {
+	switch {
+	case p == nil:
 		t, err = plainTable(s)
-	} else {
+	case len(p.Columns) == 0:
+		t = summariesOnly(s, *p)
+	default:
 		t, err = presentedTable(s, *p)
 	}
 	if err != nil {
@@ -287,60 +311,58 @@ func buildTable(s r.Snapshot, p *r.Presentation, m *measurer, created time.Time)
 	if err != nil {
 		return nil, err
 	}
-	n := len(t.header)
-	bold := func(i int) bool { return t.bold != nil && t.bold[i] }
-
-	// Column widths: natural widths when they fit, else see fit. A column's least width is its
-	// longest unbreakable run, capped, so that runs only break when they must.
-	natural, least := make([]float64, n), make([]float64, n)
-	grow := func(j int, text string, bold bool) error {
-		line, token, err := m.extent(text, bodySize, bold)
-		if err != nil {
-			return err
-		}
-		limit := maxToken
-		if t.numeric[j] {
-			limit = maxNumber
-		}
-		// The extra hundredth of a point survives fit rounding widths down to hundredths.
-		natural[j] = math.Max(natural[j], line*slack+2*insetX+0.01)
-		least[j] = math.Max(least[j], math.Min(token*slack, limit)+2*insetX+0.01)
-		return nil
-	}
-	for j := range n {
-		if err := grow(j, t.header[j], true); err != nil {
-			return nil, err
-		}
-		for i, row := range t.rows {
-			if err := grow(j, row[j], bold(i)); err != nil {
-				return nil, err
-			}
-		}
-		if t.totalRow != nil {
-			if err := grow(j, t.totalRow[j], true); err != nil {
-				return nil, err
-			}
-		}
+	natural, least, err := t.extents(m)
+	if err != nil {
+		return nil, err
 	}
 	landscape := sum(clampAll(natural, minColumn)) > a4Short-2*marginX
+	pages := make([]*shown, len(groupings))
+	for i, g := range groupings {
+		pages[i] = groupedTable(g)
+		wide, _, err := pages[i].extents(m)
+		if err != nil {
+			return nil, err
+		}
+		landscape = landscape || sum(clampAll(wide, minColumn)) > a4Short-2*marginX
+	}
 	page := a4Short
 	if landscape {
 		page = a4Long
 	}
 	avail := page - 2*marginX
-	widths, err := fit(natural, least, avail)
-	if err != nil {
-		return nil, err
-	}
 
-	d := &document{Title: t.heading, Fonts: m.families, Landscape: landscape, Labels: labels, Widths: widths, Align: t.align, Rows: make([][]any, len(t.rows)), Empty: len(t.rows) == 0, Fills: t.fills}
+	d := &document{Title: t.heading, Fonts: m.families, Landscape: landscape, Labels: labels, Align: t.align, Rows: [][]any{}, Empty: len(t.rows) == 0 && len(t.header) > 0, Fills: t.fills}
+	if len(t.header) > 0 {
+		widths, err := fit(natural, least, avail)
+		if err != nil {
+			return nil, err
+		}
+		laid, err := t.lay(m, widths)
+		if err != nil {
+			return nil, err
+		}
+		d.Widths, d.Header, d.Rows, d.SubtotalRows, d.TotalRow = laid.Widths, laid.Header, laid.Rows, laid.SubtotalRows, laid.TotalRow
+	}
+	for i, one := range pages {
+		laid, err := one.summary(m, avail, groupings[i])
+		if err != nil {
+			return nil, err
+		}
+		d.Summaries = append(d.Summaries, laid)
+	}
+	if len(pages) > 0 && len(t.header) > 0 {
+		d.RowsHeading = rowsHeading
+		if _, err := m.width(rowsHeading, summarySize, true); err != nil {
+			return nil, err
+		}
+	}
 	for k, v := range labels {
 		if _, err := m.width(v+"0123456789", footSize, false); err != nil {
 			return nil, fmt.Errorf("pdf: label %s: %w", k, err)
 		}
 	}
 	dataset := s.Query.Dataset.ID + "@" + s.Query.Dataset.Version
-	meta := fmt.Sprintf("%s · 截至 %s（%s）· 公司 %s · %d 行 · 生成于 %s UTC", dataset, s.Query.AsOf, s.Query.Timezone, strings.Join(s.Query.Companies, "、"), len(s.Result.Rows), created.UTC().Format("2006-01-02 15:04:05")) + t.meta
+	meta := fmt.Sprintf("%s · 截至 %s（%s）· 公司 %s · %d 行 · 生成于 %s UTC", dataset, s.Query.AsOf, s.Query.Timezone, strings.Join(s.Query.Companies, "、"), s.Result.RowCount(), created.UTC().Format("2006-01-02 15:04:05")) + t.meta
 	// The scope lines under the meta line and the mark beside the snapshot's id in the footer of every page; both empty, and the
 	// footer what it always was, for a query without filters and without a sort.
 	var mark string
@@ -362,38 +384,93 @@ func buildTable(s r.Snapshot, p *r.Presentation, m *measurer, created time.Time)
 			return nil, err
 		}
 	}
-	content := func(j int) float64 { return widths[j] - 2*insetX }
-	for j := range n {
-		h, err := m.segment(t.header[j], bodySize, true, content(j))
-		if err != nil {
-			return nil, err
-		}
-		d.Header = append(d.Header, h)
-	}
-	for i, row := range t.rows {
-		d.Rows[i] = make([]any, len(row))
-		for j, v := range row {
-			if d.Rows[i][j], err = m.segment(v, bodySize, bold(i), content(j)); err != nil {
-				return nil, err
-			}
-		}
-		if bold(i) {
-			d.SubtotalRows = append(d.SubtotalRows, i)
-		}
-	}
-	for j, v := range t.totalRow {
-		c, err := m.segment(v, bodySize, true, content(j))
-		if err != nil {
-			return nil, err
-		}
-		d.TotalRow = append(d.TotalRow, c)
-	}
 	for _, v := range t.totalList {
 		c, err := m.segment(v, bodySize, true, avail)
 		if err != nil {
 			return nil, err
 		}
 		d.TotalList = append(d.TotalList, c)
+	}
+	return d, nil
+}
+
+// extents are the natural width of each column and the least it takes: its longest unbreakable run, capped, so that runs only break when they
+// must.
+func (t *shown) extents(m *measurer) (natural, least []float64, err error) {
+	n := len(t.header)
+	natural, least = make([]float64, n), make([]float64, n)
+	grow := func(j int, text string, bold bool) error {
+		line, token, err := m.extent(text, bodySize, bold)
+		if err != nil {
+			return err
+		}
+		limit := maxToken
+		if t.numeric[j] {
+			limit = maxNumber
+		}
+		// The extra hundredth of a point survives fit rounding widths down to hundredths.
+		natural[j] = math.Max(natural[j], line*slack+2*insetX+0.01)
+		least[j] = math.Max(least[j], math.Min(token*slack, limit)+2*insetX+0.01)
+		return nil
+	}
+	for j := range n {
+		if err := grow(j, t.header[j], true); err != nil {
+			return nil, nil, err
+		}
+		for i, row := range t.rows {
+			if err := grow(j, row[j], t.isBold(i)); err != nil {
+				return nil, nil, err
+			}
+		}
+		if t.totalRow != nil {
+			if err := grow(j, t.totalRow[j], true); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	return natural, least, nil
+}
+
+func (t *shown) isBold(i int) bool { return t.bold != nil && t.bold[i] }
+
+// laidTable is a table as the template draws it: every text cut to the widths of its columns.
+type laidTable struct {
+	Widths       []float64 `json:"widths"`
+	Align        []string  `json:"align"`
+	Header       []any     `json:"header"`
+	Rows         [][]any   `json:"rows"`
+	SubtotalRows []int     `json:"subtotal_rows,omitempty"`
+	TotalRow     []any     `json:"total_row"`
+}
+
+func (t *shown) lay(m *measurer, widths []float64) (laidTable, error) {
+	d := laidTable{Widths: widths, Align: t.align, Rows: make([][]any, len(t.rows))}
+	content := func(j int) float64 { return widths[j] - 2*insetX }
+	for j, v := range t.header {
+		h, err := m.segment(v, bodySize, true, content(j))
+		if err != nil {
+			return d, err
+		}
+		d.Header = append(d.Header, h)
+	}
+	for i, row := range t.rows {
+		d.Rows[i] = make([]any, len(row))
+		for j, v := range row {
+			var err error
+			if d.Rows[i][j], err = m.segment(v, bodySize, t.isBold(i), content(j)); err != nil {
+				return d, err
+			}
+		}
+		if t.isBold(i) {
+			d.SubtotalRows = append(d.SubtotalRows, i)
+		}
+	}
+	for j, v := range t.totalRow {
+		c, err := m.segment(v, bodySize, true, content(j))
+		if err != nil {
+			return d, err
+		}
+		d.TotalRow = append(d.TotalRow, c)
 	}
 	return d, nil
 }

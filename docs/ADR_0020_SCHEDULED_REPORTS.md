@@ -33,6 +33,11 @@ Four things had to be decided: what a run is, as whom it acts, what a delivery c
    most six times. The receiver that wants the file reads it with the owner's own access (`GET /artifacts/{id}/content`), where the source
    authority is asked again. No route reads or writes the endpoint (ADR 0016's rule). Email, a file drop or a per-tenant endpoint are a later
    slice: each is another `Deliverer` behind the same notification.
+
+   *Note, 2026-12-24 (ADR 0026, S25-A to S25-D).* When this was written the file ended with the source read, minutes after the run, and
+   neither this decision nor the amendment below said so. Since S25-B2 a run's snapshot and file are kept for `retention.results`, 7 days by
+   default, over a connection that declares `kept_results` and as far as the source product vouches; the run says until when (S25-C).
+   Without the two, a delivery still arrives after its file has ended or shortly before.
 4. **The store's locks and leases share the work.** Every server runs the scheduler. A due schedule is taken with `FOR UPDATE SKIP LOCKED`,
    its run inserted (unique per schedule and occurrence) and its next occurrence set in one transaction, and only when it has no open run: no
    occurrence runs twice, and after a downtime the missed occurrences are caught up once, by the oldest. Runs are advanced under a lease and a

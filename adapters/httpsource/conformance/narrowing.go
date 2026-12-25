@@ -14,13 +14,13 @@ import (
 
 // The rules of the published filters and sorts (S20-A, ADR 0023 decision 4): for every filter the dataset declares and every operator of
 // it, a well-formed filter made from the sample read's own values narrows the rows to those that satisfy it, the rows are rows of the
-// whole scope and the totals agree where they are sums; for every sort and direction the rows come back ordered, the same rows with the
+// whole scope and the totals of the metrics that declare to be sums are; for every sort and direction the rows come back ordered, the same rows with the
 // same totals; a filter on an undeclared field, with an undeclared operator or with a malformed value, and a sort the dataset does not
 // declare, are refused with unsupported (or invalid). An absent value (S26-B, ADR 0028 decision 1) satisfies `null` and no other
 // operator, stands after every value in an ascending sort and before every value in a descending one, and is left out of a sum, which is
 // itself absent when every value it would add is.
 const (
-	ruleFilters          = "every declared filter, with each of its operators, narrows the rows to those that satisfy it (rows of the whole scope; totals agree where they are sums)"
+	ruleFilters          = "every declared filter, with each of its operators, narrows the rows to those that satisfy it (rows of the whole scope; the total of a metric that declares aggregation sum is their sum)"
 	ruleSorts            = "every declared sort orders the rows in each of its directions, the same rows and totals, stable across pages"
 	ruleUndeclaredField  = "a filter on a field the catalog does not declare is refused (unsupported or invalid)"
 	ruleUndeclaredOp     = "a filter with an operator the catalog does not declare for its field is refused (unsupported or invalid)"
@@ -43,7 +43,7 @@ func narrowing(ctx context.Context, a r.Adapter, sc r.SourceContext, q r.QuerySp
 	case !paged:
 		skip("F1", ruleFilters, wholeReadUnavailable)
 	default:
-		add("F1", ruleFilters, filtersObeyed(ctx, a, sc, q, d, index, rows, additiveMetrics(d, index, rows, totals)))
+		add("F1", ruleFilters, filtersObeyed(ctx, a, sc, q, d, index, rows, summedMetrics(d)))
 	}
 	switch {
 	case len(d.Sorts) == 0:
@@ -148,6 +148,8 @@ func sampleValue(d r.Dataset, index map[string]int, rows [][]r.Cell, spec r.Filt
 		return decimalOf(big.NewInt(1), d.Columns[i].Scale)
 	case "date":
 		return "2000-01-01"
+	case "datetime":
+		return "2000-01-01T00:00:00Z"
 	case "boolean":
 		return "true"
 	}
@@ -164,7 +166,7 @@ func valueAt(row []r.Cell, i int, c r.Column) (string, bool) {
 }
 
 // malformed is a filter of the spec's first operator whose value is not well formed for the column: not an array for `in` and `between`,
-// a value for `null` and `not_null`, which take none, not a number, a date or a boolean for those types, an empty string for a string
+// a value for `null` and `not_null`, which take none, not a number, a date, an instant or a boolean for those types, an empty string for a string
 // column.
 func malformed(d r.Dataset, index map[string]int, spec r.FilterSpec) r.Filter {
 	op := spec.Operators[0]
@@ -218,7 +220,7 @@ func filtersObeyed(ctx context.Context, a r.Adapter, sc r.SourceContext, q r.Que
 			if err != nil {
 				return fmt.Errorf("filter %s %s was refused: %w", spec.Field, op, err)
 			}
-			got, totals, err := readAll(ctx, a, sc, p)
+			got, totals, err := readAll(ctx, a, sc, p, d)
 			if err != nil {
 				return fmt.Errorf("filter %s %s: %w", spec.Field, op, err)
 			}
@@ -318,7 +320,7 @@ func sortsObeyed(ctx context.Context, a r.Adapter, sc r.SourceContext, q r.Query
 			if err != nil {
 				return fmt.Errorf("sort %s %s was refused: %w", spec.Field, dir, err)
 			}
-			got, gotTotals, err := readAll(ctx, a, sc, p)
+			got, gotTotals, err := readAll(ctx, a, sc, p, d)
 			if err != nil {
 				return fmt.Errorf("sort %s %s: %w", spec.Field, dir, err)
 			}
@@ -342,26 +344,25 @@ func sortsObeyed(ctx context.Context, a r.Adapter, sc r.SourceContext, q r.Query
 	return nil
 }
 
-// additiveMetrics are the metrics whose total of the whole read is the sum of its rows: for those, a narrowed read's total must be the sum
-// of its rows. A metric whose total is not its rows' sum (an average, a count of something else) is not judged.
-func additiveMetrics(d r.Dataset, index map[string]int, rows [][]r.Cell, totals map[string]r.Cell) []string {
+// summedMetrics are the metrics the dataset declares to be sums (S26-C, ADR 0028 decision 3): the total of a read, whole or narrowed, must be
+// the sum of its rows. A metric that declares `none`, or nothing, is not held to it.
+func summedMetrics(d r.Dataset) []string {
 	var out []string
-	for _, m := range d.Metrics {
-		c := d.Columns[index[m.ID]]
-		if sum, ok := sumOf(c, index[m.ID], rows); ok && sameTotal(c, sum, totals[m.ID], rows) {
-			out = append(out, m.ID)
+	for _, c := range d.Columns {
+		if c.Summed() {
+			out = append(out, c.ID)
 		}
 	}
 	return out
 }
 
-// totalsAgree holds a narrowed read's totals to the sum of its rows for the additive metrics.
-func totalsAgree(d r.Dataset, index map[string]int, rows [][]r.Cell, totals map[string]r.Cell, additive []string) error {
-	for _, id := range additive {
+// totalsAgree holds a read's totals to the sum of its rows for the metrics that declare to be sums.
+func totalsAgree(d r.Dataset, index map[string]int, rows [][]r.Cell, totals map[string]r.Cell, summed []string) error {
+	for _, id := range summed {
 		c := d.Columns[index[id]]
 		sum, ok := sumOf(c, index[id], rows)
 		if !ok || !sameTotal(c, sum, totals[id], rows) {
-			return fail("the total of "+id+" is not the sum of the narrowed rows", r.ErrIntegrity)
+			return fail("the total of "+id+" is not the sum of the read's rows, and its column declares aggregation sum", r.ErrIntegrity)
 		}
 	}
 	return nil

@@ -198,7 +198,8 @@ func GroupByKey(d Document, s r.Snapshot, key []r.Cell) (RowGroup, error) {
 // in every row, else the document is refused with INCONSISTENT_GROUP: picking one row's value would
 // be a silent decision, and a value beside an absent one is not the same value. An absent value prints
 // nothing; it is left out of a sum, and a sum of values that are all absent prints nothing either. A sum
-// of a value that is not a decimal is an integrity failure.
+// of a value that is not a decimal is an integrity failure, and a sum of a metric that its source does not
+// declare may be added is refused with NOT_SUMMED (ADR 0028 decision 3).
 func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableData, error) {
 	if e := groupable(d, s); e != nil {
 		return nil, nil, e
@@ -209,6 +210,10 @@ func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableD
 	cols, metrics := columnIndex(s), map[string]bool{}
 	for _, m := range s.Query.Metrics {
 		metrics[m.ID] = true
+	}
+	clock, e := r.ClockFor(s.Query.Timezone, s.Result.Columns)
+	if e != nil {
+		return nil, nil, e
 	}
 	groupPos := map[string]int{}
 	if d.Group != nil {
@@ -231,8 +236,19 @@ func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableD
 			if !ok {
 				return nil, nil, r.ErrDenied
 			}
+			// A code encodes an instant as it is written, for a machine to read; a text shows the local time.
+			show := func(cell r.Cell) (string, error) {
+				if it.Type != TypeText {
+					v, _, e := cell.In(s.Result.Columns[j])
+					return v, e
+				}
+				return fieldText(cell, s.Result.Columns[j], clock, it.Instant)
+			}
+			if it.Instant != "" && !s.Result.Columns[j].Instant() {
+				return nil, nil, fmt.Errorf("doctemplates: a form of an instant for a field that holds none: %w", r.ErrUnsupported)
+			}
 			if i, isGroup := groupPos[it.Field]; isGroup {
-				v, _, e := g.Key[i].In(s.Result.Columns[j])
+				v, e := show(g.Key[i])
 				if e != nil {
 					return nil, nil, e
 				}
@@ -245,7 +261,7 @@ func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableD
 				if j >= len(row) {
 					return nil, nil, r.ErrIntegrity
 				}
-				v, _, e := row[j].In(s.Result.Columns[j])
+				v, e := show(row[j])
 				if e != nil {
 					return nil, nil, e
 				}
@@ -269,6 +285,8 @@ func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableD
 			}
 			if c := s.Result.Columns[j]; c.Type != "decimal" && c.Type != "integer" {
 				return nil, nil, fmt.Errorf("doctemplates: a group sum needs a numeric metric: %w", r.ErrUnsupported)
+			} else if !c.Summed() {
+				return nil, nil, Refuse(r.ErrUnsupported, Detail{Reason: ReasonNotSummed, Band: bi.Band, Element: it.ID, Column: it.Field})
 			}
 			sum, added := newDecimalSum(s.Result.Columns[j].Scale), false
 			for _, i := range g.Rows {
@@ -318,7 +336,7 @@ func BindGroup(d Document, s r.Snapshot, g RowGroup) (map[string]string, *TableD
 	if d.Form() {
 		return values, nil, nil // a form has no table: its bands are all it draws
 	}
-	table, e := bindGroupTable(*d.TableItem(), s, g.Rows, metrics)
+	table, e := bindGroupTable(*d.TableItem(), s, g.Rows, metrics, clock, d.Group == nil)
 	if e != nil {
 		return nil, nil, e
 	}
@@ -427,10 +445,12 @@ func wholeGroup(d Document, s r.Snapshot, g RowGroup) error {
 
 // bindGroupTable takes the table's columns and the group's rows from the snapshot: a field the
 // snapshot lacks is a denial, a cell that is not valid UTF-8 an integrity failure. Cells wrap, so any
-// text is accepted here. The snapshot's totals are not carried: a group's sums are the layout's.
-func bindGroupTable(t Item, s r.Snapshot, rows []int, metrics map[string]bool) (*TableData, error) {
+// text is accepted here. The snapshot's totals are not carried: a group's sums are the layout's. A metric
+// that is not summed has none, and only the source's own figure can stand in the total row: it has one for
+// the whole read, which the one group of a template without a group is (whole), and none for a part of it.
+func bindGroupTable(t Item, s r.Snapshot, rows []int, metrics map[string]bool, clock *r.Clock, whole bool) (*TableData, error) {
 	index := columnIndex(s)
-	out := &TableData{Totals: map[string]string{}, Index: append([]int{}, rows...)}
+	out := &TableData{Totals: map[string]string{}, Index: append([]int{}, rows...), Clock: clock}
 	picked := make([]int, len(t.Columns))
 	for i, c := range t.Columns {
 		j, ok := index[c.Field]
@@ -440,6 +460,16 @@ func bindGroupTable(t Item, s r.Snapshot, rows []int, metrics map[string]bool) (
 		picked[i] = j
 		out.Columns = append(out.Columns, s.Result.Columns[j])
 		out.Metric = append(out.Metric, metrics[c.Field])
+		if c.Instant != "" && !s.Result.Columns[j].Instant() {
+			return nil, fmt.Errorf("doctemplates: a form of an instant for a column that holds none: %w", r.ErrUnsupported)
+		}
+		if total, ok := s.Result.Totals[c.Field]; ok && whole && metrics[c.Field] && !s.Result.Columns[j].Summed() {
+			v, _, e := total.In(s.Result.Columns[j])
+			if e != nil {
+				return nil, e
+			}
+			out.Totals[c.Field] = v
+		}
 	}
 	out.Rows = make([][]string, len(rows))
 	for n, i := range rows {
@@ -449,9 +479,9 @@ func bindGroupTable(t Item, s r.Snapshot, rows []int, metrics map[string]bool) (
 			if j >= len(row) {
 				return nil, r.ErrIntegrity
 			}
-			v, _, e := row[j].In(s.Result.Columns[j])
-			if e != nil || !utf8.ValidString(v) {
-				return nil, r.ErrIntegrity
+			v, e := tableText(row[j], s.Result.Columns[j], clock, t.Columns[k].Instant)
+			if e != nil {
+				return nil, e
 			}
 			out.Rows[n][k] = v
 		}

@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -161,10 +162,10 @@ func TestSweepLoopSweepsEveryIntervalLogsCountsOnlyAndStops(t *testing.T) {
 // The -quota-* flags (S04-D, and -quota-queries of S04-G): zero is the default, a value out of its bounds stops the start and names the flag.
 func TestQuotaFlagsStopTheStartOutsideTheirBounds(t *testing.T) {
 	q, err := quotaConfig(0, 0, 0, 0)
-	if err != nil || q != (r.Quotas{JobsInFlight: 8, StoredResults: 512, AdmissionsPerHour: 120, QueriesInFlight: 4}) {
+	if err != nil || q != (r.Quotas{JobsInFlight: 8, StoredResults: 512, AdmissionsPerHour: 120, QueriesInFlight: 4, StoredRows: 5000000}) {
 		t.Fatalf("%+v %v", q, err)
 	}
-	if q, err = quotaConfig(1000, 100000, 1, 64); err != nil || q != (r.Quotas{JobsInFlight: 1000, StoredResults: 100000, AdmissionsPerHour: 1, QueriesInFlight: 64}) {
+	if q, err = quotaConfig(1000, 100000, 1, 64); err != nil || q != (r.Quotas{JobsInFlight: 1000, StoredResults: 100000, AdmissionsPerHour: 1, QueriesInFlight: 64, StoredRows: 5000000}) {
 		t.Fatalf("%+v %v", q, err)
 	}
 	for _, c := range []struct {
@@ -446,8 +447,11 @@ func TestTheColleagueTokenIsASecondPersonOfTheDemosTenant(t *testing.T) {
 	p := r.Principal{Identity: r.Identity{Tenant: "platform_demo", Issuer: "urn:idp:contract-demo", Subject: "user_a"}, Integrations: []string{"finance"}}
 	first, second := strings.Repeat("a", 32), strings.Repeat("b", 32)
 	for _, bad := range []string{first, "short"} {
-		if _, e := demoAuthenticate(first, bad, p); e == nil || strings.Contains(e.Error(), bad) {
+		if _, e := demoAuthenticate(first, bad, "", p); e == nil || strings.Contains(e.Error(), bad) {
 			t.Fatalf("colleague token %q was not refused without naming it: %v", bad, e)
+		}
+		if _, e := demoAuthenticate(first, second, bad, p); e == nil || strings.Contains(e.Error(), bad) || !strings.Contains(e.Error(), readerTokenEnv) {
+			t.Fatalf("reader token %q was not refused without naming it: %v", bad, e)
 		}
 	}
 	ask := func(auth func(*http.Request) (r.Principal, error), token string) (r.Principal, error) {
@@ -455,14 +459,18 @@ func TestTheColleagueTokenIsASecondPersonOfTheDemosTenant(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		return auth(req)
 	}
-	alone, e := demoAuthenticate(first, "", p)
+	alone, e := demoAuthenticate(first, "", "", p)
 	if e != nil {
 		t.Fatal(e)
 	}
 	if _, e := ask(alone, second); e == nil {
 		t.Fatal("without a colleague token a second token was accepted")
 	}
-	auth, e := demoAuthenticate(first, second, p)
+	third := strings.Repeat("d", 32)
+	if _, e := demoAuthenticate(first, second, second, p); e == nil {
+		t.Fatal("the reader token repeats the colleague's")
+	}
+	auth, e := demoAuthenticate(first, second, third, p)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -473,6 +481,10 @@ func TestTheColleagueTokenIsASecondPersonOfTheDemosTenant(t *testing.T) {
 	b, e := ask(auth, second)
 	if e != nil || b.Subject != colleagueSubject || b.Tenant != p.Tenant || b.Issuer != p.Issuer || len(b.Integrations) != 1 {
 		t.Fatalf("colleague token: %v %v", b, e)
+	}
+	c, e := ask(auth, third)
+	if e != nil || c.Subject != readerSubject || !slices.Equal(c.Roles, []string{r.RoleViewer}) || c.Tenant != p.Tenant || len(c.Integrations) != 1 {
+		t.Fatalf("reader token: %v %v", c, e)
 	}
 	if _, e := ask(auth, strings.Repeat("c", 32)); e == nil {
 		t.Fatal("an unknown token was accepted")

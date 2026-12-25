@@ -18,7 +18,7 @@ func orders(rows ...[]string) r.Snapshot {
 		Owner: r.Owner{Integration: "source"},
 		Query: r.QuerySpec{Dataset: r.Ref{ID: "d", Version: "1"}, Dimensions: []string{"order", "customer", "note"}, Metrics: []r.Ref{{ID: "qty", Version: "1"}, {ID: "amount", Version: "1"}}},
 		Result: r.Result{Columns: []r.Column{{ID: "order", Label: "订单", Type: "string"}, {ID: "customer", Label: "客户", Type: "string"}, {ID: "note", Label: "备注", Type: "string"},
-			{ID: "qty", Label: "数量", Type: "integer"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}}, Rows: r.CellRows(rows), Totals: r.CellTotals(map[string]string{})},
+			{ID: "qty", Label: "数量", Type: "integer", Aggregation: r.AggregateSum}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}}, Rows: r.CellRows(rows), Totals: r.CellTotals(map[string]string{})},
 	}
 }
 

@@ -16,7 +16,7 @@ func typedColumns() []r.Column {
 		{ID: "customer", Label: "客户", Type: "string"},
 		{ID: "due", Label: "到期日", Type: "date"},
 		{ID: "overdue", Label: "是否逾期", Type: "boolean"},
-		{ID: "count", Label: "笔数", Type: "integer"},
+		{ID: "count", Label: "笔数", Type: "integer", Aggregation: r.AggregateSum},
 		{ID: "balance", Label: "应收余额", Type: "decimal", Scale: 2, Currency: "CNY"},
 	}
 }

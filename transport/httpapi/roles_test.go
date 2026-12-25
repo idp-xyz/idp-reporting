@@ -43,6 +43,11 @@ func TestRequiredRoleOfEachRouteClass(t *testing.T) {
 		{"POST", "POST /api/reporting/v1/issues/{id}/cancellation", r.RoleIssuer},
 		{"GET", "GET /api/reporting/v1/issues/{id}", r.RoleViewer},
 		{"GET", "GET /api/reporting/v1/issues", r.RoleViewer},
+		// S24-B (ADR 0025 decision 8): the plan of a batch of issues changes nothing and is still an issuer's, in both template spaces;
+		// reading a batch's issues is the listing, a viewer's.
+		{"POST", "POST /api/reporting/v1/issue-plans", r.RoleIssuer},
+		{"POST", "POST /api/reporting/v1/team/issue-plans", r.RoleIssuer},
+		{"POST", "POST /api/reporting/v1/team/issues", r.RoleIssuer},
 		// S16-A: a schedule's routes are a viewer's, the role of the jobs its runs submit.
 		{"POST", "POST /api/reporting/v1/schedules", r.RoleViewer},
 		{"GET", "GET /api/reporting/v1/schedules/{id}/runs", r.RoleViewer},

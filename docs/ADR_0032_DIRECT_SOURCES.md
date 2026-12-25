@@ -8,6 +8,19 @@ owner answered "按你的建议" to that question. Decision 1 and the order of d
 decides who sees which rows, who defines a dataset, and what is stored are contract-level (CODING_STANDARDS.md) and were not in that
 question: they are the five questions at the end, and nothing is built before they are answered. It is milestone M2 of docs/ROADMAP.md.
 
+Note, 2026-12-24: on that day the product owner delegated the open decisions ("你作为企业报表专家，你来帮我确定，并完成所有的实现"). The work has begun on the
+recommended answers to questions 1 to 4; on question 5, a fact only the owner has, it begins with PostgreSQL, whose driver is there. By CODING_STANDARDS.md a
+delegation starts the work and is not the answer, so the status stays `proposed` until the owner has answered them one by one. S31-A (docs/S31A_SCOPE.md) made
+decisions 3, 4, 5, 7 and 9 precise: an account is refused for any right to write outside the system schemas, whether or not it may read there; a database that does not
+answer does not stop the start; a dataset without a business date is asked for today only; what has expired is emptied by the servers and removed by the sweep.
+S31-C (docs/S31C_SCOPE.md) is the page and the milestone's acceptance task. S31-D (docs/S31D_SCOPE.md) took MySQL for the second database, engineering's choice under the delegation of
+2026-12-24: it is what business systems here most often run on after PostgreSQL. What the first real systems run on (Q5) is still the owner's to say, and a third database is one more package. S31-E (docs/S31E_SCOPE.md) made
+the API of decision 8 precise: a request takes the place of a relation, what the API narrows is narrowed again by the platform, an answer that may have left rows out is refused, and what a key may do cannot be asked, so that decision 3's refusal of an
+account that can write has no counterpart there. S31-B (docs/S31B_SCOPE.md) made decision 6 precise: a product's datasets are the platform's or its file's, never both; a publication asks the source whether the definition
+fits; a preview reads with the modeler's own companies; a withdrawal needs no second person and also ends what was already made from the version. S31-F (docs/S31F_SCOPE.md) is the files of
+decision 8: ADR 0012's manual datasets as an engine of this adapter, with this ADR's rights, but in the platform's own database and not in a second one, which is a question to the owner in ADR 0012. Their data class is
+`manual-entry`, not decision 9's `direct-read`.
+
 ## Context
 
 A system connects today by implementing the reporting source protocol: a catalogue, frozen reads, pages, and an authorization asked
@@ -91,7 +104,7 @@ is how a warehouse system often prints, and which M4's ADR takes up.
 | S31-A | `adapters/direct` over PostgreSQL, definitions read from a file beside the configuration; the companies in the bindings; the frozen read; the data class; the security review's section. **The first real data can be read here, before any page exists** |
 | S31-B | Definitions in the platform: the store, the role, versions, approval, the routes, the audit |
 | S31-C | The console's 数据集 page: choose a relation, columns, filters, scope; a preview; publish |
-| S31-D | The second database |
+| S31-D | The second database: MySQL |
 | S31-E | An API source |
 | S31-F | Files (ADR 0012's S08-B and S08-C under this ADR's rights) |
 

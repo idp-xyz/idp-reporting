@@ -187,6 +187,10 @@ func Bind(d Document, s r.Snapshot, index int) (map[string]string, error) {
 	for i, c := range s.Result.Columns {
 		cols[c.ID] = i
 	}
+	clock, e := r.ClockFor(s.Query.Timezone, s.Result.Columns)
+	if e != nil {
+		return nil, e
+	}
 	out := map[string]string{}
 	for _, v := range d.Elements {
 		text := v.Text
@@ -199,9 +203,8 @@ func Bind(d Document, s r.Snapshot, index int) (map[string]string, error) {
 				if col >= len(s.Result.Rows[index]) {
 					return nil, r.ErrIntegrity
 				}
-				cell := s.Result.Rows[index][col]
 				var e error
-				if text, _, e = cell.In(s.Result.Columns[col]); e != nil {
+				if text, e = fieldText(s.Result.Rows[index][col], s.Result.Columns[col], clock, ""); e != nil {
 					return nil, e
 				}
 			} else {
@@ -210,7 +213,7 @@ func Bind(d Document, s r.Snapshot, index int) (map[string]string, error) {
 					return nil, r.ErrDenied
 				}
 				var e error
-				if text, _, e = total.In(s.Result.Columns[col]); e != nil {
+				if text, e = fieldText(total, s.Result.Columns[col], clock, ""); e != nil {
 					return nil, e
 				}
 			}
@@ -226,6 +229,21 @@ func Bind(d Document, s r.Snapshot, index int) (map[string]string, error) {
 		out[v.ID] = text
 	}
 	return out, nil
+}
+
+// fieldText is what a text element prints for a cell: its text as it is, nothing for an absent value, and an instant as the local time of
+// the dataset's timezone in the element's form, with the timezone after it. As a day (reporting.InstantDate) it is a date and prints as
+// one: no date of a document names a timezone.
+func fieldText(cell r.Cell, c r.Column, clock *r.Clock, form string) (string, error) {
+	v, has, e := cell.In(c)
+	if e != nil || !has || !c.Instant() {
+		return v, e
+	}
+	text, e := clock.Show(v, form)
+	if e != nil || form == r.InstantDate {
+		return text, e
+	}
+	return clock.Label(text), nil
 }
 
 func hasControls(s string) bool {

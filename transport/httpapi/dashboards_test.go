@@ -251,3 +251,42 @@ func TestLineAndPieChartsAreAuthorizedAsTheBarAndKeepTitleAndWidth(t *testing.T)
 		}
 	}
 }
+
+// S30-D: a chart of the whole result is held to its dataset when it is saved: the category a dimension, the field a metric that its source says
+// may be added, a period for a date and for nothing else.
+func TestAChartOfGroupsFitsItsDataset(t *testing.T) {
+	service, fallback, _ := largeSetup(t, 10)
+	p := contractsim.DemoPrincipal()
+	p.Integrations = []string{contractsim.LinesIntegration}
+	auth, _ := httpapi.DemoBearer(secret, p)
+	store, e := dashboards.Open(filepath.Join(t.TempDir(), "boards"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer store.Close()
+	h, e := httpapi.WithDashboards(fallback, service, auth, store)
+	if e != nil {
+		t.Fatal(e)
+	}
+	ref := contractsim.LinesQuery().Dataset
+	save := func(widget string) int {
+		body := `{"id":"","expected_version":0,"config":{"schema_version":"1.0","kind":"dashboard","binding":{"integration_id":"` + contractsim.LinesIntegration + `","dataset":{"id":"` + ref.ID + `","version":"` + ref.Version + `"}},"widgets":[` + widget + `]}}`
+		return request(h, "POST", "/api/reporting/v1/dashboards", []byte(body), true).Code
+	}
+	for widget, want := range map[string]int{
+		`{"type":"bar","field":"line.charge","category":"line.service_code","groups":{}}`:              201,
+		`{"type":"pie","field":"line.charge","category":"line.service_code","groups":{"top":5}}`:       201,
+		`{"type":"line","field":"line.pieces","category":"line.booked_on","groups":{"by":"month"}}`:    201,
+		`{"type":"line","field":"line.pieces","category":"line.booked_on","groups":{}}`:                400,
+		`{"type":"line","field":"line.pieces","category":"line.booked_on","groups":{"top":5}}`:         400,
+		`{"type":"bar","field":"line.charge","category":"line.service_code","groups":{"by":"month"}}`:  400,
+		`{"type":"bar","field":"line.charge","category":"line.weight_kg","groups":{}}`:                 400,
+		`{"type":"bar","field":"line.charge","category":"line.weight_kg"}`:                             201,
+		`{"type":"bar","field":"line.charge","category":"line.nothing","groups":{}}`:                   403,
+		`{"type":"bar","field":"line.service_code","category":"line.destination_country","groups":{}}`: 403,
+	} {
+		if code := save(widget); code != want {
+			t.Errorf("%d and not %d: %s", code, want, widget)
+		}
+	}
+}
