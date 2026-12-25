@@ -139,8 +139,8 @@ func TestWhetherTheBucketIsDueIsTheLedgersWordByTheDatabasesClock(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "objects, orphans, reconciled, objects_left, settled_from, direct_reads, parts) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)") ||
-		!strings.Contains(string(src), "res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts)") {
+	if !strings.Contains(string(src), "objects, orphans, reconciled, objects_left, settled_from, direct_reads, parts, runs, schedules) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)") ||
+		!strings.Contains(string(src), "res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts, res.Runs, res.Schedules)") {
 		t.Error("the ledger row of a sweep does not record whether it reconciled, what it left and since when the bucket is settled")
 	}
 	obj, err := os.ReadFile("objects.go")
@@ -194,7 +194,7 @@ func TestASweepWhoseLedgerRowWasNotWrittenSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts); le != nil {\n\t\te = unrecorded(e, le)\n\t}\n\treturn res, e\n") {
+	if !strings.Contains(string(src), "settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts, res.Runs, res.Schedules); le != nil {\n\t\te = unrecorded(e, le)\n\t}\n\treturn res, e\n") {
 		t.Error("the sweep does not report a ledger row that could not be written whatever its own outcome")
 	}
 }

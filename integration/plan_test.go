@@ -28,6 +28,8 @@ type planNode struct {
 	Type, Relation, Index string
 	// Filter is what the node evaluates on every row it reads, as the plan prints it.
 	Filter string
+	// SortKey is what a sort orders its rows by, as the plan prints it.
+	SortKey string
 }
 
 func collectPlan(t *testing.T, node map[string]any, out *[]planNode) {
@@ -37,6 +39,9 @@ func collectPlan(t *testing.T, node map[string]any, out *[]planNode) {
 	n.Relation, _ = node["Relation Name"].(string)
 	n.Index, _ = node["Index Name"].(string)
 	n.Filter, _ = node["Filter"].(string)
+	if keys, ok := node["Sort Key"].([]any); ok {
+		n.SortKey = fmt.Sprint(keys...)
+	}
 	*out = append(*out, n)
 	if kids, ok := node["Plans"].([]any); ok {
 		for _, k := range kids {
@@ -160,7 +165,7 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 		// how many of its rows match and reads the index newest first (without them, at a million rows, it estimated 91 rows for 20,000, kept the
 		// unique key and sorted them all; docs/CAPACITY.md). For a typical identity the unique key, whose prefix the statement's own predicates
 		// fill, serves the listings as well and the planner may keep it. No sequential scan of either table in any. The plans are logged.
-		t.Run("the_sweeps_statements", func(t *testing.T) { sweepPlans(t, sweepPool) })
+		t.Run("the_sweeps_statements", func(t *testing.T) { seedRunsForPlans(t, admin); sweepPlans(t, sweepPool) })
 		for _, who := range []r.Identity{p.Identity(7), p.Identity(capacity.Hot)} {
 			hot := who == p.Identity(capacity.Hot)
 			for _, st := range postgres.CapacityStatementsForTests() {
@@ -229,7 +234,7 @@ func sweepPlans(t *testing.T, sweep *pgxpool.Pool) {
 			if n.Index == "assets_pkey" {
 				pkeys++
 			}
-			if n.Type == "Seq Scan" && (n.Relation == "jobs" || n.Relation == "assets") {
+			if n.Type == "Seq Scan" && (n.Relation == "jobs" || n.Relation == "assets" || st.Name == "delete runs" && n.Relation == "schedule_runs") {
 				t.Errorf("the sweep's %s scans %s sequentially: %s", st.Name, n.Relation, describePlan(nodes))
 			}
 		}
@@ -239,6 +244,13 @@ func sweepPlans(t *testing.T, sweep *pgxpool.Pool) {
 			// payload it cannot be, under the row-level policies, and it is a scan of every snapshot for every candidate.
 			if pkeys < 2 {
 				t.Errorf("the artifact's snapshot probe is not a primary-key lookup: %s", describePlan(nodes))
+			}
+		case "delete runs":
+			// The runs that ended long enough ago, the oldest first: a batch reads what it handles and not every run that is kept (S16-C).
+			// It takes them in the index's order: a sort of the runs (v) would read every one that may go for each batch. The join with the
+			// batch that was picked may sort that batch.
+			if !indexes["schedule_runs_settled"] || slices.ContainsFunc(nodes, func(n planNode) bool { return strings.HasPrefix(n.SortKey, "v.") }) {
+				t.Errorf("the sweep does not take the settled runs in the order of schedule_runs_settled: %s", describePlan(nodes))
 			}
 		case "reduce jobs", "dry run count":
 			if !indexes["jobs_reducible"] {

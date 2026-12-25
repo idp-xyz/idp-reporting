@@ -316,16 +316,35 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 		s.objects = client
 		s.defer_(client.Close)
 	}
-	// The webhook of the scheduled reports (S16-A): its signing secret is the environment's.
-	var hook *webhook.Webhook
+	// The webhook of the scheduled reports (S16-A), and the endpoints of the tenants that have their own (S16-C): each signs with a secret of the
+	// environment's.
+	var hook *webhook.ByTenant
 	if sc := cfg.Schedules; sc != nil && sc.Webhook != nil {
-		secret := getenv(webhook.SecretEnv)
-		if secret == "" {
-			return refuse(StepSecrets, webhook.SecretEnv+" must be set when schedules.webhook is configured")
+		endpoint := func(name, url string, timeout int, loopback bool) (*webhook.Webhook, error) {
+			secret := getenv(name)
+			if secret == "" {
+				return nil, refuse(StepSecrets, name+" must be set: schedules.webhook has an endpoint that signs with it")
+			}
+			w, err := webhook.New(webhook.Config{URL: url, Secret: []byte(secret), Timeout: seconds(timeout), LoopbackHTTP: loopback, Transport: s.opts.webhookRT})
+			if err != nil {
+				return nil, refuse(StepSecrets, name+" must hold 32 to 1024 bytes (the secret is not shown)")
+			}
+			return w, nil
 		}
-		hook, err = webhook.New(webhook.Config{URL: sc.Webhook.URL, Secret: []byte(secret), Timeout: seconds(sc.Webhook.Timeout), LoopbackHTTP: sc.Webhook.LoopbackHTTP, Transport: s.opts.webhookRT})
-		if err != nil {
-			return refuse(StepSecrets, webhook.SecretEnv+" must hold 32 to 1024 bytes (the secret is not shown)")
+		var fallback *webhook.Webhook
+		if h := sc.Webhook; h.URL != "" {
+			if fallback, err = endpoint(webhook.SecretEnv, h.URL, h.Timeout, h.LoopbackHTTP); err != nil {
+				return err
+			}
+		}
+		own := map[string]*webhook.Webhook{}
+		for _, t := range sc.Webhook.Tenants {
+			if own[t.Tenant], err = endpoint(t.SecretEnv, t.URL, t.Timeout, t.LoopbackHTTP); err != nil {
+				return err
+			}
+		}
+		if hook, err = webhook.NewByTenant(fallback, own); err != nil {
+			return refuse(StepSecrets, "two endpoints of schedules.webhook sign with the same secret: each needs its own, or one receiver could sign as another's (the secrets are not shown)")
 		}
 	}
 	// The email of the scheduled reports (S16-B): the owner's address is the bindings' in force (read when a run ends, through the verifier),
@@ -748,9 +767,18 @@ func (s *Server) logStart(ledger, ring, connections int, embed bool) {
 		"sign_in":            c.SignIn != nil,
 		"schedules":          s.schedules != nil,
 		"webhook":            s.webhook,
+		"webhook_tenants":    s.webhookTenants(),
 		"email":              s.email,
 		"phi":                s.labels != nil,
 	})
+}
+
+// webhookTenants is how many tenants have a webhook endpoint of their own.
+func (s *Server) webhookTenants() int {
+	if sc := s.cfg.Schedules; sc != nil && sc.Webhook != nil {
+		return len(sc.Webhook.Tenants)
+	}
+	return 0
 }
 
 // ownerEmails is where a run's owner is mailed (S16-B): the addresses of the bindings in force that name the identity, through the verifier,

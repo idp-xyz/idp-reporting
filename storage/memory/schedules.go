@@ -354,4 +354,56 @@ func (s *Store) UpdateRun(ctx context.Context, c r.RunClaim, run r.ScheduleRun, 
 	return nil
 }
 
+// expiredRuns are the runs the sweep deletes (S16-C, the rule of r.ScheduleStore), the oldest end first: ended, their delivery settled, their
+// end before the store's clock minus the retention, and not the newest run of a schedule that is not deleted. Called under the mutex.
+func (s *Store) expiredRuns(retention time.Duration) []string {
+	cutoff := s.now().Add(-retention)
+	newest := map[string]time.Time{}
+	for _, v := range s.runs {
+		if at := newest[v.run.ScheduleID]; v.run.DueAt.After(at) {
+			newest[v.run.ScheduleID] = v.run.DueAt
+		}
+	}
+	var gone []r.ScheduleRun
+	for _, v := range s.runs {
+		if r.RunOpen(v.run.State) || v.run.Delivery == r.DeliveryPending || v.run.FinishedAt.IsZero() || !v.run.FinishedAt.Before(cutoff) {
+			continue
+		}
+		if s.schedules[v.run.ScheduleID].State == r.ScheduleDeleted || v.run.DueAt.Before(newest[v.run.ScheduleID]) {
+			gone = append(gone, v.run)
+		}
+	}
+	slices.SortFunc(gone, func(a, b r.ScheduleRun) int {
+		if c := a.FinishedAt.Compare(b.FinishedAt); c != 0 {
+			return c
+		}
+		return compareText(a.ID, b.ID)
+	})
+	ids := make([]string, len(gone))
+	for n, v := range gone {
+		ids[n] = v.ID
+	}
+	return ids
+}
+
+// expiredSchedules are the deleted schedules the sweep deletes: deleted before the store's clock minus the retention, with no run left among
+// those that stay. Called under the mutex.
+func (s *Store) expiredSchedules(retention time.Duration, stays func(run string) bool) []string {
+	cutoff := s.now().Add(-retention)
+	held := map[string]bool{}
+	for id, v := range s.runs {
+		if stays(id) {
+			held[v.run.ScheduleID] = true
+		}
+	}
+	var ids []string
+	for id, v := range s.schedules {
+		if v.State == r.ScheduleDeleted && v.UpdatedAt.Before(cutoff) && !held[id] {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 var _ r.ScheduleStore = (*Store)(nil)

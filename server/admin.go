@@ -41,9 +41,10 @@ func (s *Server) adminView(_ context.Context, tenant string) (httpapi.AdminConfi
 	if sc := c.Schedules; sc != nil && s.schedules != nil {
 		v.Schedules.Enabled = true
 		v.Schedules.PerIdentity = s.schedules.Limit()
-		if sc.Webhook != nil && s.schedules.Delivers() {
-			v.Schedules.Webhook = true
-			if u, err := url.Parse(sc.Webhook.URL); err == nil {
+		// Where this tenant's runs are delivered, and nothing of another tenant's endpoint: not that there is one (S16-C).
+		if endpoint, own := sc.Webhook.webhookFor(tenant); endpoint != "" {
+			v.Schedules.Webhook, v.Schedules.WebhookOwn = true, own
+			if u, err := url.Parse(endpoint); err == nil {
 				v.Schedules.WebhookHost = u.Host
 			}
 		}

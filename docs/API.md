@@ -943,11 +943,14 @@ no server ran is run once when one runs again; one missed while the schedule was
 
 When the deployment configures a webhook, each run's end is POSTed to it, signed (`X-Reporting-Signature: sha256=<hex HMAC-SHA256 of the body>`,
 `X-Reporting-Delivery: <run_id>`, `X-Reporting-Event: schedule.run.finished`), with the run's ids and outcome and never a value of the report;
-a run's `delivery` says `pending`, `delivered` or `failed` (`none` without a deliverer). The endpoint is the deployment's: no route writes it,
-and an administrator sees only its host (`GET /admin/configuration`). With `schedules.email` (S16-B, docs/S16B_SCOPE.md) the same end is also
+a run's `delivery` says `pending`, `delivered` or `failed` (`none` without a deliverer). The endpoint is the tenant's own when the
+deployment gives it one (S16-C), else the deployment's: no route writes it, and an administrator sees only its host (`GET /admin/configuration`). With `schedules.email` (S16-B, docs/S16B_SCOPE.md) the same end is also
 mailed to the owner, at the `email` of the owner's binding in the bindings file (no route reads or writes it): the schedule's name, the
 outcome, the ids and a link to the console's 定时报表 page, never a row, a query, an attachment or the file; `delivery` is the attempt as a
 whole. An official issue is never scheduled. The console's 定时报表 page (S18-A) makes a schedule from the current query and lists the runs.
+
+`GET /schedules/{id}/runs` lists the runs the platform still keeps: a run goes 90 days after it ended, or after what the deployment says (S16-C), except the schedule's
+newest. A deleted schedule's key is free again once the schedule's last run has gone.
 
 **A schedule of a report** (S28-E, ADR 0031 decision 5, docs/S28E_SCOPE.md) has `report` in place of `query`, and no `as_of`:
 
@@ -1171,7 +1174,7 @@ tenant: beyond them 413 `BUDGET_EXCEEDED`.
  "bindings": [{"subject": "u1", "client_id": "console", "integrations": ["erp"], "roles": ["viewer", "administrator"]},
               {"subject": "u2", "client_id": "console", "integrations": ["erp"], "roles": null}],
  "bindings_sha256": "…", "bindings_loaded_at": "2026-11-09T09:30:00Z",
- "schedules": {"enabled": true, "per_identity": 20, "webhook": true, "webhook_host": "hooks.example.com"}, "sign_in": true,
+ "schedules": {"enabled": true, "per_identity": 20, "webhook": true, "webhook_host": "hooks.example.com", "webhook_own": false}, "sign_in": true,
  "phi": {"enabled": true, "host": "phi.internal:8443", "phi_tenant": "acme-dc"}}
 ```
 
@@ -1179,7 +1182,8 @@ tenant: beyond them 413 `BUDGET_EXCEEDED`.
 A binding with a product the platform reads directly (`"adapter": "direct"`, S31-A) also has `companies`: by product, the companies the person may read,
 `{"wms": ["1000", "1100"]}` or `{"wms": ["*"]}`, every row.
 `roles: null` is a binding that names none (the default roles). The digests are the ones the start and reload log lines give. Nothing of an
-adapter's options, no secret, no key and of the webhook and of PHI only the host. `phi.enabled` is whether this tenant has a PHI (L2), `phi_tenant` its name there. No route writes a connection or a binding (ADR 0016; ADR 0021 proposes
+adapter's options, no secret, no key and of the webhook and of PHI only the host. `webhook`, `webhook_host` and `webhook_own` speak of the endpoint the
+runs of the caller's tenant are delivered to: its own (`webhook_own` true, S16-C) or the deployment's; nothing says whether another tenant has one. `phi.enabled` is whether this tenant has a PHI (L2), `phi_tenant` its name there. No route writes a connection or a binding (ADR 0016; ADR 0021 proposes
 what could change). A query string is 400.
 
 ## Health and readiness (S05-A, docs/DEPLOYMENT.md)

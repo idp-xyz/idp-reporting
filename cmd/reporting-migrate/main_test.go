@@ -49,6 +49,10 @@ func TestMigrateCommandArguments(t *testing.T) {
 		"sweep without grace":  {[]string{"sweep", "--grace", "0"}, "--grace and --batch must be positive"},
 		"sweep negative grace": {[]string{"sweep", "--grace", "-1h"}, "--grace and --batch must be positive"},
 		"sweep without batch":  {[]string{"sweep", "--batch", "0"}, "--grace and --batch must be positive"},
+		// The runs of scheduled reports are kept 7 to 3650 days (S16-C); 213504 days is a duration that wraps around to less than a day.
+		"runs kept six days":   {[]string{"sweep", "--run-retention-days", "6"}, "--run-retention-days must be between 7 and 3650"},
+		"runs kept too long":   {[]string{"sweep", "--run-retention-days", "3651"}, "--run-retention-days must be between 7 and 3650"},
+		"runs that wrap round": {[]string{"sweep", "--run-retention-days", "213504"}, "--run-retention-days must be between 7 and 3650"},
 		// The reconciliation of the object store cannot be put off for good (S25-B1): at every sweep (0) up to every thirty days.
 		"reconcile before now": {[]string{"sweep", "--reconcile-every", "-1s"}, "--reconcile-every must be 0 (at every sweep) up to 720h0m0s"},
 		"reconcile never":      {[]string{"sweep", "--reconcile-every", "721h"}, "--reconcile-every must be 0 (at every sweep) up to 720h0m0s"},
@@ -323,7 +327,7 @@ func retention(t *testing.T, admin *pgxpool.Pool, dsn string, expect func([]stri
 			_, _ = admin.Exec(context.Background(), "REASSIGN OWNED BY "+role+" TO postgres; DROP OWNED BY "+role+"; DROP ROLE IF EXISTS "+role)
 		})
 	}
-	expect([]string{"roles", "--migrator-role", "reporting_cli_mig_t", "--app-role", "reporting_cli_app_t", "--sweep-role", "reporting_cli_sweep_t"}, false, "reporting_cli_sweep_t may read every table, delete expired assets, reduce finished jobs and write the sweeps ledger and the record of erasures, nothing else")
+	expect([]string{"roles", "--migrator-role", "reporting_cli_mig_t", "--app-role", "reporting_cli_app_t", "--sweep-role", "reporting_cli_sweep_t"}, false, "reporting_cli_sweep_t may read every table, delete expired assets and old runs of scheduled reports, reduce finished jobs and write the sweeps ledger and the record of erasures, nothing else")
 	// Rows: a snapshot, an artifact and the jobs of a finished run 48 hours past their expiry; an issue record; a snapshot 1 hour past its
 	// expiry (inside the grace), one still valid, one with no readable expiry, one past its grace but named by a running job together
 	// with an artifact of it; a corrupt job payload past its grace.
@@ -392,6 +396,21 @@ encode(sha256(convert_to('{"ID":"kept","Query":{"filters":"secret"},"Prepared":{
 	expect([]string{"sweep", "--dry-run"}, false, "dry run, would sweep: 0 artifacts, 0 snapshots, 0 job payloads reduced")
 	if n := count("SELECT count(*) FROM reporting_s01.sweeps"); n != 4 {
 		t.Fatal("the ledger has one row per sweep, dry runs included", n)
+	}
+	// S16-C: a run that ended 40 days ago and its deleted schedule are kept for 90 days unless the flag says otherwise; the line is printed only
+	// when there is something to say.
+	exec(`INSERT INTO reporting_s01.schedules(id,tenant,integration,issuer,subject,idem_key,request_hash,state,data,data_sha256,updated_at) VALUES(repeat('a',32),'t','i','x','y','k',repeat('0',64),'deleted','{}',repeat('0',64),now()-interval '40 days');
+INSERT INTO reporting_s01.schedule_runs(id,schedule_id,tenant,integration,issuer,subject,due_at,state,data,data_sha256,finished_at) VALUES(repeat('b',32),repeat('a',32),'t','i','x','y',now(),'succeeded','{}',repeat('0',64),now()-interval '40 days')`)
+	if out := expect([]string{"sweep", "--dry-run"}, false, "dry run, would sweep: 0 artifacts"); strings.Contains(out, "scheduled reports") {
+		t.Fatal("a sweep that has no run to delete speaks of runs:", out)
+	}
+	expect([]string{"sweep", "--dry-run", "--run-retention-days", "39"}, false, "scheduled reports: 1 runs that ended more than 39 days ago and 1 deleted schedules would be deleted")
+	if n := count("SELECT count(*) FROM reporting_s01.schedule_runs"); n != 1 {
+		t.Fatal("a dry run deleted a run")
+	}
+	expect([]string{"sweep", "--run-retention-days", "39"}, false, "scheduled reports: 1 runs that ended more than 39 days ago and 1 deleted schedules deleted")
+	if n := count("SELECT (SELECT count(*) FROM reporting_s01.schedule_runs)+(SELECT count(*) FROM reporting_s01.schedules)"); n != 0 {
+		t.Fatal("the run and its schedule are still there", n)
 	}
 	// The sweep role runs it and the application role is refused; neither sees more than counts.
 	as := func(role string) string { return strings.Replace(dsn, "postgres@", role+"@", 1) }

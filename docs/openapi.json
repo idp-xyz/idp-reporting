@@ -12825,12 +12825,17 @@
               },
               "webhook_host": {
                 "type": "string",
-                "description": "The webhook URL's host (and port); never its path or query."
+                "description": "The host (and port) of the webhook URL the tenant's runs are delivered to; never its path or query."
+              },
+              "webhook_own": {
+                "type": "boolean",
+                "description": "Whether that endpoint is the tenant's own (S16-C); false when it is the deployment's, or when there is none."
               }
             },
             "required": [
               "enabled",
-              "webhook"
+              "webhook",
+              "webhook_own"
             ],
             "additionalProperties": false
           },

@@ -20,7 +20,10 @@ import (
 //     snapshot, not an artifact it names;
 //   - an artifact goes only with its snapshot or after it is past the grace too, never while its snapshot is held for a later expiry;
 //   - a finished job's payload is reduced only once its own expiry plus the grace is past and neither its snapshot nor its artifact is still
-//     stored, and only a payload that is a JSON object whose digest matches (a corrupt payload is not rewritten into a valid-looking one).
+//     stored, and only a payload that is a JSON object whose digest matches (a corrupt payload is not rewritten into a valid-looking one);
+//   - a run of a scheduled report is deleted only once it has ended, its delivery is settled and its end is before now minus the runs'
+//     retention, and never the newest run of a schedule that is not deleted; a deleted schedule goes when it has no run left and was
+//     deleted that long ago (S16-C, r.ScheduleStore). The retention takes the grace's place in these statements.
 //
 // Each batch is one statement in one transaction with FOR UPDATE SKIP LOCKED, so a failed batch changes nothing, concurrent sweeps take
 // different rows, and a row a worker or a cancel holds is left for the next sweep. It takes no advisory lock.
@@ -94,6 +97,23 @@ SELECT p.asset_id, p.number FROM reporting_s01.asset_parts p WHERE p.expires_at 
 ORDER BY p.expires_at, p.asset_id, p.number FOR UPDATE OF p SKIP LOCKED LIMIT $2)
 DELETE FROM reporting_s01.asset_parts p USING picked WHERE p.asset_id = picked.asset_id AND p.number = picked.number`
 
+	deleteRuns = `WITH ` + cutoff + `, picked AS (
+SELECT v.id FROM reporting_s01.schedule_runs v WHERE ` + runGoes("v") + `
+ORDER BY v.finished_at, v.id FOR UPDATE OF v SKIP LOCKED LIMIT $2)
+DELETE FROM reporting_s01.schedule_runs d USING picked WHERE d.id = picked.id`
+
+	deleteSchedules = `WITH ` + cutoff + `, picked AS (
+SELECT s.id FROM reporting_s01.schedules s WHERE ` + scheduleGoes + `
+AND NOT EXISTS (SELECT 1 FROM reporting_s01.schedule_runs v WHERE v.schedule_id = s.id)
+ORDER BY s.updated_at, s.id FOR UPDATE OF s SKIP LOCKED LIMIT $2)
+DELETE FROM reporting_s01.schedules d USING picked WHERE d.id = picked.id`
+
+	// A dry run counts the runs, and the deleted schedules whose every run is among them.
+	countRuns = `WITH ` + cutoff + `
+SELECT (SELECT count(*) FROM reporting_s01.schedule_runs v WHERE ` + runGoes("v") + `),
+(SELECT count(*) FROM reporting_s01.schedules s WHERE ` + scheduleGoes + `
+AND NOT EXISTS (SELECT 1 FROM reporting_s01.schedule_runs v WHERE v.schedule_id = s.id AND NOT COALESCE(` + runGoes("v") + `, false)))`
+
 	// A dry run counts what the three steps would do in turn: the jobs whose assets are still stored count as reduced when those assets
 	// are among the ones the sweep deletes.
 	countSweep = `WITH ` + cutoff + `
@@ -107,14 +127,28 @@ AND (j.snapshot_id = '' OR NOT EXISTS (SELECT 1 FROM reporting_s01.assets s, c W
 AND (j.artifact_id = '' OR NOT EXISTS (SELECT 1 FROM ` + artifactFrom("a") + ` WHERE a.id = j.artifact_id AND NOT COALESCE(` + artifactGoes("a") + `, false))))`
 )
 
+// runGoes is the condition under which the run of a scheduled report aliased v is deleted (027, S16-C). The first two lines are the predicate of
+// the index schedule_runs_settled, word for word. The cutoff is a scalar and not a join: under the row-level policies the planner expects few
+// rows, and with a join it read and sorted every run that may go for each batch, where the index gives them in order.
+func runGoes(v string) string {
+	return strings.ReplaceAll(`@.state IN ('succeeded','failed','refused','cancelled')
+AND @.delivery IN ('none','delivered','failed')
+AND @.finished_at < (SELECT cutoff FROM c)
+AND (EXISTS (SELECT 1 FROM reporting_s01.schedules o WHERE o.id = @.schedule_id AND o.state = 'deleted')
+ OR EXISTS (SELECT 1 FROM reporting_s01.schedule_runs n WHERE n.schedule_id = @.schedule_id AND n.due_at > @.due_at))`, "@", v)
+}
+
+// scheduleGoes is what a schedule aliased s must be to be deleted, apart from having no run left: a tombstone, whose last change was its deletion.
+const scheduleGoes = `s.state = 'deleted' AND s.updated_at < (SELECT cutoff FROM c)`
+
 const sweepLockTimeout = "10s"
 
 // Sweep runs one retention sweep on the store (see the comment of this file and r.SweepOptions) on its rows alone: the objects the deleted
 // artifacts named are not deleted (SweepWithObjects does that); they wait for a reconciliation, which the result counts as ObjectsLeft. The
-// connected role needs DELETE on and UPDATE on assets, direct_reads and asset_parts (the row locks), UPDATE on jobs and INSERT on the sweeps ledger (the sweep role of
-// `reporting-migrate roles`, or the migrator); for a dry run, INSERT on the ledger alone. It refuses a store that is not at the binary's schema
-// version. Whatever happens, a ledger row records the counts of what was done, and the result carries them (also with the error of a sweep that
-// failed part way).
+// connected role needs DELETE and UPDATE (the row locks) on assets, direct_reads, asset_parts, schedule_runs and schedules, UPDATE on jobs
+// and INSERT on the sweeps ledger (the sweep role of `reporting-migrate roles`, or the migrator); for a dry run, INSERT on the ledger
+// alone. It refuses a store that is not at the binary's schema version. Whatever happens, a ledger row records the counts of what was done,
+// and the result carries them (also with the error of a sweep that failed part way).
 func Sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions) (r.SweepResult, error) {
 	return sweep(ctx, pool, o, nil, nil)
 }
@@ -130,7 +164,7 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions, objects r.
 	if e = sweepable(ctx, pool, o.DryRun, objects != nil && o.Reconcile > 0); e != nil {
 		return res, e
 	}
-	grace := o.Grace.Microseconds()
+	grace, retention := o.Grace.Microseconds(), o.RunRetention.Microseconds()
 	complete := false
 	left := map[string]bool{} // the keys this sweep meant to delete and could not: the reconciliation does not count them twice
 	var began time.Time       // when this sweep's listing of the bucket began, by the database's clock, if it reconciled
@@ -138,7 +172,10 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions, objects r.
 		// A dry run reads the rows of every identity, so it too is a transaction of the worker scope (S04-C).
 		var named int
 		e = asWorker(ctx, pool, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, countSweep, grace).Scan(&res.Artifacts, &named, &res.Snapshots, &res.DirectReads, &res.Parts, &res.Jobs)
+			if e := tx.QueryRow(ctx, countSweep, grace).Scan(&res.Artifacts, &named, &res.Snapshots, &res.DirectReads, &res.Parts, &res.Jobs); e != nil {
+				return e
+			}
+			return tx.QueryRow(ctx, countRuns, retention).Scan(&res.Runs, &res.Schedules)
 		})
 		if objects != nil {
 			res.Objects = named
@@ -153,9 +190,11 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions, objects r.
 		if e = artifactBatches(ctx, pool, grace, o.Batch, objects, left, &res); e == nil {
 			for _, step := range []struct {
 				sql   string
+				age   int64
 				count *int
-			}{{deleteDirectReads, &res.DirectReads}, {deleteParts, &res.Parts}, {deleteSnapshots, &res.Snapshots}, {reduceJobs, &res.Jobs}} {
-				if e = batches(ctx, pool, step.sql, grace, o.Batch, step.count, &res.Batches); e != nil {
+			}{{deleteDirectReads, grace, &res.DirectReads}, {deleteParts, grace, &res.Parts}, {deleteSnapshots, grace, &res.Snapshots}, {reduceJobs, grace, &res.Jobs},
+				{deleteRuns, retention, &res.Runs}, {deleteSchedules, retention, &res.Schedules}} {
+				if e = batches(ctx, pool, step.sql, step.age, o.Batch, step.count, &res.Batches); e != nil {
 					break
 				}
 			}
@@ -170,8 +209,8 @@ func sweep(ctx context.Context, pool *pgxpool.Pool, o r.SweepOptions, objects r.
 	// none says since when the bucket is settled: the next sweeps read it to know whether the bucket is due (bucketSettled).
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if _, le := pool.Exec(record, `INSERT INTO reporting_s01.sweeps(dry_run, complete, grace_seconds, batch, artifacts, snapshots, jobs, batches, objects, orphans, reconciled, objects_left, settled_from, direct_reads, parts) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-		o.DryRun, complete, int64(o.Grace/time.Second), o.Batch, res.Artifacts, res.Snapshots, res.Jobs, res.Batches, res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts); le != nil {
+	if _, le := pool.Exec(record, `INSERT INTO reporting_s01.sweeps(dry_run, complete, grace_seconds, batch, artifacts, snapshots, jobs, batches, objects, orphans, reconciled, objects_left, settled_from, direct_reads, parts, runs, schedules) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		o.DryRun, complete, int64(o.Grace/time.Second), o.Batch, res.Artifacts, res.Snapshots, res.Jobs, res.Batches, res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts, res.Runs, res.Schedules); le != nil {
 		e = unrecorded(e, le)
 	}
 	return res, e
@@ -292,7 +331,8 @@ func batch(ctx context.Context, pool *pgxpool.Pool, sql string, grace int64, lim
 	}
 	defer rollback(ctx, tx)
 	// A sweep never waits long on a lock (a migration holding the table, say): it fails and the next one goes on.
-	if _, e = tx.Exec(ctx, "SET LOCAL lock_timeout = '"+sweepLockTimeout+"'"); e != nil {
+	// Compiling the statement (JIT) would take longer than a batch does: some 300 ms against 10 for 500 runs.
+	if _, e = tx.Exec(ctx, "SET LOCAL lock_timeout = '"+sweepLockTimeout+"'; SET LOCAL jit = off"); e != nil {
 		return 0, e
 	}
 	tag, e := tx.Exec(ctx, sql, grace, limit)
@@ -318,12 +358,14 @@ func sweepable(ctx context.Context, pool *pgxpool.Pool, dryRun, readsLedger bool
 	if st.Legacy || st.Current() != st.Latest() {
 		return fmt.Errorf("schema at version %d, the binary needs %d (run reporting-migrate up): %w", st.Current(), st.Latest(), r.ErrDenied)
 	}
-	var del, lock, upd, ins, sel, reads, parts bool
+	var del, lock, upd, ins, sel, reads, parts, runs bool
 	if e = pool.QueryRow(ctx, `SELECT has_table_privilege(current_user,'reporting_s01.assets','DELETE'), has_table_privilege(current_user,'reporting_s01.assets','UPDATE'),
 has_table_privilege(current_user,'reporting_s01.jobs','UPDATE'), has_table_privilege(current_user,'reporting_s01.sweeps','INSERT'),
 has_table_privilege(current_user,'reporting_s01.sweeps','SELECT'),
 has_table_privilege(current_user,'reporting_s01.direct_reads','DELETE') AND has_table_privilege(current_user,'reporting_s01.direct_reads','UPDATE'),
-has_table_privilege(current_user,'reporting_s01.asset_parts','DELETE') AND has_table_privilege(current_user,'reporting_s01.asset_parts','UPDATE')`).Scan(&del, &lock, &upd, &ins, &sel, &reads, &parts); e != nil {
+has_table_privilege(current_user,'reporting_s01.asset_parts','DELETE') AND has_table_privilege(current_user,'reporting_s01.asset_parts','UPDATE'),
+has_table_privilege(current_user,'reporting_s01.schedule_runs','DELETE') AND has_table_privilege(current_user,'reporting_s01.schedule_runs','UPDATE')
+AND has_table_privilege(current_user,'reporting_s01.schedules','DELETE') AND has_table_privilege(current_user,'reporting_s01.schedules','UPDATE')`).Scan(&del, &lock, &upd, &ins, &sel, &reads, &parts, &runs); e != nil {
 		return e
 	}
 	var missing []string
@@ -342,6 +384,9 @@ has_table_privilege(current_user,'reporting_s01.asset_parts','DELETE') AND has_t
 	if !dryRun && !parts {
 		missing = append(missing, "DELETE and UPDATE on asset_parts")
 	}
+	if !dryRun && !runs {
+		missing = append(missing, "DELETE and UPDATE on schedule_runs and schedules")
+	}
 	if !ins {
 		missing = append(missing, "INSERT on sweeps")
 	}
@@ -359,7 +404,8 @@ func (s *Store) Sweep(ctx context.Context, o r.SweepOptions) (r.SweepResult, err
 	return sweep(ctx, s.pool, o, s.objects, s.objectNow)
 }
 
-// SweepStatement is one of the statements of the retention sweep, as it is run: Args are its arguments for a grace in microseconds and a batch.
+// SweepStatement is one of the statements of the retention sweep, as it is run: Args are its arguments for a grace (of the runs' statements, a
+// retention) in microseconds and a batch.
 type SweepStatement struct {
 	Name string
 	SQL  string
@@ -373,5 +419,6 @@ func SweepStatementsForTests() []SweepStatement {
 	return []SweepStatement{
 		{"delete artifacts", deleteArtifacts, two}, {"delete snapshots", deleteSnapshots, two}, {"reduce jobs", reduceJobs, two},
 		{"dry run count", countSweep, func(g int64, _ int) []any { return []any{g} }},
+		{"delete runs", deleteRuns, two}, {"delete schedules", deleteSchedules, two},
 	}
 }

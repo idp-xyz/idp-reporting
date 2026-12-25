@@ -78,6 +78,7 @@ func run(args []string, out io.Writer) error {
 	app := fs.String("app-role", "", "roles: the role the server connects as")
 	sweeper := fs.String("sweep-role", "", "roles: optional third role that runs the retention sweep (the only one that deletes; the application role never does)")
 	grace := fs.Duration("grace", r.DefaultSweepGrace, "sweep: how long after its expiry an artifact or a snapshot is kept")
+	runDays := fs.Int("run-retention-days", int(r.DefaultRunRetention/(24*time.Hour)), "sweep: how many days a run of a scheduled report is kept after it ended (7 to 3650); the newest run of a schedule that is not deleted always stays")
 	batch := fs.Int("batch", r.DefaultSweepBatch, "sweep, erase: rows per transaction")
 	dryRun := fs.Bool("dry-run", false, "sweep, erase: count what would be deleted, delete nothing")
 	reconcileEvery := fs.Duration("reconcile-every", r.DefaultReconcileInterval, "sweep, with the object store flags: how long a reconciliation that left nothing behind settles the bucket for; until then, and unless a sweep leaves objects, the bucket is not listed again (0: reconcile at every sweep; at most 720h)")
@@ -210,7 +211,7 @@ func run(args []string, out io.Writer) error {
 			if err := postgres.GrantSweeper(ctx, pool, *migrator, *app, *sweeper); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "%s may read every table, delete expired assets, reduce finished jobs and write the sweeps ledger and the record of erasures, nothing else\n", *sweeper)
+			fmt.Fprintf(out, "%s may read every table, delete expired assets and old runs of scheduled reports, reduce finished jobs and write the sweeps ledger and the record of erasures, nothing else\n", *sweeper)
 		}
 		return nil
 	case "sweep":
@@ -218,6 +219,10 @@ func run(args []string, out io.Writer) error {
 		// would read zero as the default).
 		if *grace <= 0 || *batch <= 0 {
 			return fmt.Errorf("--grace and --batch must be positive: %w", r.ErrInvalid)
+		}
+		// As a number of days, before it becomes a duration: one too large for a duration must not wrap around to a short retention.
+		if day := 24 * time.Hour; *runDays < int(r.MinRunRetention/day) || *runDays > int(r.MaxRunRetention/day) {
+			return fmt.Errorf("--run-retention-days must be between %d and %d: %w", int(r.MinRunRetention/day), int(r.MaxRunRetention/day), r.ErrInvalid)
 		}
 		// The reconciliation cannot be put off for good: it is what removes a file whose row is gone.
 		if *reconcileEvery < 0 || *reconcileEvery > r.MaxReconcileInterval {
@@ -236,7 +241,7 @@ func run(args []string, out io.Writer) error {
 			}
 			bucket = client
 		}
-		res, err := postgres.SweepWithObjects(ctx, pool, r.SweepOptions{Grace: *grace, Batch: *batch, DryRun: *dryRun, Reconcile: *reconcileEvery}, bucket, nil)
+		res, err := postgres.SweepWithObjects(ctx, pool, r.SweepOptions{Grace: *grace, Batch: *batch, DryRun: *dryRun, Reconcile: *reconcileEvery, RunRetention: time.Duration(*runDays) * 24 * time.Hour}, bucket, nil)
 		prefix := "swept"
 		if res.DryRun {
 			prefix = "dry run, would sweep"
@@ -252,6 +257,9 @@ func run(args []string, out io.Writer) error {
 		}
 		if res.Parts > 0 {
 			fmt.Fprintf(out, "large results: %d expired parts %s\n", res.Parts, verb)
+		}
+		if res.Runs > 0 || res.Schedules > 0 {
+			fmt.Fprintf(out, "scheduled reports: %d runs that ended more than %d days ago and %d deleted schedules %s\n", res.Runs, *runDays, res.Schedules, verb)
 		}
 		switch {
 		case bucket == nil:

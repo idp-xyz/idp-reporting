@@ -52,12 +52,14 @@ type AdminBinding struct {
 	Companies    map[string][]string `json:"companies,omitempty"`
 }
 
-// AdminSchedules says whether the scheduled reports run and where their ends are delivered.
+// AdminSchedules says whether the scheduled reports run and where the ends of the tenant's runs are delivered: whether a webhook is told, at
+// which host, and whether that endpoint is the tenant's own or the deployment's (S16-C).
 type AdminSchedules struct {
 	Enabled     bool   `json:"enabled"`
 	PerIdentity int    `json:"per_identity,omitempty"`
 	Webhook     bool   `json:"webhook"`
 	WebhookHost string `json:"webhook_host,omitempty"`
+	WebhookOwn  bool   `json:"webhook_own"`
 }
 
 // AdminView answers the configuration in force for an administrator's tenant. The host builds it from what it holds (the server from its

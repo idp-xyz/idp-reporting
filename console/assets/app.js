@@ -2229,7 +2229,15 @@
         '定时报表',
         sc.enabled ? '已开启' + (sc.per_identity ? ' · 每人最多 ' + sc.per_identity + ' 个' : '') : '未开启',
       ],
-      ['推送', sc.webhook ? '已配置 · 接收方 ' + (sc.webhook_host || '—') : '未配置'],
+      // S16-C: whether the runs of this tenant go to an endpoint of its own or to the deployment's.
+      [
+        '推送',
+        !sc.webhook
+          ? '未配置'
+          : sc.webhook_own
+            ? '已配置 · 本租户自己的接收方 ' + (sc.webhook_host || '—')
+            : '已配置 · 接收方 ' + (sc.webhook_host || '—'),
+      ],
       ['浏览器登录', v.sign_in ? '已配置' : '未配置'],
     ]);
   }

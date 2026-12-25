@@ -683,6 +683,8 @@ type IssueResult struct {
 // Sweep is the retention of S04-B (docs/S04B_SCOPE.md, SweepOptions): it deletes the artifacts, then the snapshots, whose expiry
 // plus the grace is past by the store's clock, never an issue record, never anything a queued or running job names, then reduces the
 // payload of the terminal jobs whose snapshot and artifact are gone; in bounded batches, each one transaction, and it returns counts only.
+// A store that also keeps the scheduled reports (ScheduleStore) deletes in the same sweep the runs and the deleted schedules that are past
+// SweepOptions.RunRetention, by the rule ScheduleStore states (S16-C).
 //
 // Claim returns the oldest job that is queued, or running with a lease that has run out, claimed for the lease it is given (the
 // generation one higher), or nil when there is none. A job that cannot be decoded is not claimed: it is failed in the same transaction as
