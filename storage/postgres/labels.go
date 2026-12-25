@@ -2,18 +2,21 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/internal/fixturedb"
 	"idp.local/reporting/labels"
 	r "idp.local/reporting/reporting"
 )
 
-// The labels and what PHI is to be told of them (L2, migration 025, docs/L2_SCOPE.md). A person's call runs in the context of the tenant's
+// The labels, their images and what PHI is to be told of them (L2, migration 025, docs/L2_SCOPE.md; L3, migration 026). A person's call runs in the context of the tenant's
 // shared space and carries its predicate; a sender's runs in the worker scope. A creation and a publication take the space's advisory lock, so
 // that two of them count one after the other; a change locks the label's row and then its messages, so that a sender does not claim one while
 // it is being withdrawn. Every time is the database's clock.
@@ -58,6 +61,17 @@ compiler_version=excluded.compiler_version,checksum=excluded.checksum,code='',re
 	// longer counts, because the generation moved on.
 	labelWithdrawSQL = "UPDATE reporting_s01.label_messages SET action='withdraw',state=$6,source='',schema='',code='',reason='',attempts=0,check_at=clock_timestamp(),generation=generation+1,asked_at=clock_timestamp(),settled_at=CASE $6 WHEN 'done' THEN clock_timestamp() END WHERE " + labelMessageKey
 	labelDeleteSQL   = "UPDATE reporting_s01.labels p SET state='deleted',updated_at=clock_timestamp() WHERE " + labelSpace + " AND p.id=$4"
+
+	labelImageHoldSQL  = "SELECT 1 FROM reporting_s01.label_images p WHERE " + labelSpace + " AND p.id=$4 AND p.sha256=$5 AND p.state='active' FOR SHARE"
+	labelImagesSQL     = "SELECT p.id,p.sha256,p.format,p.width,p.height,p.saved_at FROM reporting_s01.label_images p WHERE " + labelSpace + " AND p.state='active'"
+	labelImageSQL      = "SELECT p.sha256,p.format,p.width,p.height,p.saved_at,p.data FROM reporting_s01.label_images p WHERE " + labelSpace + " AND p.id=$4 AND p.state='active'"
+	labelImageLockSQL  = "SELECT 1 FROM reporting_s01.label_images p WHERE " + labelSpace + " AND p.id=$4 AND p.state='active' FOR UPDATE"
+	labelImageNewSQL   = "INSERT INTO reporting_s01.label_images(tenant,issuer,subject,id,sha256,format,width,height,data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING saved_at"
+	labelImageEmptySQL = "UPDATE reporting_s01.label_images p SET state='deleted',data='' WHERE " + labelSpace + " AND p.id=$4"
+	// Whether a version of a label that is not deleted names the image ($4 is the element as it is searched for).
+	labelImageUsedSQL = `SELECT EXISTS(SELECT 1 FROM reporting_s01.labels p
+JOIN reporting_s01.label_versions v ON v.tenant=p.tenant AND v.issuer=p.issuer AND v.subject=p.subject AND v.label_id=p.id
+WHERE ` + labelSpace + ` AND p.state='active' AND v.data->'elements' @> $4::jsonb)`
 
 	claimLabelsSQL = `UPDATE reporting_s01.label_messages m SET generation=m.generation+1,attempts=m.attempts+1,lease_until=clock_timestamp()+$1*interval '1 microsecond'
 FROM (SELECT tenant,issuer,subject,label_id,version FROM reporting_s01.label_messages
@@ -182,6 +196,17 @@ func (s *Store) SaveLabel(ctx context.Context, team r.Identity, saver, id string
 			if _, err = tx.Exec(ctx, labelLatestSQL, at(id, entry.Version)...); err != nil {
 				return err
 			}
+		}
+		if err := labels.CheckImages(entry.Template, func(ref doctemplates.ImageRef) (bool, error) {
+			// The image is held until the version is there: DeleteLabelImage waits, and then finds the version.
+			var one int
+			err := tx.QueryRow(ctx, labelImageHoldSQL, at(ref.ID, ref.SHA256)...).Scan(&one)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return false, nil
+			}
+			return err == nil, err
+		}); err != nil {
+			return err
 		}
 		return tx.QueryRow(ctx, labelVersionSQL, at(id, entry.Version, t.Name, b, saver)...).Scan(&entry.SavedAt)
 	})
@@ -400,6 +425,114 @@ func (s *Store) DeleteLabel(ctx context.Context, team r.Identity, id string) err
 			return err
 		}
 		_, err = tx.Exec(ctx, labelDeleteSQL, at(id)...)
+		return err
+	})
+}
+
+// SaveLabelImage implements labels.Store.
+func (s *Store) SaveLabelImage(ctx context.Context, team r.Identity, data []byte) (labels.Image, error) {
+	v, kept, e := labels.CheckImage(team, data)
+	if e != nil {
+		return labels.Image{}, e
+	}
+	e = s.inTeam(ctx, team, func(tx pgx.Tx, at func(...any) []any) error {
+		if _, err := tx.Exec(ctx, admitLockSQL, labelLockKey(team)); err != nil {
+			return err
+		}
+		all, err := labelImages(ctx, tx, at())
+		if err != nil {
+			return err
+		}
+		if there := slices.IndexFunc(all, func(o labels.Image) bool { return o.SHA256 == v.SHA256 }); there >= 0 {
+			v = all[there]
+			return nil
+		}
+		if len(all) >= labels.MaxImages {
+			return r.ErrBudget
+		}
+		v.ID = r.NewID()
+		return tx.QueryRow(ctx, labelImageNewSQL, at(v.ID, v.SHA256, v.Format, v.Width, v.Height, kept)...).Scan(&v.SavedAt)
+	})
+	if e != nil {
+		return labels.Image{}, e
+	}
+	v.SavedAt = v.SavedAt.UTC()
+	return v, nil
+}
+
+func labelImages(ctx context.Context, tx pgx.Tx, args []any) ([]labels.Image, error) {
+	rows, e := tx.Query(ctx, labelImagesSQL+" ORDER BY p.saved_at DESC,p.id COLLATE \"C\"", args...)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []labels.Image{}
+	for rows.Next() {
+		var v labels.Image
+		if e = rows.Scan(&v.ID, &v.SHA256, &v.Format, &v.Width, &v.Height, &v.SavedAt); e != nil {
+			return nil, e
+		}
+		v.SavedAt = v.SavedAt.UTC()
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// LabelImages implements labels.Store.
+func (s *Store) LabelImages(ctx context.Context, team r.Identity) ([]labels.Image, error) {
+	var out []labels.Image
+	e := s.inTeam(ctx, team, func(tx pgx.Tx, at func(...any) []any) (err error) {
+		out, err = labelImages(ctx, tx, at())
+		return err
+	})
+	if e != nil {
+		return nil, e
+	}
+	return out, nil
+}
+
+// LabelImage implements labels.Store.
+func (s *Store) LabelImage(ctx context.Context, team r.Identity, id string) (labels.Image, []byte, error) {
+	v := labels.Image{ID: id}
+	var data []byte
+	e := s.inTeam(ctx, team, func(tx pgx.Tx, at func(...any) []any) error {
+		err := tx.QueryRow(ctx, labelImageSQL, at(id)...).Scan(&v.SHA256, &v.Format, &v.Width, &v.Height, &v.SavedAt, &data)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return r.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return labels.CheckKeptImage(v, data)
+	})
+	if e != nil {
+		return labels.Image{}, nil, e
+	}
+	v.SavedAt = v.SavedAt.UTC()
+	return v, data, nil
+}
+
+// DeleteLabelImage implements labels.Store.
+func (s *Store) DeleteLabelImage(ctx context.Context, team r.Identity, id string) error {
+	return s.inTeam(ctx, team, func(tx pgx.Tx, at func(...any) []any) error {
+		var one int
+		if err := tx.QueryRow(ctx, labelImageLockSQL, at(id)...).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
+			return r.ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		element, err := json.Marshal([]any{map[string]any{"image": map[string]string{"id": id}}})
+		if err != nil {
+			return err
+		}
+		var used bool
+		if err = tx.QueryRow(ctx, labelImageUsedSQL, at(string(element))...).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return r.ErrConflict
+		}
+		_, err = tx.Exec(ctx, labelImageEmptySQL, at(id)...)
 		return err
 	})
 }

@@ -34,9 +34,10 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 023 | report_prints | the audit's action `report.print` (S32-A, "Prints") | the audit's events of prints; an older server reads the print jobs as corrupt (refused while there are any of either, unless accepted) |
 | 024 | erasures | `erasures` with row-level security (S33-A, "Erasing before the time") | the record of what was erased, when and by whom (refused while there is any, unless accepted) |
 | 025 | labels | `labels`, `label_versions`, `label_releases`, `label_messages` with row-level security, and the audit's kind `label` (L2, "Labels") | every label with its versions and releases, what PHI was still to be told, and the audit's events of labels (refused while there is a label that is not deleted, unless accepted); **PHI keeps and prints what it has** |
+| 026 | label_images | `label_images` with row-level security (L3, "Labels") | the images of labels: a version that shows one can then neither be drawn nor published again (refused while there is an image, unless accepted); **PHI keeps and prints what it has** |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024) and "Labels" (025).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024) and "Labels" (025, 026).
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -1042,13 +1043,17 @@ A print is an export job whose file is documents of a report's run, one behind t
 - **What it costs**: at most 500 documents, 1000 pages and 12 MiB of laid-out pages in one job, a few seconds of a renderer (docs/CAPACITY.md "Prints"). A job that ends with `BUDGET_EXCEEDED` was over those, or the renderer was slow or busy: print fewer at a time.
 - **Going back** below 023 is refused while there is an event of a print or a print job. With `--accept-data-loss` the events are deleted; the jobs stay, and an older server answers `INTEGRITY_FAILURE` for them.
 
-## Labels (L2, ADR 0035)
+## Labels (L2, L3, ADR 0035)
 
 Migration 025 adds the labels that PHI prints. `labels` has one row per label, `label_versions` each saved version once with its digest and who saved it,
 `label_releases` each publication and withdrawal, `label_messages` what PHI is to be told of each published version and what came of it. They are the tenant's shared
 space's (row-level security, the reserved subject `~team`). The application role inserts versions and releases and never changes or deletes them;
 `reporting-migrate status` reports a role that can. The step creates tables, so run `reporting-migrate roles` after `up`. The sweep does not touch them. They hold no
 data of a product: a label's sample values were typed by its designer. Back them up with the rest.
+
+Migration 026 adds `label_images`: the pictures on labels, in the database and not in the object store, at most 200 a tenant of at most 512 KiB each. Each is kept once by
+its digest. Deleting one takes its bytes and leaves the row; it is refused while a version of a label that is not deleted shows it. Run `reporting-migrate roles` after this
+step too.
 
 **Every server sends**, every five seconds and at once after a publication or a withdrawal. The store gives each message to one of them for 90 seconds. A server that
 dies while sending leaves its message to the next one after that; sending it twice changes nothing in PHI. For the same reason a withdrawal that is made while its

@@ -1225,6 +1225,8 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     'page-library',
     'page-issue',
     's-stamp',
+    's-undo',
+    's-redo',
     'sh-d-issue',
     'sh-d-issue-title',
     'issue-summary',

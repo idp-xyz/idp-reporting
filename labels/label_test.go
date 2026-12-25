@@ -67,7 +67,7 @@ func TestCanonicalIsTheSameBytesAndReadsBack(t *testing.T) {
 }
 
 func TestLengthsAreExactTenths(t *testing.T) {
-	for in, want := range map[string]string{"0": "0", "12": "12", "12.5": "12.5", "12.0": "12", "0.1": "0.1", "1000": "1000"} {
+	for in, want := range map[string]string{"0": "0", "12": "12", "12.5": "12.5", "12.0": "12", "0.1": "0.1", "1000": "1000", "-12.5": "-12.5", "-0.5": "-0.5", "-12": "-12", "-0": "0"} {
 		var m labels.MM
 		if e := json.Unmarshal([]byte(in), &m); e != nil {
 			t.Fatalf("%s: %v", in, e)
@@ -76,10 +76,26 @@ func TestLengthsAreExactTenths(t *testing.T) {
 			t.Fatalf("%s became %s", in, out)
 		}
 	}
-	for _, in := range []string{"12.55", "0.30000000000000004", "-1", "1e1", "01", `"12"`, "true", "123456"} {
+	for _, in := range []string{"12.55", "0.30000000000000004", "--1", "-", "1e1", "01", `"12"`, "true", "123456"} {
 		var m labels.MM
 		if e := json.Unmarshal([]byte(in), &m); e == nil {
 			t.Fatalf("%s was read as %s", in, m)
+		}
+	}
+}
+
+// A text that runs up the left edge, or along the top, begins beside the label before it is turned.
+func TestATurnedBoxMayBeginBesideTheLabel(t *testing.T) {
+	const element = `{"id":"e1","type":"text","x":1,"y":1,"width":20,"height":5,"field":"sku","font_size":10}`
+	for _, place := range []string{`"x":-7.5,"y":12.5,"width":20,"height":5,"rotation":90`, `"x":-7.5,"y":12.5,"width":20,"height":5,"rotation":270`, `"x":7.5,"y":-7.5,"width":5,"height":20,"rotation":90`} {
+		in := strings.Replace(small, element, `{"id":"e1","type":"text",`+place+`,"field":"sku","font_size":10}`, 1)
+		v, e := labels.Decode([]byte(in))
+		if e != nil {
+			t.Errorf("%s: %v", place, e)
+			continue
+		}
+		if b, e := labels.Canonical(v); e != nil || !strings.Contains(string(b), place) {
+			t.Errorf("%s became %s %v", place, b, e)
 		}
 	}
 }
@@ -105,6 +121,9 @@ func TestWhatIsRefusedAndWhere(t *testing.T) {
 
 		"off the right edge":                {with(`{"id":"e1","type":"line","x":31,"y":1,"width":19.1,"height":1}`), labels.Detail{Reason: "OUTSIDE", Element: "e1"}},
 		"off the edge only once turned":     {with(`{"id":"e1","type":"text","x":1,"y":11,"width":30,"height":10,"rotation":90,"field":"sku","font_size":10}`), labels.Detail{Reason: "OUTSIDE", Element: "e1"}},
+		"left of the label":                 {with(`{"id":"e1","type":"text","x":-0.1,"y":1,"width":20,"height":5,"field":"sku","font_size":10}`), labels.Detail{Reason: "OUTSIDE", Element: "e1"}},
+		"left of the label once turned":     {with(`{"id":"e1","type":"text","x":-7.6,"y":12,"width":20,"height":5,"rotation":90,"field":"sku","font_size":10}`), labels.Detail{Reason: "OUTSIDE", Element: "e1"}},
+		"a box of less than nothing":        {with(`{"id":"e1","type":"line","x":5,"y":1,"width":-4,"height":1}`), labels.Detail{Reason: "SHAPE", Element: "e1"}},
 		"between quarter turns":             {with(`{"id":"e1","type":"text","x":1,"y":1,"width":20,"height":5,"rotation":45,"field":"sku","font_size":10}`), labels.Detail{Reason: "ROTATION", Element: "e1"}},
 		"a turned line":                     {with(`{"id":"e1","type":"line","x":1,"y":1,"width":5,"height":5,"rotation":90}`), labels.Detail{Reason: "SHAPE", Element: "e1"}},
 		"a text taller than its box":        {with(`{"id":"e1","type":"text","x":1,"y":1,"width":20,"height":3.5,"field":"sku","font_size":10}`), labels.Detail{Reason: "DOES_NOT_FIT", Element: "e1"}},

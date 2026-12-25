@@ -1109,7 +1109,7 @@ A table that is refused is 400 `{"error":"INVALID_REQUEST","file_problems":[{"ro
 no version of a file is in force, what is read from it is 409 `INTEGRITY_FAILURE`. The evidence of a result names the version it was made from: `source_watermark`
 `budget-2026@3`. Saves, removals and deletions are recorded in the audit as `design.change`, confirmations and suspensions as `design.release` before they run, of kind `file`.
 
-## Labels (L2, docs/L2_SCOPE.md, ADR 0035)
+## Labels (L2, docs/L2_SCOPE.md; L3, docs/L3_SCOPE.md; ADR 0035)
 
 Labels are designed here and drawn and printed by PHI. They are the tenant's: everybody in it may look at them and have one drawn, a `designer` saves and
 deletes, a `publisher` publishes and withdraws, and one person may be both. The template is `LabelTemplate` of docs/openapi.json (docs/L1_SCOPE.md says what
@@ -1125,6 +1125,10 @@ it means); it holds no data of a product.
 | POST /labels/previews | `{template, values?, output_format}`: PHI's picture (`image/png`) of a template that need not be saved, with these values or with the samples. The values are texts by field name. |
 | GET /labels/{id}/release | `{revision, versions, history}`: where the published versions stand and who did what (`by_me`). |
 | POST /labels/{id}/release | `{action: "publish"\|"withdraw", version, expected_revision}`; answers as the GET. Publishing has PHI draw the version first, with its samples and for every printer language it has; withdrawing asks PHI nothing. |
+| GET /labels/images | `{images: [{id, sha256, format, width, height, saved_at}], limit}`: the pictures on the tenant's labels, the newest first; `width` and `height` in pixels. |
+| POST /labels/images | `{image}`, a PNG or JPEG in base64, at most 512 KiB and 2000 pixels a side: 201 with the image as it is listed. What a camera or a program put beside the picture is taken out, and a picture the tenant has already is answered and not kept twice. 413 `BUDGET_EXCEEDED` for one that is too large or beyond `limit`. Needs `designer`. |
+| GET /labels/images/{id}/content | The picture (`image/png` or `image/jpeg`). |
+| DELETE /labels/images/{id} | 409 while a version of a label shows it. Needs `designer`. |
 
 A version's `status`:
 
@@ -1147,6 +1151,10 @@ preview or a publication that PHI did not serve (the member `phi: {code, reason?
 | `PHI_REFUSED` | 422 `UNSUPPORTED_COMBINATION` | PHI does not print this label. `reason` is PHI's own text, one line of at most 500 characters, and names the element. Show it as text. |
 | `PHI_CONFLICT` | 409 (as a state only) | PHI has another content under this number, or another label has the name. Nothing is overwritten. |
 | `PHI_NOT_CONFIGURED` | (as a state only) | The tenant's PHI was taken out of the configuration while something was waiting. |
+
+An element's `x` and `y` are those of its box before `rotation` turns it about its middle, as in PHI, and may be below zero: a text of 36 × 12 mm that stands upright at the
+left edge has `x` -10. The turned box has to lie on the label (`OUTSIDE`). An `image` element names `{id, sha256}` of an image above; one that is not there, or not with
+that digest, is `IMAGE`.
 
 A template that is refused here is 422 with `detail: {reason, element? | field?}` (`LabelDetail`), names and never values; `reason` `NO_PHI` is the tenant without
 PHI. Bounds: 128 KiB a template, 500 labels a tenant, 50 versions a label, 200 publications a label (withdrawing is not counted), 256 MiB of published labels a

@@ -2,6 +2,9 @@ package httpapi_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,6 +36,7 @@ type labelPrinter struct {
 	list   labels.Capabilities
 	answer error
 	drawn  []string // format, then the values
+	source string   // what was drawn last
 }
 
 func (p *labelPrinter) Serves(tenant string) bool { return tenant == p.tenant }
@@ -42,9 +46,9 @@ func (p *labelPrinter) Capabilities(_ context.Context, tenant string) (labels.Ca
 	}
 	return p.list, p.answer
 }
-func (p *labelPrinter) Preview(_ context.Context, _ string, _ labels.Publication, values map[string]string, format string) ([]byte, error) {
+func (p *labelPrinter) Preview(_ context.Context, _ string, out labels.Publication, values map[string]string, format string) ([]byte, error) {
 	b, _ := json.Marshal(values)
-	p.drawn = append(p.drawn, format+" "+string(b))
+	p.drawn, p.source = append(p.drawn, format+" "+string(b)), out.Source
 	return []byte("\x89PNG " + format), p.answer
 }
 func (p *labelPrinter) Publish(context.Context, string, string, int, string, labels.Publication) error {
@@ -394,10 +398,16 @@ func TestTheRolesAndTheAuditOfLabels(t *testing.T) {
 		{"GET " + labelRoute + "/capabilities", r.RoleViewer, "", false}, {"POST " + labelRoute + "/previews", r.RoleViewer, "", false},
 		{"POST " + labelRoute, r.RoleDesigner, "design.change", false}, {"DELETE " + labelRoute + "/{id}", r.RoleDesigner, "design.change", false},
 		{"POST " + labelRoute + "/{id}/release", r.RolePublisher, "design.release", true},
+		{"GET " + labelRoute + "/images", r.RoleViewer, "", false}, {"GET " + labelRoute + "/images/{id}/content", r.RoleViewer, "", false},
+		{"POST " + labelRoute + "/images", r.RoleDesigner, "design.change", false}, {"DELETE " + labelRoute + "/images/{id}", r.RoleDesigner, "design.change", false},
 	} {
+		object := "label"
+		if strings.Contains(c.pattern, "/images") {
+			object = "image"
+		}
 		method, _, _ := strings.Cut(c.pattern, " ")
 		action, kind, mandatory := httpapi.AuditAction(method, c.pattern)
-		if got := httpapi.RequiredRole(method, c.pattern); got != c.role || action != c.action || (action != "") != (kind == "label") || mandatory != c.mandatory {
+		if got := httpapi.RequiredRole(method, c.pattern); got != c.role || action != c.action || (action != "") != (kind == object) || mandatory != c.mandatory {
 			t.Errorf("%s: %s %q %q %t", c.pattern, got, action, kind, mandatory)
 		}
 	}
@@ -439,5 +449,101 @@ func TestLabelsNeedTheirParts(t *testing.T) {
 	}
 	if _, e := httpapi.WithLabels(http.NotFoundHandler(), auth, httpapi.LabelParts{}); e == nil {
 		t.Error("no store")
+	}
+}
+
+// L3: the pictures on labels. PHI is sent the bytes that were uploaded, whichever label names them.
+func TestTheImagesOfLabels(t *testing.T) {
+	v := newLabelHTTP(t, true)
+	const images = labelRoute + "/images"
+	upload := func(data []byte) string { return `{"image":"` + base64.StdEncoding.EncodeToString(data) + `"}` }
+	type picture struct {
+		ID     string `json:"id"`
+		SHA256 string `json:"sha256"`
+		Format string `json:"format"`
+		Width  int    `json:"width"`
+		Height int    `json:"height"`
+	}
+	if code, text := v.do("GET", images, nil); code != 200 || text != `{"images":[],"limit":200}` {
+		t.Fatalf("%d %s", code, text)
+	}
+	var saved, again picture
+	v.into(&saved, "POST", images, upload(pngBytes(t, 30, 20)), 201)
+	if len(saved.ID) != 32 || saved.Format != "png" || saved.Width != 30 || saved.Height != 20 {
+		t.Fatalf("%+v", saved)
+	}
+	v.into(&again, "POST", images, upload(pngBytes(t, 30, 20)), 201)
+	if again != saved {
+		t.Errorf("the same picture again: %+v, want %+v", again, saved)
+	}
+	w := request(v.h, "GET", images+"/"+saved.ID+"/content", nil, true)
+	sum := sha256.Sum256(w.Body.Bytes())
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || hex.EncodeToString(sum[:]) != saved.SHA256 || w.Header().Get("X-Content-SHA256") != saved.SHA256 || w.Header().Get("Content-Security-Policy") != "default-src 'none'; sandbox; frame-ancestors 'none'" {
+		t.Errorf("%d %v", w.Code, w.Header())
+	}
+	var photo picture
+	v.into(&photo, "POST", images, upload(jpegBytes(t, 8, 8)), 201)
+	if w = request(v.h, "GET", images+"/"+photo.ID+"/content", nil, true); w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("Content-Disposition") != `inline; filename="image.jpg"` {
+		t.Errorf("%d %v", w.Code, w.Header())
+	}
+	for name, c := range map[string]struct {
+		body   string
+		status int
+	}{
+		"no base64":         {`{"image":"?"}`, 400},
+		"no picture":        {upload([]byte("GIF89a")), 400},
+		"more than it asks": {`{"image":"","name":"logo"}`, 400},
+		"too large":         {upload(make([]byte, 524289)), 413},
+	} {
+		if code, text := v.do("POST", images, c.body); code != c.status {
+			t.Errorf("%s: %d %s, want %d", name, code, text, c.status)
+		}
+	}
+
+	// A label with the picture: drawn with it, saved, and then the picture stays as long as the label.
+	v.phi.list.NodeTypes = append(v.phi.list.NodeTypes, labels.NodeType{Type: "image", OutputFormats: []string{"zpl", "tspl"}})
+	template := func(p picture) string {
+		return strings.Replace(fmt.Sprintf(labelJSON, "n"), `"elements":[`, `"elements":[{"id":"e2","type":"image","x":60,"y":2.5,"width":30,"height":20,"image":{"id":"`+p.ID+`","sha256":"`+p.SHA256+`"}},`, 1)
+	}
+	if code, text := v.do("POST", labelRoute+"/previews", `{"template":`+template(saved)+`,"output_format":"zpl"}`); code != 200 || !strings.Contains(v.phi.source, `"data:image/png;base64,`+base64.StdEncoding.EncodeToString(request(v.h, "GET", images+"/"+saved.ID+"/content", nil, true).Body.Bytes())+`"`) {
+		t.Errorf("%d %s: %s", code, text, v.phi.source)
+	}
+	for path, body := range map[string]string{labelRoute + "/previews": `{"template":` + template(picture{ID: saved.ID, SHA256: photo.SHA256}) + `,"output_format":"zpl"}`, labelRoute: `{"id":"","expected_version":0,"template":` + template(picture{ID: saved.ID, SHA256: photo.SHA256}) + `}`} {
+		if code, text := v.do("POST", path, body); code != 422 || !strings.Contains(text, `"element":"e2"`) || !strings.Contains(text, `"reason":"IMAGE"`) {
+			t.Errorf("another picture under the id, %s: %d %s", path, code, text)
+		}
+	}
+	var label struct {
+		ID string `json:"id"`
+	}
+	v.into(&label, "POST", labelRoute, `{"id":"","expected_version":0,"template":`+template(saved)+`}`, 201)
+	if code, text := v.do("DELETE", images+"/"+saved.ID, nil); code != 409 {
+		t.Errorf("deleted under its label: %d %s", code, text)
+	}
+	if code, text := v.do("DELETE", images+"/"+photo.ID, nil); code != 200 || text != `{"id":"`+photo.ID+`","state":"deleted"}` {
+		t.Errorf("%d %s", code, text)
+	}
+	if code, _ := v.do("GET", images+"/"+photo.ID+"/content", nil); code != 404 {
+		t.Errorf("opened after it was deleted: %d", code)
+	}
+	if code, _ := v.as("vera", r.RoleViewer).do("POST", images, upload(pngBytes(t, 3, 3))); code != 403 {
+		t.Errorf("a reader uploads: %d", code)
+	}
+	if code, _ := v.do("GET", images+"/"+saved.ID+"/content", nil); code != 200 {
+		t.Errorf("a reader looks at a label's picture: %d", code)
+	}
+	events, e := v.repo.Events(t.Context(), contractsim.DemoPrincipal().Identity, true, 100, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !slices.ContainsFunc(events, func(e r.AuditEvent) bool {
+		return e.Action == "design.change" && e.ObjectKind == "image" && e.ObjectID == saved.ID && e.Outcome == "succeeded"
+	}) {
+		t.Errorf("the upload is not recorded: %+v", events)
+	}
+
+	without := newLabelHTTP(t, false)
+	if code, text := without.do("POST", images, upload(pngBytes(t, 3, 3))); code != 422 || !strings.Contains(text, `"reason":"NO_PHI"`) {
+		t.Errorf("a deployment without PHI: %d %s", code, text)
 	}
 }

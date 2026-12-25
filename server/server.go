@@ -599,9 +599,6 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 	}
 	// L2: the labels, of every deployment: one without PHI says so and still shows what is there.
 	parts := httpapi.LabelParts{Store: s.store, Wake: s.wakeLabels}
-	if assets != nil {
-		parts.Images = assets.Images
-	}
 	if printing != nil {
 		parts.PHI = printing
 		if s.labels, err = labels.NewSender(s.store, printing); err != nil {

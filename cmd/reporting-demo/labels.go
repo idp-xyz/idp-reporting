@@ -8,7 +8,6 @@ import (
 	"os"
 	"time"
 
-	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/labels"
 	"idp.local/reporting/labels/phi"
 	r "idp.local/reporting/reporting"
@@ -25,7 +24,7 @@ type labelSender struct {
 }
 
 // withLabels mounts the labels on the demo's store. The sender is nil without a PHI: then nothing is published.
-func withLabels(next http.Handler, auth httpapi.Authenticate, repo r.Repository, assets *doctemplates.Assets, tenant, address, theirs string) (*labelSender, http.Handler, error) {
+func withLabels(next http.Handler, auth httpapi.Authenticate, repo r.Repository, tenant, address, theirs string) (*labelSender, http.Handler, error) {
 	store, ok := repo.(interface {
 		labels.Store
 		labels.Outbox
@@ -34,9 +33,6 @@ func withLabels(next http.Handler, auth httpapi.Authenticate, repo r.Repository,
 		return nil, next, nil
 	}
 	parts := httpapi.LabelParts{Store: store}
-	if assets != nil {
-		parts.Images = assets.Images
-	}
 	var sender *labelSender
 	if address != "" {
 		client, e := phi.New(phi.Config{URL: address, Key: os.Getenv(phiKeyEnv), LoopbackHTTP: true, Tenants: map[string]string{tenant: theirs}})

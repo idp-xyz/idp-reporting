@@ -30,6 +30,7 @@ export const SCRIPTS = [
   'reports.js',
   'files.js',
   'datasets.js',
+  'label-editor.js',
   'labels.js',
   'present.js',
 ];

@@ -43,24 +43,24 @@ const (
 )
 
 // MM is a length in tenths of a millimetre, written in JSON as millimetres with at most one decimal. It is never a float: the same
-// template must always convert to the same bytes, whose checksum is what PHI tells one version from another by.
+// template must always convert to the same bytes, whose checksum is what PHI tells one version from another by. Only the place of an element
+// that is turned can be negative (Element).
 type MM int
 
-var mmPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})(\.[0-9])?$`)
+var mmPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]{0,4})(\.[0-9])?$`)
 
 func (m MM) String() string {
-	if m%10 == 0 {
-		return strconv.Itoa(int(m / 10))
+	sign, n := "", int(m)
+	if n < 0 {
+		sign, n = "-", -n
 	}
-	return strconv.Itoa(int(m/10)) + "." + strconv.Itoa(int(m%10))
+	if n%10 == 0 {
+		return sign + strconv.Itoa(n/10)
+	}
+	return sign + strconv.Itoa(n/10) + "." + strconv.Itoa(n%10)
 }
 
-func (m MM) MarshalJSON() ([]byte, error) {
-	if m < 0 {
-		return nil, r.ErrInvalid
-	}
-	return []byte(m.String()), nil
-}
+func (m MM) MarshalJSON() ([]byte, error) { return []byte(m.String()), nil }
 
 func (m *MM) UnmarshalJSON(data []byte) error {
 	if !mmPattern.Match(data) {
@@ -117,7 +117,8 @@ const (
 )
 
 // Element is one thing on the label. X, Y, Width and Height are its box before it is turned; Rotation turns it clockwise about the centre
-// of that box. A text or a code shows either Text, which is fixed, or the value of Field.
+// of that box. What must lie on the label is the turned box: a long text that runs up the left edge begins left of the label before it is
+// turned, and its X is negative. A text or a code shows either Text, which is fixed, or the value of Field.
 type Element struct {
 	ID       string     `json:"id"`
 	Type     string     `json:"type"`
@@ -320,7 +321,7 @@ func validateElement(t Template, el Element, field func(string) (Field, bool)) e
 		return bad(ReasonShape)
 	}
 
-	if el.X < 0 || el.Y < 0 || el.Width < 1 || el.Height < 1 {
+	if el.Width < 1 || el.Height < 1 {
 		return bad(ReasonShape)
 	}
 	switch el.Rotation {

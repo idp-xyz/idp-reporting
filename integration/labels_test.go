@@ -336,9 +336,11 @@ func TestMemoryLabelContract(t *testing.T) {
 	s := memory.New(func() time.Time { return now })
 	runLabelContract(t, s, func(*testing.T) { now = now.Add(time.Hour) })
 	runLabelBounds(t, s)
+	runLabelImageContract(t, s)
+	runLabelImageBound(t, s)
 }
 
-const labelTables = "label_messages label_releases label_versions labels"
+const labelTables = "label_messages label_releases label_versions labels label_images"
 
 func cleanLabels(p *pgxpool.Pool) {
 	for _, table := range strings.Fields(labelTables) {
@@ -375,6 +377,9 @@ func TestPostgresLabelContract(t *testing.T) {
 	t.Cleanup(func() { cleanLabels(admin) })
 	t.Run("contract", func(t *testing.T) { runLabelContract(t, store, passLabelTime(admin)) })
 	t.Run("bounds", func(t *testing.T) { runLabelBounds(t, store) })
+	t.Run("images", func(t *testing.T) { runLabelImageContract(t, store) })
+	t.Run("bound_of_images", func(t *testing.T) { runLabelImageBound(t, store) })
+	labelImagesInTheDatabase(t, store, admin)
 	cleanLabels(admin)
 	team, ada := labelTeam("race"), person("ada")
 	save := func(t *testing.T) string {
@@ -532,6 +537,7 @@ func (w *rlsWorld) labels(t *testing.T) {
 	cleanLabels(w.admin)
 	t.Cleanup(func() { cleanLabels(w.admin) })
 	runLabelContract(t, w.store, passLabelTime(w.admin))
+	w.labelImages(t)
 	team := labelTeam("t")
 	for _, tenant := range []string{"t", "u"} {
 		v, e := w.store.SaveLabel(ctx, labelTeam(tenant), person("ada"), "", 0, labelOf("x", "x"))
@@ -539,6 +545,9 @@ func (w *rlsWorld) labels(t *testing.T) {
 			t.Fatal(e)
 		}
 		if _, e = w.store.PublishLabel(ctx, labelTeam(tenant), person("ada"), v.ID, 1, 0, publicationOf(1)); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = w.store.SaveLabelImage(ctx, labelTeam(tenant), labelPicture(t, 1)); e != nil {
 			t.Fatal(e)
 		}
 	}

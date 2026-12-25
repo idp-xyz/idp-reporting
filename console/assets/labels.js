@@ -1,7 +1,7 @@
 'use strict';
-// The labels (L2, docs/ADR_0035_LABELS_AND_PHI.md, docs/L2_SCOPE.md): kept here in versions, drawn and printed by PHI. Until the canvas (L3)
-// a label is written as a file: the page takes it, shows PHI's picture of it, saves it as the next version and publishes that. What a label
-// may be, what PHI prints and where a version stands are the server's answers; the page puts them in words and decides nothing.
+// The labels (L2, L3, docs/ADR_0035_LABELS_AND_PHI.md, docs/L2_SCOPE.md): kept here in versions, drawn and printed by PHI. A label is designed
+// on the canvas (label-editor.js) or comes as a file; this page shows PHI's picture of it, and saves and publishes its versions. What a
+// label may be, what PHI prints and where a version stands are the server's answers; the page puts them in words and decides nothing.
 //
 // A version that is published is not yet one that can be printed: until PHI has it the page says that it waits.
 //
@@ -122,8 +122,28 @@ window.createReportingLabels = function (ports) {
     view = null, // the version on show, or a file that is not saved yet
     reads = 0, // the latest read
     busy = false,
-    formats = null, // the printer languages PHI has
+    list = null, // what PHI prints
     watching = 0;
+
+  const formats = () => (list ? list.output_formats : null);
+  const model = window.reportingLabelModel;
+  const editor = window.createReportingLabelEditor({
+    ...{
+      root,
+      call: ports.call,
+      stale: ports.stale,
+      notify: ports.notify,
+      quiet: ports.quiet,
+      said,
+      capabilities,
+      languages: LANGUAGES,
+    },
+    ui: {node, button, field, verbatim, heading},
+    left: () => leave(),
+    saved: id => show(id),
+  });
+  // Something else is on the page than the list.
+  const elsewhere = () => !!view || editor.active();
 
   // ---- answers, checked -------------------------------------------------------------------------------------------------------------------
   const validStanding = v =>
@@ -133,6 +153,22 @@ window.createReportingLabels = function (ports) {
     whole(v.attempts, 0) &&
     (v.code === undefined || words(v.code, 40)) &&
     (v.reason === undefined || words(v.reason, 1000));
+  const validCapabilities = c =>
+    !!c &&
+    [c.dpi, c.rotations, c.output_formats, c.symbologies].every(Array.isArray) &&
+    c.output_formats.length > 0 &&
+    c.output_formats.every(f => words(f, 20)) &&
+    c.dpi.every(n => whole(n, 1)) &&
+    c.symbologies.every(s => !!s && words(s.id, 40) && words(s.kind, 20) && Array.isArray(s.output_formats));
+  // Asked once: what a PHI prints changes with its version.
+  async function capabilities() {
+    if (!list) {
+      const c = await ports.call('/labels/capabilities');
+      if (!validCapabilities(c)) throw refused();
+      list = c;
+    }
+    return list;
+  }
   const validItem = v =>
     !!v &&
     validID(v.id) &&
@@ -201,9 +237,9 @@ window.createReportingLabels = function (ports) {
       if (typeof v.phi !== 'boolean' || !Array.isArray(v.labels) || !v.labels.every(validItem)) throw refused();
       if (read !== reads) return;
       listing = v;
-      if (!view) renderList(focus);
+      if (!elsewhere()) renderList(focus);
     } catch (error) {
-      if (ports.stale(error) || read !== reads || view) return;
+      if (ports.stale(error) || read !== reads || elsewhere()) return;
       root.replaceChildren(
         heading('标签', LEAD),
         empty(
@@ -232,8 +268,43 @@ window.createReportingLabels = function (ports) {
   }
   function renderList(focus) {
     const tools = [button('刷新', () => load(), 'btn ghost', 'refresh', 'labels-refresh')];
-    if (listing.phi) tools.push(...taker('上传标签', 'btn primary', 'labels-new', null));
+    if (listing.phi)
+      tools.push(
+        ...taker('上传标签', 'btn', 'labels-new', null),
+        button(
+          '新建标签',
+          () => {
+            if (editor.unsaved()) return ports.notify('有未保存的修改：先保存或放弃。', 'error');
+            reads++;
+            editor.create();
+          },
+          'btn primary needs-designer',
+          'plus',
+          'labels-create'
+        )
+      );
     root.replaceChildren(heading('标签', LEAD, false, ...tools));
+    const left = editor.unsaved();
+    if (left) {
+      const note = node('div', undefined, 'dataset-unsaved report-line');
+      note.id = 'labels-unsaved';
+      note.append(
+        node('span', '有未保存的修改：'),
+        left.name ? verbatim(node('b', left.name)) : node('b', '没有名称的标签'),
+        button('继续编辑', () => editor.resume(), 'btn small', undefined, 'labels-resume'),
+        button(
+          '放弃修改',
+          () => {
+            editor.drop();
+            renderList(true);
+          },
+          'btn small ghost',
+          undefined,
+          'labels-discard'
+        )
+      );
+      root.append(note);
+    }
     if (!listing.phi)
       root.append(
         node(
@@ -246,9 +317,7 @@ window.createReportingLabels = function (ports) {
       root.append(
         empty(
           '还没有标签',
-          listing.phi
-            ? '标签现在用文件编写：上传一个标签文件，看过 PHI 画出的样子，再保存和发布。画布以后提供。'
-            : '连接 PHI 以后，在这里保存第一个标签。'
+          listing.phi ? '新建一个标签，在画布上设计，保存以后发布给 PHI。' : '连接 PHI 以后，在这里保存第一个标签。'
         )
       );
       return;
@@ -348,13 +417,8 @@ window.createReportingLabels = function (ports) {
     v.trouble = null;
     renderPicture(v);
     try {
-      if (!formats) {
-        const c = await ports.call('/labels/capabilities');
-        if (!Array.isArray(c.output_formats) || !c.output_formats.length || !c.output_formats.every(f => words(f, 20)))
-          throw refused();
-        formats = c.output_formats;
-      }
-      v.format = v.format || formats[0];
+      await capabilities();
+      v.format = v.format || formats()[0];
       const asked = {template: v.template, output_format: v.format};
       if (v.values) asked.values = v.values;
       const bytes = await ports.call('/labels/previews', {method: 'POST', body: asked, binary: 'image/png'});
@@ -388,7 +452,8 @@ window.createReportingLabels = function (ports) {
     else if (v.trouble) {
       // PHI's own words stand by themselves: they are not the console's to translate.
       const l = v.trouble.label,
-        p = node('p', (l && l.reason ? l.text : said(v.trouble)) + '。没有预览，也不能发布。', 'report-wrong');
+        known = l && l.reason ? model.explain(l.reason) : '',
+        p = node('p', (l && l.reason ? known || l.text : said(v.trouble)) + '。没有预览，也不能发布。', 'report-wrong');
       p.id = 'label-trouble';
       box.replaceChildren(p);
       if (l && l.reason) box.append(verbatim(node('code', l.reason)));
@@ -420,13 +485,13 @@ window.createReportingLabels = function (ports) {
     if (!v.phi) box.append(node('p', '这里没有连接 PHI，不能预览。', 'help'));
     else {
       const language = node('select');
-      for (const f of formats || []) {
+      for (const f of formats() || []) {
         const o = node('option', LANGUAGES[f] || f);
         o.value = f;
         language.append(o);
       }
-      if (formats) {
-        language.value = v.format || formats[0];
+      if (formats()) {
+        language.value = v.format || formats()[0];
         side.append(field('label-format', '打印机', language));
         language.addEventListener('change', () => {
           v.format = language.value;
@@ -447,7 +512,21 @@ window.createReportingLabels = function (ports) {
       if (inputs.size) {
         const go = button('用这些值再画', () => {}, 'btn small', 'refresh', 'label-values-go');
         go.type = 'submit';
-        side.append(go);
+        // The longest values are what has to fit: a designer sees them without typing them.
+        const fill = button(
+          '填最长的值',
+          () => {
+            const longest = model.longest(v.template);
+            for (const [name, i] of inputs) i.value = longest[name] ?? '';
+            side.requestSubmit();
+          },
+          'btn small',
+          undefined,
+          'label-values-longest'
+        );
+        const line = node('div', undefined, 'report-line');
+        line.append(go, fill);
+        side.append(line);
       }
       side.addEventListener('submit', event => {
         event.preventDefault();
@@ -485,6 +564,11 @@ window.createReportingLabels = function (ports) {
         'label-save'
       );
       save.disabled = busy;
+      // The canvas opens a file whose template is sound: PHI drew it, or its fault is one that only PHI or its image can have. A file with
+      // another fault may lack what the canvas draws with.
+      const l = v.trouble && v.trouble.label;
+      if (v.picture || (l && (l.phi || ['IMAGE', 'NOT_PRINTED'].includes(l.code))))
+        box.append(button('在画布上改', () => edit(v), 'btn needs-designer', 'edit', 'label-edit'));
       box.append(
         save,
         button('不保存', () => (v.id ? show(v.id) : leave()), 'btn', undefined, 'label-drop')
@@ -521,6 +605,22 @@ window.createReportingLabels = function (ports) {
       remove.disabled = busy;
       box.append(remove);
     }
+  }
+  // The canvas goes on from this version, or from the file that is not saved.
+  function edit(v) {
+    const taken = s => ['waiting', 'in_phi', 'withdrawing'].includes(s.status);
+    if (editor.unsaved()) return ports.notify('有未保存的修改：先保存或放弃。', 'error');
+    reads++;
+    view = null;
+    editor
+      .start({
+        ...{id: v.id, latest: v.latest, base: v.version, template: v.template, unsaved: !v.version},
+        locked: !!v.release && v.release.versions.some(taken),
+      })
+      .then(() => {
+        // PHI did not say what it prints: the page stays as it is.
+        if (!editor.active() && !view) view = v;
+      });
   }
   function ask(v, action) {
     v.asking = action;
@@ -624,7 +724,11 @@ window.createReportingLabels = function (ports) {
         tools.push(pick);
       }
       tools.push(button('下载文件', () => download(v), 'btn', 'download', 'label-download'));
-      if (v.phi) tools.push(...taker('上传新版本', 'btn', 'label-next', {id: v.id, latest: v.latest}));
+      if (v.phi)
+        tools.push(
+          ...taker('上传新版本', 'btn', 'label-next', {id: v.id, latest: v.latest}),
+          button('编辑', () => edit(v), 'btn needs-designer', 'edit', 'label-edit')
+        );
     }
     root.replaceChildren(
       back,
@@ -800,6 +904,7 @@ window.createReportingLabels = function (ports) {
 
   return {
     show() {
+      if (editor.active()) return;
       if (view && view.version) show(view.id, view.version);
       else if (view) render(true);
       else load();
@@ -807,8 +912,9 @@ window.createReportingLabels = function (ports) {
     clear() {
       reads++;
       clearTimeout(watching);
-      listing = view = formats = null;
+      listing = view = list = null;
       busy = false;
+      editor.clear();
       root.replaceChildren();
     },
   };
