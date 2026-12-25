@@ -367,3 +367,57 @@ func TestTitledAndWideChartsReopenAsSaved(t *testing.T) {
 		t.Fatal("metric", metric)
 	}
 }
+
+// S30-D (ADR 0036 decision 9): a chart may say that it is of the whole result in groups, by a period or the first few. Nothing else has
+// groups, a member that says nothing is refused, and a chart without them is written as it always was.
+func TestAChartMayBeOfGroups(t *testing.T) {
+	const head = `{"schema_version":"1.0","kind":"dashboard","binding":{"integration_id":"s","dataset":{"id":"d","version":"1"}},"widgets":[`
+	read := func(widget string) (dashboards.Document, error) {
+		var d dashboards.Document
+		if e := r.DecodeStrict(strings.NewReader(head+widget+`]}`), &d); e != nil {
+			return d, e
+		}
+		return d, dashboards.Validate(d)
+	}
+	for _, widget := range []string{
+		`{"type":"bar","field":"n","category":"c","groups":{}}`,
+		`{"type":"pie","field":"n","category":"c","groups":{"top":100}}`,
+		`{"type":"line","field":"n","category":"c","title":"t","width":"full","groups":{"by":"quarter"}}`,
+		`{"type":"line","field":"n","category":"c"}`,
+	} {
+		d, e := read(widget)
+		if e != nil {
+			t.Fatal(widget, e)
+		}
+		if b, _ := json.Marshal(d.Widgets[0]); string(b) != widget {
+			t.Fatal("written differently", widget, string(b))
+		}
+	}
+	for _, widget := range []string{
+		`{"type":"bar","field":"n","category":"c","groups":null}`,
+		`{"type":"bar","field":"n","category":"c","groups":[]}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"by":""}}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"by":null}}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"by":"hour"}}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"top":0}}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"top":-1}}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"top":101}}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"by":"month","top":5}}`,
+		`{"type":"bar","field":"n","category":"c","groups":{"average":true}}`,
+		`{"type":"metric","field":"n","groups":{}}`,
+		`{"type":"table","columns":["c"],"groups":{}}`,
+	} {
+		if _, e := read(widget); e == nil {
+			t.Fatal("accepted", widget)
+		}
+	}
+	// A document that is made in the program is held to the same.
+	field, category := "n", "c"
+	for _, w := range []dashboards.Widget{{Type: "metric", Field: &field, Groups: &dashboards.Groups{}}, {Type: "table", Columns: []string{"c"}, Groups: &dashboards.Groups{}}, {Type: "bar", Field: &field, Category: &category, Groups: &dashboards.Groups{By: "month", Top: 1}}} {
+		d := doc()
+		d.Widgets = []dashboards.Widget{w}
+		if dashboards.Validate(d) == nil {
+			t.Fatal("accepted", w)
+		}
+	}
+}

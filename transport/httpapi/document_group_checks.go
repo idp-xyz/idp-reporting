@@ -181,7 +181,7 @@ func boundaryGroups(config doctemplates.Document, snap r.Snapshot, groups []doct
 					if column >= len(row) {
 						return nil, r.ErrIntegrity
 					}
-					text, err := row[column].Required()
+					text, _, err := row[column].In(snap.Result.Columns[column]) // an absent value prints nothing
 					if err != nil {
 						return nil, err
 					}
@@ -192,17 +192,22 @@ func boundaryGroups(config doctemplates.Document, snap r.Snapshot, groups []doct
 						if column >= len(snap.Result.Rows[i]) {
 							return nil, r.ErrIntegrity
 						}
-						text, err := snap.Result.Rows[i][column].Required()
+						text, has, err := snap.Result.Rows[i][column].In(snap.Result.Columns[column])
 						if err != nil {
 							return nil, err
 						}
-						values = append(values, text)
+						if has {
+							values = append(values, text)
+						}
 					}
 					sum, e := doctemplates.SumDecimals(values, snap.Result.Columns[column].Scale)
 					if e != nil {
 						return nil, e
 					}
-					value = doctemplates.GroupDigits(sum) // as it prints
+					// As it prints: nothing for a sum of values that are all absent.
+					if len(values) > 0 || !snap.Result.Columns[column].Nullable {
+						value = doctemplates.GroupDigits(sum)
+					}
 				}
 				// Strict comparisons keep the lowest group on a tie.
 				if w := displayWidth(value); w > most {
@@ -226,7 +231,7 @@ func boundaryGroups(config doctemplates.Document, snap r.Snapshot, groups []doct
 						if column >= len(snap.Result.Rows[i]) {
 							return nil, r.ErrIntegrity
 						}
-						text, err := snap.Result.Rows[i][column].Required()
+						text, _, err := snap.Result.Rows[i][column].In(snap.Result.Columns[column])
 						if err != nil {
 							return nil, err
 						}

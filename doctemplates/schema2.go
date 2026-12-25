@@ -114,7 +114,7 @@ type Bands struct {
 
 // Item is an element of a band. Its JSON has the keys of its Type and no others:
 //
-//	text    id type source text field wrap x y width height font_size align bold
+//	text    id type source text field wrap x y width height font_size align bold [datetime]
 //	line    id type x1 y1 x2 y2 stroke
 //	rect    id type x y width height stroke fill
 //	table   id type x width font_size columns            (detail band only)
@@ -151,15 +151,20 @@ type Item struct {
 	Size          float64   `json:"size"`
 	ECC           string    `json:"ecc"`
 	Image         *ImageRef `json:"image"`
+	// Instant (S26-C) is the form a text shows a field of instants in: second, minute or date (reporting.ValidInstantForm). It is written
+	// only when it is set, on a text whose source is a field; without it an instant is shown to the second.
+	Instant string `json:"datetime"`
 }
 
-// ItemColumn is a column of the 2.0 table. Align and Label are optional: without them a metric
-// column is right-aligned, any other left-aligned, and the header is the dataset's label.
+// ItemColumn is a column of the 2.0 table. Align, Label and Instant are optional: without them a metric
+// column is right-aligned, any other left-aligned, the header is the dataset's label and an instant is
+// shown to the second.
 type ItemColumn struct {
-	Field string  `json:"field"`
-	Width float64 `json:"width"`
-	Align string  `json:"align,omitempty"`
-	Label string  `json:"label,omitempty"`
+	Field   string  `json:"field"`
+	Width   float64 `json:"width"`
+	Align   string  `json:"align,omitempty"`
+	Label   string  `json:"label,omitempty"`
+	Instant string  `json:"datetime,omitempty"`
 }
 
 var itemKeys = map[string][]string{
@@ -190,7 +195,8 @@ func (i Item) MarshalJSON() ([]byte, error) {
 			FontSize int     `json:"font_size"`
 			Align    string  `json:"align"`
 			Bold     bool    `json:"bold"`
-		}{i.ID, i.Type, i.Source, i.Text, i.Field, i.Wrap, i.X, i.Y, i.Width, i.Height, i.FontSize, i.Align, i.Bold})
+			Instant  string  `json:"datetime,omitempty"`
+		}{i.ID, i.Type, i.Source, i.Text, i.Field, i.Wrap, i.X, i.Y, i.Width, i.Height, i.FontSize, i.Align, i.Bold, i.Instant})
 	case TypeLine:
 		return json.Marshal(struct {
 			ID     string  `json:"id"`
@@ -301,6 +307,10 @@ func (i *Item) UnmarshalJSON(data []byte) error {
 	if kind == TypeBarcode && fields["font_size"] != nil {
 		extra = 1
 	}
+	// A text may say how it shows an instant.
+	if kind == TypeText && fields["datetime"] != nil {
+		extra = 1
+	}
 	if !ok || len(fields) != len(want)+extra {
 		return r.ErrInvalid
 	}
@@ -314,7 +324,7 @@ func (i *Item) UnmarshalJSON(data []byte) error {
 	if e := r.DecodeStrict(bytes.NewReader(data), &value); e != nil {
 		return e
 	}
-	if kind == TypeBarcode && (extra == 1) != value.HumanReadable {
+	if kind == TypeBarcode && (extra == 1) != value.HumanReadable || kind == TypeText && (extra == 1) != (value.Instant != "") {
 		return r.ErrInvalid
 	}
 	*i = Item(value)
@@ -332,7 +342,7 @@ func (c *ItemColumn) UnmarshalJSON(data []byte) error {
 		return r.ErrInvalid
 	}
 	// The optional keys are written only when they are set, so an explicit empty one is not canonical.
-	if fields["field"] == nil || fields["width"] == nil || (fields["align"] != nil && value.Align == "") || (fields["label"] != nil && value.Label == "") {
+	if fields["field"] == nil || fields["width"] == nil || (fields["align"] != nil && value.Align == "") || (fields["label"] != nil && value.Label == "") || (fields["datetime"] != nil && value.Instant == "") {
 		return r.ErrInvalid
 	}
 	*c = ItemColumn(value)
@@ -683,6 +693,9 @@ func validText(it Item, bandHeight int, coded bool, bw float64) bool {
 		it.FontSize < 8 || it.FontSize > 28 || tenths(it.Height)*72 < it.FontSize*400 || (it.Align != "left" && it.Align != "center" && it.Align != "right") {
 		return false
 	}
+	if it.Instant != "" && (it.Source != SourceField || !r.ValidInstantForm(it.Instant)) {
+		return false
+	}
 	switch it.Source {
 	case SourceLiteral:
 		limit := MaxTextRunes
@@ -768,6 +781,9 @@ func validTable(t Item, bw float64) error {
 			return r.ErrInvalid
 		}
 		if c.Label != "" && !printableText(c.Label, false, MaxLabelRunes) {
+			return r.ErrInvalid
+		}
+		if c.Instant != "" && !r.ValidInstantForm(c.Instant) {
 			return r.ErrInvalid
 		}
 		seen[c.Field] = true

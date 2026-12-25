@@ -39,6 +39,9 @@ joins would each be a new catalogue concept and are not decided here.
    At most 16 declared filters and 8 declared sorts; a field at most once in each. `prefix` and `contains` apply only to `string` columns;
    `lt le gt ge between` only to `date`, `integer`, `decimal` and `string`; `boolean` takes `eq`/`ne`. A dataset version without the lists
    is as today: no filter, no sort. The lists are part of the version: a change is a new version, as for columns.
+   *Note, 2026-12-24 (ADR 0028).* `null` and `not_null` join the operators (S26-B), for a `nullable` column of any type and without a
+   value; every other operator, `ne` too, matches rows that have a value only. `datetime` joins the types (S26-C): `lt le gt ge between
+   in eq ne`, and its values are instants in UTC to the second. An ascending sort puts the rows without a value last, a descending one first.
 2. **A query's filters and sort are validated against the declaration, fail closed.** `Normalize` sorts a query's filters by field, operator,
    value and leaves the sort keys in their order (order is meaning); `Validate` (against the dataset) accepts at most 16 filters and 3 sort
    keys, each on a declared field with a declared operator or direction, no field twice in the sort, every value well formed for the column's

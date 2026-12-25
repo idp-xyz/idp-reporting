@@ -16,7 +16,7 @@ func ledger() r.Snapshot {
 		ID:    "0123456789abcdef0123456789abcdef",
 		Query: r.QuerySpec{Dataset: r.Ref{ID: "finance.ledger", Version: "1"}, Dimensions: []string{"customer", "year"}, Metrics: []r.Ref{{ID: "amount", Version: "1"}, {ID: "count", Version: "1"}}},
 		Result: r.Result{
-			Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "year", Label: "年份", Type: "integer"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY"}, {ID: "count", Label: "笔数", Type: "integer", Unit: "笔"}},
+			Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "year", Label: "年份", Type: "integer"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Currency: "CNY", Aggregation: r.AggregateSum}, {ID: "count", Label: "笔数", Type: "integer", Unit: "笔", Aggregation: r.AggregateSum}},
 			Rows: r.CellRows([][]string{
 				{"甲", "2026", "1234567.89", "3"},
 				{"乙", "2026", "-0.50", "0"},
@@ -118,7 +118,7 @@ func TestCompareAndHoldsAreExact(t *testing.T) {
 		t.Errorf("a comparison with a non-number: %v", err)
 	}
 	numeric := func(when, value, v string) bool {
-		holds, err := present.Holds(r.Mark{Column: "c", When: when, Value: value, Mark: r.MarkBad}, v, true)
+		holds, err := present.Holds(r.Mark{Column: "c", When: when, Value: value, Mark: r.MarkBad}, r.Text(v), r.Column{Type: "decimal"})
 		if err != nil {
 			t.Fatal(when, value, v, err)
 		}
@@ -127,11 +127,11 @@ func TestCompareAndHoldsAreExact(t *testing.T) {
 	if !numeric(r.WhenLess, "0", "-0.50") || numeric(r.WhenLess, "0", "0.00") || !numeric(r.WhenLessEqual, "0", "0.00") || !numeric(r.WhenGreater, "100", "100.01") || numeric(r.WhenGreaterEqual, "100", "99.99") || !numeric(r.WhenEqual, "1", "1.00") || numeric(r.WhenNotEqual, "1", "1.00") {
 		t.Error("numeric relations")
 	}
-	if _, err := present.Holds(r.Mark{When: r.WhenBlank}, "1", true); !errors.Is(err, r.ErrIntegrity) {
+	if _, err := present.Holds(r.Mark{When: r.WhenBlank}, r.Text("1"), r.Column{Type: "decimal"}); !errors.Is(err, r.ErrIntegrity) {
 		t.Errorf("blank on a numeric column: %v", err)
 	}
 	text := func(when, value, v string) bool {
-		holds, err := present.Holds(r.Mark{Column: "c", When: when, Value: value, Mark: r.MarkGood}, v, false)
+		holds, err := present.Holds(r.Mark{Column: "c", When: when, Value: value, Mark: r.MarkGood}, r.Text(v), r.Column{Type: "string"})
 		if err != nil {
 			t.Fatal(when, value, v, err)
 		}
@@ -140,7 +140,7 @@ func TestCompareAndHoldsAreExact(t *testing.T) {
 	if !text(r.WhenEqual, "current", "current") || text(r.WhenEqual, "current", "Current") || !text(r.WhenNotEqual, "current", "1_30") || !text(r.WhenBlank, "", "") || text(r.WhenBlank, "", " ") {
 		t.Error("string relations are exact")
 	}
-	if _, err := present.Holds(r.Mark{When: r.WhenLess, Value: "1"}, "x", false); !errors.Is(err, r.ErrIntegrity) {
+	if _, err := present.Holds(r.Mark{When: r.WhenLess, Value: "1"}, r.Text("x"), r.Column{Type: "string"}); !errors.Is(err, r.ErrIntegrity) {
 		t.Errorf("an ordered relation on a string column: %v", err)
 	}
 }

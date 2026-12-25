@@ -110,16 +110,34 @@ func validateTable(t Table, print *PrintProfile, elements []Element) error {
 
 // TableData is what the renderer lays out: the chosen columns of the snapshot, every row's
 // values for them in snapshot order, and the snapshot's whole-scope totals of those that are
-// metrics, all exact strings from the frozen snapshot.
+// metrics, all exact strings from the frozen snapshot. A value or a total that is absent, which
+// only a nullable column has, is the empty text: it prints nothing, and in a numeric column no
+// value that is there is empty, so that the layout's sums know it.
 type TableData struct {
 	Columns []r.Column
 	Metric  []bool // whether the column is one of the query's metrics
 	Rows    [][]string
 	Totals  map[string]string
+	// Clock is what the rows' instants were shown with, and nil when the snapshot holds none: the header of
+	// a column of instants names its timezone (S26-C).
+	Clock *r.Clock
 	// Index is the snapshot row index of each row of Rows, for the refusal details of a layout. A
 	// 1.x table lists every row of the snapshot, and then it is nil: row i is snapshot row i. The
 	// rows of a 2.0 document's group are not consecutive, and their indices are here.
 	Index []int
+}
+
+// tableText is what a table prints for a cell: its text as it is, nothing for an absent value, and an
+// instant as the local time of the dataset's timezone, which the column's header names.
+func tableText(cell r.Cell, c r.Column, clock *r.Clock, form string) (string, error) {
+	v, has, e := cell.In(c)
+	if e != nil || !utf8.ValidString(v) {
+		return "", r.ErrIntegrity
+	}
+	if !has || !c.Instant() {
+		return v, nil
+	}
+	return clock.Show(v, form)
 }
 
 // SnapshotRow returns the snapshot row index of row i of the table.
@@ -151,7 +169,11 @@ func BindTable(d Document, s r.Snapshot) (*TableData, error) {
 	for _, m := range s.Query.Metrics {
 		metrics[m.ID] = true
 	}
-	out := &TableData{Totals: map[string]string{}}
+	clock, e := r.ClockFor(s.Query.Timezone, s.Result.Columns)
+	if e != nil {
+		return nil, e
+	}
+	out := &TableData{Totals: map[string]string{}, Clock: clock}
 	picked := make([]int, len(d.Table.Columns))
 	for i, c := range d.Table.Columns {
 		j, ok := index[c.Field]
@@ -162,7 +184,7 @@ func BindTable(d Document, s r.Snapshot) (*TableData, error) {
 		out.Columns = append(out.Columns, s.Result.Columns[j])
 		out.Metric = append(out.Metric, metrics[c.Field])
 		if total, ok := s.Result.Totals[c.Field]; ok {
-			v, e := total.Required()
+			v, _, e := total.In(s.Result.Columns[j])
 			if e != nil {
 				return nil, e
 			}
@@ -176,9 +198,9 @@ func BindTable(d Document, s r.Snapshot) (*TableData, error) {
 			if j >= len(row) {
 				return nil, r.ErrIntegrity
 			}
-			v, e := row[j].Required()
-			if e != nil || !utf8.ValidString(v) {
-				return nil, r.ErrIntegrity
+			v, e := tableText(row[j], s.Result.Columns[j], clock, "")
+			if e != nil {
+				return nil, e
 			}
 			out.Rows[i][k] = v
 		}

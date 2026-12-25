@@ -34,6 +34,8 @@ refused, never cut; every list is bounded; the core stays domain-neutral.
      decision 2 partitions a 2.0 document; after each group a row labelled 小计 carries the exact decimal sum of each
      shown metric column, by the rule the document tables use for their totals. The grand total row stays the source's
      `Totals`, labelled 合计, and is not recomputed; the platform does not reconcile the two.
+     *Note, 2026-12-24 (ADR 0028 decision 3, S26-C): a 小计 is made only for a metric that declares `aggregation: "sum"`; the others are
+     blank in that row. Until then every shown metric was summed, a unit price too.*
    - `marks`: 1..8 rules `{"column": id, "when": op, "value": v, "mark": m}`. `op` is one of `lt le gt ge eq ne` on a
      numeric column (exact decimal comparison, `value` an exact decimal) or `eq ne blank` on any other column (`value`
      a string of at most 128 characters, absent for `blank`). `mark` is one of `good warn bad note`: a closed palette
@@ -61,6 +63,8 @@ refused, never cut; every list is bounded; the core stays domain-neutral.
    `layout_version`, `layout_title`) and replaces the precision note with: numeric cells for arithmetic, the exact
    columns for reconciliation. This applies to every workbook, with or without a layout, because the exact columns are
    what the text-only cells promised.
+   *Note (ADR 0028): a `datetime` column is written the same way (S26-C), a date-time cell in the dataset's zone and beside it the exact
+   text in UTC; a cell without a value is an empty cell (S26-B).*
 4. **The platform's arithmetic stays presentation.** Subtotals are sums of printed values, like page carries and group
    sums; they are never sent to a source, a webhook, an issue or an audit event, and never compared with the source's
    totals by the platform. A layout is a private design (ADR 0018: owned by a person or by the tenant's shared space,

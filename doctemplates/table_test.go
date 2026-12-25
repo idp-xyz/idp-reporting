@@ -91,7 +91,7 @@ func TestTableValidation(t *testing.T) {
 func TestBindTableTakesRowsFromTheSnapshot(t *testing.T) {
 	d := tableDocument()
 	s := r.Snapshot{Owner: r.Owner{Integration: "source"}, Query: r.QuerySpec{Dataset: r.Ref{ID: "d", Version: "1"}, Dimensions: []string{"customer"}, Metrics: []r.Ref{{ID: "amount"}}},
-		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2}}, Rows: r.CellRows([][]string{{"a", "1.00"}, {"b", "2.50"}}), Totals: r.CellTotals(map[string]string{"amount": "3.50"})}}
+		Result: r.Result{Columns: []r.Column{{ID: "customer", Label: "客户", Type: "string"}, {ID: "amount", Label: "金额", Type: "decimal", Scale: 2, Aggregation: r.AggregateSum}}, Rows: r.CellRows([][]string{{"a", "1.00"}, {"b", "2.50"}}), Totals: r.CellTotals(map[string]string{"amount": "3.50"})}}
 	data, e := doctemplates.BindTable(d, s)
 	if e != nil || len(data.Rows) != 2 || data.Rows[1][1] != "2.50" || data.Columns[1].Label != "金额" || data.Metric[0] || !data.Metric[1] || data.Totals["amount"] != "3.50" || len(data.Totals) != 1 {
 		t.Fatalf("%+v %v", data, e)

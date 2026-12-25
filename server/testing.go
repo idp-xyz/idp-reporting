@@ -38,6 +38,11 @@ func WithSweepTickerForTests(f func(time.Duration) (<-chan time.Time, func())) O
 	return func(o *options) { o.sweepTicker = f }
 }
 
+// WithClearTickForTests replaces the ticker of the loop that empties the expired direct reads.
+func WithClearTickForTests(f func(time.Duration) (<-chan time.Time, func())) Option {
+	return func(o *options) { o.clearTick = f }
+}
+
 // WithScheduleTickerForTests replaces the ticker of the scheduler (S16-A).
 func WithScheduleTickerForTests(f func(time.Duration) (<-chan time.Time, func())) Option {
 	return func(o *options) { o.scheduleTick = f }

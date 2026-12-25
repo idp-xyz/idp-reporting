@@ -100,7 +100,7 @@ func composedForProbing(t *testing.T) (http.Handler, *string) {
 	t.Helper()
 	p := contractsim.DemoPrincipal()
 	source := contractsim.Financial()
-	service, e := r.NewService(r.Config{Repository: memory.New(time.Now), Connections: []r.Connection{{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: source}}, CursorKey: []byte(secret), Writer: xlsx.Writer{}})
+	service, e := r.NewService(r.Config{Repository: memory.New(time.Now), Connections: []r.Connection{{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: source}}, CursorKey: []byte(secret), Writer: xlsx.Writer{}, Printer: deafPrinter{}, Formats: map[string]r.WorkbookWriter{"pdf": xlsx.Writer{}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -157,6 +157,15 @@ func composedForProbing(t *testing.T) (http.Handler, *string) {
 		},
 		func(next http.Handler) (http.Handler, error) {
 			return httpapi.WithEmbedding(next, service, auth, config)
+		},
+		func(next http.Handler) (http.Handler, error) {
+			return httpapi.WithReports(next, service, auth, memory.New(time.Now), templates)
+		},
+		func(next http.Handler) (http.Handler, error) {
+			return httpapi.WithPrints(next, service, auth, memory.New(time.Now), templates, assets, &printRenderer{}, printSize)
+		},
+		func(next http.Handler) (http.Handler, error) {
+			return httpapi.WithDatasets(next, service, auth, memory.New(time.Now))
 		},
 		func(next http.Handler) (http.Handler, error) {
 			schedules, e := r.NewSchedules(service, r.ScheduleOptions{Store: memory.New(time.Now), Resolve: func(r.Identity) (r.Principal, bool) { return r.Principal{}, false }})

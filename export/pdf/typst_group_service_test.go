@@ -64,7 +64,7 @@ func serviceIssuesGroups(t *testing.T, w *Writer) {
 	add := func(customer, bucket, amount string) {
 		key := fmt.Sprintf("k%03d", len(records))
 		grant.Rows = append(grant.Rows, key)
-		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: []string{customer, bucket, amount}})
+		records = append(records, contractsim.Record{Company: "company_demo", Key: key, Values: r.Cells(customer, bucket, amount)})
 	}
 	add("华东贸易有限公司", "current", "100.25")
 	add("Aurora Trading Ltd", "1_30", "-0.24")

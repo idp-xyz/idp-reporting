@@ -2,9 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
+	"idp.local/reporting/adapters/direct"
+	directapi "idp.local/reporting/adapters/direct/api"
+	"idp.local/reporting/adapters/direct/files"
+	"idp.local/reporting/adapters/direct/mysql"
+	"idp.local/reporting/adapters/direct/pgsql"
 	"idp.local/reporting/adapters/httpsource"
 	r "idp.local/reporting/reporting"
 )
@@ -22,10 +28,20 @@ type Registry map[string]AdapterFactory
 // `"adapter": "http"` reaches a source product that implements the reporting source protocol.
 const HTTPAdapter = "http"
 
-// DefaultRegistry is the shipped command's registry: the generic source adapter and nothing else. It is the platform's own reviewed code
-// and is not a simulator.
+// DirectAdapter is the name of the direct source (S31-A, adapters/direct, docs/ADR_0032_DIRECT_SOURCES.md): a connection with `"adapter":
+// "direct"` reads a business database itself, with an account that can only read. The bindings say whose rows a person may read of it.
+const DirectAdapter = "direct"
+
+// DirectEngines are what a direct source can read, by the name a connection's options give: the databases, an API (S31-E), and the files
+// people keep in the platform (S31-F).
+func DirectEngines() map[string]direct.Open {
+	return map[string]direct.Open{pgsql.Engine: pgsql.Open, mysql.Engine: mysql.Open, direct.APIEngine: directapi.Open, direct.FilesEngine: files.Open}
+}
+
+// DefaultRegistry is the shipped command's registry: the generic source adapter, the direct source and nothing else. They are the
+// platform's own reviewed code and are not simulators.
 func DefaultRegistry() Registry {
-	return Registry{HTTPAdapter: httpsource.Factory}
+	return Registry{HTTPAdapter: httpsource.Factory, DirectAdapter: direct.Factory(DirectEngines())}
 }
 
 // simulated is implemented by an adapter that is a test fixture. The contract simulators implement it; an adapter of a real product does not.
@@ -71,6 +87,11 @@ func buildAdapters(c *Config, reg Registry, getenv func(string) string) ([]r.Con
 			return fail(fmt.Errorf("the adapter %q of integration %q is not registered", v.Adapter, v.Integration))
 		}
 		a, err := factory(v.Options, getenv)
+		var refused *direct.ConfigError
+		if errors.As(err, &refused) {
+			// The platform's own text: the field and the rule, never a value.
+			return fail(fmt.Errorf("the adapter %q of integration %q could not be made: %s", v.Adapter, v.Integration, refused.Text))
+		}
 		if err != nil || a == nil {
 			return fail(fmt.Errorf("the adapter %q of integration %q could not be made (its error is not shown)", v.Adapter, v.Integration))
 		}

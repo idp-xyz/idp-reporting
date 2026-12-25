@@ -24,15 +24,20 @@ type Presentation struct {
 	// no subtotals. It is one of Columns and, of the snapshot, a dimension (Fits).
 	SubtotalBy string `json:",omitempty"`
 	Marks      []Mark `json:",omitempty"`
+	// Summaries are the summaries the file has before the rows (S30-C). A presentation that has some may be without Columns: its file has
+	// no rows.
+	Summaries []PresentedSummary `json:",omitempty"`
 }
 
 // PresentedColumn is one shown column: the snapshot column it shows, the label that replaces the dataset's ("" keeps it), its alignment
-// (left, center or right) and, for a decimal or integer column, how its digits are shown.
+// (left, center or right) and, for a decimal or integer column, how its digits are shown, or, for a datetime column, to what an instant
+// is shown (InstantSecond, InstantMinute or InstantDate; "" is to the second).
 type PresentedColumn struct {
-	ID     string
-	Label  string `json:",omitempty"`
-	Align  string
-	Format *NumberFormat `json:",omitempty"`
+	ID      string
+	Label   string `json:",omitempty"`
+	Align   string
+	Format  *NumberFormat `json:",omitempty"`
+	Instant string        `json:",omitempty"`
 }
 
 // NumberFormat says how an exact decimal or integer string is shown: with or without thousands grouping, a negative with a minus sign or in
@@ -108,7 +113,7 @@ var (
 )
 
 // NumericColumnType says whether a column of the type holds exact decimal strings (decimal or integer): the columns that may carry a
-// NumberFormat, that are summed in a subtotal row and that a mark compares numerically.
+// NumberFormat, that may be summed (Column.Summed) and that a mark compares numerically.
 func NumericColumnType(t string) bool { return t == "decimal" || t == "integer" }
 
 // Literal says whether s is a text a presentation may print: valid UTF-8 of at most max characters without control characters.
@@ -141,12 +146,12 @@ func (p Presentation) Validate() error {
 	if !Literal(p.Title, MaxTitleRunes) || !Literal(p.Footnote, MaxFootnoteRunes) {
 		return fmt.Errorf("the presentation's title or footnote is not a printable text within its bound: %w", ErrInvalid)
 	}
-	if len(p.Columns) == 0 || len(p.Columns) > MaxPresentedColumns {
+	if len(p.Columns) == 0 && len(p.Summaries) == 0 || len(p.Columns) > MaxPresentedColumns {
 		return fmt.Errorf("the presentation shows no column or more than %d: %w", MaxPresentedColumns, ErrInvalid)
 	}
 	seen := map[string]bool{}
 	for i, c := range p.Columns {
-		if c.ID == "" || len(c.ID) > 128 || seen[c.ID] || !slices.Contains(alignments, c.Align) || !Literal(c.Label, MaxColumnLabelRunes) || (c.Format != nil && !c.Format.Valid()) {
+		if c.ID == "" || len(c.ID) > 128 || seen[c.ID] || !slices.Contains(alignments, c.Align) || !Literal(c.Label, MaxColumnLabelRunes) || (c.Format != nil && !c.Format.Valid()) || (c.Instant != "" && !ValidInstantForm(c.Instant)) {
 			return fmt.Errorf("presented column %d is not whole: %w", i, ErrInvalid)
 		}
 		seen[c.ID] = true
@@ -166,13 +171,13 @@ func (p Presentation) Validate() error {
 			return fmt.Errorf("mark %d compares with a value its relation cannot take: %w", i, ErrInvalid)
 		}
 	}
-	return nil
+	return p.summaries(nil, nil)
 }
 
 // Fits says whether a valid presentation can be applied to a result of the given columns, of which dimensions are the dimension columns
-// (ErrUnsupported otherwise): every presented column is one of them, a format sits on a decimal or integer column only, the subtotal column
+// (ErrUnsupported otherwise): every presented column is one of them, a format sits on a decimal or integer column only and an instant's form on a datetime one, the subtotal column
 // is a dimension, and a mark compares as its column's type allows: an ordered or equality relation with an exact decimal on a numeric column,
-// eq, ne or blank on any other. Nothing is dropped to make a presentation fit: the whole presentation is refused.
+// eq, ne or blank on any other, and blank on a nullable column of any type (ADR 0028 decision 1). Nothing is dropped to make a presentation fit: the whole presentation is refused.
 func (p Presentation) Fits(columns []Column, dimensions []string) error {
 	byID := map[string]Column{}
 	for _, c := range columns {
@@ -186,6 +191,9 @@ func (p Presentation) Fits(columns []Column, dimensions []string) error {
 		if pc.Format != nil && !NumericColumnType(c.Type) {
 			return fmt.Errorf("a number format on a column that is not numeric: %w", ErrUnsupported)
 		}
+		if pc.Instant != "" && !c.Instant() {
+			return fmt.Errorf("a form of an instant on a column that holds none: %w", ErrUnsupported)
+		}
 	}
 	if p.SubtotalBy != "" && !slices.Contains(dimensions, p.SubtotalBy) {
 		return fmt.Errorf("the subtotal column is not a dimension: %w", ErrUnsupported)
@@ -195,6 +203,9 @@ func (p Presentation) Fits(columns []Column, dimensions []string) error {
 		if !ok {
 			return fmt.Errorf("a mark on a column the result does not have: %w", ErrUnsupported)
 		}
+		if m.When == WhenBlank && c.Nullable {
+			continue
+		}
 		if NumericColumnType(c.Type) {
 			if m.When == WhenBlank || !exactDecimal.MatchString(m.Value) {
 				return fmt.Errorf("a mark compares a numeric column with something that is not an exact decimal: %w", ErrUnsupported)
@@ -203,7 +214,7 @@ func (p Presentation) Fits(columns []Column, dimensions []string) error {
 			return fmt.Errorf("a mark orders a column that is not numeric: %w", ErrUnsupported)
 		}
 	}
-	return nil
+	return p.summaries(append([]Column{}, columns...), dimensions)
 }
 
 // Clone is a deep copy, so that a frozen presentation shares nothing with its origin.
@@ -219,6 +230,10 @@ func (p Presentation) Clone() Presentation {
 	}
 	if p.Marks != nil {
 		out.Marks = slices.Clone(p.Marks)
+	}
+	out.Summaries = nil
+	for _, v := range p.Summaries {
+		out.Summaries = append(out.Summaries, v.Clone())
 	}
 	return out
 }

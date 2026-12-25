@@ -75,14 +75,14 @@ func freezeAs(t *testing.T, s *r.Service, p r.Principal, id, key string) string 
 }
 
 // TestTheDataClassIsTheAdaptersWord (S08-A, ADR 0012 decision 6): the evidence of a result says where its data comes from in the word of
-// the adapter it was read through, one of three: a contract simulator's, a manual source's, a source product's; an adapter that says
+// the adapter it was read through, one of four: a contract simulator's, a manual source's, a source product's, a direct source's; an adapter that says
 // nothing serves a source product's data. The same word is in a preview's evidence, in the frozen snapshot's, on every page of it, and
 // in what the export worker hands a writer; the service says it for a product the principal holds, and for no other.
 func TestTheDataClassIsTheAdaptersWord(t *testing.T) {
-	if !slices.Equal(r.DataClasses, []string{"contract-simulator", "manual-entry", "business-data"}) || r.DataClassSimulator != "contract-simulator" || r.DataClassManual != "manual-entry" || r.DataClassBusiness != "business-data" {
+	if !slices.Equal(r.DataClasses, []string{"contract-simulator", "manual-entry", "business-data", "direct-read"}) || r.DataClassDirect != "direct-read" || r.DataClassSimulator != "contract-simulator" || r.DataClassManual != "manual-entry" || r.DataClassBusiness != "business-data" {
 		t.Fatalf("the closed set is %q", r.DataClasses)
 	}
-	for word, valid := range map[string]bool{"contract-simulator": true, "manual-entry": true, "business-data": true, "": false, "simulator": false, "Business-Data": false, "business-data ": false, "real": false} {
+	for word, valid := range map[string]bool{"contract-simulator": true, "manual-entry": true, "business-data": true, "direct-read": true, "": false, "simulator": false, "Business-Data": false, "business-data ": false, "real": false} {
 		if r.ValidDataClass(word) != valid {
 			t.Errorf("ValidDataClass(%q) = %v", word, !valid)
 		}
@@ -260,7 +260,7 @@ func TestStoredEvidenceIsHeldToTheClosedSet(t *testing.T) {
 		v.SHA256 = r.Digest(v.Result)
 		return r.ValidatePublication(job, r.Publication{Snapshot: &v})
 	}
-	for _, class := range []string{"contract-simulator", "manual-entry", "business-data"} {
+	for _, class := range []string{"contract-simulator", "manual-entry", "business-data", "direct-read"} {
 		if e := publish(class); e != nil {
 			t.Errorf("a snapshot whose evidence says %q is not published: %v", class, e)
 		}

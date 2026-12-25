@@ -1,18 +1,20 @@
 // Seeds a running reporting-demo with the data a person needs to walk the console's scenarios (docs/TEST_SCENARIOS.md): a preview and a
 // frozen snapshot of each simulated dataset, an Excel export (and a PDF export when the server renders PDF), the identity's own document
 // templates with catalogue metadata (domains, flows, favourites, collections, an archived one, published ones), copies of four samples bound
-// to the finance dataset by a field mapping, two dashboards (a draft and a published one), and a saved and published report column layout.
+// to the finance dataset by a field mapping, two dashboards (a draft and a published one), a saved and published report column layout, and, when the token of the demo's second person is
+// given (S28-C), two published reports of the team space (a team's report needs another person's approval).
 // Everything goes through the public API with the demo's bearer token, exactly as the console does; nothing is written anywhere else.
 // Safety: --base must be loopback because the token is sent to it. The script is additive: run it twice and you have two of everything, up to
 // the identity's caps (64 templates, 16 layouts, 16 dashboards), which it respects and reports.
-// Usage: node scripts/seed_demo_data.mjs --token-file FILE [--base http://127.0.0.1:7811] [--prefix 演示] [--only jobs,templates,samples,dashboards,layout] [--out FILE.json]
+// Usage: node scripts/seed_demo_data.mjs --token-file FILE [--base http://127.0.0.1:7811] [--prefix 演示] [--only jobs,templates,samples,dashboards,layout,reports] [--colleague-token-file FILE] [--out FILE.json]
 import {readFileSync, writeFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
+import {publishDemoReports} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --token-file FILE [--base http://127.0.0.1:7811] [--prefix TEXT] [--only jobs,templates,samples,dashboards,layout] [--out FILE.json]'
+      '\nusage: --token-file FILE [--base http://127.0.0.1:7811] [--prefix TEXT] [--only jobs,templates,samples,dashboards,layout,reports] [--colleague-token-file FILE] [--out FILE.json]'
   );
   process.exit(2);
 };
@@ -24,6 +26,7 @@ try {
       base: {type: 'string'},
       prefix: {type: 'string'},
       only: {type: 'string'},
+      'colleague-token-file': {type: 'string'},
       out: {type: 'string'},
     },
     strict: true,
@@ -44,7 +47,7 @@ if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].include
   usage('--base must be an http loopback address');
 const token = readFileSync(args['token-file'], 'utf8').trim();
 const only = new Set(
-  (args.only || 'jobs,templates,samples,dashboards,layout')
+  (args.only || 'jobs,templates,samples,dashboards,layout,reports')
     .split(',')
     .map(s => s.trim())
     .filter(Boolean)
@@ -352,6 +355,19 @@ async function main() {
     } catch (e) {
       skip('报表列布局', e.message);
     }
+
+  // ---- two published reports of the team space: the demo's second person approves them ----------------------------------------------
+  if (wants('reports')) {
+    if (!args['colleague-token-file'])
+      skip('团队报表', '发布要另一个人审批：用 REPORTING_DEMO_COLLEAGUE_TOKEN 启动演示，并给出 --colleague-token-file');
+    else
+      try {
+        const colleague = readFileSync(args['colleague-token-file'], 'utf8').trim();
+        for (const v of await publishDemoReports(base, token, colleague)) ok('团队报表（已发布 v1）', v.name);
+      } catch (e) {
+        skip('团队报表', e.message);
+      }
+  }
 
   console.log('\n| 造出的数据 | 说明 |\n|---|---|');
   for (const [w, d] of made) console.log(`| ${w} | ${d} |`);

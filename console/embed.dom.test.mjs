@@ -28,6 +28,9 @@ const [
   companiesScript,
   filtersScript,
   presentScript,
+  summariesScript,
+  printsScript,
+  reportsScript,
 ] = await Promise.all(
   [
     'index.html',
@@ -45,9 +48,14 @@ const [
     'companies.js',
     'filters.js',
     'present.js',
+    'summaries.js',
+    'prints.js',
+    'reports.js',
   ].map(read)
 );
-const token = randomBytes(32).toString('hex');
+const token = randomBytes(32).toString('hex'),
+  colleague = randomBytes(32).toString('hex'),
+  reader = randomBytes(32).toString('hex');
 const pdfConfigured = ['REPORTING_TYPST', 'REPORTING_TYPST_SHA256', 'REPORTING_PDF_FONTS'].every(k => process.env[k]);
 if (process.env.REPORTING_PDF_REQUIRE === '1' && !pdfConfigured)
   throw new Error('REPORTING_PDF_REQUIRE=1 but the Typst binary, its checksum or the fonts are not configured');
@@ -117,7 +125,16 @@ before(async () => {
       '64',
       ...pdf,
     ],
-    {cwd: root, env: {...process.env, REPORTING_DEMO_TOKEN: token}, stdio: ['ignore', 'ignore', 'pipe']}
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        REPORTING_DEMO_TOKEN: token,
+        REPORTING_DEMO_COLLEAGUE_TOKEN: colleague,
+        REPORTING_DEMO_READER_TOKEN: reader,
+      },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    }
   );
   // The demo binds a free port itself and says which (S18): a port picked here and handed over could be taken in between by the demo of
   // another suite running at the same time, which then answers this suite's requests.
@@ -213,6 +230,7 @@ const accepted = new Map([
   [token, token],
   [FRESH, token],
   [FRESH2, token],
+  [reader, reader],
 ]);
 
 // An embed page: served by the real server for the given view and resource, run in jsdom with a stub parent. intercept(path, options, who) may answer a request.
@@ -330,6 +348,9 @@ async function embedPage({
   w.eval(companiesScript);
   w.eval(filtersScript);
   w.eval(presentScript);
+  w.eval(summariesScript);
+  w.eval(printsScript);
+  w.eval(reportsScript);
   w.eval(appScript);
   const $ = id => w.document.getElementById(id);
   const input = (id, value) => {
@@ -1136,6 +1157,9 @@ test('the console page loads none of the embed code, and answers no message', as
   w.eval(companiesScript);
   w.eval(filtersScript);
   w.eval(presentScript);
+  w.eval(summariesScript);
+  w.eval(printsScript);
+  w.eval(reportsScript);
   w.eval(appScript);
   const other = new JSDOM('', {url: HOST + '/'}).window;
   w.dispatchEvent(
@@ -1165,6 +1189,10 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
   // Everything the shared scripts look up is there, except what the embed must not have: the token form, the logout, the navigation of the pages it leaves out.
   const notInEmbed = [
     'logout',
+    // The console says what its deployment is and defines datasets (S31-C); a product's page does neither.
+    'environment',
+    'environment-note',
+    'page-datasets',
     'page-audit',
     'audit-refresh',
     'audit-title',
@@ -1199,8 +1227,16 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     'sh-d-issue',
     'sh-d-issue-title',
     'issue-summary',
+    'issue-confirm-lead',
     'issue-confirm-note',
     'issue-confirm',
+    'issue-void-form',
+    'issue-void-summary',
+    'issue-void-reason',
+    'issue-void-note',
+    'issue-void-confirm',
+    'sh-d-void',
+    'sh-d-void-title',
     'page-tasks',
     'page-system',
     'page-schedules',
@@ -1226,6 +1262,22 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     'admin-connections',
     'admin-bindings',
     'admin-delivery',
+    'rp-d-versions',
+    'rp-d-versions-title',
+    'rp-version-list',
+    'rp-version-empty',
+    'rp-version-card',
+    'rp-vd-title',
+    'rp-vd-note',
+    'rp-ver-restore',
+    'rp-ver-publish',
+    'rp-release-withdraw',
+    'rp-version-note',
+    'rp-d-publish',
+    'rp-d-publish-title',
+    'rp-publish-summary',
+    'rp-publish-note',
+    'rp-publish-confirm',
     'sc-d-new',
     'sc-d-new-title',
     'sc-form',
@@ -1239,6 +1291,9 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     'sc-at',
     'sc-timezone',
     'sc-asof',
+    'sc-asof-field',
+    'sc-dates',
+    'sc-lead',
     'sc-format',
     'sc-error',
     'sc-create',
@@ -1279,7 +1334,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
       assert.equal(lower.includes(banned), false, 'the embed page contains ' + banned);
     assert.equal(
       [...html.matchAll(/<script/g)].length,
-      [...html.matchAll(/<script src="\/console\/[a-z]+\.js" defer>/g)].length
+      [...html.matchAll(/<script src="\/console\/[a-z-]+\.js" defer>/g)].length
     );
   }
   for (const [name, code] of [
@@ -1290,6 +1345,9 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     ['versions.js', versionsScript],
     ['lang.js', languageScript],
     ['filters.js', filtersScript],
+    ['summaries.js', summariesScript],
+    ['prints.js', printsScript],
+    ['reports.js', reportsScript],
   ]) {
     for (const pattern of [
       /\.innerHTML/,
@@ -1319,6 +1377,9 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     ['en.js', englishScript],
     ['lang.js', languageScript],
     ['filters.js', filtersScript],
+    ['summaries.js', summariesScript],
+    ['prints.js', printsScript],
+    ['reports.js', reportsScript],
   ]) {
     assert.equal(/postMessage\(/.test(code) && name !== 'embed.js', false, name + ' posts a message');
     assert.equal(/['"`]\*['"`]\s*\)/.test(code.replace(/\/\*[\s\S]*?\*\//g, '')), false, name + ' has a "*" argument');
@@ -1348,7 +1409,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
 // A quota refusal (S04-D) is the caller's own limit, not an error of the frame: the page names it for the user and tells the host nothing,
 // so that reporting:error stays the closed list of the frame's failures.
 test('the embed page shows a quota refusal and does not post it to the host', async () => {
-  for (const quota of ['jobs_in_flight', 'stored_results', 'admissions_per_hour', 'queries_in_flight']) {
+  for (const quota of ['jobs_in_flight', 'stored_results', 'admissions_per_hour', 'queries_in_flight', 'stored_rows']) {
     const a = await embedPage({
       view: 'report',
       resource: {dataset: DATASET.id + '@' + DATASET.version},
@@ -1378,6 +1439,7 @@ test('the embed page shows a quota refusal and does not post it to the host', as
           stored_results: /已达到保留结果上限 \(100000\)/,
           admissions_per_hour: /已达到每小时提交上限 \(100000\)/,
           queries_in_flight: /查询进行中过多 \(64\)，请稍后再试/,
+          stored_rows: /可保留的行数 \(5000000\)/,
         }[quota]
       );
       assert.equal(a.messages('reporting:error').length, 0, 'no error code reaches the host');
@@ -1723,4 +1785,139 @@ test('the embedded report view shares the layout designer: its controls, the tit
   } finally {
     a.close();
   }
+});
+
+// ---- S28-E: one report in a product's page --------------------------------------------------------------------------------------------
+async function seedReport({publish = true, parameters} = {}) {
+  const answer = async (secret, path, body) => {
+    const r = await api(path, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: {Authorization: 'Bearer ' + secret},
+    });
+    assert.ok(r.ok, path + ' ' + r.status);
+    return r.json();
+  };
+  const {id} = await answer(token, '/team/reports', {
+    id: '',
+    expected_version: 0,
+    config: {
+      schema_version: '1.0',
+      name: '嵌入的应收',
+      binding: {integration_id: FINANCE, dataset: DATASET},
+      parameters: parameters || [
+        {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
+        {id: 'as_of', label: '截止日期', required: true, target: {kind: 'as_of'}, default: {relative: 'yesterday'}},
+      ],
+      fixed: {},
+      presentations: [{kind: 'table', table: {columns: [{id: 'customer.id', align: 'left', label: '客户'}]}}],
+      export_formats: ['xlsx'],
+    },
+  });
+  if (publish)
+    await answer(colleague, '/team/reports/' + id + '/release', {action: 'publish', version: 1, expected_revision: 0});
+  return id;
+}
+
+test('S28-E: a product puts one published report in its page: the reader fills its conditions, runs it and takes the file, and meets no list, no workbench and no other version', async () => {
+  const id = await seedReport();
+  const a = await embedPage({view: 'report', resource: {report: id}, companies: true});
+  try {
+    const active = a.w.document.activeElement;
+    a.give();
+    await until(() => a.$('report-run'), 'the report');
+    assert.equal(a.$('page-reports').hidden, false);
+    for (const page of ['workspace', 'dashboard', 'documents']) assert.equal(a.$('page-' + page).hidden, true, page);
+    assert.equal(a.$('report-name').textContent, '嵌入的应收');
+    assert.equal(a.w.document.activeElement, active, "the focus stays the product page's");
+    // The token is a designer's: what is shown is what is published, without the tools of whoever works on it.
+    for (const absent of ['report-version', 'report-edit', 'report-versions', 'report-publish', 'report-schedule'])
+      assert.equal(a.$(absent), null, absent);
+    assert.equal(a.w.document.querySelector('.report-back'), null, 'there is no list to go back to');
+    assert.equal(a.$('reports-list-view').hidden, true);
+    assert.equal(
+      a.trace.some(t => /\/reports(\?|$)/.test(t.path)),
+      false,
+      'nor is it asked for'
+    );
+    // The product's frame has no allow-forms: a browser would stop a submission before the page hears of it, so 运行 is no submit button.
+    assert.equal(a.$('report-form').querySelector('button:not([type]),button[type=submit],input[type=submit]'), null);
+    a.click('report-run');
+    await until(() => a.$('report-table'), 'the table');
+    assert.deepEqual(
+      [...a.$('report-table').tBodies[0].rows].map(r => r.cells[0].textContent),
+      ['customer_a', 'customer_b', 'customer_c']
+    );
+    a.click('report-export-xlsx');
+    await until(() => a.downloads.length === 1, 'the file');
+    assert.equal(a.downloads[0].name, '嵌入的应收.xlsx');
+    const runs = () => a.trace.filter(t => t.method === 'POST' && t.path.endsWith('/runs')).length;
+    assert.equal(runs(), 1);
+    await until(() => !a.$('report-run').disabled, 'the page at rest');
+    const enter = new a.w.KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+    a.$('report-form').querySelector('input').dispatchEvent(enter);
+    assert.equal(enter.defaultPrevented, true);
+    await until(
+      () => runs() === 2 && a.$('report-table') && !a.$('report-run').disabled,
+      'Enter in a field runs it too'
+    );
+    assert.deepEqual(a.messages('reporting:error'), []);
+    assert.doesNotMatch(JSON.stringify(a.sent), /customer_|嵌入的应收|company_demo/, 'no value crosses');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+    // Another person's token starts over: nothing of the first stays, and the report is there for them too.
+    a.give(reader);
+    await until(() => a.$('report-run') && !a.$('report-table'), 'started over');
+    assert.equal(a.$('page-reports').textContent.includes('customer_a'), false);
+  } finally {
+    a.close();
+  }
+});
+
+test("S28-E: a report that is not published, not there or not of the frame's product is one refusal, and the product page hears its class", async () => {
+  for (const [what, resource, integration] of [
+    ['a draft', {report: await seedReport({publish: false})}, FINANCE],
+    ['unknown', {report: '0'.repeat(32)}, FINANCE],
+    ["another product's", {report: await seedReport()}, SHIPMENT],
+  ]) {
+    const a = await embedPage({view: 'report', resource, integration});
+    try {
+      a.give();
+      await until(() => a.$('reports-one-view').querySelector('.empty'), what);
+      assert.match(a.$('reports-one-view').textContent, /没有这张报表，或它已经撤回/, what);
+      assert.doesNotMatch(a.$('reports-one-view').textContent, /嵌入的应收/, what);
+      assert.deepEqual(
+        a.messages('reporting:error').map(m => m.code),
+        ['RESOURCE_UNAVAILABLE'],
+        what
+      );
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+});
+
+test('S28-E: the address of a report view names a dataset or a report, never both', () => {
+  const w = new JSDOM('', {url: HOST + '/', runScripts: 'outside-only'}).window;
+  w.eval(embedScript);
+  const base = '?integration=' + FINANCE + '&parent=' + encodeURIComponent(HOST),
+    id = 'a'.repeat(32);
+  const read = extra => w.reportingEmbedRequest('/embed/report', base + extra);
+  assert.deepEqual(JSON.parse(JSON.stringify(read('&report=' + id))), {
+    page: 'reports',
+    integration: FINANCE,
+    parent: HOST,
+    resource: {kind: 'report', id, version: 0},
+  });
+  assert.equal(read('&dataset=receivables.aging').page, 'workspace');
+  for (const wrong of [
+    '',
+    '&report=',
+    '&report=' + id + 'a',
+    '&report=' + id + '&dataset=x',
+    '&report=' + id + '&version=1',
+  ])
+    assert.equal(read(wrong), null, wrong);
+  assert.equal(w.reportingEmbedRequest('/embed/dashboard', base + '&report=' + id), null);
+  assert.equal(w.reportingEmbedRequest('constructor', base + '&report=' + id), null);
 });

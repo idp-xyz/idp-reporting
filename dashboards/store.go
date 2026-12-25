@@ -27,6 +27,15 @@ type Widget struct {
 	Category *string  `json:"category,omitempty"`
 	Title    *string  `json:"title,omitempty"`
 	Width    *string  `json:"width,omitempty"`
+	Groups   *Groups  `json:"groups,omitempty"`
+}
+
+// Groups says of a chart that it is of the whole result, in the groups of its category, and not of the rows of a page (S30-D, ADR 0036
+// decision 9): each group with the sum of the field. By is the period a date or an instant is grouped by. Top keeps the first so many groups, the
+// largest; it is for a category that has no period, whose groups stand in the order of time.
+type Groups struct {
+	By  string `json:"by,omitempty"`
+	Top int    `json:"top,omitempty"`
 }
 type Document struct {
 	Schema  string   `json:"schema_version"`
@@ -60,15 +69,18 @@ func Validate(d Document) error {
 	for _, w := range d.Widgets {
 		switch w.Type {
 		case "metric":
-			if w.Field == nil || *w.Field == "" || len(*w.Field) > 128 || w.Columns != nil || w.Category != nil {
+			if w.Field == nil || *w.Field == "" || len(*w.Field) > 128 || w.Columns != nil || w.Category != nil || w.Groups != nil {
 				return r.ErrInvalid
 			}
 		case "bar", "line", "pie":
 			if w.Field == nil || *w.Field == "" || len(*w.Field) > 128 || w.Category == nil || *w.Category == "" || len(*w.Category) > 128 || w.Columns != nil {
 				return r.ErrInvalid
 			}
+			if g := w.Groups; g != nil && (g.By != "" && !slices.Contains(r.Periods, g.By) || g.Top < 0 || g.Top > r.MaxSummaryTop || g.By != "" && g.Top != 0) {
+				return r.ErrInvalid
+			}
 		case "table":
-			if w.Field != nil || w.Category != nil || len(w.Columns) == 0 || len(w.Columns) > 100 {
+			if w.Field != nil || w.Category != nil || w.Groups != nil || len(w.Columns) == 0 || len(w.Columns) > 100 {
 				return r.ErrInvalid
 			}
 			seen := map[string]bool{}
@@ -118,8 +130,8 @@ func OpenBackend(b privatedocs.Backend) (*Store, error) {
 
 func bindingKey(d Document) string { b, _ := json.Marshal(d.Binding); return string(b) }
 
-// UnmarshalJSON enforces the exact field set for each widget variant: the required fields of the type, and optionally title and width,
-// each present as a value (never null) and nothing else.
+// UnmarshalJSON enforces the exact field set for each widget variant: the required fields of the type, and optionally title and width and, of
+// a chart, groups, each present as a value (never null) and nothing else.
 func (w *Widget) UnmarshalJSON(data []byte) error {
 	type wire Widget
 	var value wire
@@ -140,13 +152,28 @@ func (w *Widget) UnmarshalJSON(data []byte) error {
 		}
 	}
 	for name := range fields {
-		if name != "title" && name != "width" && !slices.Contains(required, name) {
+		if name != "title" && name != "width" && (name != "groups" || !slices.Contains(required, "category")) && !slices.Contains(required, name) {
 			return r.ErrInvalid
 		}
 	}
-	if (fields["title"] != nil && value.Title == nil) || (fields["width"] != nil && value.Width == nil) {
+	if (fields["title"] != nil && value.Title == nil) || (fields["width"] != nil && value.Width == nil) || (fields["groups"] != nil && value.Groups == nil) {
 		return r.ErrInvalid
 	}
 	*w = Widget(value)
+	return nil
+}
+
+// UnmarshalJSON refuses a member that says nothing: a period or a number of groups that is not wanted is left out.
+func (g *Groups) UnmarshalJSON(data []byte) error {
+	type wire Groups
+	var value wire
+	if e := r.DecodeStrict(bytes.NewReader(data), &value); e != nil {
+		return e
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil || fields == nil || (fields["by"] != nil && value.By == "") || (fields["top"] != nil && value.Top == 0) {
+		return r.ErrInvalid
+	}
+	*g = Groups(value)
 	return nil
 }

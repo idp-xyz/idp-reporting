@@ -28,11 +28,13 @@ func TestSweepNeverDecidesByTheHostsClock(t *testing.T) {
 	if !strings.Contains(code, "clock_timestamp() - $1::bigint * interval '1 microsecond' AS cutoff") {
 		t.Error("the cutoff is not the database's clock minus the grace")
 	}
-	if strings.Count(code, "clock_timestamp()") != 1 {
-		t.Errorf("the sweep compares against %d clocks, want the one cutoff of the statement", strings.Count(code, "clock_timestamp()"))
+	// The cutoff is the statements' one clock, but for the expired reads of the direct sources (018) and the parts of large results (021):
+	// they have no grace, so their deletion and their count compare with the database's clock itself.
+	if n := strings.Count(code, "clock_timestamp()"); n != 5 || !strings.Contains(deleteParts, "p.expires_at < clock_timestamp()") || !strings.Contains(countSweep, "FROM reporting_s01.asset_parts WHERE expires_at < clock_timestamp())") || !strings.Contains(deleteDirectReads, "d.expires_at < clock_timestamp()") || !strings.Contains(countSweep, "FROM reporting_s01.direct_reads WHERE expires_at < clock_timestamp())") {
+		t.Errorf("the sweep compares against %d clocks, want the one cutoff of the statement, the two of the direct reads and the two of the parts", n)
 	}
 	// The expiries are compared with the cutoff only: no parameter of the statements is a time.
-	for _, sql := range []string{deleteArtifacts, deleteSnapshots, reduceJobs, countSweep} {
+	for _, sql := range []string{deleteArtifacts, deleteSnapshots, reduceJobs, deleteDirectReads, deleteParts, countSweep} {
 		if strings.Contains(sql, "$3") || strings.Contains(sql, "::timestamptz") {
 			t.Error("a sweep statement takes a time from its caller")
 		}
@@ -137,8 +139,8 @@ func TestWhetherTheBucketIsDueIsTheLedgersWordByTheDatabasesClock(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "objects, orphans, reconciled, objects_left, settled_from) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)") ||
-		!strings.Contains(string(src), "res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began))") {
+	if !strings.Contains(string(src), "objects, orphans, reconciled, objects_left, settled_from, direct_reads, parts) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)") ||
+		!strings.Contains(string(src), "res.Objects, res.Orphans, res.Reconciled, res.ObjectsLeft, settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts)") {
 		t.Error("the ledger row of a sweep does not record whether it reconciled, what it left and since when the bucket is settled")
 	}
 	obj, err := os.ReadFile("objects.go")
@@ -192,7 +194,7 @@ func TestASweepWhoseLedgerRowWasNotWrittenSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "settledFrom(res, complete, o.Grace, began)); le != nil {\n\t\te = unrecorded(e, le)\n\t}\n\treturn res, e\n") {
+	if !strings.Contains(string(src), "settledFrom(res, complete, o.Grace, began), res.DirectReads, res.Parts); le != nil {\n\t\te = unrecorded(e, le)\n\t}\n\treturn res, e\n") {
 		t.Error("the sweep does not report a ledger row that could not be written whatever its own outcome")
 	}
 }

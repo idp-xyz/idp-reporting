@@ -61,6 +61,10 @@ func (s *Server) startWorkers() {
 		s.workers.Add(1)
 		go s.scheduleLoop()
 	}
+	if len(s.direct) > 0 {
+		s.workers.Add(1)
+		go s.clearLoop()
+	}
 }
 
 // scheduleLoop runs a pass of the scheduler every schedules.poll_interval seconds (S16-A): it starts the runs that are due and advances the
@@ -207,7 +211,7 @@ func (s *Server) sweepOnce(opts r.SweepOptions) {
 	s.busy.Add(1)
 	defer s.busy.Add(-1)
 	res, err := s.svc.Sweep(s.workCtx, opts)
-	fields := map[string]any{"artifacts": res.Artifacts, "snapshots": res.Snapshots, "jobs": res.Jobs, "objects": res.Objects, "orphans": res.Orphans, "objects_left": res.ObjectsLeft, "reconciled": res.Reconciled}
+	fields := map[string]any{"artifacts": res.Artifacts, "snapshots": res.Snapshots, "jobs": res.Jobs, "objects": res.Objects, "orphans": res.Orphans, "objects_left": res.ObjectsLeft, "reconciled": res.Reconciled, "direct_reads": res.DirectReads, "parts": res.Parts}
 	if err != nil {
 		fields["code"] = codeOf(err)
 		s.log.warn("sweep_failed", fields)

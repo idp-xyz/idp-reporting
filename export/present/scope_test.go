@@ -16,7 +16,7 @@ func typedColumns() []r.Column {
 		{ID: "customer", Label: "客户", Type: "string"},
 		{ID: "due", Label: "到期日", Type: "date"},
 		{ID: "overdue", Label: "是否逾期", Type: "boolean"},
-		{ID: "count", Label: "笔数", Type: "integer"},
+		{ID: "count", Label: "笔数", Type: "integer", Aggregation: r.AggregateSum},
 		{ID: "balance", Label: "应收余额", Type: "decimal", Scale: 2, Currency: "CNY"},
 	}
 }
@@ -103,8 +103,8 @@ func TestEveryOperatorOfEveryTypeHasItsWords(t *testing.T) {
 	// The table above is every operator of the closed set on every type it fits (ADR 0023 decision 1), and nothing fits that is not there.
 	for _, column := range typedColumns() {
 		for _, op := range r.FilterOperators {
-			if r.OperatorFits(op, column.Type) != covered[[2]string{column.Type, op}] {
-				t.Errorf("%s on a %s column: fits %v, has words in this test %v", op, column.Type, r.OperatorFits(op, column.Type), covered[[2]string{column.Type, op}])
+			if r.OperatorFits(op, column) != covered[[2]string{column.Type, op}] {
+				t.Errorf("%s on a %s column: fits %v, has words in this test %v", op, column.Type, r.OperatorFits(op, column), covered[[2]string{column.Type, op}])
 			}
 		}
 	}

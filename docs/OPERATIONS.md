@@ -25,9 +25,17 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 010 | jobs_identity_kind_stats | extended statistics `jobs_identity_kind_stats` on `jobs (tenant, issuer, subject, kind)` and an `ANALYZE`, so that the issue listing of an identity with a long issue history reads `jobs_identity_created` ("Capacity", docs/CAPACITY.md "Migration 010") | nothing (statistics are derived from the rows) |
 | 015 | kept_results | what the store needs before a result may outlive its read (S25-B1, ADR 0026): the index `assets_identity_results` of the stored-results count, without the issued files ("Quotas"); and on the `sweeps` ledger `reconciled`, `objects_left`, `settled_from` and the index `sweeps_reconciliation` ("The sweep and the reconciliation") | the ledger's word on which sweeps reconciled the object store, on the objects each left and on since when the bucket is settled (refused while a row says that a sweep reconciled or left objects, unless accepted); no row of a job or an asset |
 | 016 | stored_results_index_cleanup | drops `assets_identity_kind_expires` of 009, which the stored-results count read until 015 ("Quotas") | nothing (its down builds the index again as 009 made it, and fails while something else stands under that name) |
+| 017 | reports | `reports`, `report_versions`, `report_releases` with row-level security, and the audit's kind `report` (S28-A, "Reports") | every report with its versions and releases, and the audit's events of reports (refused while there is a report that is not deleted, unless accepted) |
+| 018 | direct_reads | `direct_reads` with row-level security, and the `direct_reads` count of the `sweeps` ledger (S31-A, "Reads of directly read databases") | the prepared reads and the ledger's counts of them (refused while a read is in force: they last at most 15 minutes, unless accepted) |
+| 019 | datasets | `datasets`, `dataset_versions`, `dataset_releases` with row-level security, and the audit's kind `dataset` (S31-B, "Datasets of directly read databases") | every dataset made in the platform with its versions and releases, and the audit's events of datasets (refused while there is a dataset that is not deleted, unless accepted) |
+| 020 | files | `files`, `file_versions`, `file_releases` with row-level security, and the audit's kind `file` (S31-F, "Tables that people keep") | **every table that people gave the platform, which no other system has**, and the audit's events of them (refused while there is a file that is not deleted, unless accepted) |
+| 021 | asset_parts | `asset_parts` with row-level security, and the `parts` count of the `sweeps` ledger (S29, "Large results") | the rows of large results and of large reads, and the bytes of large files (refused while one is in force, unless accepted) |
+| 022 | issue_batches | `jobs.batch` with its check, and the partial index `jobs_identity_batch` (S24-B, "Batches of issues") | nothing; an older server reads the jobs that carry a label as corrupt (refused while there are any, unless accepted) |
+| 023 | report_prints | the audit's action `report.print` (S32-A, "Prints") | the audit's events of prints; an older server reads the print jobs as corrupt (refused while there are any of either, unless accepted) |
+| 024 | erasures | `erasures` with row-level security (S33-A, "Erasing before the time") | the record of what was erased, when and by whom (refused while there is any, unless accepted) |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`) and "Cancelled issues" (014 `issue_cancellations`).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023) and "Erasing before the time" (024).
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -92,8 +100,8 @@ Two roles, created by the DBA with their own login and password policy, and an o
   the identity a transaction says it works on, and of every identity only in a worker's transaction.
 
 - the sweep role (optional, `roles --sweep-role NAME`) is what the scheduled retention sweep connects as: USAGE on
-  the schema, SELECT on every table, UPDATE and DELETE on `assets` (UPDATE because PostgreSQL requires it for the row
-  locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, and every
+  the schema, SELECT on every table, UPDATE and DELETE on `assets`, (018) `direct_reads` and (021) `asset_parts` (UPDATE because PostgreSQL requires it for the row
+  locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, INSERT and UPDATE on (024) `erasures`, and every
   other rule of the application role (no TRUNCATE, no DDL, no ownership, no attributes, no memberships). It is the
   one role that deletes. Without it the migrator runs the sweep; the server's role never can. `status` reports the
   connected role against both rule sets (`role:` and `sweeper:`).
@@ -245,19 +253,30 @@ trusted server configuration:
 - A product page that sandboxes the frame needs `allow-scripts allow-same-origin allow-downloads`. A reverse proxy in front of the platform must
   pass the `Content-Security-Policy` and `X-Frame-Options` headers of the answers unchanged: the embed page's has `frame-ancestors <origin>` and no
   `X-Frame-Options`, every other answer has `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
-- The browser evidence is local: `scripts/browser_embed_s03n.mjs` (header of the script: the demo with `-embed-origin`, two static servers of
+- The browser evidence is `scripts/browser_embed_s03n.mjs`, run by CI in the job Browser (header of the script: the demo with `-embed-origin`, two static servers of
   `console/embed-host/` on a listed and an unlisted loopback port, and a headless Chrome).
 
 ## Retention (S04-B)
 
-What the platform stores of a result lives as long as the source read it was made from, plus a grace period, and is
-then deleted (docs/S04B_SCOPE.md). The rules, each one in the SQL of the batch that acts on it and each one proved by a
-test that fails if the sweep breaks it:
+What the platform stores of a result lives until the result's own time, plus a grace period, and is then deleted
+(docs/S04B_SCOPE.md, docs/ADR_0026_RESULT_LIFETIME.md). The time is fixed when the job that makes the result is admitted:
 
-- A snapshot (the frozen business rows) is deleted once its expiry (`assets.expires_at`, the source read's expiry
+| Result | Time beyond the source read (at most 15 minutes) | Setting |
+|---|---|---|
+| a working snapshot (a person's 创建快照) | none | |
+| an export file; the snapshot of a scheduled run | 7 days | `retention.results` |
+| the file of an issued document | 10 years | `retention.issued` |
+
+and never beyond the scope the source product vouches for. A connection that does not declare `kept_results`, or a product that
+vouches for nothing, keeps nothing beyond the read. A change of a setting is for the jobs admitted after it: what is stored keeps
+its time. The rules, each one in the SQL of the batch that acts on it and each one proved by a test that fails if the sweep breaks it:
+
+- A snapshot (the frozen business rows) is deleted once its expiry (`assets.expires_at`, the result's own time,
   that every download and page already enforces) is older than the grace period by the database's clock
   (`clock_timestamp()`), never the platform host's. An artifact (XLSX, PDF, an issued PDF) is deleted by the same
-  rule, and never before its snapshot: while the snapshot is held for a later expiry, its artifacts stay.
+  rule, and never before its snapshot: while the snapshot is held for a later expiry, its artifacts stay. The other way round
+  is ordinary: a kept file outlives the working snapshot it was made from by days or years, and carries the frozen query and the
+  read it is authorized by.
 - An issue record (`kind='issue'`) is never deleted: it is the permanent record of what was issued (ADR 0003), its
   `expires_at` is NULL, and the delete statements name the kinds they delete. A row whose expiry could not be read
   (NULL) is never deleted either.
@@ -266,7 +285,8 @@ test that fails if the sweep breaks it:
   is past and neither its snapshot nor its artifact is stored any more, its payload is reduced: the frozen query, the
   prepared source read and the columns are cleared, the request hash and the rest stay, the payload is marked
   `Reduced` and its digest recomputed (only a payload that is a JSON object whose digest matches is rewritten).
-  The frozen template of an issue job stays: it carries no business data.
+  The frozen template of an issue job stays: it carries no business data. The job of a kept file keeps its frozen query (the
+  companies, the as-of date, the filter values) and its read for as long as the file is kept, because the source is asked by them.
 - The private stores on disk (layouts, dashboards, templates, backgrounds, images) are configuration, not results,
   and are not swept.
 
@@ -319,8 +339,75 @@ SELECT at, dry_run, complete, grace_seconds, batch, artifacts, snapshots, jobs, 
 What the views say after a sweep is in docs/API.md ("Retention"): a job keeps its state and ids and says `expired`,
 an issue keeps its record, and what is gone is 404, never a server error or an integrity failure.
 
-Not in this slice: object storage for artifacts, quotas (S04-D), row-level security, backups, deleting private configuration
-stores, legal holds.
+### Kept results: what to count, and what can be done before their time
+
+How much is kept, and until when (as any role that reads the schema; counts, no values):
+
+```sql
+-- what outlives its read, by kind and by month of its end
+SELECT CASE WHEN kind = 'snapshot' THEN 'scheduled snapshot' WHEN data ? 'Issue' THEN 'issued document' ELSE 'export file' END AS result,
+       date_trunc('month', expires_at) AS ends, count(*)
+  FROM reporting_s01.assets
+ WHERE kind IN ('snapshot','artifact') AND expires_at > clock_timestamp() + interval '15 minutes' GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+It reads `data` of every kept row; where the files are inline (no object store) run it on a replica or outside the busy hours.
+
+- **Size.** Exports level off after `retention.results`: a week of them. Issued documents add up for `retention.issued`. Plan the bucket
+  (or the database, without one) and its backups for both, and the quota `stored_results` for a week of a person's exports.
+- **A person loses a right.** Revoke it in the source product: the next page or download of everything that person holds is
+  refused, whatever its time. Removing the person's binding stops them at the platform's door as well. The rows and files stay
+  until their time.
+- **A product goes away**, for good or for an hour: nothing of its kept results can be read while it does not answer (503), and none
+  after its connection is removed (403). They are deleted at their own time all the same.
+- **Earlier than their time.** `reporting-migrate erase`, by person, product or tenant (the next section). Lowering `retention.results`
+  does not reach what is stored. Do not delete rows of `assets` or objects by hand: an issue record must stay, and a row whose object is
+  gone is what `verify-objects` reports as missing.
+
+Not covered: deleting private configuration stores, legal holds, an archive of issued documents beyond `retention.issued`.
+
+### Erasing before the time (S33-A)
+
+```bash
+# one person's results; --integration alone is one product's, both together one person's from one product
+reporting-migrate erase --tenant T --issuer https://issuer.example --subject S --dry-run
+reporting-migrate erase --tenant T --issuer https://issuer.example --subject S --accept-data-loss \
+  --object-store-endpoint URL --object-store-bucket NAME      # as for sweep, where the files are objects
+# everything of a tenant, the files of its issued documents too
+reporting-migrate erase --tenant T --issuer https://issuer.example --whole-tenant --issued-documents --accept-data-loss …
+```
+
+The names are those of the bindings file, and `--integration` is the name of the product's connection. It runs as the sweep role or the migrator. After the upgrade that brings migration
+024 run `reporting-migrate roles` with `--sweep-role`, or the sweep role is refused for the record; the server and the sweep need nothing new.
+
+| It deletes | It leaves |
+|---|---|
+| snapshots, export files and prints, with their parts and objects | the issue records, always (the number, the group's key values, the digest of the file) |
+| the rows the platform read itself (at most 15 minutes old) | the files of issued documents that are kept beyond their read, unless `--issued-documents` is given: nobody can make them again |
+| of every finished job, the query, the read and what a report was asked with | the jobs themselves (state, times, which report, which template), the audit |
+| | designs, reports, schedules, datasets, and the tables people gave the platform: they are not results, and are removed on their pages |
+
+**The order.** (1) Take the right away: the person or the product in the bindings file, or the right in the source product. Their schedules then make nothing new: every run is refused ("Scheduled reports"). Somebody who keeps the right goes on making results, and has to delete the
+schedules themselves. (2) `erase --dry-run`, and look at the counts. (3) `erase`. It exits non-zero while something of the scope is left: a queued or running job keeps what it uses, so wait for the jobs to end and run it again. An object store that fails stops it too, and running it again goes on; between the two runs `verify-objects` may report rows whose file is already gone.
+
+A large tenant takes its time: `--timeout` (5 minutes by default) ends a run part way, which does no harm, and `--batch` says how many rows go in one transaction, whose files are deleted while it is open.
+
+**The record.** A row of `erasures` for every run that began:
+
+```sql
+SET reporting.scope = 'worker';   -- as the sweep role or the application role; the table's owner needs no scope
+SELECT at, finished_at, complete, run_by, tenant, issuer, subject, integration, issued, artifacts, snapshots, jobs, objects FROM reporting_s01.erasures ORDER BY id DESC LIMIT 20;
+```
+
+`complete` says that nothing of the scope was left; a row without `finished_at` is a run that was cut short. The record names the person it is about: it is personal data of its own, and for the deployment to remove when the proof is no longer needed (as the migrator).
+
+**What it does not reach.**
+
+- **Backups.** The data is in every backup taken before, until the backup's own end. **After a restore from an older backup, run the erasures again** that came after it: the restored database has the results, and its `erasures` does not know that they were erased. Keep the list outside the
+  database for that (the command's exit and the row above, in the ticket that asked for it).
+- **A versioned bucket** keeps the old version of a deleted object, and a replicated one may keep its copy. Give the bucket a rule that ends old versions, and count its days into what is promised.
+- **The database's files** keep the bytes of a deleted row until VACUUM has reused them, and its write-ahead log until it is recycled.
+- **What people have downloaded** or a schedule has delivered to them, and the source product's own data.
 
 ## Row-level security (S04-C)
 
@@ -415,6 +502,7 @@ What is counted, per identity, at the moment of an admission:
 | `jobs_in_flight` | jobs of every kind (snapshot, export, issue) in state `queued` or `running` | 8 | 1..1000 |
 | `stored_results` | snapshots and export files the identity owns whose expiry is still in the future by the store's clock; not the files of issued documents (S25-B1, below) | 512 | 1..100000 |
 | `admissions_per_hour` | jobs admitted in the last hour by the store's clock, whatever became of them | 120 | 1..100000 |
+| `stored_rows` (S29-A) | the rows in parts the identity holds that have not expired: of large results, of their workbooks and of the platform's own large reads. It refuses a snapshot of a dataset with `max_rows`, the export of a large result and a large read, and nothing else. A job counts nothing until its parts are stored, so an identity can end above it by what its running jobs make | 5000000 | 1..1000000000 |
 
 Rules that follow from it:
 
@@ -795,9 +883,95 @@ deliverers configured one attempt tries both and a failure of either is retried 
 webhook, and a person may get the same mail twice. The `delivery` log line names the deliverer (`webhook`, `email`) and never an address.
 Changing a person's address is a change of the bindings file and a reload.
 
+A schedule may name a report in place of a query (S28-E, docs/S28E_SCOPE.md). It needs no migration, since a schedule is one JSON document in its row, and it does
+add a rolling constraint. A binary older than S28-E does not know the field: it reads such a schedule as one that has no query and refuses the row
+(`INTEGRITY_FAILURE`). Its pass over the due schedules stops at that row, and a run of it that it claims ends `INTEGRITY_FAILURE`. While old and new servers run side by
+side the new ones do the passes the old ones fail, and a run may be lost to an old one; with old servers alone every schedule due after that row waits. So roll all the
+servers without a long pause. Going back to an older binary, first take the schedules of reports out of its way, as the migrator:
+`UPDATE reporting_s01.schedules SET state = 'deleted', next_run_at = NULL WHERE data ? 'Report' AND state <> 'deleted'` (their owners make them again later). A run that ends `refused` with a `REPORT_…` code is not a fault of the
+server: the report changed under the schedule, and its owner decides (docs/API.md "Scheduled reports").
+
 Deleted schedules stay as rows (the application role never deletes) and runs accumulate, a few hundred bytes each; until a later slice adds them
 to the retention, remove old ones with the migrator if they grow (`DELETE FROM reporting_s01.schedule_runs WHERE finished_at < now() - interval '400 days'`).
 Migration 013 down drops both tables and the audit's schedule events.
+
+## Reports (S28-A, ADR 0031)
+
+Migration 017 adds the reports people save, their own and the tenant's shared ones: `reports` (one row each: whose, which product and dataset, how many
+versions, which one is published), `report_versions` (each version once, with its digest and, in the shared space, a digest of who saved it) and
+`report_releases` (each publication and withdrawal once). They hold no data of a product. Back them up with the rest of the database. The step creates
+tables, so run `reporting-migrate roles` after `up`; until then the server refuses to start at step store. The application role inserts into the last two
+and never updates them, and deletes from none of the three: `reporting-migrate status` reports a role that can.
+
+Row-level security keeps each space to its owner. The shared space of a tenant is the owner `~team`, as in `designs`; no worker reads a report across
+identities. A space holds at most 1000 reports that are not deleted, of 50 versions each, 128 KiB a version.
+
+A deleted report stays as a row with `state = 'deleted'`. To remove such rows for good, as the migrator and in one transaction: delete from
+`report_releases` and `report_versions` where `report_id` is one of them, then from `reports`.
+
+`down --to 16` drops the three tables and the audit's events of kind `report`. It is refused while there is a report, unless `--accept-data-loss`.
+
+The jobs of a report's runs carry the values it was run with (S28-B), and the sweep removes them with the query. Run the sweep of the same version as the
+server: an older `reporting-migrate sweep` leaves the values, and the job is then an integrity failure when its owner lists it.
+
+## Reads of directly read databases (S31-A, ADR 0032)
+
+Migration 018 adds `direct_reads`: the rows of a read of a connection with `"adapter": "direct"` (docs/DEPLOYMENT.md "Reading a database directly"), so that the second page is of
+the same moment as the first. A row is one person's (row-level security), at most 1 MiB, for at most 15 minutes, which the table itself enforces; a person has at most 256. It
+is empty in a deployment without such a connection. The step creates a table, so run `reporting-migrate roles` after `up` (with `--sweep-role` when there is
+one): until then the server refuses to start at step store, and a sweep as the sweep role is refused for "DELETE and UPDATE on direct_reads".
+
+What has expired is emptied by every server once a minute (`direct_reads_cleared` in the log): from then on the business data is gone from the table, and from the table's
+files after the next vacuum. The row that is left has no data; the sweep deletes it, without a grace, and counts it (`direct_reads` in the sweep's line and in the ledger).
+A backup taken meanwhile holds the reads of its last 15 minutes; after a restore they are expired, and the first server that runs empties them.
+
+What is made **from** a read (a snapshot, an export, a scheduled result) is an asset like any other and lives as "Retention" says.
+
+## Datasets of directly read databases (S31-B, ADR 0032)
+
+Migration 019 adds the datasets that are made in the platform for a directly read product without a `datasets_file`. `datasets` has one row per dataset (its id, how many
+versions, which are published), `dataset_versions` each saved definition once with its digest and who saved it, `dataset_releases` each publication and withdrawal. They are the
+tenant's shared space's (row-level security, the reserved subject `~team`), one set per product. The application role inserts versions and releases and never changes or
+deletes them; `reporting-migrate status` reports a role that can. A deleted dataset leaves its row, because its id is not given again. The sweep does not touch these tables. The
+step creates tables, so run `reporting-migrate roles` after `up`.
+
+The definitions are people's work and decide who may be shown what was made from them: back them up with the rest. `down --to 18` drops them and is refused while there is a
+dataset unless `--accept-data-loss` is passed. Afterwards no report on them can be run and no result made from them opened, on any server.
+
+A definition changed in the database by hand is found by its digest and refuses every read of the product (`INTEGRITY_FAILURE`), because the list of what is published cannot be
+trusted then.
+
+## Tables that people keep (S31-F, ADR 0012)
+
+Migration 020 adds the tables that people give a connection with `"engine": "files"` (docs/DEPLOYMENT.md "Tables that people keep in the platform"). `files` has one row per table (its id, how many versions, which one is in force), `file_versions` each version once
+with all its rows (`data`, at most 4 MiB), their digest and who saved it, `file_releases` each confirmation and suspension. They are the tenant's shared space's (row-level security, the reserved subject `~team`), one set per product. The step creates tables, so run
+`reporting-migrate roles` after `up`.
+
+**This is business data that nothing else has, and it does not expire.** The sweep does not touch it; back it up with the rest of the database. A person removes the rows of a version, or a whole table, in the console: `data` becomes null, and that the version was there stays. The application
+role can do that one change to a version and no other, and deletes from none of the three; `reporting-migrate status` reports a role that can do more. The rows are gone from the table's files after the next vacuum, and from the backups when those are.
+
+A version changed in the database by hand is found by its digest, and what is read from it is refused (`INTEGRITY_FAILURE`).
+
+To see how much is kept: `SELECT tenant, integration, count(*), sum(pg_column_size(data)) FROM reporting_s01.file_versions GROUP BY 1, 2`, as the migrator.
+
+`down --to 19` drops the tables and is refused while there is one, unless `--accept-data-loss` is passed.
+
+## Large results (S29, ADR 0033)
+
+Migration 021 adds `asset_parts`: what of a result is too large for its row in `assets`. A row is one part: up to 1000 rows of a large snapshot, compressed; 4 MiB of a large workbook; or up to 1000 rows of a large read the platform
+made itself (`kind` `snapshot`, `artifact`, `read`). It is one person's (row-level security). The asset, or the read's row in `direct_reads`, holds the SHA-256 of every part, and a part that is not what it says is refused (`INTEGRITY_FAILURE`).
+Run `reporting-migrate roles` after `up`, with `--sweep-role` when there is one.
+
+**Workbooks of large results are in the database, also where there is an object store.** Plan for them: a million rows of seven columns are 21 MB as rows and 57 MB as a workbook (docs/CAPACITY.md "Large results"), for as long as the result lives.
+What bounds it is `quotas.stored_rows` for each person. To see how much is held: `SELECT kind, count(*), sum(row_count), pg_size_pretty(sum(pg_column_size(content))) FROM reporting_s01.asset_parts GROUP BY 1`, as the migrator.
+
+Every part carries its own time. A part of a job that is still running, or that died, lives at most 15 minutes; when the result is published its parts get the result's time. The sweep deletes what has expired without a grace and counts it
+(`parts` in its line and in the ledger). The parts of the platform's own reads are emptied by the servers once a minute, as `direct_reads` is. A deployment that never runs the sweep keeps the expired parts of results: run it.
+
+A large job may take as long as its read lasts, up to 15 minutes, while it goes forward: storing a part renews its lease. Of a server's workers one stays free for small jobs when there are two or more; with one worker a large job keeps the others waiting.
+When a server stops, a large job is lost like any other running job and is not repeated by itself.
+
+`down --to 20` drops the table and is refused while a large result, file or read is in force, unless `--accept-data-loss` is passed; the results that had parts are then refused as damaged until they expire.
 
 ## Cancelled issues (S24-A, ADR 0025)
 
@@ -837,6 +1011,36 @@ After a restore of the platform's database from before a cancellation, the regis
 again while it lasts; the same request closes it (the product answers its receipt). A restore of the product from before a cancellation
 is the product's to reconcile, as for a confirmation ("Issue jobs, the product and a restore older than the product" below).
 
+## Batches of issues (S24-B, ADR 0025)
+
+A batch is many ordinary issues that carry one label; there is no batch on the server to stop, restart or clean up. Migration 022 gives the label a column of `jobs` (`batch`, NULL for every job without one) and the partial index `jobs_identity_batch`, which the admission's count and
+`GET /issues?batch=…` read. No table is added and no role needs a grant.
+
+- **The step takes `jobs` exclusively** while it adds the column and builds the index: one pass over the table. Run it when admissions may wait, as 009 was.
+- **Going back** is refused while a job carries a label, because an older server computes the job's request without it and answers `INTEGRITY_FAILURE` for the job and for the page of issues it is on. With `--accept-data-loss` the column goes and the payloads keep their labels; coming up again fills the column from them.
+- **A batch is made of admissions.** `quotas.admissions_per_hour` is 120 by default: a person who issues 300 documents at once waits for hours. Set it to what a day's batch needs (docs/DEPLOYMENT.md).
+
+The batches of the last day, by size:
+
+```sql
+SELECT tenant, subject, batch, count(*) AS issues, count(*) FILTER (WHERE state = 'succeeded') AS issued, count(*) FILTER (WHERE state = 'failed') AS failed
+  FROM reporting_s01.jobs WHERE batch IS NOT NULL AND created_at > clock_timestamp() - interval '1 day' GROUP BY 1, 2, 3 ORDER BY issues DESC LIMIT 20;
+```
+
+## Prints (S32-A, ADR 0034)
+
+A print is an export job whose file is documents of a report's run, one behind the other, without a number of the product. It needs the PDF renderer (`GET /capabilities` says `printing`), counts as an export toward every quota, and its file lives and is swept as an export's. Migration 023 adds the audit's action and nothing else.
+
+- **Who printed this paper?** Every page has `PRINTED <time> - <job id>`. The audit's event of the print has that id as its object:
+
+  ```sql
+  SELECT at, tenant, subject, outcome FROM reporting_s01.audit_events WHERE action = 'report.print' AND object_id = '<job id>';
+  SELECT data->'Report'->>'name' AS report, data->'Report'->>'version' AS version, data->'Print'->>'TemplateID' AS template, jsonb_array_length(data->'Print'->'Documents') AS documents FROM reporting_s01.jobs WHERE id = '<job id>';
+  ```
+
+- **What it costs**: at most 500 documents, 1000 pages and 12 MiB of laid-out pages in one job, a few seconds of a renderer (docs/CAPACITY.md "Prints"). A job that ends with `BUDGET_EXCEEDED` was over those, or the renderer was slow or busy: print fewer at a time.
+- **Going back** below 023 is refused while there is an event of a print or a print job. With `--accept-data-loss` the events are deleted; the jobs stay, and an older server answers `INTEGRITY_FAILURE` for them.
+
 ## Backup and restore (S04-F)
 
 Since S04-E the platform's state is in two places: the PostgreSQL store (jobs, snapshots, artifact rows, issue records, the ledgers) and, with an object
@@ -869,7 +1073,8 @@ gives the command that checks it, and gives the order of a restore (docs/S04F_SC
 4. Restore the bucket (or point the platform at the replica) so that its state is **not older than the database's**.
 5. `reporting-migrate status` (clean; apply `up` if steps are pending).
 6. `reporting-migrate verify-objects --deep --object-store-endpoint … --object-store-bucket …` (below). It must exit 0.
-7. Only then start the server (`reporting-server run`, docs/DEPLOYMENT.md; `/readyz` is 200 once the store and the bucket answer and the schema is right). The workers claim the jobs whose leases have run out.
+7. Run again every erasure that is younger than the backup ("Erasing before the time"): the restored database has those results again.
+8. Only then start the server (`reporting-server run`, docs/DEPLOYMENT.md; `/readyz` is 200 once the store and the bucket answer and the schema is right). The workers claim the jobs whose leases have run out.
 
 ### `verify-objects`
 
@@ -965,10 +1170,12 @@ definition, not by who made it.
   with `Retry-After: 1` and does no work. It is per process; a deployment behind several processes has that many times the bound. Choose it with the
   pool and the worker count in mind: a request in flight holds a connection only while its transaction runs, but a burst of admissions for one identity
   queues on the identity's lock holding one connection each.
-- **Queries in flight per identity:** `queries_in_flight` (default 4, 1..64; demo `-quota-queries`; `reporting.Quotas.QueriesInFlight`): the `POST /queries` and
-  snapshot row reads one identity has running at once, **in this process**. It protects this process's cores and its connections to the source product; it is not
+- **Queries in flight per identity:** `queries_in_flight` (default 4, 1..64; demo `-quota-queries`; `reporting.Quotas.QueriesInFlight`): the `POST /queries`,
+  snapshot row reads and summaries (S30-A) one identity has running at once, **in this process**. It protects this process's cores and its connections to the source product; it is not
   durable and not shared between processes, so the cross-process bounds remain the three durable quotas of S04-D. Beyond it: 429 `QUOTA_EXCEEDED` with
   `quota: "queries_in_flight"` and `Retry-After: 1`, nothing run. Reads of other kinds (catalog, jobs, downloads) are not counted.
+- **Summaries (S30-A):** a summary of a large result reads all of its rows, four parts at a time. Two such requests are served at once in one process and others wait, at most as long as a query may take; then 413 `BUDGET_EXCEEDED`. At a million rows one took some 260 MB and a second (docs/CAPACITY.md "Large results"), so leave some
+  500 MB for them beside the workers. They hold a connection only while a part is read. There is nothing to set and nothing is stored.
 - **Pool:** `pool_max_conns` in the DSN of the production store (`OpenProduction`) is now read: a value below the number of worker loops plus 2 or above 100
   stops the open (`ErrInvalid`); without it the pool is 8 connections as before (raised to the workers plus 2 when that is more). The demo's fixture path keeps
   its fixed 8. Figure: start at 32 for the default bound of 128 requests in flight and one worker loop; the measurement host did 32 concurrent admissions of different
@@ -1003,7 +1210,7 @@ single token (docs/S04H_SCOPE.md).
 | Issuer JWKS (`accessjwt.Config.JWKS`, public keys; integrity, not secrecy) | which signatures the platform trusts as the issuer's | the host's protected configuration, obtained out of band from the issuer; handed to `Verifier.Replace` | the issuer's key management | an attacker who can *change* it (not read it) makes the platform trust a key of their own: protect it like code | `Replace` with old and new keys, then with the new one: **no restart, no downtime** (proved) | the issuer's policy; a suggestion is 180 days for a signing key |
 | The issuer's private signing key (not held by the platform) | everything the JWKS verifies | the issuer | the issuer | mint tokens for any bound subject until the key is removed from the JWKS | remove it with `Replace`; exposure ends at the next authentication (proved) | the issuer's policy |
 | Database password of the application role | the server's reads and writes of platform rows | the server's DSN, from the host's secret store | the DBA (`ALTER ROLE ... PASSWORD`) | read and write every identity's rows (the row-level policies key on session settings the connection sets itself), never delete or change the schema | change on the server, then a rolling restart; **a window, not zero downtime** (below) | 90 days |
-| Database password of the sweep role | the retention sweep's deletes | the DSN of `reporting-migrate sweep` (`REPORTING_STORE_DSN`) | the DBA | delete expired assets and reduce finished jobs, write the sweeps ledger | change on the server, use the new DSN at the next sweep; **a window** (below) | 90 days |
+| Database password of the sweep role | the retention sweep's deletes | the DSN of `reporting-migrate sweep` (`REPORTING_STORE_DSN`) | the DBA | delete any stored result and reduce finished jobs, write the sweeps ledger and the record of erasures | change on the server, use the new DSN at the next sweep; **a window** (below) | 90 days |
 | Database password of the migrator role | the schema and every table | `REPORTING_STORE_DSN` of `reporting-migrate up/down/roles` | the DBA | everything in the platform schema: rewrite the ledger, drop tables, disable row-level security | change on the server, use the new DSN at the next run; **a window** (below) | 90 days; keep it out of the server's environment altogether |
 | PostgreSQL TLS trust (`sslmode=verify-full`, the CA: the system store or `sslrootcert`) | the server's identity, so that the password and the data go to the real server | the host's trust store or the file `sslrootcert` names | the PKI | with the CA's private key: impersonate the database and read the password and the data | a CA overlap and a rolling restart; **no downtime claim is made** | the PKI's policy |
 | Object store key pair (`REPORTING_OBJECT_STORE_ACCESS_KEY`, `_SECRET_KEY`) | the artifact files (workbooks and issued PDFs) | the process environment, from the host's secret store; a flag for either is refused | the object store's own key management | read every artifact file, replace or delete them (a replaced file is refused at download: the row's SHA-256 and length are checked, 409 `INTEGRITY_FAILURE`) | the store's own procedure: create the new pair, rolling restart, delete the old pair; **the failure side is proved, "no downtime" is not claimed** | 90 days |
@@ -1012,6 +1219,7 @@ single token (docs/S04H_SCOPE.md).
 | Source credential of an `http` connection (S19-A: the variable `options.auth_env` names, and/or the key of `options.client_cert_file`) | the platform's identity at that source product (never a person's: the person is the request's context) | the process environment and a key file (0600), from the host's secret store | the operator with the product team | call the product's reporting routes as the platform for any context the product accepts from it: read what the product would let any of the platform's subjects read, and reserve and void numbers when the connection issues | a rolling restart while the product accepts the old and the new credential; **a window, no downtime claim is made** | 90 days |
 | Demo token `REPORTING_DEMO_TOKEN` (**demo only; never a production credential**) | the demo's bearer authentication and its cursor key | the demo's environment | whoever starts the demo | use the demo; the demo serves contract-simulator data only | change it and restart; `REPORTING_DEMO_PREVIOUS_TOKENS` keeps the cursors of the old ones | not applicable |
 | Demo colleague token `REPORTING_DEMO_COLLEAGUE_TOKEN` (**demo only, optional**, S12-D) | a second person of the demo's tenant (subject `user_b`, the same source grants), so that the team space's approval can be shown and measured | the demo's environment | whoever starts the demo | act as that second person in the demo | change it and restart; at least 32 characters and different from the demo token, or the start stops | not applicable |
+| Demo reader token `REPORTING_DEMO_READER_TOKEN` (**demo only, optional**, S28-C) | a third person of the demo's tenant (subject `user_c`, the same source grants, the `viewer` role alone), so that what a reader of reports sees and can do can be shown and measured | the demo's environment | whoever starts the demo | read in the demo what that person may read | change it and restart; at least 32 characters and different from the demo's other tokens, or the start stops | not applicable |
 
 Everything below this line is the procedure and the proof for each row.
 

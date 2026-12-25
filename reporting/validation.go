@@ -23,7 +23,7 @@ import (
 // A null is refused wherever it stands, with one exception (ADR 0028 decision 1, S26-A): where the value it is decoded into is a
 // Cell, which is a JSON string or null. That is the one rule, held by the one type: a cell of a row, a total, a value of a group's
 // key. Whether a cell may be without a value there is not the decoder's question: the validation of the rows, the totals and the key
-// answers it, and until a column can declare that it is nullable (S26-B) it refuses every one.
+// answers it, by whether the column declares that it is nullable (S26-B).
 func DecodeStrict(in io.Reader, out any) error {
 	b, err := io.ReadAll(io.LimitReader(in, MaxResultBytes+1))
 	if err != nil || len(b) > MaxResultBytes || !utf8.Valid(b) {
@@ -275,7 +275,7 @@ func ValidateQuery(q QuerySpec, d Dataset) error {
 		} else {
 			id = q.Metrics[i-len(q.Dimensions)].ID
 		}
-		if c.ID != id || seen[c.ID] || c.Label == "" || !validColumn(c) {
+		if c.ID != id || seen[c.ID] || c.Label == "" || !validColumn(c) || i < len(q.Dimensions) && c.Aggregation != "" {
 			return ErrIntegrity
 		}
 		seen[c.ID] = true
@@ -283,11 +283,21 @@ func ValidateQuery(q QuerySpec, d Dataset) error {
 	if !validDeclaration(d) {
 		return ErrIntegrity
 	}
+	// An instant is shown in the dataset's timezone, which must then be one that has a name.
+	if _, e := ClockFor(d.Timezone, d.Columns); e != nil {
+		return e
+	}
 	return validateNarrowing(q, d)
 }
+
+// validColumn holds a column to its own rule: a known type, a scale on a decimal only, an aggregation of the closed set, and `sum` on a
+// column of numbers only (ADR 0028 decision 3). Whether the column is a metric, which alone may say one, is ValidateQuery's.
 func validColumn(c Column) bool {
+	if c.Aggregation != "" && c.Aggregation != AggregateNone && !c.Summed() {
+		return false
+	}
 	switch c.Type {
-	case "string", "date", "boolean", "integer":
+	case "string", "date", "datetime", "boolean", "integer":
 		return c.Scale == 0
 	case "decimal":
 		return c.Scale >= 0 && c.Scale <= 18
@@ -297,11 +307,14 @@ func validColumn(c Column) bool {
 
 var integerPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
 
-// validCell holds a cell to its column: it has a value, and the value is a text of the column's type (validText). A cell without a
-// value is not valid in any column: no column can declare that it may be absent yet (ADR 0028 decision 1; S26-B adds the declaration).
+// validCell holds a cell to its column: a text of the column's type (validText), or no value where the column declares that it may be absent
+// (ADR 0028 decision 1). In every other column a cell without a value is refused, whatever the column's type.
 func validCell(cell Cell, c Column) bool {
 	v, ok := cell.Value()
-	return ok && validText(v, c)
+	if !ok {
+		return c.Nullable
+	}
+	return validText(v, c)
 }
 
 // validText holds a text to the column's type: what a cell that has a value holds, and what a filter's value is.
@@ -328,6 +341,9 @@ func validText(v string, c Column) bool {
 	case "date":
 		_, err := time.Parse("2006-01-02", v)
 		return err == nil
+	case "datetime":
+		_, ok := ParseInstant(v)
+		return ok
 	case "boolean":
 		return v == "true" || v == "false"
 	}
