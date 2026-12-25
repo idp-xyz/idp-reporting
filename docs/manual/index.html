@@ -15,12 +15,14 @@
   <a href="#quick">十分钟上手</a>
   <a href="#tour">界面导览</a>
   <div class="cap">页面手册</div>
+  <a href="#p-reports">报表</a>
   <a href="#p-datacenter">数据与字段</a>
   <a href="#p-workbench">报表工作台</a>
   <a href="#p-dashboard">看板工作室</a>
   <a href="#p-library">模板中心</a>
   <a href="#p-studio">文档工作室</a>
   <a href="#p-tasks">任务面板</a>
+  <a href="#p-datasets">数据集</a>
   <a href="#p-system">能力与环境</a>
   <div class="cap">测试</div>
   <a href="#data">测试数据</a>
@@ -36,11 +38,11 @@
 </nav>
 <main>
 <h1>IDP Reporting 控制台用户手册</h1>
-<p class="lead">面向报表与单据的设计者、以及负责验收的测试人员。手册以 2026-11-06 的 main 分支为准（ADR 0014 的 S09-A/B/C 之后），截图由 <code>scripts/manual_screens.sh</code> 在一个全新的演示服务上按手册的路径自动截取，测试数据来自合同模拟器与随附的造数据脚本。</p>
-<div class="meta"><span>版本 main · 2026-11-06</span><span>演示地址 http://127.0.0.1:7811/console/</span><span>数据来源 合同模拟器（合成数据）</span><span>浏览器 Chromium 130（scripts/manual_screens.sh 无头截取），1440 × 900</span></div>
+<p class="lead">面向打开报表的人、报表与单据的设计者，以及负责验收的测试人员。手册以 2026-12-25 的控制台为准（S30-D 之后），截图由 <code>scripts/manual_screens.sh</code> 在一个全新的演示服务上按手册的路径自动截取，测试数据来自合同模拟器与随附的造数据脚本。</p>
+<div class="meta"><span>2026-12-25 · S30-D</span><span>演示地址 http://127.0.0.1:7811/console/</span><span>数据来源 合同模拟器（合成数据）</span><span>浏览器 Chrome 156（scripts/manual_screens.sh 无头截取），1440 × 900</span></div>
 
 <h2 id="intro">关于本手册</h2>
-<p>IDP Reporting 是一个独立的报表与单据平台：它从来源产品（现在是模拟器）取得<strong>已授权</strong>的数据，让设计者在控制台里查询、冻结快照、导出、设计看板与单据模板、发布版本、正式出具带编号的文件；来源产品也可以把其中的视图嵌进自己的页面（嵌入页）。平台不自己编号、不绕过来源授权、不在浏览器里存任何数据或令牌。</p>
+<p>IDP Reporting 是一个独立的报表与单据平台：它从来源产品（现在是模拟器）取得<strong>已授权</strong>的数据，让人按名字打开一张报表、填条件、运行、下载或让它定时运行；让设计者在控制台里查询、冻结快照、做报表、设计看板与单据模板、发布版本、正式出具带编号的文件；来源产品也可以把其中的视图嵌进自己的页面（嵌入页）。平台不自己编号、不绕过来源授权、不在浏览器里存任何数据或令牌。</p>
 <p>本手册随服务一起提供：控制台应用栏底部与登录卡上的"帮助"图标（<code>/console/manual/</code>）在新窗口打开它，不需要另外的文件共享。</p>
 <p>本手册分三部分：<a href="#quick">十分钟上手</a>与<a href="#tour">界面导览</a>让你先把主要路径走一遍；<a href="#p-datacenter">页面手册</a>逐页说明每个控件；<a href="#data">测试数据</a>与<a href="#cases">测试案例集</a>给出可重复的数据、步骤与预期，并附带数据文件。</p>
 <div class="note">本手册里的"当前数据"指一次查询的上下文：产品连接、数据集、公司范围、数据时点、筛选与排序（数据集发布了才有），以及它是"查询预览"（可能被截断的实时结果）还是"冻结快照"（服务端固定的一份结果，分页稳定、可导出、可正式出具）。看板、模板、出具都绑定在它上面。</div>
@@ -48,7 +50,8 @@
 <h2 id="quick">十分钟上手</h2>
 <ol class="steps">
 <li><strong>登录。</strong>打开控制台，粘贴访问令牌（演示环境在 <code>idp-reporting-run/token</code>），点"连接工作区"。令牌只在内存里，退出即清除。</li>
-<li><strong>选择数据。</strong>登录后就在报表工作台，可以直接在查询面板里选。页眉右侧的"未选择数据"芯片，或任何页面上的"选择数据…"，都会拉开数据抽屉：选产品连接与数据集（下方列出它的字段、类型与币种），在公司范围里勾选来源产品列出的公司（演示里是"演示公司"，只有这一家时已经替你选好；来源没有名单时仍填公司 ID，如 <code>company_demo</code>），需要时用"添加筛选"与"添加排序"按数据集发布的字段缩小范围、排好顺序（如 账龄区间 属于 1_30，按应收余额降序），点"查询预览"或"创建快照"。结果一到，抽屉自动关闭，芯片写出数据集、公司、时点、筛选与排序（如 <code>· 1 个筛选 · 按应收余额降序</code>）与状态。</li>
+<li><strong>打开一张报表。</strong>登录后是报表列表。点一张报表的名字，填好条件，按“运行”，看表格，需要时按“下载 Excel”；要每天收到它，按“设为定时”（<a href="#p-reports">报表</a>一章）。列表里还没有报表，或要看报表里没有的东西，就用下面的步骤自己查询。</li>
+<li><strong>选择数据。</strong>点应用栏的“工作台”，在查询面板里选。页眉右侧的"未选择数据"芯片，或任何页面上的"选择数据…"，都会拉开数据抽屉：选产品连接与数据集（下方列出它的字段、类型与币种），在公司范围里勾选来源产品列出的公司（演示里是"演示公司"，只有这一家时已经替你选好；来源没有名单时仍填公司 ID，如 <code>company_demo</code>），需要时用"添加筛选"与"添加排序"按数据集发布的字段缩小范围、排好顺序（如 账龄区间 属于 1_30，按应收余额降序），点"查询预览"或"创建快照"。结果一到，抽屉自动关闭，芯片写出数据集、公司、时点、筛选与排序（如 <code>· 1 个筛选 · 按应收余额降序</code>）与状态。</li>
 <li><strong>看结果、导出。</strong>报表工作台显示表格与服务端合计；有了冻结快照就能导出 Excel / PDF，下载前会校验文件摘要。要让文件带列标签、数字格式、小计、标记、标题与脚注，在表格上方的报表布局设计器里设好并保存，导出就按这个布局打印。</li>
 <li><strong>组一个看板。</strong>看板工作室：添加指标卡、明细表、柱状图，点"发布"——有未保存修改时它会先保存为新版本再发布。</li>
 <li><strong>从样例做一张单据。</strong>模板中心的 37 个示例模板任选一个"复制到我的模板"，把示例字段对应到你的数据集字段，进入文档工作室调整后发布。</li>
@@ -57,16 +60,16 @@
 </ol>
 <div class="pair">
 <figure><img src="img/01-signin.png" alt="登录卡"><figcaption><b>登录</b>访问令牌只在内存中使用，退出后清除。</figcaption></figure>
-<figure><img src="img/05-data-drawer.png" alt="数据抽屉"><figcaption><b>数据抽屉</b>从看板起始卡拉开：产品连接、数据集、公司范围、时点，筛选与排序，查询预览或创建快照。（截图是 S20-B 之前的：面板里还没有"筛选"与"排序"两块。）</figcaption></figure>
+<figure><img src="img/05-data-drawer.png" alt="数据抽屉"><figcaption><b>数据抽屉</b>从看板起始卡拉开：产品连接、数据集、公司范围、时点，筛选与排序，查询预览或创建快照。</figcaption></figure>
 </div>
 
 <h2 id="tour">界面导览</h2>
-<p>控制台有一条<strong>常驻的应用栏</strong>（左侧 56 px）：报表、看板、模板、文档、任务、能力。它在所有页面上都在，顶部的控制台页眉（品牌与页面标签、数据芯片、身份、退出工作区）也一样。登录后进入报表工作台；数据集、字段与查询都在数据芯片打开的数据面板里，任何页面上都能打开。页面本身分两类：</p>
+<p>控制台有一条<strong>常驻的应用栏</strong>（左侧 56 px）：报表、工作台、看板、模板、文档、出具、任务、定时、数据集、记录、能力；没有相应角色的人看不到其中几个。它在所有页面上都在，顶部的控制台页眉（品牌与页面标签、数据芯片、身份、退出工作区）也一样。登录后进入报表列表；数据集、字段与查询都在数据芯片打开的数据面板里，任何页面上都能打开。页面本身分两类：</p>
 <ul>
-<li><strong>带页眉的页面</strong>（报表工作台、能力与环境）：页眉里有页面标签、"当前数据"芯片、环境标记、身份与"退出工作区"。</li>
+<li><strong>带页眉的页面</strong>（报表、报表工作台、能力与环境）：页眉里有页面标签、"当前数据"芯片、环境标记、身份与"退出工作区"。</li>
 <li><strong>工作室</strong>（文档工作室、模板中心、看板工作室）：在页眉下方、应用栏右侧占满其余空间，各有自己的工具栏（面包屑、标题与状态、版本、保存、发布等）、侧栏、检查器与状态栏，按设计原型的样式。</li>
 </ul>
-<figure><img src="img/02-home.png" alt="登录后的报表工作台"><figcaption><b>登录后</b>左侧应用栏（任务带角标）、页眉（数据芯片、环境标记、身份、退出）、报表工作台：还没有结果时，空状态里是三步工作流程。</figcaption></figure>
+<figure><img src="img/02-home.png" alt="报表工作台"><figcaption><b>报表工作台</b>左侧应用栏（任务带角标）、页眉（数据芯片、环境标记、身份、退出）、报表工作台：还没有结果时，空状态里是三步工作流程。</figcaption></figure>
 <figure><img src="img/24-studio.png" alt="文档工作室"><figcaption><b>文档工作室</b>顶栏（模板名、状态徽标、保存、预览与导出、发布、历史）、五个功能区页签、组件库、A4 画布、页面属性检查器、状态栏。应用栏仍在最左侧。</figcaption></figure>
 <div class="pair">
 <figure><img src="img/34-dark-workbench.png" alt="暗色主题"><figcaption><b>暗色</b>跟随系统偏好；嵌入页由产品页面指定。</figcaption></figure>
@@ -77,29 +80,87 @@
 <figure class="phone"><img src="img/38-phone-studio.png" alt="手机宽度的工作室"><figcaption><b>390 px 的工作室</b>侧栏与检查器变成抽屉。</figcaption></figure>
 </div>
 
+<h2 id="p-reports">报表</h2>
+<p>一张报表是一个有名字、有条件、能运行的查询，连同它的表格与单据。设计者做好它，另一位发布者发布它，<strong>能读它的数据的同事</strong>就能打开它：发布不授予数据权限，每个人运行时只得到来源允许他看的数据。只有“查看”角色的人用这一章的前三节就够了，不需要进任何设计器。</p>
+<figure><img src="img/39-reports.png" alt="报表列表"><figcaption><b>报表列表</b>登录后的第一页。团队报表在前，“我的”在后，按文件夹分组；查找框匹配名称、说明与文件夹。没有应答的产品会点名，它的报表暂时不在列表里。</figcaption></figure>
+<h3>打开、填条件、运行</h3>
+<ol class="steps">
+<li>点报表的名字。地址栏里是这张报表自己的地址，可以收藏或发给同事；同事登录后会直接到它。</li>
+<li>填条件。标“必填”的要有值，其余不填就是不限。日期可以选“今天”“昨天”“上月”这样的说法，下面写明现在是哪一天；报表已经定好的条件写在表单下面，不能改。</li>
+<li>按“运行”。结果是整张表格，带小计与合计。要换条件，改了再运行；旧结果不会留在新条件下面。</li>
+<li>按“下载 Excel”（或报表提供的其他格式）。文件与屏幕是同样的行，工作簿的 Metadata 工作表写明是哪张报表、第几版、用了什么条件。</li>
+</ol>
+<figure><img src="img/40-report-run.png" alt="报表运行后"><figcaption><b>一张报表</b>上面是条件，下面是这次运行的结果。钉了单据模板的报表还有“单据预览”：写行号，得到带 PREVIEW 标记的 PDF。</figcaption></figure>
+<ul>
+<li>多数数据集一次运行至多 1000 行，超过时页面点名可以用哪些条件缩小范围。发布时允许读更多行的数据集，结果按每页 100 行翻看，可以输入页号；合计是全部行的，Excel 里是全部行。</li>
+<li>报表在你开着页面时发布了新版本，再按“运行”会先打开新版本并说明，不会替你运行没看过的东西。</li>
+<li>“任务”里，一次运行写着报表名与条件；“打开报表”回到那次结果，不重新运行。</li>
+</ul>
+<h3>看汇总，换一种看法</h3>
+<p>作者可以在明细上面放几份汇总：分组的小计、交叉表和图。数字由平台把这次运行的全部行精确相加得出，每次都与来源产品给的合计核对，对不上就不显示。</p>
+<figure><img src="img/50-report-summary.png" alt="报表里的汇总"><figcaption><b>汇总</b>每份汇总写明按什么汇总、共多少行。图的下面总有一张表；图里没画出来的会写明。</figcaption></figure>
+<p>按“换一种看法”，自己选分组、横向、指标、次序和图，结果马上换过来。日期可以按日、周、月、季度或年。只影响你眼前这一次：报表不变，也不会保存；“恢复报表的设置”换回来。</p>
+<figure><img src="img/51-report-cross-tab.png" alt="改成交叉表"><figcaption><b>交叉表</b>按服务分行、按周分列。改过切法的汇总换成说明切法的名字，下载的 Excel 里也是这个样子。</figcaption></figure>
+<ul>
+<li>Excel 里每份汇总一张工作表，排在明细前面，图是 Excel 自己的图；PDF 先印汇总再印明细。明细超过 1000 行时，PDF 只有汇总。</li>
+<li>只有来源声明可以相加的指标才能汇总，另有行数。没有平均值和比率：平台不替来源定义口径。</li>
+<li>分组太多时页面说明上限，换一个分组、加上条件或只看前几组就行。</li>
+</ul>
+<h3>打印单据与标签</h3>
+<p>作者允许打印的报表，运行以后下面有“打印单据”一栏。按单据的名字，页面列出这次运行有哪些单据、各几页；去掉不要的，按“下载打印文件”，其余的在一个 PDF 里。</p>
+<figure><img src="img/49-report-print.png" alt="选择要打印的单据"><figcaption><b>打印</b>每个客户一张。查找框按单据的键值找；不能打印的单据写明原因，不影响其他的。</figcaption></figure>
+<ul>
+<li>每页的上边印着“PRINTED”、打印时间和任务编号，凭编号能查到是谁打的。打印的纸没有单据编号，要编号请用“出具”。</li>
+<li>一个文件至多 500 份、1000 页；选得更多时，页面分成几个文件。一次运行至多列出 2000 份，再多请用条件缩小范围。</li>
+<li>报表发布了新版本或撤回以后，旧的运行结果不能再打印，请重新运行。</li>
+</ul>
+<h3>让报表自己运行</h3>
+<p>在报表上按“设为定时”。对话框写明是哪张报表、哪些条件，你只要定频率、时间和要不要文件。每次运行以你的身份进行，用<strong>那时已发布的版本</strong>；相对日期按运行那天算，“昨天”永远是运行日的前一天。条件填的是固定日期时，对话框会提醒：每次运行都一样。</p>
+<figure><img src="img/42-report-schedule.png" alt="把报表设为定时"><figcaption><b>设为定时</b>名称、时区与文件都有默认值。自己空间里的报表同样可以定时，用你保存的最新版本。</figcaption></figure>
+<p>应用栏的“定时”列出你的定时报表。“运行记录”里每次运行写着报表版本；“查看结果”在报表页打开那次的行，“下载”取文件，旁边写着可以取到什么时候。报表变了而不能再照原样运行时，这次运行记为“已拒绝”，定时本身不动：</p>
+<table><tr><th>运行记录里写的</th><th>做什么</th></tr>
+<tr><td>报表已撤回发布或已删除</td><td>等它重新发布，之后的运行会恢复；不再需要就删除这个定时。</td></tr>
+<tr><td>报表的条件变了</td><td>打开报表，按现在的条件重新设一个定时，再删除旧的。</td></tr>
+<tr><td>报表不再提供这种文件</td><td>同上，选报表现在提供的文件。</td></tr>
+<tr><td>报表与现在的数据集不再相符</td><td>等设计者更新并发布，之后的运行会恢复。</td></tr></table>
+<h3>做一张报表</h3>
+<p>需要“设计”角色。在工作台查询一次，按结果上方的“存为报表”，编辑器里已经写好了从这次查询来的条件与列：</p>
+<figure><img src="img/41-report-editor.png" alt="报表编辑器"><figcaption><b>编辑器</b>名称与位置；每个条件由读者填写还是由报表固定；行的次序；表格与文件；单据。保存按钮一直在页面底部。</figcaption></figure>
+<ul>
+<li><strong>条件。</strong>“读者填写”的条件有读者看到的名字、说明与默认值；“报表固定”的条件写在报表页上给读者看。固定条件不是权限：有权读这些数据的人在工作台里仍能查到其余的部分。</li>
+<li><strong>表格。</strong>按“在工作台调整表格”，在真实数据上调列、列名、格式与小计，再按“用到报表”带回来。你自己的布局不受影响。</li>
+<li><strong>汇总。</strong>一到三层分组，可以再加一个横向的分组；选指标、列标题和数字格式，要不要行数、图和脚注。一张报表至多八种呈现，可以只有汇总、没有明细表。</li>
+<li><strong>单据。</strong>可以钉住同一数据集的模板版本，读者按行预览。</li>
+<li><strong>保存</strong>得到下一个版本。没有保存的修改只在这个页面的内存里，列表会点名；退出工作区就没有了。</li>
+</ul>
+<h3>发布</h3>
+<p>需要“发布”角色。团队报表要由<strong>没有保存这一版的人</strong>发布：设计者把报表的地址发给同事，同事打开、试运行、按“发布”。发布后读者才在列表里看到它；以后保存的新版本在发布之前读者看不到。“历史”里能打开每个版本、发布较早的一版、撤回发布；已撤回的报表才能删除。</p>
+<h3>放进产品的页面</h3>
+<p>产品可以把一张已发布的团队报表嵌进自己的页面：框架地址是 <code>/embed/report?report=&lt;id&gt;</code>，里面只有这张报表的条件、结果与下载，没有列表，也没有定时。做法见 <code>docs/EMBEDDING.md</code>。</p>
+
 <h2 id="p-datacenter">数据与字段</h2>
-<figure><img src="img/03-data-fields.png" alt="数据面板与数据集字段"><figcaption><b>数据面板</b>页眉的“当前数据”芯片打开：产品连接、数据集、公司范围、时点，筛选与排序（截图是 S20-B 之前的，还没有这两块），查询预览或创建快照；下方“数据集字段”列出所选数据集的字段表（字段 / 类型 · 币种或单位）、编号 · 版本与维度、指标数，以及“刷新目录”。</figcaption></figure>
-<p>以前的“工作区概览”与“数据中心”两页并进了这里（ADR 0011）：登录后直接是报表工作台；数据集的字段与币种在数据面板里看，选好就能在同一处查询，不离开当前页面。模板中心页眉上的“数据中心”按钮、旧地址 <code>#catalog</code> 都打开这个面板；<code>#overview</code> 打开工作台。产品连接数、导出格式与身份在“能力与环境”，任务数在应用栏的角标上。</p>
-<p>目录来自来源产品，只读：这里看不到也改不了数据集定义。切换产品连接会清空当前结果（旧结果不能冒充新查询）。“刷新目录”重新读取当前授权的数据集。</p>
+<figure><img src="img/03-data-fields.png" alt="数据面板与数据集字段"><figcaption><b>数据面板</b>页眉的“当前数据”芯片打开：产品连接、数据集、公司范围、时点，筛选与排序，查询预览或创建快照；下方“数据集字段”列出所选数据集的字段表（字段 / 类型 · 币种或单位）、编号 · 版本与维度、指标数，以及“刷新目录”。</figcaption></figure>
+<p>以前的“工作区概览”与“数据中心”两页并进了这里（ADR 0011）：查询在报表工作台做；数据集的字段与币种在数据面板里看，选好就能在同一处查询，不离开当前页面。模板中心页眉上的“数据中心”按钮、旧地址 <code>#catalog</code> 都打开这个面板；<code>#overview</code> 打开报表列表。产品连接数、导出格式与身份在“能力与环境”，任务数在应用栏的角标上。</p>
+<p>这里只看目录，不改数据集：来源产品的由那个产品发布，平台直接读取的由建模者在<a href="#p-datasets">数据集</a>页定义。切换产品连接会清空当前结果（旧结果不能冒充新查询）。“刷新目录”重新读取当前授权的数据集。</p>
 
 <h2 id="p-workbench">报表工作台</h2>
-<figure><img src="img/07-workbench-preview.png" alt="查询预览"><figcaption><b>查询预览</b>四个字段、元信息行（时区、币种政策、批准组合）、"筛选"与"排序"两块（S20-B；截图是之前的，还没有它们）、"查询预览 / 创建快照"，合计卡与结果表。金额按原始精度显示：<code>9007199254740893.00</code> 一位不差。</figcaption></figure>
+<figure><img src="img/07-workbench-preview.png" alt="查询预览"><figcaption><b>查询预览</b>四个字段、元信息行（时区、币种政策、批准组合）、"筛选"与"排序"两块、"查询预览 / 创建快照"，合计卡与结果表。金额按原始精度显示：<code>9007199254740893.00</code> 一位不差。</figcaption></figure>
 <figure><img src="img/08-workbench-snapshot.png" alt="冻结快照"><figcaption><b>冻结快照</b>徽标变为"冻结快照"，表格有分页器（每页 2 / 25 / 50 行），"重新校验 / 导出 Excel / 导出 PDF"可用。</figcaption></figure>
 <h3>控件</h3>
 <table><tr><th>控件</th><th>作用</th></tr>
 <tr><td>产品连接 / 已发布数据集</td><td>当前授权目录里的组合；改动即清空结果。</td></tr>
 <tr><td>公司范围</td><td>来源产品列出当前身份可选的公司时是一个选择器：按名字勾选，ID 是次要文字；超过八家有筛选框；一次查询最多 16 家，选满后其余不可选并说明；名单不完整时下方多一行"输入其他公司 ID…"。来源没有名单时仍是文本框：公司 ID，多个以逗号分隔。两种情形都仍由来源产品授权（演示列出的只有"演示公司" <code>company_demo</code>；<code>company_other</code> 不在名单里，输入它会被拒绝）。会话结束什么都不记住。</td></tr>
 <tr><td>数据时点</td><td>查询的 as-of 日期，默认按数据集时区的今天。</td></tr>
-<tr><td>筛选</td><td>数据集在目录里发布了可筛选的字段时才有（演示的两个数据集都有）。"添加筛选"按名字列出还能添加的字段；一行是字段、运算符与取值。运算符只给数据集发布的那些：等于、不等于、小于、不大于、大于、不小于、属于、介于、开头为、包含；字段可以没有值时还有没有值、有值，这两个不用填取值，其余运算符都不会选中没有值的行。取值按字段类型：有固定取值的是下拉（"属于"时逐个勾选），日期是日期框，数字按字段的写法输入（如 <code>100.00</code>，原样发送），文本是文本框；"介于"填起止两个值，没有固定取值的"属于"每行一个值，最多 32 个。全部条件同时满足，一个字段一行，最多 16 行；标"必填"的行不能移除。没填好（缺值、数字写法不对、起始大于结束）时"查询预览 / 创建快照"不可用，旁边一行说明原因。结果的行与合计都是筛选后的范围：合计卡写"筛选后范围合计"，芯片、结果副标题与证据行写出筛选。改动筛选或排序与改动公司一样清空当前结果。</td></tr>
+<tr><td>筛选</td><td>数据集在目录里发布了可筛选的字段时才有（演示的数据集都有）。"添加筛选"按名字列出还能添加的字段；一行是字段、运算符与取值。运算符只给数据集发布的那些：等于、不等于、小于、不大于、大于、不小于、属于、介于、开头为、包含；字段可以没有值时还有没有值、有值，这两个不用填取值，其余运算符都不会选中没有值的行。取值按字段类型：有固定取值的是下拉（"属于"时逐个勾选），日期是日期框，日期时间是带时间的日期框（填数据集时区的当地时间，字段名后写着是哪个时区；时钟回拨时出现两次的时间按较早一次计并在行内说明，被跳过的时间不能查询），数字按字段的写法输入（如 <code>100.00</code>，原样发送），文本是文本框；"介于"填起止两个值，没有固定取值的"属于"每行一个值，最多 32 个。全部条件同时满足，一个字段一行，最多 16 行；标"必填"的行不能移除。没填好（缺值、数字写法不对、起始大于结束）时"查询预览 / 创建快照"不可用，旁边一行说明原因。结果的行与合计都是筛选后的范围：合计卡写"筛选后范围合计"（来源没有声明可以相加的指标写"筛选后范围的整体值"：那是来源给出的数，不是各行之和），芯片、结果副标题与证据行写出筛选。改动筛选或排序与改动公司一样清空当前结果。</td></tr>
 <tr><td>排序</td><td>数据集发布了可排序的字段时才有：最多 3 个排序键，按先后顺序生效，一个字段一次，升序或降序（只给发布的方向）；"上移"调整先后，"移除"去掉。芯片写成 <code>按应收余额降序</code>，第二个键写 <code>、再按客户升序</code>。排序不改变合计。</td></tr>
 <tr><td>查询预览</td><td>实时结果，可能是有界预览；不能导出。</td></tr>
 <tr><td>创建快照</td><td>后台任务生成冻结结果；分页稳定；可导出、可出具。</td></tr>
 <tr><td>重新校验</td><td>重新读取当前快照页或重新预览。</td></tr>
 <tr><td>导出 Excel / PDF</td><td>导出任务完成后下载；下载前校验内容类型、文件头与 SHA-256。PDF 仅在服务端启用渲染器时出现。带筛选或排序的快照，导出的文件里写明它的范围：工作簿在 Metadata 工作表末尾，PDF 在首页元信息行之下与每页页脚。当前数据集有已保存的布局时，导出文件按它打印（列、顺序、列标签、对齐、数字格式、小计、标记、标题与脚注），按钮的提示与任务行写明用的是哪个布局的第几版；布局有未保存的修改时先弹出“导出前确认”：按已保存的版本导出，或保存后导出；设计器改过但从未保存时则是不带布局导出，或保存后导出。没有布局时导出与从前一样。</td></tr>
-<tr><td>报表布局设计器</td><td>折叠区：列、格式与小计。顶部一条和两个工作室相同的工具栏：保存、发布、历史，左边的徽标说明草稿 / 已保存 / 已发布。有未保存修改时“发布”给出“保存并发布”或“取消”。栏目：表格上方的标题与下方的脚注；每一列的显示、上移、对齐（左 / 居中 / 右）、列标签（空着就用数据集的名字），数值列另有格式——千分位开或关、负数用负号或括号、零写数字或横线（—）；小计按一个维度列分组（或无）；标记规则最多 8 条，每条选一列、一个关系（数值列：小于、小于等于、大于、大于等于、等于、不等于；文本列：等于、不等于、为空）、必要时一个值、一个标记（好 / 注意 / 差 / 备注，各有色块），一个单元格由第一条成立的规则上色，小计行不上色。做不到的事不提供（文本列没有格式、不能按指标小计、没有第九条规则）；数值规则的值不是数时保存与发布不可用并说明原因。用了这些的布局以 1.1 版式保存，只选列、排序、对齐的仍是 1.0。保存后，屏幕上的表格就是导出文件会打印的样子：标签与对齐、按格式显示的数字（原始精确值在单元格的提示里）、每组之后的小计行、标记的底色、标题与脚注；小计按屏幕上显示的行分组，导出文件按整个快照分组。</td></tr></table>
-<figure><img src="img/09-layout-designer.png" alt="布局的历史"><figcaption><b>布局 · 历史</b>每次保存是一个版本；列表标出“已发布”与“当前打开”，页脚写“当前发布”。每个版本可以“打开”（载入编辑器，是未保存的修改；打开后保存会成为下一个版本）或“发布此版本”（发布较早的版本就是回退）；已发布的版本上有“撤回发布”；“复制为新布局”在页脚。（截图是 S09-F 之前的，词已改；S23-B 之后设计器多了标题、脚注、列标签、格式、小计与标记规则，图待重拍。）</figcaption></figure>
+<tr><td>报表布局设计器</td><td>折叠区：列、格式与小计。顶部一条和两个工作室相同的工具栏：保存、发布、历史，左边的徽标说明草稿 / 已保存 / 已发布。有未保存修改时“发布”给出“保存并发布”或“取消”。栏目：表格上方的标题与下方的脚注；每一列的显示、上移、对齐（左 / 居中 / 右）、列标签（空着就用数据集的名字），数值列另有格式——千分位开或关、负数用负号或括号、零写数字或横线（—）；日期时间列可选到秒、到分或只到日期；小计按一个维度列分组（或无），只加来源声明可以相加的指标，其余在小计行里留空；标记规则最多 8 条，每条选一列、一个关系（数值列：小于、小于等于、大于、大于等于、等于、不等于；文本列：等于、不等于、为空）、必要时一个值、一个标记（好 / 注意 / 差 / 备注，各有色块），一个单元格由第一条成立的规则上色，小计行不上色。做不到的事不提供（文本列没有格式、不能按指标小计、没有第九条规则）；日期时间列的标记按当地时间填值；数值规则的值不是数时保存与发布不可用并说明原因。用了这些的布局以 1.1 版式保存，只选列、排序、对齐的仍是 1.0。保存后，屏幕上的表格就是导出文件会打印的样子：标签与对齐、按格式显示的数字（原始精确值在单元格的提示里）、每组之后的小计行、标记的底色、标题与脚注；小计按屏幕上显示的行分组，导出文件按整个快照分组。</td></tr></table>
+<figure><img src="img/09-layout-designer.png" alt="布局的历史"><figcaption><b>布局 · 历史</b>每次保存是一个版本；列表标出“已发布”与“当前打开”，页脚写“当前发布”。每个版本可以“打开”（载入编辑器，是未保存的修改；打开后保存会成为下一个版本）或“发布此版本”（发布较早的版本就是回退）；已发布的版本上有“撤回发布”；“复制为新布局”在页脚。</figcaption></figure>
 <div class="pair">
-<figure><img src="img/10-refused-company.png" alt="越权公司被拒"><figcaption><b>越权</b>输入的 <code>company_other</code> 被来源拒绝，不显示任何行（它不在演示列出的公司里，只能在来源没有名单或名单不完整时输入）。</figcaption></figure>
+<figure><img src="img/10-refused-company.png" alt="越权公司被拒"><figcaption><b>越权</b>输入的 <code>company_other</code> 被来源拒绝，不显示任何行。图里的来源说它的名单不完整，才有输入其他 ID 的一行；演示的名单是完整的，没有这一行。</figcaption></figure>
 <figure><img src="img/11-shipment-preview.png" alt="第二个产品连接"><figcaption><b>第二个产品连接</b>运单数据集：整数 <code>9007199254740993</code> 原样显示，无币种。</figcaption></figure>
 </div>
 
@@ -110,7 +171,10 @@
 <figure><img src="img/13-dashboard-structure.png" alt="结构面板"><figcaption><b>组件与顺序</b>上移 / 下移 / 移除，与卡片上的按钮同一功能。</figcaption></figure>
 <figure><img src="img/14-dashboard-save-publish.png" alt="保存并发布"><figcaption><b>发布前确认</b>有未保存修改时按钮是“保存并发布”：先保存为下一个版本，再发布它；“取消”什么也不发布。</figcaption></figure>
 </div>
-<figure><img src="img/15-dashboard-versions.png" alt="看板的历史"><figcaption><b>看板 · 历史</b>顶栏的“历史”打开与文档工作室相同的对话框：版本卡片（标出“已发布”与“当前打开”）、打开、发布此版本、已发布版本上的撤回发布；页脚是“当前发布”与“复制为新看板”。“打开其他看板或指定版本”在检查器“文件”页签的“高级”里。（截图是 S09-F 之前的，词已改。）</figcaption></figure>
+<figure><img src="img/15-dashboard-versions.png" alt="看板的历史"><figcaption><b>看板 · 历史</b>顶栏的“历史”打开与文档工作室相同的对话框：版本卡片（标出“已发布”与“当前打开”）、打开、发布此版本、已发布版本上的撤回发布；页脚是“当前发布”与“复制为新看板”。“打开其他看板或指定版本”在检查器“文件”页签的“高级”里。</figcaption></figure>
+<h3>图画的是哪些数据</h3>
+<p>每张图的卡片上可以选：<strong>当前页的行</strong>（默认，只有这一页），或<strong>整个结果</strong>的分组：日期按日、周、月、季度、年，其他字段取全部分组或前 5、10、20 组（从大到小）。整个结果要先创建快照，查询预览只有前面的行。</p>
+<figure><img src="img/52-dashboard-groups.png" alt="看板上整个结果的分组"><figcaption><b>整个结果</b>六千多行，按日、按目的国、按服务分组。“各组的数字”里是精确值。</figcaption></figure>
 <h3>状态徽标</h3>
 <table><tr><th>徽标</th><th>含义</th></tr>
 <tr><td><span class="pill b">未查询</span></td><td>没有当前数据。</td></tr>
@@ -118,6 +182,7 @@
 <tr><td><span class="pill b">已保存 vN</span></td><td>与服务器第 N 版一致。</td></tr>
 <tr><td><span class="pill g">已发布 vN</span></td><td>当前发布是第 N 版（需读过发布状态：打开“历史”或按“发布”都会读）。</td></tr>
 <tr><td><span class="pill a">… · 有未保存修改</span></td><td>画布与已保存的版本不同；“发布”会先保存。</td></tr></table>
+<div class="note">饼图的扇区是占总和的份额，所以只提供来源声明可以相加的指标；从前保存的看板里若有别的饼图，仍能打开，图的位置写明为什么不画，保存或发布前要换掉它。</div>
 <div class="note">看板只保存组件与字段绑定，不含数据、令牌或公司范围；每个看板至多 12 个组件，配置至多 64 KiB；"文件"页签可导出 / 导入 JSON。</div>
 
 <h2 id="p-library">模板中心</h2>
@@ -141,7 +206,7 @@
 </div>
 <div class="pair">
 <figure><img src="img/27-studio-check.png" alt="边界样本检查"><figcaption><b>检查</b>边界样本：用模板检查快照的首行、末行与最长 / 最短值的行，不渲染 PDF。</figcaption></figure>
-<figure><img src="img/28-studio-versions.png" alt="历史"><figcaption><b>历史</b>每个版本：预览此版本、打开（打开 ≠ 发布；打开后保存会成为下一个版本）、发布此版本；已发布的版本上有撤回发布。（截图是 S09-F 之前的，词已改。）</figcaption></figure>
+<figure><img src="img/28-studio-versions.png" alt="历史"><figcaption><b>历史</b>每个版本：预览此版本、打开（打开 ≠ 发布；打开后保存会成为下一个版本）、发布此版本；已发布的版本上有撤回发布。</figcaption></figure>
 </div>
 <div class="pair">
 <figure><img src="img/29-studio-publish.png" alt="发布前确认"><figcaption><b>发布前确认</b>版本、名称、数据集、元素数、校验状态；有未保存修改时按钮为"保存并发布"。</figcaption></figure>
@@ -149,9 +214,22 @@
 </div>
 <h3>正式出具</h3>
 <div class="pair">
-<figure><img src="img/31-studio-issue-dialog.png" alt="正式出具对话框"><figcaption><b>正式出具与出具记录</b>（嵌入页的对话框；控制台用“出具”页）只接受当前发布版本且编辑器未改动，按冻结快照的行（2.0 模板按分组）生成。</figcaption></figure>
+<figure><img src="img/31-issue-page.png" alt="出具页"><figcaption><b>出具页</b>列出当前数据集的已发布模板（我的与团队的），选一张，写行号（2.0 模板选分组），按“正式出具”并确认；下方是出具记录。嵌入页里是文档工作室的一个对话框，只接受当前发布版本且编辑器未改动。</figcaption></figure>
 <figure><img src="img/32-issued.png" alt="出具完成"><figcaption><b>出具完成</b>来源产品确认编号 <code>No. AR-000001</code>，PDF 通过摘要校验后下载为 <code>issued-AR-000001.pdf</code>。</figcaption></figure>
 </div>
+<h4>一次出具一批</h4>
+<p>选好模板，按“批量出具…”。页面先列出这份快照有哪些单据；勾选以后逐份出具，每一份有自己的编号和文件。</p>
+<div class="pair">
+<figure><img src="img/47-issue-batch.png" alt="批量出具"><figcaption><b>批量出具</b>出具完成的写着编号，不能再选。途中可以停止，已经提交的会做完。</figcaption></figure>
+<figure><img src="img/48-issue-void.png" alt="作废一份单据"><figcaption><b>作废</b>在出具记录里按“作废…”，写明理由。来源产品同意以后，编号不再使用，文件不再提供下载，记录保留。</figcaption></figure>
+</div>
+<ul>
+<li>一批至多 500 份。快照只能用几分钟，页面写着还剩多少时间；没有出完时换一份快照，没有出具的会自动接着勾好。</li>
+<li>服务器没有答复时，页面自动用同一个请求再问，不会出两份；一直没有答复的，请刷新出具记录核对。</li>
+<li>文件不会自动下载，在出具记录里逐份下载。</li>
+<li>出具记录里按“看这一批”，只看同一批的单据。</li>
+<li>作废没有得到答复时，页面说明可能已经作废；再按一次会先核对。</li>
+</ul>
 <div class="note warn">编号由来源产品分配、文件由来源产品确认，平台不自己编号。排队中的出具任务可取消，执行中的不能；失败时任务列表写明原因（<code>AUTH_SCOPE_DENIED</code> 来源拒绝、<code>ISSUE_UNRECONCILED</code> 未能作废预留，需联系管理员）。</div>
 
 <h2 id="p-tasks">任务面板</h2>
@@ -169,22 +247,49 @@
 <li>演示服务默认不担保；加 <code>-scope-lifetime 24h</code> 启动就能看到保留的结果。</li>
 </ul>
 
+<h2 id="p-datasets">数据集</h2>
+<p>需要“数据建模”角色（<code>modeler</code>），默认谁都没有。这一页只管平台自己直接读取的业务系统：把它数据库里的一张表、一个视图，或它的一个接口，定义成报表可以使用的数据集，不写 SQL，也不写代码。</p>
+<figure><img src="img/43-dataset.png" alt="定义数据集"><figcaption><b>定义</b>选一张表或一个视图，页面按它的名称、注释和类型写好第一稿：名称、时区、每一列的用途与类型。您要核对每一列，并选出哪一列说明一行属于谁。</figcaption></figure>
+<ul>
+<li><strong>来源。</strong>只列平台读得到的表、视图，和运营方配置好的查询与接口。要把几张表合起来，或要换算，请在来源里做好，例如数据库里的一个视图。</li>
+<li><strong>谁能看到哪些行。</strong>选写着公司、仓库、门店或客户代码的那一列。平台用它对照每个人身份绑定里的名单，只读出那个人自己的行。没有这样的列时，只有能读全部的人可用。</li>
+<li><strong>业务日期。</strong>报表的“数据时点”与它比较：那一天的行，或到那一天为止的行。没有业务日期的表，读到的是当时的状态，数据时点只能选今天。有的接口本来就按某个日期取数，这时只能选那一个日期，页面已经替您选好。</li>
+<li><strong>列。</strong>维度用来分组和筛选，指标是要看的数。“更多设置”里有小数位、可不可以相加、可不可以没有值。单价、比率这样的数请选“不能相加”。</li>
+<li><strong>按维度汇总。</strong>来源里每件货一行、报表只要每天每仓一行时打开它：去掉不要的列，相同维度的行合成一行。</li>
+</ul>
+<figure><img src="img/44-dataset-preview.png" alt="预览与保存"><figcaption><b>检查并预览</b>按您自己的名单读最多 50 行，不留存。值放不进声明的类型时，页面在那一列下面说明，平台从不四舍五入。</figcaption></figure>
+<h3>发布</h3>
+<p>保存得到下一个版本；由<strong>没有保存这一版的另一位建模者</strong>打开、预览、按“发布”。发布以后，有这个产品权限的人在工作台就能选到它。发布时平台再与来源核对一次，视图已经改了就不发布，并标出不相符的列。</p>
+<p>报表写明自己用的是哪个版本，所以新旧版本可以同时发布：把报表改到新版本，再撤回旧的。撤回立即生效，用它的报表不能再运行，已经生成的结果和文件也打不开；再次发布同一版本就恢复。</p>
+<h3 id="p-tables">人工维护的数据表</h3>
+<p>预算、目标、编码对照这类数据没有系统可取。运营方为它们开通一个产品以后，这一页会多出“人工维护的数据表”。能读这个产品全部数据的建模者在这里给出一张表，<strong>另一位</strong>确认以后生效。</p>
+<figure><img src="img/45-table.png" alt="给出一张表"><figcaption><b>给出数据</b>在电子表格里选中整张表（第一行是列名），复制后粘贴，按“检查”。页面写出读到的行数、每一列的类型和合计，请与原表核对；有问题的格子按行列列出，在电子表格里改好再粘贴。</figcaption></figure>
+<ul>
+<li><strong>格式。</strong>日期写成 2026-01-31 或 2026/1/31。百分比、货币符号、括号表示的负数和 #N/A 这样的出错值都不收，请先在电子表格里改成普通的数。超过 15 位的数字当作文本，因为多半是账号；如果确实是金额，把那一列的类型改成整数或小数。</li>
+<li><strong>合计行。</strong>请去掉。留着的话，报表会把它再算一遍。</li>
+<li><strong>每一版都是整张表。</strong>要改一个数，也是粘贴改好的整张表，保存成下一版。</li>
+</ul>
+<figure><img src="img/46-table-confirm.png" alt="核对并确认"><figcaption><b>确认</b>另一位建模者打开新的一版，看它与生效版本相比多了哪些行、少了哪些行、合计差多少，再按“确认生效”。保存的人自己不能确认。</figcaption></figure>
+<p>确认以后，下一次读取用的就是新的一版，数据集不用改；已经生成的结果保留它读到的那一版。要退回，打开旧的一版再确认一次。“停用”以后，用这张表的报表不能运行，直到再确认一版。</p>
+<p>数据会一直留着，直到有人删除。不再需要的旧版可以“清空”，行会永久删除，只留下它存在过的记录。已经有系统管理的数据请不要在这里重抄一份。</p>
+
 <h2 id="p-system">能力与环境</h2>
-<figure><img src="img/33-system.png" alt="能力与环境"><figcaption><b>能力与环境</b>当前身份（租户、主体、发行方、产品连接数）与服务端声明的能力（来源配置、查询组合、导出格式、提交限额、生产准入）；下方"产品连接"逐个列出当前身份的产品与它此刻的回答：可用（几个数据集）、来源拒绝访问、来源暂时不可用。"重新检查"再问一次每个来源。</figcaption></figure>
+<figure><img src="img/33-system.png" alt="能力与环境"><figcaption><b>能力与环境</b>当前身份（租户、主体、发行方、产品连接数）与服务端声明的能力（来源配置、查询组合、导出格式、提交限额、生产准入）；下方"产品连接"逐个列出当前身份的产品与它此刻的回答：可用（几个数据集）、来源拒绝访问、来源暂时不可用，中间写着数据从哪里来（合同模拟器、来源产品、平台直接读取业务系统）。"重新检查"再问一次每个来源。</figcaption></figure>
 <p>产品连接由平台运营方配置（ADR 0016）：先在服务端配置文件里为租户加连接，再把产品加入身份绑定；控制台只显示，不能更改。数据面板的产品下拉框会标出暂时不可用或被拒绝的产品。没有任何产品的身份登录后会看到提示，告诉您联系运营方开通。</p>
 
 <h2 id="data">测试数据</h2>
 <h3 id="data-sim">模拟器里的数据</h3>
-<p>演示服务的"来源产品"是合同模拟器，数据与授权规则写死在 <code>adapters/contractsim</code> 里，每次都一样。一个身份 <code>platform_demo / user_a</code>，两个产品连接：</p>
+<p>演示服务的"来源产品"是合同模拟器，数据与授权规则写死在 <code>adapters/contractsim</code> 里，每次都一样。一个身份 <code>platform_demo / user_a</code>，三个产品连接（加 <code>-direct demonstration</code> 时还有第四个，见下面的环境模式）：</p>
 <table><tr><th>产品连接</th><th>数据集</th><th>列</th><th><code>company_demo</code> 可见的行</th><th>用来测什么</th></tr>
 <tr><td><code>brant-contract-demo</code></td><td><code>receivables.aging@1.0.0</code><br>时区 Asia/Shanghai<br>币种政策 ledger_base@1.0.0</td><td>客户 <code>customer.id</code>（文本）<br>账龄区间 <code>aging.bucket</code>（文本）<br>应收余额 <code>ar.open_balance</code>（decimal 2 位，CNY）</td><td><code>customer_a / current / 100.25</code><br><code>customer_b / 1_30 / -0.24</code><br><code>customer_c / 31_60 / 9007199254740893.00</code><br>合计 <code>9007199254740993.01</code></td><td>超过 2^53 的金额必须原样显示；负数；合计与分页；分组出具</td></tr>
-<tr><td><code>shipment-contract-demo</code></td><td><code>shipments.daily@1.0.0</code><br>无币种政策</td><td>目的国、服务（文本）<br>运单数 <code>shipment.count</code>（integer，单位 shipment）</td><td><code>CN / express / 9007199254740993</code><br><code>DE / standard / 7</code></td><td>整数超大值；无币种；第二个产品连接</td></tr></table>
+<tr><td><code>shipment-contract-demo</code></td><td><code>shipments.daily@1.0.0</code><br>无币种政策</td><td>目的国、服务（文本）<br>运单数 <code>shipment.count</code>（integer，单位 shipment）</td><td><code>CN / express / 9007199254740993</code><br><code>DE / standard / 7</code></td><td>整数超大值；无币种；第二个产品连接</td></tr>
+<tr><td><code>transit-contract-demo</code></td><td><code>shipments.transit@1.0.0</code><br>时区 Asia/Shanghai<br>无币种政策</td><td>运单号、服务、目的国（文本）<br>揽收时间、签收时间（日期时间；签收时间可以没有值）<br>件数 <code>shipment.pieces</code>（integer，可以相加）<br>在途小时 <code>shipment.transit_hours</code>（decimal 1 位，不相加，可以没有值）</td><td>五张运单 <code>TR-1</code> 至 <code>TR-5</code>，后者与 <code>TR-3</code> 还没有签收<br>件数合计 <code>62</code>，在途小时的整体值 <code>42.0</code></td><td>时刻按时区显示与筛选；没有值；不能相加的指标</td></tr></table>
 <ul>
-<li>每份数据各有一行 <code>secret</code>（<code>hidden / 999.99</code>、<code>US / hidden / 999</code>）<strong>不在授权行里</strong>：任何查询、快照、导出、出具都不应出现它。</li>
-<li>各有一行属于 <code>company_other</code>：它不在来源列出的公司里（名单只有"演示公司" <code>company_demo</code>），输入它会被来源拒绝。</li>
+<li>每份数据各有一行 <code>secret</code>（<code>hidden / 999.99</code>、<code>US / hidden / 999</code>、<code>TR-HIDDEN / 999</code>）<strong>不在授权行里</strong>：任何查询、快照、导出、出具都不应出现它。</li>
+<li>前两份各有一行属于 <code>company_other</code>：它不在来源列出的公司里（名单只有"演示公司" <code>company_demo</code>），输入它会被来源拒绝。</li>
 <li>数据时点可以任填，模拟器不按日期过滤。</li>
 <li>每身份上限：模板 64、看板 16、布局 16、未过期结果 512（快照与导出文件；正式出具的文件不计）、进行中任务 8、每小时提交 120、并发查询 4。</li>
-<li>出具合同版本 2（支持分组出具），编号前缀 <code>AR</code>（财务）/ <code>SH</code>（运单）。</li>
+<li>出具合同版本 2（支持分组出具），编号前缀 <code>AR</code>（财务）/ <code>SH</code>（运单）/ <code>TR</code>（运单时效）。</li>
 </ul>
 <h3 id="data-modes">环境模式</h3>
 <p>同一个二进制、不同参数，就是不同的测试模式（<code>idp-reporting-run/scenario-7811.sh &lt;mode&gt;</code>）：</p>
@@ -193,15 +298,17 @@
 <tr><td><code>paused</code></td><td>加 <code>-pause-workers</code></td><td>任务只入队不执行：取消排队任务、按 ID 恢复、状态刷新</td></tr>
 <tr><td><code>quota</code></td><td>加 <code>-quota-jobs 1 -quota-results 2 -quota-admissions 3 -quota-queries 1</code></td><td>四种限额拒绝及提示文字</td></tr>
 <tr><td><code>nopdf</code></td><td>去掉 Typst 参数</td><td>能力无 pdf：PDF 按钮消失、预览被明确拒绝</td></tr>
-<tr><td><code>sweep</code></td><td>加 <code>-sweep-interval 1m</code></td><td>保留期清理</td></tr></table>
+<tr><td><code>sweep</code></td><td>加 <code>-sweep-interval 1m</code></td><td>保留期清理</td></tr>
+<tr><td>直接读取</td><td>加 <code>-direct demonstration</code></td><td><a href="#p-datasets">数据集</a>页：产品 <code>warehouse-direct-demo</code>，几张内存里的合成表，开始时没有数据集；<code>user_a</code> 与同事是建模者，只读者只能看 <code>SH01</code>。写成 <code>-direct 文件</code> 就读一个真实的数据库，文件是连接的 <code>options</code>（<code>docs/DEPLOYMENT.md</code>）</td></tr>
+<tr><td>人工维护的数据表</td><td>加 <code>-files</code></td><td><a href="#p-tables">人工维护的数据表</a>：产品 <code>manual-files-demo</code>，开始时是空的；<code>user_a</code> 与同事互相确认</td></tr></table>
 <p><code>-memory</code> 意味着重启即清空快照、任务与产物；模板、看板、布局在私有目录里，重启仍在。</p>
 <h3 id="data-seed">一键造数据</h3>
 <pre><code>node scripts/seed_demo_data.mjs --token-file ../idp-reporting-run/token --base http://127.0.0.1:7811 --out /tmp/seed.json</code></pre>
-<p>脚本只走公开 API，对正在跑的演示做：两个数据集各一次预览、一份冻结快照、Excel 与 PDF 导出；8 个 1.x 模板（四个业务域、集合 <code>客户A</code> / <code>上海仓</code>、收藏、归档、已发布、第 2 版）；4 个按字段映射复制的样例副本（对账单、波次拣货单、海运订舱、商业发票）；2 个看板（草稿、已发布三组件）；1 个已发布的报表列布局。可重复跑（到上限会跳过并说明），<code>--only jobs,templates,samples,dashboards,layout</code> 选择部分。</p>
+<p>脚本只走公开 API，对正在跑的演示做：应收余额与运单数两个数据集各一次预览、一份冻结快照、Excel 与 PDF 导出；8 个 1.x 模板（四个业务域、集合 <code>客户A</code> / <code>上海仓</code>、收藏、归档、已发布、第 2 版）；4 个按字段映射复制的样例副本（对账单、波次拣货单、海运订舱、商业发票）；2 个看板（草稿、已发布三组件）；1 个已发布的报表列布局。可重复跑（到上限会跳过并说明），<code>--only jobs,templates,samples,dashboards,layout</code> 选择部分。</p>
 <h3 id="data-files">随手册附带的数据文件</h3>
 <p>以下文件由 2026-11-04 的演示导出，可直接用于手测（导入按钮）或作为接口调用的样本：</p>
 <ul class="files">
-<li><a href="testdata/catalog.json">catalog.json</a> — 两个产品连接的目录（数据集、列、维度、指标、时区、币种政策）。</li>
+<li><a href="testdata/catalog.json">catalog.json</a> — 应收余额与运单数两个产品连接的目录（数据集、列、维度、指标、时区、币种政策）。</li>
 <li><a href="testdata/query-receivables.aging.json">query-receivables.aging.json</a>、<a href="testdata/query-shipments.daily.json">query-shipments.daily.json</a> — 控制台发给 <code>POST /queries</code> 与 <code>POST /snapshot-jobs</code> 的查询规格。</li>
 <li><a href="testdata/result-receivables.aging.json">result-receivables.aging.json</a>、<a href="testdata/result-shipments.daily.json">result-shipments.daily.json</a> — 查询结果（列、行、合计、完整性、证据）；<a href="testdata/rows-receivables.aging.csv">rows-receivables.aging.csv</a>、<a href="testdata/rows-shipments.daily.csv">rows-shipments.daily.csv</a> 是同一组行的 CSV。</li>
 <li><a href="testdata/template-1x-example.json">template-1x-example.json</a> — 一个 1.0 单页模板（可在文档工作室"导入模板 JSON"打开）。</li>
@@ -237,7 +344,14 @@
 <div class="case"><h4><span class="id">C20</span>未确认的提交不重复</h4><dl><dt>前置</dt><dd>能瞬间断开服务（关掉再起）</dd><dt>步骤</dt><dd>点创建快照时断开 → 再点一次</dd><dt>预期</dt><dd>两次请求用同一个 Idempotency-Key，服务端只建一个任务</dd><dt>自动化</dt><dd>DOM</dd></dl></div>
 <div class="case"><h4><span class="id">C21</span>嵌入页</h4><dl><dt>前置</dt><dd>起服务时加 <code>-embed-origin brant-contract-demo=http://127.0.0.1:7902</code>；<code>python3 -m http.server 7902 --bind 127.0.0.1 -d console/embed-host</code></dd><dt>步骤</dt><dd>打开 <code>http://127.0.0.1:7902/?platform=http://127.0.0.1:7811&amp;integration=brant-contract-demo&amp;view=dashboard</code></dd><dt>预期</dt><dd>框架内只有视图（无导航、登录、应用栏、芯片），高度随内容；陌生来源框住得到 403</dd><dt>自动化</dt><dd>嵌入 DOM、浏览器脚本</dd></dl></div>
 <div class="case"><h4><span class="id">C22</span>宽度、主题、键盘</h4><dl><dt>前置</dt><dd>任意</dd><dt>步骤</dt><dd>1440 / 1280 / 768 / 390；系统暗色；只用 Tab / 方向键 / Esc</dd><dt>预期</dt><dd>无横向溢出；对比度 ≥ 4.5:1；对话框焦点循环与归还；画布方向键移动 0.1 mm</dd><dt>自动化</dt><dd>浏览器脚本、DOM</dd></dl></div>
-<div class="case"><h4><span class="id">C23</span>筛选与排序</h4><dl><dt>前置</dt><dd>应收余额数据集，"演示公司"</dd><dt>步骤</dt><dd>① "添加筛选"里点"账龄区间"，先不填 ② 选"属于"，勾 <code>1_30</code> 与 <code>31_60</code> ③ "添加排序"里点"应收余额"，选"降序" ④ 查询预览 ⑤ 创建快照，导出 Excel ⑥ 再添加筛选"应收余额"，选"不大于"，填 <code>100</code></dd><dt>预期</dt><dd>① "查询预览 / 创建快照"不可用，旁边写"筛选“账龄区间”还没有值：填写或移除它才能查询。"；④ 2 行，<code>customer_c</code> 在前、<code>customer_b</code> 在后；合计卡"应收余额 · 筛选后范围合计" <code>9007199254740892.76</code>；芯片以 <code>· 1 个筛选 · 按应收余额降序</code> 结尾；结果副标题以"已按 1 个筛选缩小范围，合计是筛选后的范围"结尾；证据行写"筛选：账龄区间 属于 1_30、31_60"与"排序：按应收余额降序"；⑤ 快照是同样的 2 行与合计，工作簿的 Metadata 工作表末尾写出这一项筛选与这一个排序键；⑥ 结果清空，按钮不可用，说明"筛选“应收余额”的值须写成 2 位小数，例如 100.00。"</dd><dt>自动化</dt><dd>DOM（S20-B）、浏览器脚本、基线 T9；导出文件里的范围是 Go（S20-C）</dd></dl></div>
+<div class="case"><h4><span class="id">C23</span>筛选与排序</h4><dl><dt>前置</dt><dd>应收余额数据集，"演示公司"</dd><dt>步骤</dt><dd>① "添加筛选"里点"账龄区间"，先不填 ② 选"属于"，勾 <code>1_30</code> 与 <code>31_60</code> ③ "添加排序"里点"应收余额"，选"降序" ④ 查询预览 ⑤ 创建快照，导出 Excel ⑥ 再添加筛选"应收余额"，选"不大于"，填 <code>100.005</code></dd><dt>预期</dt><dd>① "查询预览 / 创建快照"不可用，旁边写"筛选“账龄区间”还没有值：填写或移除它才能查询。"；④ 2 行，<code>customer_c</code> 在前、<code>customer_b</code> 在后；合计卡"应收余额 · 筛选后范围合计" <code>9007199254740892.76</code>；芯片以 <code>· 1 个筛选 · 按应收余额降序</code> 结尾；结果副标题以"已按 1 个筛选缩小范围，合计是筛选后的范围"结尾；证据行写"筛选：账龄区间 属于 1_30、31_60"与"排序：按应收余额降序"；⑤ 快照是同样的 2 行与合计，工作簿的 Metadata 工作表末尾写出这一项筛选与这一个排序键；⑥ 结果清空，按钮不可用，说明"筛选“应收余额”的值须是数字，最多 2 位小数，例如 100.00。"</dd><dt>自动化</dt><dd>DOM（S20-B）、浏览器脚本、基线 T9；导出文件里的范围是 Go（S20-C）</dd></dl></div>
+<div class="case"><h4><span class="id">C24</span>按时刻筛选</h4><dl><dt>前置</dt><dd>产品连接 <code>transit-contract-demo</code>，"演示公司"</dd><dt>步骤</dt><dd>① "添加筛选"里点"签收时间"，关系是"不小于"，填 <code>2026-10-26 10:00</code> ② 查询预览 ③ 移除筛选，再预览，布局设计器里小计选"服务"</dd><dt>预期</dt><dd>② 2 行：<code>TR-2</code>（18:00:00）与 <code>TR-4</code>（11:00:00）；<code>TR-1</code> 是当天 01:05:30，不在内；列标题写"签收时间（Asia/Shanghai）"，单元格的提示是 UTC 原文；③ 小计行的件数是 15 与 47，在途小时留空；合计卡"件数 · 原范围合计" <code>62</code>，"在途小时 · 原范围的整体值" <code>42.0</code></dd><dt>自动化</dt><dd>DOM（S26-C）、基线 T13</dd></dl></div>
+<div class="case"><h4><span class="id">C25</span>只读者用报表</h4><dl><dt>前置</dt><dd>用 <code>REPORTING_DEMO_COLLEAGUE_TOKEN</code>、<code>REPORTING_DEMO_READER_TOKEN</code> 启动演示，造数据时加 <code>--colleague-token-file</code>；用只读者的令牌登录</dd><dt>步骤</dt><dd>① 打开"客户应收明细" ② 账龄段勾 <code>current</code>，运行 ③ 下载 Excel</dd><dt>预期</dt><dd>① 列表里只有已发布的报表，应用栏没有"出具"；② 1 行 <code>customer_a</code> <code>100.25</code> 加小计；③ 文件是同样的行</dd><dt>自动化</dt><dd>DOM（S28-C）、基线 R1</dd></dl></div>
+<div class="case"><h4><span class="id">C26</span>报表定时运行</h4><dl><dt>前置</dt><dd>接 C25；演示用 <code>-schedule-interval 1s -scope-lifetime 24h</code> 启动</dd><dt>步骤</dt><dd>① "设为定时"，时间写下一分钟，创建 ② 到点后"运行记录"→"查看结果" ③ 设计者撤回这张报表，等下一次运行</dd><dt>预期</dt><dd>① 列表写着报表名、"账龄段 current"与"每次运行当时已发布的版本"；② 回到报表页，同样的 1 行；③ 运行"已拒绝"，写着"报表已撤回发布或已删除。"，定时仍在</dd><dt>自动化</dt><dd>DOM、Go（S28-E）、基线 R2</dd></dl></div>
+<div class="case"><h4><span class="id">C27</span>做报表与发布</h4><dl><dt>前置</dt><dd>设计者与同事各有令牌</dd><dt>步骤</dt><dd>① 设计者查询后"存为报表"，写名称，保存 ② 设计者看"发布" ③ 同事打开同一地址，发布</dd><dt>预期</dt><dd>① "版本 1 · 草稿"；② 按钮不可用，写明要另一位发布者；③ "版本 1 · 已发布"，只读者的列表里出现它</dd><dt>自动化</dt><dd>DOM（S28-D）、基线 T14</dd></dl></div>
+<div class="case"><h4><span class="id">C28</span>产品页面里的一张报表</h4><dl><dt>前置</dt><dd>同 C21；一张已发布的团队报表，数据来自 <code>brant-contract-demo</code></dd><dt>步骤</dt><dd>① 打开参考宿主页，地址用 <code>view=report&amp;report=&lt;id&gt;</code> ② 运行，下载 ③ 换成运单报表的 id</dd><dt>预期</dt><dd>① 框架里只有这张报表，没有列表与"设为定时"；② 表格与文件；③ "没有这张报表，或它已经撤回"</dd><dt>自动化</dt><dd>嵌入 DOM、浏览器脚本（S28-E）</dd></dl></div>
+<div class="case"><h4><span class="id">C29</span>打印标签</h4><dl><dt>前置</dt><dd>演示用 <code>-lines 6300</code> 与 PDF 参数启动；用 <code>scripts/demo_reports.mjs</code> 的 <code>publishLabelReport</code> 发布"待发标签"</dd><dt>步骤</dt><dd>① 打开"待发标签"，服务 <code>express</code>，目的国 <code>CA</code>，运行 ② "标签" ③ 查找 <code>SL-00031</code>，去掉它 ④ 下载打印文件</dd><dt>预期</dt><dd>② 300 份，每份 1 页；④ 299 页，每页有 <code>PRINTED</code>、时间与任务编号，没有 <code>SL-00031</code></dd><dt>自动化</dt><dd>DOM（S32-B）、基线 P1</dd></dl></div>
+<div class="case"><h4><span class="id">C30</span>批量出具与作废</h4><dl><dt>前置</dt><dd>应收余额的冻结快照；一张已发布的团队模板"客户对账单"（<code>publishStatementTemplate</code>）</dd><dt>步骤</dt><dd>① 出具 → 选模板 → "批量出具…" ② 确认三份 ③ 出具记录里对其中一份按"作废…"，写理由，确认</dd><dt>预期</dt><dd>① 三个客户都已勾选；② "已出具 3 份"，编号写在名单里，文件在出具记录里下载；③ 记录写"已作废"、时间与理由，没有下载；批量列表里同一份写"已作废"</dd><dt>自动化</dt><dd>DOM（S24-C）、基线 B1、B2</dd></dl></div>
 
 <h2 id="faq">常见问题与边界</h2>
 <table><tr><th>现象</th><th>原因与做法</th></tr>
@@ -260,6 +374,8 @@
 <tr><td><kbd>方向键</kbd> / <kbd>Shift</kbd> + 点击 / <kbd>Space</kbd> + 拖动</td><td>微调 0.1 mm / 多选 / 平移画布</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>关闭对话框、抽屉、面板，焦点回到打开它的控件</td></tr></table>
 <table><tr><th>术语</th><th>含义</th></tr>
+<tr><td>报表</td><td>有名字、有条件、能运行的查询，连同它的表格与单据；发布后同事按名字打开。</td></tr>
+<tr><td>相对日期</td><td>“今天”“上月”这样的条件，每次运行时按数据集的时区算成日期。</td></tr>
 <tr><td>查询预览</td><td>实时结果，可能是有界预览；不能导出、不能出具。</td></tr>
 <tr><td>冻结快照</td><td>服务端固定的一份结果；分页稳定；可导出、可出具；有保留期。</td></tr>
 <tr><td>版本</td><td>每次保存在服务端留下的一个版本（v1、v2 …），之后不再改变；“历史”列出它们。</td></tr>
@@ -270,7 +386,7 @@
 
 <h2 id="auto">自动化测试入口</h2>
 <pre><code>source ../idp-reporting-run/testenv.sh              # Go 1.26 工具链与 Typst 环境变量
-node --test console/dom.test.mjs console/embed.dom.test.mjs   # 183 + 24 项，经真实 Go 服务
+node --test console/dom.test.mjs console/embed.dom.test.mjs   # 经真实 Go 服务
 go test ./...                                       # 服务端（PG / S3 部分在 CI）
 node scripts/ux_baseline_s07.mjs --out out.json --token-file ../idp-reporting-run/token --label now --base http://127.0.0.1:7811
 node scripts/browser_console_s06c.mjs --out out --token-file ../idp-reporting-run/token --proto &lt;原型.html&gt; --base http://127.0.0.1:7811
