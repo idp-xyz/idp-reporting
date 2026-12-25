@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,7 +25,9 @@ import (
 	"idp.local/reporting/delivery/webhook"
 	"idp.local/reporting/embedding"
 	"idp.local/reporting/identity/signin"
+	"idp.local/reporting/labels/phi"
 	r "idp.local/reporting/reporting"
+	"idp.local/reporting/storage/objects"
 	"idp.local/reporting/storage/postgres"
 	"idp.local/reporting/transport/httpapi"
 )
@@ -98,6 +102,73 @@ type Config struct {
 	SignIn *SignInConfig `json:"sign_in"`
 	// Schedules turns the scheduled reports on (S16-A): the routes under /schedules, and the scheduler in every server on the store.
 	Schedules *SchedulesConfig `json:"schedules"`
+	// PHI turns the labels on (L2, ADR 0035 decision 9): the printing product they are published to. Without it a deployment has no labels.
+	PHI *PHIConfig `json:"phi"`
+}
+
+// PHIConfig is the connection to PHI. Its key is the environment's, under the name auth_env gives.
+type PHIConfig struct {
+	URL     string `json:"url"`
+	AuthEnv string `json:"auth_env"`
+	CAFile  string `json:"ca_file"`
+	// Timeout bounds one request, in seconds: 0 (the default, 10) or 1..30.
+	Timeout      int         `json:"timeout"`
+	LoopbackHTTP bool        `json:"loopback_http"`
+	Tenants      []PHITenant `json:"tenants"`
+}
+
+// PHITenant says which tenant of PHI's the labels of a tenant here go to. A tenant that is not named has no labels.
+type PHITenant struct {
+	Tenant    string `json:"tenant"`
+	PHITenant string `json:"phi_tenant"`
+}
+
+// Client is the labels/phi configuration of the section, with the key given (from the environment).
+func (p *PHIConfig) Client(key string) phi.Config {
+	tenants := map[string]string{}
+	for _, t := range p.Tenants {
+		tenants[t.Tenant] = t.PHITenant
+	}
+	return phi.Config{URL: p.URL, Key: key, CA: p.CAFile, Timeout: seconds(p.Timeout), LoopbackHTTP: p.LoopbackHTTP, Tenants: tenants}
+}
+
+var envName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,127}$`)
+
+// ownSecrets are the environment variables that hold this server's other secrets. A slip that named one of them would send it to PHI.
+var ownSecrets = []string{StoreDSNEnv, objects.AccessKeyEnv, objects.SecretKeyEnv, webhook.SecretEnv, email.PasswordEnv, signin.ClientSecretEnv}
+
+func (c *Config) validatePHI() error {
+	p := c.PHI
+	if p == nil {
+		return nil
+	}
+	if !phi.ValidURL(p.URL, p.LoopbackHTTP) {
+		return configProblem("phi.url must be an https URL without user information, query or fragment (plain http only to a loopback IP address, with loopback_http)")
+	}
+	if !envName.MatchString(p.AuthEnv) || slices.Contains(ownSecrets, p.AuthEnv) {
+		return configProblem("phi.auth_env must be the name of the environment variable (A-Z, 0-9, _) that holds PHI's key, and not that of another secret of this server")
+	}
+	if p.Timeout < 0 || p.Timeout > int(phi.MaxTimeout/time.Second) {
+		return configProblem("phi.timeout must be 0 (the default, %d seconds) or between 1 and %d", int(phi.DefaultTimeout/time.Second), int(phi.MaxTimeout/time.Second))
+	}
+	if p.CAFile != "" && strings.HasPrefix(p.URL, "http://") {
+		return configProblem("phi.ca_file is for an https:// url")
+	}
+	if len(p.Tenants) == 0 {
+		return configProblem("phi.tenants must name at least one tenant")
+	}
+	own, theirs := map[string]bool{}, map[string]bool{}
+	for n, t := range p.Tenants {
+		if !slices.ContainsFunc(c.Connections, func(v ConnectionConfig) bool { return v.Tenant == t.Tenant }) || own[t.Tenant] {
+			return configProblem("phi.tenants[%d].tenant must be a tenant of a connection, each once", n)
+		}
+		// Two tenants in one of PHI's would see and print each other's labels there.
+		if !phi.ValidTenant(t.PHITenant) || theirs[t.PHITenant] {
+			return configProblem("phi.tenants[%d].phi_tenant must be 1 to 128 printable ASCII characters without a space, each once", n)
+		}
+		own[t.Tenant], theirs[t.PHITenant] = true, true
+	}
+	return nil
 }
 
 // SignInConfig is the console's OpenID Connect sign-in (identity/signin): authorization code with PKCE (S256), the code exchanged by the
@@ -673,6 +744,9 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
+	if err := c.validatePHI(); err != nil {
+		return err
+	}
 	if c.ProfileLabel != "" && !httpapi.ValidProfileLabel(c.ProfileLabel) {
 		return configProblem("profile_label is 1 to %d printable ASCII characters", httpapi.MaxProfileLabel)
 	}
@@ -723,6 +797,9 @@ func (c *Config) paths() map[string]string {
 	}
 	if c.SignIn != nil {
 		add("sign_in.ca_file", c.SignIn.CAFile)
+	}
+	if c.PHI != nil {
+		add("phi.ca_file", c.PHI.CAFile)
 	}
 	add("layout_directory", c.LayoutDir)
 	add("dashboard_directory", c.DashboardDir)

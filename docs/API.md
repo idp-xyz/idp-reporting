@@ -1109,6 +1109,49 @@ A table that is refused is 400 `{"error":"INVALID_REQUEST","file_problems":[{"ro
 no version of a file is in force, what is read from it is 409 `INTEGRITY_FAILURE`. The evidence of a result names the version it was made from: `source_watermark`
 `budget-2026@3`. Saves, removals and deletions are recorded in the audit as `design.change`, confirmations and suspensions as `design.release` before they run, of kind `file`.
 
+## Labels (L2, docs/L2_SCOPE.md, ADR 0035)
+
+Labels are designed here and drawn and printed by PHI. They are the tenant's: everybody in it may look at them and have one drawn, a `designer` saves and
+deletes, a `publisher` publishes and withdraws, and one person may be both. The template is `LabelTemplate` of docs/openapi.json (docs/L1_SCOPE.md says what
+it means); it holds no data of a product.
+
+| Route | Meaning |
+|---|---|
+| GET /labels | `{phi, labels: [{id, name, latest_version, revision, saved_at, versions}]}`. `phi` false: the tenant has no PHI. Then a label can be looked at, withdrawn and deleted, and nothing else. |
+| POST /labels | `{id, expected_version, template}`: adds the version after `expected_version`; an empty `id` with 0 makes a label. 201 with `{id, version, template, saved_at, saved_by_me}`. 409 `IDEMPOTENCY_CONFLICT` when somebody saved meanwhile. The template is held to its own rules, not to PHI's, so work can be kept while PHI is away. |
+| GET /labels/{id}`?version=` | One version, the latest without `version`. |
+| DELETE /labels/{id} | 409 while PHI has a version of it or one is on its way. |
+| GET /labels/capabilities | What the tenant's PHI prints, as PHI says it: resolutions, bar codes, printer languages. |
+| POST /labels/previews | `{template, values?, output_format}`: PHI's picture (`image/png`) of a template that need not be saved, with these values or with the samples. The values are texts by field name. |
+| GET /labels/{id}/release | `{revision, versions, history}`: where the published versions stand and who did what (`by_me`). |
+| POST /labels/{id}/release | `{action: "publish"\|"withdraw", version, expected_revision}`; answers as the GET. Publishing has PHI draw the version first, with its samples and for every printer language it has; withdrawing asks PHI nothing. |
+
+A version's `status`:
+
+| `status` | |
+|---|---|
+| `waiting` | Published here; PHI has not said that it has it. **It cannot be printed yet.** |
+| `in_phi` | PHI said that it has this version with this checksum. It can be printed. |
+| `refused` | PHI does not take it. `code` and `reason` say why. It may be published again. |
+| `withdrawing` | Withdrawn here; PHI has not said so yet and may still print it. |
+| `withdrawn` | PHI prints it no more. The number is not used again. |
+
+A `waiting` or `withdrawing` version that was tried has the `code` of the last attempt, and `attempts`. It is tried again until it succeeds. The codes, also of a
+preview or a publication that PHI did not serve (the member `phi: {code, reason?}` of the error):
+
+| Code | Status of a request | Meaning |
+|---|---|---|
+| `PHI_UNAVAILABLE` | 503 `AUTHORITY_UNAVAILABLE` | PHI did not answer. Nothing was recorded. |
+| `PHI_DENIED` | 503 | PHI does not accept the key, the tenant or the role: the operator's to put right. |
+| `PHI_ANSWER` | 503 | What answered at the address does not answer as PHI does. |
+| `PHI_REFUSED` | 422 `UNSUPPORTED_COMBINATION` | PHI does not print this label. `reason` is PHI's own text, one line of at most 500 characters, and names the element. Show it as text. |
+| `PHI_CONFLICT` | 409 (as a state only) | PHI has another content under this number, or another label has the name. Nothing is overwritten. |
+| `PHI_NOT_CONFIGURED` | (as a state only) | The tenant's PHI was taken out of the configuration while something was waiting. |
+
+A template that is refused here is 422 with `detail: {reason, element? | field?}` (`LabelDetail`), names and never values; `reason` `NO_PHI` is the tenant without
+PHI. Bounds: 128 KiB a template, 500 labels a tenant, 50 versions a label, 200 publications a label (withdrawing is not counted), 256 MiB of published labels a
+tenant: beyond them 413 `BUDGET_EXCEEDED`.
+
 ## The configuration in force (S18-B, docs/S18_SCOPE.md)
 
 `GET /api/reporting/v1/admin/configuration` answers an administrator (the `administrator` role, else 403 `AUTH_ROLE_DENIED`, recorded as
@@ -1120,14 +1163,15 @@ no version of a file is in force, what is read from it is 409 `INTEGRITY_FAILURE
  "bindings": [{"subject": "u1", "client_id": "console", "integrations": ["erp"], "roles": ["viewer", "administrator"]},
               {"subject": "u2", "client_id": "console", "integrations": ["erp"], "roles": null}],
  "bindings_sha256": "…", "bindings_loaded_at": "2026-11-09T09:30:00Z",
- "schedules": {"enabled": true, "per_identity": 20, "webhook": true, "webhook_host": "hooks.example.com"}, "sign_in": true}
+ "schedules": {"enabled": true, "per_identity": 20, "webhook": true, "webhook_host": "hooks.example.com"}, "sign_in": true,
+ "phi": {"enabled": true, "host": "phi.internal:8443", "phi_tenant": "acme-dc"}}
 ```
 
 `kept_results` says whether the connection declares kept results (S25-C, ADR 0026; false for an adapter that has no such option).
 A binding with a product the platform reads directly (`"adapter": "direct"`, S31-A) also has `companies`: by product, the companies the person may read,
 `{"wms": ["1000", "1100"]}` or `{"wms": ["*"]}`, every row.
 `roles: null` is a binding that names none (the default roles). The digests are the ones the start and reload log lines give. Nothing of an
-adapter's options, no secret, no key and of the webhook only its host. No route writes a connection or a binding (ADR 0016; ADR 0021 proposes
+adapter's options, no secret, no key and of the webhook and of PHI only the host. `phi.enabled` is whether this tenant has a PHI (L2), `phi_tenant` its name there. No route writes a connection or a binding (ADR 0016; ADR 0021 proposes
 what could change). A query string is 400.
 
 ## Health and readiness (S05-A, docs/DEPLOYMENT.md)

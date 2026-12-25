@@ -393,6 +393,28 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await shot('en-dataset-390');
     await measure('a dataset 390');
     await viewport(1440, 900);
+    // L2: a label with its picture, the values it is printed with and the question before it is published.
+    await nav('labels');
+    await waitFor(`!!document.getElementById('labels-new')`, 'the labels');
+    const label = readFileSync(new URL('../labels/testdata/shelf.json', import.meta.url), 'utf8');
+    await evalJs(
+      `(()=>{const t=new DataTransfer(),i=document.getElementById('labels-new-file');t.items.add(new File([${JSON.stringify(label)}],'label.json'));i.files=t.files;i.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+    await waitFor(`!!document.getElementById('label-image')`, 'the picture');
+    await click('#label-save');
+    await waitFor(
+      `!!document.getElementById('label-publish')&&!document.getElementById('label-publish').disabled`,
+      'the saved label'
+    );
+    await click('#label-publish');
+    await sleep(200);
+    await shot('en-label-1440');
+    await measure('a label 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-label-390');
+    await measure('a label 390');
+    await viewport(1440, 900);
     // S30: the summaries of a run and the settings of one.
     await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim(), [summaryReport]);
     await nav('reports');

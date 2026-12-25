@@ -17,7 +17,7 @@
 # identity with nothing saved yet. The prototype is not in the repository, so its screens and the side-by-side pairs are skipped.
 #
 # Usage: scripts/ci_browser_evidence.sh OUT_DIR
-# It also uses the two ports after PORT, for the product pages of the embed run (python3 -m http.server).
+# It also uses the three ports after PORT: for the product pages of the embed run (python3 -m http.server) and for the stand-in for PHI (L2).
 # The modeler's tasks need a database: scripts/demo_warehouse.sql on an empty one, and REPORTING_WAREHOUSE_OPTIONS, the path of the connection's
 #   options (the object of docs/DEPLOYMENT.md "Connecting a database directly") for the account that file makes, with the environment variable
 #   its auth_env names. Without them the script stops at the start: nothing is skipped silently.
@@ -66,7 +66,12 @@ stop() {
 failed=0
 # S31-C: the product the platform reads itself, on synthetic tables in memory, for the looks of its page.
 # S32-B: and the product of many lines, for the look of three hundred labels.
-demo_flags=(-direct demonstration -lines 6300)
+# L2: and a stand-in for PHI, for the looks of the labels' page.
+export REPORTING_DEMO_PHI_KEY=stand-in
+node "$root/scripts/phi_stand_in.mjs" --port $((PORT + 3)) > "$out/phi.log" 2>&1 &
+hosts+=($!)
+labels=(-phi "http://127.0.0.1:$((PORT + 3))")
+demo_flags=(-direct demonstration -lines 6300 "${labels[@]}")
 run() { # name script args...
   local name=$1; shift
   start "$name"
@@ -100,7 +105,7 @@ run baseline-print scripts/ux_baseline_s07.mjs --out "$out/baseline-print.json" 
 # S24-C: the official documents, the second: three issued at once, one of them cancelled.
 demo_flags=()
 run baseline-issue scripts/ux_baseline_s07.mjs --out "$out/baseline-issue.json" --label ci --tasks issue --colleague-token-file "$work/colleague"
-demo_flags=(-direct demonstration -files -lines 6300)
+demo_flags=(-direct demonstration -files -lines 6300 "${labels[@]}")
 # S17-A: the English console, last (it leaves the profile with no stored language choice, so a Chinese run after it would not see one).
 run english scripts/browser_english_s17a.mjs --out "$out/english" --colleague-token-file "$work/colleague"
 

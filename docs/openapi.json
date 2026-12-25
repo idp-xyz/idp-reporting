@@ -74,6 +74,10 @@
     {
       "name": "datasets",
       "description": "The datasets of the products the platform reads itself (S31-B, ADR 0032, WithDatasets): what can be read, the definitions over it, their versions and publications; and, of a product whose tables are files people keep in the platform (S31-F), those files. Mounted when a connection is direct; every route is a modeler's (403 AUTH_ROLE_DENIED for others)."
+    },
+    {
+      "name": "labels",
+      "description": "Labels (L2, ADR 0035, WithLabels): designed here, drawn and printed by PHI. They are the tenant's, not one person's. A deployment without PHI answers `\"phi\": false` and refuses to save or publish (422, `detail.reason` NO_PHI)."
     }
   ],
   "paths": {
@@ -7711,6 +7715,447 @@
           }
         }
       }
+    },
+    "/api/reporting/v1/labels": {
+      "get": {
+        "operationId": "listLabels",
+        "tags": [
+          "labels"
+        ],
+        "summary": "The tenant's labels and where each version stands",
+        "description": "`phi` says whether this tenant's labels can be printed: without it nothing is saved or published here, and what is there can be read, withdrawn and deleted.",
+        "x-reporting-mount": "labels",
+        "responses": {
+          "200": {
+            "description": "The labels, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveLabel",
+        "tags": [
+          "labels"
+        ],
+        "summary": "Save a version of a label",
+        "description": "A designer's. A new label has an empty `id` and `expected_version` 0; the next version names the latest one it was made from. A version is never changed. It is held to the label's own rules (`detail`) and not to what PHI prints, so that work can be saved while PHI is away. While a version is at PHI or on its way there the name stays as it is (`detail.reason` NAME). At most 50 versions of a label and 500 labels of a tenant.",
+        "x-reporting-mount": "labels",
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/capabilities": {
+      "get": {
+        "operationId": "getLabelCapabilities",
+        "tags": [
+          "labels"
+        ],
+        "summary": "What PHI prints",
+        "description": "PHI's own list, asked now: the resolutions, the kinds of bar code and the languages of the printers.",
+        "x-reporting-mount": "labels",
+        "responses": {
+          "200": {
+            "description": "The list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelCapabilities"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/previews": {
+      "post": {
+        "operationId": "previewLabel",
+        "tags": [
+          "labels"
+        ],
+        "summary": "PHI's picture of a label",
+        "description": "The template need not be saved. PHI draws it with `values`, or with the fields' samples when there are none. The picture is what a printer of that language is sent, drawn by PHI; nothing is kept.",
+        "x-reporting-mount": "labels",
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "headers": {
+              "X-Content-SHA256": {
+                "$ref": "#/components/headers/XContentSHA256"
+              },
+              "Content-Disposition": {
+                "description": "`inline; filename=\"label.png\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/{id}": {
+      "get": {
+        "operationId": "getLabel",
+        "tags": [
+          "labels"
+        ],
+        "summary": "One version of a label",
+        "description": "The latest without `version`.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteLabel",
+        "tags": [
+          "labels"
+        ],
+        "summary": "Delete a label with its versions",
+        "description": "A designer's. 409 while PHI has one of its versions or is to be told of one: withdraw it first.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/{id}/release": {
+      "get": {
+        "operationId": "getLabelRelease",
+        "tags": [
+          "labels"
+        ],
+        "summary": "Where the versions stand, and the history",
+        "description": "Every version that was published, and who did what.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "releaseLabel",
+        "tags": [
+          "labels"
+        ],
+        "summary": "Publish a version to PHI or withdraw it",
+        "description": "A publisher's, who may be the person who saved it. Before a publication PHI draws the label for every kind of printer; when it refuses (422, `phi`) or does not answer (503, `phi`) nothing is published. The release and the message to PHI are recorded in one step; the message is sent afterwards and again until PHI has answered. Until then the version is `waiting` or `withdrawing`. A withdrawal does not ask PHI. A refused version may be published again, a withdrawn one may not. At most 200 releases of one label.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelReleaseAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The release state after the action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7918,6 +8363,711 @@
       }
     },
     "schemas": {
+      "LabelField": {
+        "type": "object",
+        "description": "A value the label needs when it is printed.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "integer",
+              "decimal",
+              "date"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "max_length": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most characters of a value; a date has none."
+          },
+          "sample": {
+            "type": "string",
+            "description": "What the preview shows. Typed by the designer, and not sent to PHI with the label. Only an optional field may be without one."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "LabelCondition": {
+        "type": "object",
+        "description": "The element is printed only when it holds. Which operators a field has depends on its type.",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "ne",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "empty",
+              "not_empty"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "operator"
+        ],
+        "additionalProperties": false
+      },
+      "LabelElement": {
+        "type": "object",
+        "description": "One thing on the label. `x`, `y`, `width` and `height` are its box in millimetres before it is turned about its centre. A text or a code shows either `text` or the value of `field`. What an element of another type has is refused.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^e([1-9][0-9]{0,3})$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "barcode",
+              "matrix",
+              "image",
+              "line",
+              "rect"
+            ]
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "From the left edge."
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "From the top edge."
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the box."
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the box."
+          },
+          "rotation": {
+            "type": "integer",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
+          },
+          "when": {
+            "$ref": "#/components/schemas/LabelCondition"
+          },
+          "text": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "font_size": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Points."
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "symbology": {
+            "type": "string",
+            "description": "A name of `symbologies` in GET /labels/capabilities. The box of a bar code holds the white space it needs."
+          },
+          "human_readable": {
+            "type": "boolean"
+          },
+          "ecc": {
+            "type": "string",
+            "description": "Of a QR code."
+          },
+          "border": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of a rectangle: the thickness of its outline."
+          },
+          "image": {
+            "$ref": "#/components/schemas/BackgroundRef"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "LabelTemplate": {
+        "type": "object",
+        "description": "One version of a label. Lengths are millimetres with at most one digit after the point.",
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "1.0"
+          },
+          "kind": {
+            "type": "string",
+            "const": "label"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the label."
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "multipleOf": 0.1,
+            "description": "Of the label."
+          },
+          "dpi": {
+            "type": "integer",
+            "description": "The resolution it is designed for, one of `dpi` in GET /labels/capabilities."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelField"
+            }
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelElement"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "width",
+          "height",
+          "dpi",
+          "fields",
+          "elements"
+        ],
+        "additionalProperties": false
+      },
+      "LabelSave": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "string",
+                "const": ""
+              }
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50
+          },
+          "template": {
+            "$ref": "#/components/schemas/LabelTemplate"
+          }
+        },
+        "required": [
+          "id",
+          "expected_version",
+          "template"
+        ],
+        "additionalProperties": false
+      },
+      "LabelEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "template": {
+            "$ref": "#/components/schemas/LabelTemplate"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "saved_by_me": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "template",
+          "saved_at",
+          "saved_by_me"
+        ],
+        "additionalProperties": false
+      },
+      "LabelVersion": {
+        "type": "object",
+        "description": "Where a version stands that was published.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "in_phi",
+              "refused",
+              "withdrawing",
+              "withdrawn"
+            ],
+            "description": "`waiting`: published here, and PHI does not have it yet, so nobody can print it. `in_phi`: it can be printed. `refused`: PHI does not take it. `withdrawing`: withdrawn here, and PHI may still print it. `withdrawn`: PHI does not print it any more."
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "PHI_UNAVAILABLE",
+              "PHI_DENIED",
+              "PHI_ANSWER",
+              "PHI_NOT_CONFIGURED",
+              "PHI_REFUSED",
+              "PHI_CONFLICT",
+              "INTEGRITY_FAILURE"
+            ],
+            "description": "Why it waits or was refused. `PHI_CONFLICT`: PHI has this version with another content, or the name belongs to another label there; nothing was overwritten."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "With a refusal: PHI's own words."
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How often PHI was asked since the action."
+          },
+          "checksum": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "Of what PHI is sent."
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settled_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "attempts",
+          "checksum",
+          "asked_at"
+        ],
+        "additionalProperties": false
+      },
+      "LabelSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "latest_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelVersion"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "latest_version",
+          "revision",
+          "saved_at",
+          "versions"
+        ],
+        "additionalProperties": false
+      },
+      "LabelListing": {
+        "type": "object",
+        "properties": {
+          "phi": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelSummary"
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "phi",
+          "labels"
+        ],
+        "additionalProperties": false
+      },
+      "LabelRelease": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelVersion"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 200
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "publish",
+                    "withdraw"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "by_me": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "revision",
+                "action",
+                "version",
+                "at",
+                "by_me"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "versions",
+          "history"
+        ],
+        "additionalProperties": false
+      },
+      "LabelReleaseAction": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "withdraw"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "`revision` as last read; another is 409."
+          }
+        },
+        "required": [
+          "action",
+          "version",
+          "expected_revision"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "$ref": "#/components/schemas/LabelTemplate"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The value of each field, as text. Without it the samples are used."
+          },
+          "output_format": {
+            "type": "string",
+            "description": "One of `output_formats` in GET /labels/capabilities."
+          }
+        },
+        "required": [
+          "template",
+          "output_format"
+        ],
+        "additionalProperties": false
+      },
+      "LabelCapabilities": {
+        "type": "object",
+        "description": "What PHI prints, as far as a label can use it.",
+        "properties": {
+          "source_format": {
+            "type": "string"
+          },
+          "compiler_version": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "dpi": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "rotations": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "output_formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_image_bytes": {
+            "type": "integer"
+          },
+          "node_types": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "output_formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "output_formats"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "symbologies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "data": {
+                  "type": "string",
+                  "description": "What it can hold, in words."
+                },
+                "output_formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "data",
+                "output_formats"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "source_format",
+          "compiler_version",
+          "unit",
+          "dpi",
+          "rotations",
+          "output_formats",
+          "max_image_bytes",
+          "node_types",
+          "symbologies"
+        ],
+        "additionalProperties": false
+      },
+      "LabelDetail": {
+        "type": "object",
+        "description": "Why a label is refused, and at which element or field.",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SHAPE",
+              "DUPLICATE",
+              "FIELD_NAME",
+              "LENGTH",
+              "SAMPLE",
+              "ROTATION",
+              "OUTSIDE",
+              "CONTENT",
+              "PLACEHOLDER",
+              "UNKNOWN_FIELD",
+              "CONDITION",
+              "DOES_NOT_FIT",
+              "NAME",
+              "PHI_INCOMPATIBLE",
+              "NOT_PRINTED",
+              "IMAGE",
+              "NO_PHI"
+            ],
+            "description": "`NO_PHI`: this tenant has no PHI that prints its labels."
+          },
+          "element": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPHI": {
+        "type": "object",
+        "description": "What PHI said.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "PHI_UNAVAILABLE",
+              "PHI_DENIED",
+              "PHI_ANSWER",
+              "PHI_REFUSED",
+              "PHI_CONFLICT"
+            ],
+            "description": "`PHI_UNAVAILABLE`: it does not answer. `PHI_DENIED`: it does not accept this server. `PHI_ANSWER`: what answers is not PHI, or not one this platform understands."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "With a refusal: PHI's own words."
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      },
       "Id": {
         "type": "string",
         "pattern": "^[0-9a-f]{32}$",
@@ -7973,6 +9123,9 @@
               },
               {
                 "$ref": "#/components/schemas/SummaryDetail"
+              },
+              {
+                "$ref": "#/components/schemas/LabelDetail"
               }
             ]
           },
@@ -8034,6 +9187,10 @@
             "type": "integer",
             "minimum": 501,
             "description": "Present only with the BUDGET_EXCEEDED of POST /issue-plans (S24-B): how many documents the selection is, more than the 500 of a batch."
+          },
+          "phi": {
+            "$ref": "#/components/schemas/LabelPHI",
+            "description": "Present only when PHI refused a label or did not answer (L2)."
           }
         },
         "required": [
@@ -11371,6 +12528,27 @@
           },
           "sign_in": {
             "type": "boolean"
+          },
+          "phi": {
+            "type": "object",
+            "description": "The PHI the tenant's labels go to (L2).",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "host": {
+                "type": "string",
+                "description": "The host (and port) of PHI's address; never its path."
+              },
+              "phi_tenant": {
+                "type": "string",
+                "description": "The tenant's name there."
+              }
+            },
+            "required": [
+              "enabled"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -11383,7 +12561,8 @@
           "bindings_sha256",
           "bindings_loaded_at",
           "schedules",
-          "sign_in"
+          "sign_in",
+          "phi"
         ],
         "additionalProperties": false
       },
