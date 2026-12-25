@@ -124,6 +124,101 @@ export const largeReport = {
   export_formats: ['xlsx', 'pdf'],
 };
 
+// The report of S32's acceptance task: the lines of one service and one country, each with a label that may be printed (ADR 0034). The label's
+// template is saved in the team space before the report that names it.
+const labelText = (id, source, value, x, y, width, font_size) => ({
+  id,
+  type: 'text',
+  source,
+  text: source === 'literal' ? value : '',
+  field: source === 'field' ? value : '',
+  wrap: false,
+  x,
+  y,
+  width,
+  height: 9,
+  font_size,
+  align: 'left',
+  bold: false,
+});
+export const labelTemplate = {
+  schema_version: '2.1',
+  kind: 'document',
+  binding: {integration_id: 'lines-contract-demo', dataset: {id: 'shipments.lines', version: '1.0.0'}},
+  page: {preset: 'label_100x100'},
+  group: {fields: ['line.no']},
+  bands: {
+    page_header: {
+      height: 80,
+      elements: [
+        labelText('e1', 'field', 'line.no', 0, 0, 92, 16),
+        {
+          id: 'e2',
+          type: 'barcode',
+          source: 'field',
+          text: '',
+          field: 'line.no',
+          x: 6,
+          y: 14,
+          width: 80,
+          height: 22,
+          symbology: 'code128',
+          human_readable: false,
+        },
+        labelText('e3', 'literal', '服务', 0, 42, 20, 10),
+        labelText('e4', 'field', 'line.service_code', 22, 42, 70, 12),
+        labelText('e5', 'literal', '目的国', 0, 53, 20, 10),
+        labelText('e6', 'field', 'line.destination_country', 22, 53, 70, 12),
+        labelText('e7', 'literal', '件数', 0, 64, 20, 10),
+        labelText('e8', 'field', 'line.pieces', 22, 64, 20, 12),
+        labelText('e9', 'field', 'line.weight_kg', 46, 64, 46, 12),
+      ],
+    },
+  },
+};
+export const labelReport = template => ({
+  schema_version: '1.0',
+  name: '待发标签',
+  description: '一个服务、一个目的国待发的明细，每一行打印一张标签。',
+  folder: '仓库',
+  binding: {integration_id: 'lines-contract-demo', dataset: {id: 'shipments.lines', version: '1.0.0'}},
+  parameters: [
+    {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
+    {
+      id: 'service',
+      label: '服务',
+      required: true,
+      target: {kind: 'filter', field: 'line.service_code', operator: 'eq'},
+    },
+    {
+      id: 'country',
+      label: '目的国',
+      required: true,
+      target: {kind: 'filter', field: 'line.destination_country', operator: 'eq'},
+    },
+  ],
+  fixed: {as_of: {relative: 'yesterday'}},
+  sort: [
+    {field: 'line.booked_on', direction: 'asc'},
+    {field: 'line.no', direction: 'asc'},
+  ],
+  presentations: [
+    {
+      kind: 'table',
+      table: {
+        columns: [
+          {id: 'line.booked_on', align: 'left'},
+          {id: 'line.no', align: 'left'},
+          {id: 'line.pieces', align: 'right'},
+          {id: 'line.weight_kg', align: 'right'},
+        ],
+      },
+    },
+    {kind: 'document', label: '标签', template, print: true},
+  ],
+  export_formats: ['xlsx'],
+});
+
 async function ask(base, token, path, body) {
   const response = await fetch(base + '/api/reporting/v1' + path, {
     method: 'POST',
@@ -132,6 +227,19 @@ async function ask(base, token, path, body) {
   });
   if (!response.ok) throw new Error('POST ' + path + ': ' + response.status + ' ' + (await response.text()));
   return response.json();
+}
+
+// Saves the label's template in the team space and publishes the report that prints it.
+export async function publishLabelReport(base, token, colleagueToken) {
+  const saved = await ask(base, token, '/team/document-templates', {
+    id: '',
+    expected_version: 0,
+    config: labelTemplate,
+  });
+  const [report] = await publishDemoReports(base, token, colleagueToken, [
+    labelReport({id: saved.id, version: saved.version}),
+  ]);
+  return report;
 }
 
 // Saves and publishes each report and answers [{id, name}].
@@ -147,4 +255,54 @@ export async function publishDemoReports(base, token, colleagueToken, reports = 
     published.push({id: saved.id, name: config.name});
   }
   return published;
+}
+
+// S24-C: a statement for each customer of the receivables, designed in the team space by one person and published by another: what the issue page
+// issues many of at once.
+export async function publishStatementTemplate(base, token, colleagueToken) {
+  const post = async (path, body, as) => {
+    const r = await fetch(base + '/api/reporting/v1/team/document-templates' + path, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + as, 'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error('the statement template: ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    return r.json();
+  };
+  const name = '客户对账单',
+    line = {type: 'text', text: '', wrap: false, height: 8, align: 'left', bold: false, x: 0, width: 120};
+  const config = {
+    schema_version: '2.0',
+    kind: 'document',
+    name,
+    binding: {integration_id: 'brant-contract-demo', dataset: {id: 'receivables.aging', version: '1.0.0'}},
+    group: {fields: ['customer.id']},
+    bands: {
+      page_header: {
+        height: 20,
+        elements: [
+          {...line, id: 'e1', source: 'literal', text: name, field: '', y: 0, font_size: 14},
+          {...line, id: 'e2', source: 'field', field: 'customer.id', y: 10, font_size: 10},
+        ],
+      },
+      detail: {
+        elements: [
+          {
+            id: 'e3',
+            type: 'table',
+            x: 0,
+            width: 190,
+            font_size: 9,
+            columns: [
+              {field: 'aging.bucket', width: 100},
+              {field: 'ar.open_balance', width: 90},
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const saved = await post('', {id: '', expected_version: 0, config}, token);
+  await post('/' + saved.id + '/release', {action: 'publish', version: 1, expected_revision: 0}, colleagueToken);
+  return {id: saved.id, name};
 }

@@ -37,8 +37,9 @@ func WithDocumentTemplates(fallback http.Handler, service *r.Service, authentica
 	const base = "/api/reporting/v1/document-templates"
 	// S12-C (ADR 0018 decision 2): the templates of the caller's own space, and the same routes under /team for the tenant's shared space,
 	// whose publications are another person's approval; an issue of a shared template reads its publication there.
-	mountTemplateRoutes(mux, base, "/api/reporting/v1/issues", ownSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
-	mountTemplateRoutes(mux, "/api/reporting/v1/team/document-templates", "/api/reporting/v1/team/issues", teamSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
+	// S24-B (ADR 0025 decision 8): each space's issues have their plan beside them, POST /issue-plans and POST /team/issue-plans.
+	mountTemplateRoutes(mux, base, "/api/reporting/v1/issues", "/api/reporting/v1/issue-plans", ownSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
+	mountTemplateRoutes(mux, "/api/reporting/v1/team/document-templates", "/api/reporting/v1/team/issues", "/api/reporting/v1/team/issue-plans", teamSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
 	// The sample pack (S06-B). A template id is 32 hex digits, so "samples" is never one; its routes are in a mux of their own that
 	// the paths under document-templates/samples go to, because the patterns of the templates' own ids ({id}/release...) and
 	// of the samples ({kind}) overlap on a request none of them is more specific for.
@@ -70,7 +71,14 @@ func resolveIssueGroup(layout doctemplates.Document, snap r.Snapshot, row *int, 
 	if e != nil {
 		return nil, e
 	}
-	if _, _, e = doctemplates.BindGroup(layout, snap, group); e != nil {
+	return bindIssueGroup(layout, snap, group)
+}
+
+// bindIssueGroup binds a group of the snapshot as a preview does and makes of it the group an issue job freezes (its fields, its key
+// values, its row indices and the digest of its rows), verified against the snapshot: what resolveIssueGroup does with the group it
+// found, and what a plan does with each group it answers (S24-B), so that a plan's document is checked as the issue of it would be.
+func bindIssueGroup(layout doctemplates.Document, snap r.Snapshot, group doctemplates.RowGroup) (*r.IssueGroup, error) {
+	if _, _, e := doctemplates.BindGroup(layout, snap, group); e != nil {
 		return nil, e
 	}
 	var fields []string
@@ -84,9 +92,11 @@ func resolveIssueGroup(layout doctemplates.Document, snap r.Snapshot, row *int, 
 	return &issued, nil
 }
 
-// mountTemplateRoutes mounts the routes of one space's templates (S12-C): base for the templates, issues for their official issue. The caller's
-// own space and the tenant's shared space are the same routes over another owner.
-func mountTemplateRoutes(mux *http.ServeMux, base, issues string, space docSpace, service *r.Service, authenticate Authenticate, store *doctemplates.Store, renderer DocumentRenderer, assets *doctemplates.Assets, authorize, accept func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
+// mountTemplateRoutes mounts the routes of one space's templates (S12-C): base for the templates, issues for their official issue and
+// plans for the plan of a batch of issues (S24-B). The caller's own space and the tenant's shared space are the same routes over
+// another owner.
+func mountTemplateRoutes(mux *http.ServeMux, base, issues, plans string, space docSpace, service *r.Service, authenticate Authenticate, store *doctemplates.Store, renderer DocumentRenderer, assets *doctemplates.Assets, authorize, accept func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
+	mountIssuePlans(mux, plans, space, service, authenticate, store, authorize)
 	mountSpacedDocuments(mux, base, space, authenticate, store, authorize, accept, func(req *http.Request, p r.Principal, d doctemplates.Document) error {
 		_, e := describeBinding(req, p, d.Binding)
 		return e
@@ -135,6 +145,11 @@ func mountTemplateRoutes(mux *http.ServeMux, base, issues string, space docSpace
 	// by a row it contains (`row_index`, as the console does), never both and never neither; a 1.x template
 	// takes `row_index` alone. The group is resolved in the frozen snapshot and frozen with the job (its key,
 	// its row indices and the digest of its rows), so that both ways of naming one group are one request.
+	//
+	// `batch` (S24-B, ADR 0025 decision 9) is optional: the id the client made for the batch the issue belongs to, of the platform's id
+	// form. The job keeps it, the request the Idempotency-Key binds includes it, and the store admits at most 500 issue jobs of the
+	// identity under one label (the next is 413 BUDGET_EXCEEDED). It is a label and nothing else: nothing of it is asked of the product,
+	// and a request without it is exactly the request it was.
 	{
 		mux.HandleFunc("POST "+issues, authenticated(authenticate, func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 			var input struct {
@@ -143,11 +158,16 @@ func mountTemplateRoutes(mux *http.ServeMux, base, issues string, space docSpace
 				SnapshotID string    `json:"snapshot_id"`
 				RowIndex   *int      `json:"row_index"`
 				Group      *[]r.Cell `json:"group"`
+				Batch      *string   `json:"batch"`
 			}
 			if e := decode(w, req, &input, bodySmall); e != nil {
 				return e
 			}
 			if input.Version == nil || (input.RowIndex == nil) == (input.Group == nil) {
+				return r.ErrInvalid
+			}
+			// A label that is present is an id: an empty one, or one of another form, is not a request without a label.
+			if input.Batch != nil && !r.ValidBatch(*input.Batch) {
 				return r.ErrInvalid
 			}
 			key, e := idem(req)
@@ -186,6 +206,9 @@ func mountTemplateRoutes(mux *http.ServeMux, base, issues string, space docSpace
 			in := r.IssueInput{TemplateID: entry.ID, TemplateVersion: entry.Version, Template: frozen, SnapshotID: snap.ID}
 			if space.team {
 				in.Space = "team"
+			}
+			if input.Batch != nil {
+				in.Batch = *input.Batch
 			}
 			if banded {
 				if in.Group, e = resolveIssueGroup(entry.Layout, snap, input.RowIndex, input.Group); e != nil {

@@ -104,6 +104,8 @@ type Presentation struct {
 	Label    string       `json:"label,omitempty"`
 	Table    *Table       `json:"table,omitempty"`
 	Template *TemplateRef `json:"template,omitempty"`
+	// Print says that readers may print the document, without a number and without the preview's banner (S32-A, ADR 0034 decision 2).
+	Print bool `json:"print,omitempty"`
 }
 
 // The kinds of a presentation.
@@ -151,6 +153,7 @@ const (
 	ReasonFormat        = "FORMAT"         // the deployment does not make the export format
 	ReasonTableDoesNot  = "TABLE"          // the table does not fit the dataset
 	ReasonDatasetAbsent = "DATASET_ABSENT" // the reader's catalogue does not hold the dataset version
+	ReasonNotPrinted    = "NOT_PRINTED"    // the report does not say that the presentation may be printed, or its template cannot be
 	ReasonSuperseded    = "SUPERSEDED"     // another version was published since the reader was shown the one to run
 )
 
@@ -307,7 +310,7 @@ func Validate(d Document) error {
 		}
 		switch p.Kind {
 		case KindTable:
-			if tables++; tables > 1 || p.Table == nil || p.Template != nil {
+			if tables++; tables > 1 || p.Table == nil || p.Template != nil || p.Print {
 				return bad(at)
 			}
 		case KindDocument:

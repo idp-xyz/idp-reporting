@@ -465,12 +465,13 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 		s.defer_(func() { templates.Close() })
 	}
 	var issuer r.Issuer
+	var printer r.Printer
 	if templates != nil && renderer != nil {
 		v, err := issuance.New(templates, assets, renderer)
 		if err != nil {
 			return refuse(StepDirectories, "issuance could not be composed from the template and background directories")
 		}
-		issuer = v
+		issuer, printer = v, v
 	}
 	if cfg.LayoutDir != "" {
 		st, err := layouts.Open(cfg.LayoutDir)
@@ -487,7 +488,7 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 		s.defer_(func() { dashboardStore.Close() })
 	}
 	// 7. The service and the handler.
-	svc, err := r.NewService(r.Config{Repository: s.store, Connections: connections, CursorKeys: keys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Quotas: quotas, Retention: retention, Objects: objectStore,
+	svc, err := r.NewService(r.Config{Repository: s.store, Connections: connections, CursorKeys: keys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Printer: printer, Quotas: quotas, Retention: retention, Objects: objectStore,
 		// Of two workers or more one is left for the small jobs (ADR 0033 decision 4).
 		LargeJobs: max(cfg.WorkerCount()-1, 1)})
 	if err != nil {
@@ -531,6 +532,12 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 	// S28-A: the reports, of every deployment: they need nothing but the store.
 	if err := compose(httpapi.WithReports(handler, svc, authenticate, s.store, templates)); err != nil {
 		return err
+	}
+	// S32-A: the prints of a report's run, where there are templates and a renderer.
+	if svc.CanPrint() {
+		if err := compose(httpapi.WithPrints(handler, svc, authenticate, s.store, templates, assets, renderer, pdf.MaxPrintSize)); err != nil {
+			return err
+		}
 	}
 	// S31-B: the datasets of the products the platform reads itself, where there is one.
 	if len(s.direct) > 0 {

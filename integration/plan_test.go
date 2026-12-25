@@ -126,7 +126,9 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 		if e := postgres.Down(ctx, admin, 8, "test", false); e != nil {
 			t.Fatal(e)
 		}
-		if _, e := admin.Exec(ctx, "ANALYZE reporting_s01.jobs; ANALYZE reporting_s01.assets"); e != nil {
+		// Every statement that reads a job names the label's column, which issue_batches adds long after 009: here it is there without its
+		// index, so that the plans are those of the store without the indexes.
+		if _, e := admin.Exec(ctx, "ALTER TABLE reporting_s01.jobs ADD COLUMN batch text; ANALYZE reporting_s01.jobs; ANALYZE reporting_s01.assets"); e != nil {
 			t.Fatal(e)
 		}
 		for _, st := range postgres.CapacityStatementsForTests() {
@@ -137,6 +139,9 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 					t.Errorf("%s uses %s before it exists", st.Name, n.Index)
 				}
 			}
+		}
+		if _, e := admin.Exec(ctx, "ALTER TABLE reporting_s01.jobs DROP COLUMN batch"); e != nil {
+			t.Fatal(e)
 		}
 		if e := postgres.Up(ctx, admin, 0, "test"); e != nil {
 			t.Fatal(e)
@@ -187,6 +192,8 @@ func capacityPlans(t *testing.T, admin *pgxpool.Pool) {
 			}
 		}
 	})
+	// S24-B: the two statements that find jobs by the label of a batch, on the same seed (batch_test.go). Last: it labels jobs.
+	t.Run("the_statements_of_a_batchs_label_read_the_index_of_issue_batches", func(t *testing.T) { batchPlans(t, admin, pool, p) })
 }
 
 // sweepPlans holds the statements of the retention sweep (S04-B), run as the sweep role in the worker scope as the sweep runs them, to the plans that

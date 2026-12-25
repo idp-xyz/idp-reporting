@@ -30,9 +30,11 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 019 | datasets | `datasets`, `dataset_versions`, `dataset_releases` with row-level security, and the audit's kind `dataset` (S31-B, "Datasets of directly read databases") | every dataset made in the platform with its versions and releases, and the audit's events of datasets (refused while there is a dataset that is not deleted, unless accepted) |
 | 020 | files | `files`, `file_versions`, `file_releases` with row-level security, and the audit's kind `file` (S31-F, "Tables that people keep") | **every table that people gave the platform, which no other system has**, and the audit's events of them (refused while there is a file that is not deleted, unless accepted) |
 | 021 | asset_parts | `asset_parts` with row-level security, and the `parts` count of the `sweeps` ledger (S29, "Large results") | the rows of large results and of large reads, and the bytes of large files (refused while one is in force, unless accepted) |
+| 022 | issue_batches | `jobs.batch` with its check, and the partial index `jobs_identity_batch` (S24-B, "Batches of issues") | nothing; an older server reads the jobs that carry a label as corrupt (refused while there are any, unless accepted) |
+| 023 | report_prints | the audit's action `report.print` (S32-A, "Prints") | the audit's events of prints; an older server reads the print jobs as corrupt (refused while there are any of either, unless accepted) |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020) and "Large results" (021).
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022) and "Prints" (023).
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -966,6 +968,36 @@ A cancellation is asked of the product first and recorded second, within one req
 After a restore of the platform's database from before a cancellation, the register says issued again and the file is handed out
 again while it lasts; the same request closes it (the product answers its receipt). A restore of the product from before a cancellation
 is the product's to reconcile, as for a confirmation ("Issue jobs, the product and a restore older than the product" below).
+
+## Batches of issues (S24-B, ADR 0025)
+
+A batch is many ordinary issues that carry one label; there is no batch on the server to stop, restart or clean up. Migration 022 gives the label a column of `jobs` (`batch`, NULL for every job without one) and the partial index `jobs_identity_batch`, which the admission's count and
+`GET /issues?batch=…` read. No table is added and no role needs a grant.
+
+- **The step takes `jobs` exclusively** while it adds the column and builds the index: one pass over the table. Run it when admissions may wait, as 009 was.
+- **Going back** is refused while a job carries a label, because an older server computes the job's request without it and answers `INTEGRITY_FAILURE` for the job and for the page of issues it is on. With `--accept-data-loss` the column goes and the payloads keep their labels; coming up again fills the column from them.
+- **A batch is made of admissions.** `quotas.admissions_per_hour` is 120 by default: a person who issues 300 documents at once waits for hours. Set it to what a day's batch needs (docs/DEPLOYMENT.md).
+
+The batches of the last day, by size:
+
+```sql
+SELECT tenant, subject, batch, count(*) AS issues, count(*) FILTER (WHERE state = 'succeeded') AS issued, count(*) FILTER (WHERE state = 'failed') AS failed
+  FROM reporting_s01.jobs WHERE batch IS NOT NULL AND created_at > clock_timestamp() - interval '1 day' GROUP BY 1, 2, 3 ORDER BY issues DESC LIMIT 20;
+```
+
+## Prints (S32-A, ADR 0034)
+
+A print is an export job whose file is documents of a report's run, one behind the other, without a number of the product. It needs the PDF renderer (`GET /capabilities` says `printing`), counts as an export toward every quota, and its file lives and is swept as an export's. Migration 023 adds the audit's action and nothing else.
+
+- **Who printed this paper?** Every page has `PRINTED <time> - <job id>`. The audit's event of the print has that id as its object:
+
+  ```sql
+  SELECT at, tenant, subject, outcome FROM reporting_s01.audit_events WHERE action = 'report.print' AND object_id = '<job id>';
+  SELECT data->'Report'->>'name' AS report, data->'Report'->>'version' AS version, data->'Print'->>'TemplateID' AS template, jsonb_array_length(data->'Print'->'Documents') AS documents FROM reporting_s01.jobs WHERE id = '<job id>';
+  ```
+
+- **What it costs**: at most 500 documents, 1000 pages and 12 MiB of laid-out pages in one job, a few seconds of a renderer (docs/CAPACITY.md "Prints"). A job that ends with `BUDGET_EXCEEDED` was over those, or the renderer was slow or busy: print fewer at a time.
+- **Going back** below 023 is refused while there is an event of a print or a print job. With `--accept-data-loss` the events are deleted; the jobs stay, and an older server answers `INTEGRITY_FAILURE` for them.
 
 ## Backup and restore (S04-F)
 

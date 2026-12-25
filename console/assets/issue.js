@@ -17,7 +17,10 @@
 // issue(body, banded, then, space) → the studio's issue port (submit, poll, download, notify) for a template of that space;
 // issued(id, number, sha256) → the studio's download port; preview(body, path) → the studio's PDF download port; records →
 // documents.js's {check, rows} so the register is one rendering; data(from) → opens the data drawer; open(page) → a page. The shell's
-// 出具前确认 drawer ({open, close, isOpen}) is given after construction through dialog(d), once the shell's drawers exist.
+// 出具前确认 drawer ({open, close, isOpen}) is given after construction through dialog(d, v), once the shell's drawers exist; v is the one of
+// 作废 (S24-C). For the batch (issue-batch.js) and the cancellation: steady(path, options) → the server's answer or a thrown error, whatever the
+// workbench does meanwhile; stale(error); message(error); notify(text, kind); job(view) → throws for a job that cannot be verified; result() →
+// {columns, zone} of the data on show or null; cancels(integration) → the product can be asked to cancel; refresh() → the task list is read again.
 window.createReportingIssuePage = function (ports) {
   const $ = id => document.getElementById(id);
   const node = (tag, text, className) => {
@@ -119,9 +122,29 @@ window.createReportingIssuePage = function (ports) {
   const previewButton = button('PDF 预览', () => preview(), 'btn', 'eye', 'issue-preview');
   // The issue is an issuer's (S12-A2): the stylesheet hides what carries needs-issuer when the session lacks the role.
   const goButton = button('正式出具', () => confirmIssue(), 'btn primary needs-issuer', 'stamp', 'issue-go');
-  actionButtons.append(previewButton, goButton);
+  // Many documents of the same snapshot (S24-C): each an issue of its own.
+  const batchButton = button('批量出具…', () => openBatch(), 'btn needs-issuer', 'stamp', 'issue-batch-open');
+  actionButtons.append(previewButton, batchButton, goButton);
   actions.append(actionsNote, actionButtons);
-  form.append(formHead, templates, templatesNote, rowField, actions);
+  const batch = window.createReportingIssueBatch({
+    node,
+    button,
+    call: ports.steady,
+    stale: ports.stale,
+    message: ports.message,
+    path: pathOf,
+    check: ports.records.check,
+    job: ports.job,
+    reason: ports.records.reason,
+    issues: () => ports.issuance() && ports.issuer(),
+    ask: (opener, words, then) => ask(opener, words, then),
+    after: label => {
+      only = label;
+      loadRecords();
+      ports.refresh();
+    },
+  });
+  form.append(formHead, templates, templatesNote, rowField, actions, batch.root);
 
   // The register: the page's main table.
   const register = node('article', undefined, 'panel');
@@ -140,8 +163,21 @@ window.createReportingIssuePage = function (ports) {
     'refresh',
     'issue-records-refresh'
   );
+  // S24-C: the register of one batch, and back to all of it.
+  const registerAll = button(
+    '显示全部记录',
+    () => {
+      only = '';
+      loadRecords();
+      registerRefresh.focus();
+    },
+    'btn ghost small',
+    '',
+    'issue-records-all'
+  );
+  registerAll.hidden = true;
   const registerTools = node('div', undefined, 'row');
-  registerTools.append(registerCount, registerRefresh);
+  registerTools.append(registerCount, registerAll, registerRefresh);
   registerHead.append(registerTitle, registerTools);
   const registerEmpty = node('div', undefined, 'empty');
   registerEmpty.id = 'issue-records-empty';
@@ -168,16 +204,25 @@ window.createReportingIssuePage = function (ports) {
   tbody.id = 'issue-records-body';
   table.append(thead, tbody);
   registerWrap.append(table);
-  register.append(registerHead, registerEmpty, registerWrap);
+  const registerNote = node('p', '', 'help');
+  registerNote.id = 'issue-void-where';
+  registerNote.hidden = true;
+  register.append(registerHead, registerEmpty, registerWrap, registerNote);
 
   root.append(heading, context, form, register);
 
   // ---- state --------------------------------------------------------------------------------------------------------------------------------
-  let dialog = {open() {}, close() {}, isOpen: () => false};
+  let dialog = {open() {}, close() {}, isOpen: () => false},
+    voidDialog = dialog,
+    voiding = null, // the record the dialog of 作废 is about
+    asking = false, // a cancellation is on its way
+    only = '', // the batch the register shows, or '' for all of it
+    reads = 0; // the latest reading of the register
   // A template is known by its space and id (an id is unique, the space names its routes).
   const keyOf = (space, id) => space + ':' + id;
   let list = [], // the published templates of the current dataset, both spaces: {key, id, space, version, name, config}
     picked = '', // the key of the picked template
+    last = '', // the key a person picked last: it is picked again when the data was frozen anew
     preselect = null, // {id, space} the studio asked for, until the list has it
     loading = false,
     generation = 0, // the latest reading of the list: an earlier one that answers later is dropped
@@ -225,7 +270,7 @@ window.createReportingIssuePage = function (ports) {
       radio.dataset.space = t.space;
       radio.checked = t.key === picked;
       radio.addEventListener('change', () => {
-        picked = t.key;
+        picked = last = t.key;
         render();
         loadPicked();
       });
@@ -251,7 +296,7 @@ window.createReportingIssuePage = function (ports) {
   }
   function renderActions() {
     const t = chosen();
-    goButton.disabled = !ready();
+    goButton.disabled = batchButton.disabled = !ready();
     previewButton.disabled = !ports.snapshot() || !t || !ports.previews();
     previewButton.hidden = !ports.previews();
     rowNote.hidden = !t || !t.config || !is2(t.config);
@@ -263,12 +308,13 @@ window.createReportingIssuePage = function (ports) {
     else if (!t) actionsNote.textContent = '选择一个已发布模板。';
     else if (!t.config) actionsNote.textContent = '正在读取已发布版本…';
     else actionsNote.textContent = '出具后，编号与文件进入下面的出具记录。';
-    goButton.title = goButton.disabled ? actionsNote.textContent : '';
+    goButton.title = batchButton.title = goButton.disabled ? actionsNote.textContent : '';
   }
   function render() {
     renderContext();
     renderTemplates();
     renderActions();
+    batch.follow(picked, ports.snapshot());
   }
 
   // ---- the published templates of the current dataset, in both spaces -----------------------------------------------------------------
@@ -324,8 +370,9 @@ window.createReportingIssuePage = function (ports) {
         }));
         loaded = key;
         const asked = list.find(wanted);
-        if (asked) picked = asked.key;
-        else if (!list.some(t => t.key === picked)) picked = list.length === 1 ? list[0].key : '';
+        if (asked) picked = last = asked.key;
+        else if (!list.some(t => t.key === picked))
+          picked = list.some(t => t.key === last) ? last : list.length === 1 ? list[0].key : '';
         preselect = null;
         loadPicked();
       })
@@ -368,10 +415,12 @@ window.createReportingIssuePage = function (ports) {
   }
 
   // ---- the register ----------------------------------------------------------------------------------------------------------------------
-  function showRecords(values) {
+  function showRecords(pages) {
+    const values = pages.flat();
     try {
-      ports.records.check(values);
+      for (const page of pages) ports.records.check(page);
     } catch (e) {
+      registerNote.hidden = true;
       tbody.replaceChildren();
       registerWrap.hidden = true;
       registerEmpty.hidden = false;
@@ -379,19 +428,143 @@ window.createReportingIssuePage = function (ports) {
       registerCount.textContent = '无法验证';
       return;
     }
-    ports.records.rows(tbody, values, v => ports.issued(v.artifact_id, v.number, v.sha256));
+    ports.records.rows(tbody, values, v => ports.issued(v.artifact_id, v.number, v.sha256), more);
     registerWrap.hidden = !values.length;
     registerEmpty.hidden = !!values.length;
     registerEmpty.replaceChildren(node('b', '尚无出具记录'), node('p', '出具的文件在这里按编号列出，可再次下载。'));
-    registerCount.textContent = values.length + ' 条';
+    registerCount.textContent = only ? '这一批 ' + values.length + ' 条' : values.length + ' 条';
+    registerAll.hidden = !only;
+    // Where a document is cancelled when its product cannot be asked from here.
+    registerNote.hidden = !ports.issuer() || !values.some(v => standing(v) && !ports.cancels(v.integration_id));
+    registerNote.textContent = '有的记录没有“作废…”：它们的来源产品不能从这里申请作废，请到来源产品里办理。';
     recordsLoaded = true;
   }
+  const standing = v => v.state === 'succeeded' && !v.cancellation;
+  // What else may be done with a record: the batch it is of, and its cancellation.
+  function more(v) {
+    const nodes = [];
+    if (v.batch && v.batch !== only)
+      nodes.push(
+        button(
+          '看这一批',
+          () => {
+            only = v.batch;
+            loadRecords();
+            registerAll.hidden = false;
+            registerAll.focus();
+          },
+          'button quiet'
+        )
+      );
+    if (standing(v) && ports.issuer() && ports.cancels(v.integration_id)) {
+      const b = button('作废…', () => openVoid(v, b), 'button danger');
+      b.setAttribute('aria-label', '作废 No. ' + v.number);
+      nodes.push(b);
+    }
+    return nodes;
+  }
   function loadRecords() {
-    ports
-      .call('/issues?limit=50', undefined, '出具记录')
-      .then(showRecords)
+    const mine = ++reads,
+      label = only;
+    // A batch is shown whole: five pages at most, since a label has five hundred issues at most.
+    const read = async () => {
+      const pages = [];
+      let before = '';
+      do {
+        const page = await ports.call(
+          label ? '/issues?batch=' + label + '&limit=100' + (before && '&before=' + before) : '/issues?limit=50',
+          undefined,
+          '出具记录'
+        );
+        pages.push(page);
+        before = label && Array.isArray(page) && page.length === 100 && page[99] ? page[99].issue_id : '';
+      } while (validID(before) && pages.length < 5);
+      return pages;
+    };
+    read()
+      .then(pages => {
+        if (mine === reads) showRecords(pages);
+      })
       .catch(() => {});
   }
+
+  // ---- the cancellation of a document (S24-C) ----------------------------------------------------------------------------------------------
+  // The source product decides; the page asks, says what it answered, and shows the register's record. Asked again after a lost answer, the
+  // product answers what it did, so that nothing is cancelled twice.
+  const voidReason = $('issue-void-reason'),
+    voidNote = $('issue-void-note'),
+    voidButton = $('issue-void-confirm');
+  const voidSays = (text, bad) => {
+    voidNote.textContent = text;
+    voidNote.classList.toggle('report-wrong', !!bad);
+  };
+  function openVoid(v, from) {
+    if (asking) return ports.notify('上一份单据的作废申请还没有答复，请稍等。');
+    voiding = v;
+    voidReason.value = '';
+    voidSays('', false);
+    const known = list.find(t => t.id === v.template_id);
+    const dl = $('issue-void-summary');
+    dl.replaceChildren();
+    for (const [k, text] of [
+      ['编号', 'No. ' + v.number],
+      ['模板', (known && known.name ? known.name : v.template_id) + ' · 版本 ' + v.template_version],
+      ['单据', v.group ? '分组 ' + window.reportingIssueGroup.text(v.group) : '第 ' + (v.row_index + 1) + ' 行'],
+      ['出具时间（UTC）', v.issued_at],
+    ])
+      dl.append(node('dt', k), node('dd', text));
+    voidDialog.open(from);
+  }
+  function voidRefusal(error) {
+    if (error.code === 'AUDIT_UNAVAILABLE' || error.code === 'AUTHORITY_UNAVAILABLE' || !error.status)
+      return '没有得到确认，这份单据可能已经在来源产品里作废。请稍后再点一次“申请作废”：会先核对，不会重复作废。';
+    if (error.status === 403 && error.code === 'AUTH_SCOPE_DENIED')
+      return '来源产品不同意作废：你在来源产品里可能没有作废的权限，或者它的规则不允许（例如已经结账）。';
+    if (error.code === 'IDEMPOTENCY_CONFLICT')
+      return '来源产品里没有这份已确认的单据，不能作废。请联系管理员核对编号。';
+    if (error.status === 422) return '这个来源产品不能从这里申请作废，请到来源产品里办理。';
+    if (error.status === 400) return '作废理由写成一行文字，1 到 200 个字。';
+    return ports.message(error);
+  }
+  $('issue-void-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const v = voiding,
+      reason = voidReason.value.trim();
+    if (!v || asking) return;
+    if (!reason) {
+      voidSays('请写明作废理由。', true);
+      return voidReason.focus();
+    }
+    asking = voidButton.disabled = true;
+    voidSays('正在向来源产品申请…', false);
+    let failed = '';
+    try {
+      const view = await ports.steady('/issues/' + v.issue_id + '/cancellation', {method: 'POST', body: {reason}});
+      ports.records.check([view]);
+      if (view.issue_id !== v.issue_id || !view.cancellation) throw Error('unverified');
+    } catch (error) {
+      if (ports.stale(error)) return;
+      failed = voidRefusal(error);
+    } finally {
+      asking = voidButton.disabled = false;
+    }
+    // The dialog may have been closed, or be about another document by now.
+    const here = voiding === v && voidDialog.isOpen();
+    if (failed) {
+      if (here) voidSays(failed, true);
+      else ports.notify('No. ' + v.number + ' 的作废申请：' + failed, 'error');
+      return;
+    }
+    if (here) {
+      voiding = null;
+      voidDialog.close();
+      registerRefresh.focus();
+    }
+    ports.notify('No. ' + v.number + ' 已作废，文件不再提供下载。');
+    batch.voided(v.issue_id);
+    loadRecords();
+    ports.refresh();
+  });
 
   // ---- preview and issue ---------------------------------------------------------------------------------------------------------------------
   const rowIndex = () => {
@@ -414,7 +587,34 @@ window.createReportingIssuePage = function (ports) {
       pathOf('/document-templates/' + t.id + '/previews', t.space)
     );
   }
-  let plan = null;
+  // The confirmation before anything is issued, for one document and for many (S24-C): what it says, and what happens after the yes.
+  let agreed = null;
+  function ask(opener, words, then) {
+    agreed = then;
+    $('issue-confirm-lead').textContent = words.lead;
+    const dl = $('issue-summary');
+    dl.replaceChildren();
+    for (const [k, v] of words.rows) dl.append(node('dt', k), node('dd', v));
+    $('issue-confirm-note').textContent = words.note;
+    $('issue-confirm').textContent = words.action;
+    dialog.open(opener);
+  }
+  $('issue-confirm').addEventListener('click', () => {
+    if (!agreed) return;
+    const then = agreed;
+    agreed = null;
+    dialog.close();
+    then();
+  });
+  // A 2.x template is issued for the row group that holds the row (S03-K), as the studio does; a form without group fields by row.
+  const byGroup = c => is2(c) && !(!c.bands.detail && !c.group);
+  function openBatch() {
+    const t = chosen(),
+      s = ports.dataSummary(),
+      result = ports.result();
+    if (!ready() || !result) return;
+    batch.open(t, !byGroup(t.config), ports.snapshot(), {...result, words: s ? s.text : ''});
+  }
   function confirmIssue() {
     const t = chosen();
     if (!ready()) return;
@@ -425,44 +625,43 @@ window.createReportingIssuePage = function (ports) {
       actionsNote.textContent = e.message;
       return;
     }
-    // A 2.x template is issued for the row group that holds the row (S03-K), as the studio does; a form without group fields by row.
-    const banded = is2(t.config) && !(is2(t.config) && !t.config.bands.detail && !t.config.group);
-    plan = {template: t, row, banded};
-    const s = ports.dataSummary();
-    const dl = $('issue-summary');
-    dl.replaceChildren();
-    for (const [k, v] of [
+    const banded = byGroup(t.config),
+      s = ports.dataSummary(),
+      snapshot = ports.snapshot();
+    const rows = [
       ['模板', (t.name || '未命名模板') + ' · 已发布 v' + t.version],
       ['空间', t.space === 'team' ? '团队模板（租户共享空间）' : '我的模板'],
       ['数据', s ? s.text : '—'],
-      ['快照', ports.snapshot()],
+      ['快照', snapshot],
       [
         banded ? '分组' : '行',
         banded ? '第 ' + (row + 1) + ' 行所在的分组（服务端按模板的分组字段确定）' : '第 ' + (row + 1) + ' 行',
       ],
       ['编号', '由来源产品分配并确认；任务成功后才有编号和文件'],
-    ])
-      dl.append(node('dt', k), node('dd', v));
-    $('issue-confirm-note').textContent = '出具是一次提交：同一待确认提交会复用原请求标识，不会重复出具。';
-    dialog.open(goButton);
-  }
-  $('issue-confirm').addEventListener('click', () => {
-    if (!plan) return;
-    const p = plan;
-    plan = null;
-    dialog.close();
-    ports.issue(
-      {template_id: p.template.id, version: p.template.version, snapshot_id: ports.snapshot(), row_index: p.row},
-      p.banded,
-      () => loadRecords(),
-      p.template.space
+    ];
+    ask(
+      goButton,
+      {
+        lead: '按冻结快照的这一行（或它所在的分组）用已发布版本出具；编号由来源产品确认',
+        rows,
+        note: '出具是一次提交：同一待确认提交会复用原请求标识，不会重复出具。',
+        action: '确认出具',
+      },
+      () =>
+        ports.issue(
+          {template_id: t.id, version: t.version, snapshot_id: snapshot, row_index: row},
+          banded,
+          () => loadRecords(),
+          t.space
+        )
     );
-  });
+  }
 
   return {
     // The shell's 出具前确认 drawer, once the shell has made it.
-    dialog(d) {
+    dialog(d, v) {
       dialog = d;
+      voidDialog = v;
     },
     // Told when the page opens, with the template to preselect ({id, space}) when the studio led here: the context is drawn, the
     // templates read for the current dataset, the register read once.
@@ -473,7 +672,7 @@ window.createReportingIssuePage = function (ports) {
       else if (preselect) {
         const asked = list.find(wanted);
         if (asked) {
-          picked = asked.key;
+          picked = last = asked.key;
           preselect = null;
         } else loadTemplates();
         render();
@@ -499,13 +698,18 @@ window.createReportingIssuePage = function (ports) {
     clear() {
       generation++;
       list = [];
-      picked = '';
+      picked = last = '';
       preselect = null;
       loaded = '';
       loading = false;
       recordsLoaded = false;
-      plan = null;
+      agreed = voiding = null;
+      asking = voidButton.disabled = false;
+      only = '';
+      reads++;
+      batch.clear();
       tbody.replaceChildren();
+      registerNote.hidden = registerAll.hidden = true;
       registerWrap.hidden = true;
       registerEmpty.hidden = false;
       registerCount.textContent = '尚未读取';

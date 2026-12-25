@@ -21,9 +21,11 @@ const studioScript = await readFile(join(root, 'console/assets/studio.js'), 'utf
 const documentsScript = await readFile(join(root, 'console/assets/documents.js'), 'utf8');
 const libraryScript = await readFile(join(root, 'console/assets/library.js'), 'utf8');
 const issueScript = await readFile(join(root, 'console/assets/issue.js'), 'utf8');
+const issueBatchScript = await readFile(join(root, 'console/assets/issue-batch.js'), 'utf8');
 const boardScript = await readFile(join(root, 'console/assets/board.js'), 'utf8');
 const companiesScript = await readFile(join(root, 'console/assets/companies.js'), 'utf8');
 const filtersScript = await readFile(join(root, 'console/assets/filters.js'), 'utf8');
+const printsScript = await readFile(join(root, 'console/assets/prints.js'), 'utf8');
 const reportsScript = await readFile(join(root, 'console/assets/reports.js'), 'utf8');
 const filesScript = await readFile(join(root, 'console/assets/files.js'), 'utf8');
 const datasetsScript = await readFile(join(root, 'console/assets/datasets.js'), 'utf8');
@@ -205,6 +207,7 @@ function app(intercept, options) {
   w.eval(versionsScript);
   w.eval(studioScript);
   w.eval(libraryScript);
+  w.eval(issueBatchScript);
   w.eval(issueScript);
   w.eval(boardScript);
   w.eval(documentsScript);
@@ -212,6 +215,7 @@ function app(intercept, options) {
   w.eval(filtersScript);
   w.eval(presentScript);
   w.eval(reportEditorScript);
+  w.eval(printsScript);
   w.eval(reportsScript);
   w.eval(filesScript);
   w.eval(datasetsScript);
@@ -11989,6 +11993,7 @@ test("S06-A: the studio's code writes no markup, no style attribute, loads nothi
     for (const [name, code] of [
       ['studio.js', studioScript],
       ['versions.js', versionsScript],
+      ['issue-batch.js', issueBatchScript],
       ['issue.js', issueScript],
       ['canvas.js', canvasScript],
       ['documents.js', documentsScript],
@@ -15544,7 +15549,7 @@ test('S12-B: 操作记录 lists the identity own actions from the server, newest
 test('S28-A: the audit page has a word for every action and every kind of object the server records', async () => {
   // The server's own lists: one it records and the page does not know would make the whole page unreadable.
   const read = async name => await readFile(resolve(root, 'reporting', name), 'utf8');
-  const source = (await read('audit.go')) + (await read('issue_cancellation.go'));
+  const source = (await read('audit.go')) + (await read('issue_cancellation.go')) + (await read('print.go'));
   // An entry of a list is a text or the name of a constant that holds one.
   const listed = name =>
     source
@@ -21487,3 +21492,834 @@ test('S28-D: a report whose dataset version left the catalogue is moved to the o
     a.close();
   }
 });
+
+// ---- S32-B: the documents of a run, printed without a number (prints.js, reports.js, report-editor.js) --------------------------------------
+const statementTemplate = changes => ({
+  schema_version: '2.0',
+  kind: 'document',
+  binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+  group: {fields: ['customer.id']},
+  bands: {
+    page_header: {height: 15, elements: [text2('e1', 'field', '', 'customer.id', 0, 2, 100, 10, 14, 'left')]},
+    detail: {
+      elements: [
+        {
+          id: 'e2',
+          type: 'table',
+          x: 0,
+          width: 190,
+          font_size: 9,
+          columns: [
+            {field: 'aging.bucket', width: 100},
+            {field: 'ar.open_balance', width: 90},
+          ],
+        },
+      ],
+    },
+  },
+  ...changes,
+});
+const teamTemplate = async config =>
+  (await asPerson(token, 'POST', '/team/document-templates', {id: '', expected_version: 0, config})).id;
+// A report of the receivables whose reader may print a statement for each customer.
+const printedReport = (name, template, changes) => {
+  const base = agingReport(name);
+  return {
+    ...base,
+    parameters: base.parameters.slice(0, 2),
+    sort: [{field: 'customer.id', direction: 'asc'}],
+    presentations: [
+      ...base.presentations,
+      {kind: 'document', label: '只看的', template: {id: template, version: 1}},
+      {kind: 'document', label: '对账单', template: {id: template, version: 1}, print: true},
+    ],
+    ...changes,
+  };
+};
+async function openRun(a) {
+  await until(() => a.$('report-run'), 'the report');
+  a.$('report-param-as_of').value = '';
+  a.$('report-param-as_of').dispatchEvent(new a.w.Event('change', {bubbles: true}));
+  const date = parameterOf(a, 'as_of').querySelector('input[type=date]');
+  date.value = '2026-10-26';
+  date.dispatchEvent(new a.w.Event('input', {bubbles: true}));
+  runReport(a);
+  await until(() => a.$('report-table') && !a.$('report-run').disabled, 'the run');
+}
+const printItems = a =>
+  [...a.$('report-print-list').querySelectorAll('.print-item')].map(l => ({
+    text: l.querySelector('.print-key').textContent,
+    help: l.querySelector('.help').textContent,
+    on: l.querySelector('input').checked,
+    shown: !l.hidden,
+    tick: l.querySelector('input'),
+  }));
+
+test(
+  'S32-B: a reader opens the printing of a run, takes one document out and gets the others as one PDF without a number; the task list and the audit say what it was',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const name = '客户对账 ' + randomBytes(3).toString('hex');
+    const id = await publishReport(printedReport(name, await teamTemplate(statementTemplate())));
+    const a = app(undefined, {companies: true, hash: '#reports/team/' + id});
+    try {
+      await a.login(readerToken);
+      await openRun(a);
+      const customers = [...new Set([...a.$('report-table').tBodies[0].rows].map(r => r.cells[0].textContent))];
+      assert.ok(customers.length >= 2, customers.join());
+      const box = a.$('report-prints');
+      assert.equal(box.querySelector('h3').textContent, '打印单据');
+      assert.deepEqual(
+        [...box.querySelectorAll('.result-actions button')].map(b => b.textContent),
+        ['对账单'],
+        'only what the report lets be printed'
+      );
+      a.click('report-print-open-2');
+      await until(() => a.$('report-print-plan') || /。/.test(a.$('report-print-note').textContent), 'the plan', 20000);
+      assert.ok(a.$('report-print-plan'), a.$('report-print-note').textContent);
+      assert.equal(a.w.document.activeElement.id, 'report-print-go');
+      assert.equal(
+        a.$('report-print-title').textContent,
+        '对账单共 ' + customers.length + ' 份，' + customers.length + ' 页'
+      );
+      assert.deepEqual(
+        printItems(a).map(i => [i.text, i.on]),
+        customers.map(c => [c, true])
+      );
+      assert.equal(a.$('report-print-search'), null, 'a few need no search');
+      printItems(a)[0].tick.click();
+      assert.equal(
+        a.$('report-print-chosen').textContent,
+        '已选 ' + (customers.length - 1) + ' 份，' + (customers.length - 1) + ' 页'
+      );
+      a.click('report-print-go');
+      await until(
+        () => a.downloads.length === 1 || /没有生成/.test(a.$('report-note').textContent),
+        'the print',
+        20000
+      );
+      assert.equal(a.downloads.length, 1, a.$('report-note').textContent);
+      assert.equal(a.downloads[0].name, name + '-对账单.pdf');
+      const pdf = Buffer.from(await a.downloads[0].blob.arrayBuffer());
+      assert.equal(pdf.subarray(0, 5).toString('latin1'), '%PDF-');
+      assert.equal([...pdf.toString('latin1').matchAll(/\/MediaBox/g)].length, customers.length - 1, 'a page each');
+      await until(() => !a.$('report-print-go').disabled, 'the page at rest');
+      assert.equal(
+        a.$('report-note').textContent,
+        '已下载 ' + (customers.length - 1) + ' 份单据的打印文件。打开后按实际大小打印。'
+      );
+      const row = [...a.$('tasks-body').rows].find(r => /^打印/.test(r.cells[0].textContent));
+      assert.equal(
+        row.cells[0].querySelector('b').textContent,
+        '打印 ' + (customers.length - 1) + ' 份单据 · “' + name + '”版本 1'
+      );
+      const audit = await asPerson(readerToken, 'GET', '/audit?limit=20');
+      const event = audit.find(e => e.action === 'report.print');
+      assert.deepEqual(
+        [event.object_kind, event.object_id, event.outcome],
+        ['export', row.cells[1].textContent, 'succeeded']
+      );
+      const asked = a.trace.filter(t => t.method === 'POST').map(t => t.path.replace(/[a-f0-9]{32}/g, '{id}'));
+      for (const path of asked) assert.doesNotMatch(path, /\/issues|document-/);
+      a.w.document.querySelector('[data-page="system"]').click();
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+);
+
+test('S32-B: many documents are found, chosen and divided into as many files as they take; those that cannot be printed are named; a file that fails says which ones are there', async () => {
+  const name = '波次 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(printedReport(name, await teamTemplate(statementTemplate())));
+  const COUNT = 24,
+    pdf = Buffer.from('%PDF-1.7 a print');
+  let plan,
+    answer,
+    ended = 'succeeded';
+  const items = Array.from({length: COUNT}, (_, i) =>
+    i === 5
+      ? {
+          key: ['单 5'],
+          rows: 2,
+          error: 'UNSUPPORTED_COMBINATION',
+          detail: {reason: 'DOES_NOT_FIT', band: 'page_header', element: 'e1'},
+        }
+      : i === 6
+        ? {key: ['单 6'], rows: 1200, error: 'RESULT_TOO_LARGE'}
+        : {key: [i === 7 ? null : '单 ' + i], rows: 3, pages: 2, size: 100}
+  );
+  const whole = {fields: ['customer.id'], items, limits: {documents: 500, pages: 20, size: 100000}};
+  const prints = [];
+  const job = (n, state, more) => ({
+    job_id: String(n).repeat(32),
+    kind: 'export',
+    state,
+    format: 'pdf',
+    report: {id, version: 1, space: 'team', name},
+    print: {template_id: 'c'.repeat(32), template_version: 1, documents: prints[n - 1].body.documents.length},
+    ...more,
+  });
+  const a = app(
+    async (path, options) => {
+      if (path.endsWith('/capabilities')) {
+        const real = await (await fetch(url + path, options)).json();
+        return json({...real, printing: true});
+      }
+      if (path.endsWith('/print-plans')) return plan ? plan(JSON.parse(options.body)) : json(whole);
+      if (path.endsWith('/prints')) {
+        prints.push({body: JSON.parse(options.body), key: options.headers['Idempotency-Key']});
+        return answer ? answer(prints.length) : json(job(prints.length, 'queued'), 202);
+      }
+      const asked = /\/jobs\/([1-9])\1{31}(\/cancel)?$/.exec(path);
+      if (asked) {
+        const n = Number(asked[1]);
+        if (asked[2]) return json(job(n, (ended = 'cancelled')));
+        return json(
+          ended === 'succeeded' || ended === n + 1
+            ? job(n, 'succeeded', {artifact_id: 'd'.repeat(32)})
+            : ended === 'running' || ended === 'cancelled'
+              ? job(n, ended)
+              : job(n, 'failed', {error_code: 'BUDGET_EXCEEDED'})
+        );
+      }
+      if (/\/artifacts\/d{32}\/content$/.test(path))
+        return new Response(pdf, {
+          headers: {
+            'Content-Type': 'application/pdf',
+            'X-Content-SHA256': createHash('sha256').update(pdf).digest('hex'),
+          },
+        });
+      return undefined;
+    },
+    {companies: true, hash: '#reports/team/' + id}
+  );
+  const chosen = () => a.$('report-print-chosen').textContent,
+    note = () => a.$('report-note').textContent,
+    open = async () => {
+      a.click('report-print-open-2');
+      await until(() => a.$('report-print-note').textContent !== '正在排版…', 'an answer');
+    },
+    rest = () => until(() => !a.$('report-run').disabled, 'at rest');
+  try {
+    await a.login(readerToken);
+    await openRun(a);
+    await open();
+    assert.equal(a.$('report-print-title').textContent, '对账单共 24 份，44 页');
+    assert.deepEqual(
+      [...a.$('report-print-refused').querySelectorAll('li')].map(l => l.textContent),
+      ['单 5放不下：值比所在的框、列或页更宽或更高 · 页眉带 · 元素 e1', '单 6一份单据超过 1000 行']
+    );
+    assert.equal(a.$('report-print-refused').querySelector('p').textContent, '2 份不能打印，不在文件里：');
+    assert.equal(printItems(a).length, 22);
+    assert.equal(printItems(a)[5].text, '没有值');
+    assert.deepEqual([printItems(a)[0].help, chosen()], ['3 行 · 2 页', '已选 22 份，44 页一个文件放不下，分成 3 个']);
+    // Three files of at most twenty pages, one after the other, in the order of the run.
+    a.click('report-print-go');
+    await until(() => a.downloads.length === 3, 'three files', 15000);
+    await rest();
+    assert.deepEqual(
+      a.downloads.map(d => d.name),
+      [1, 2, 3].map(n => name + '-对账单-' + n + '.pdf')
+    );
+    const good = items.map((_, i) => i).filter(i => i !== 5 && i !== 6);
+    assert.deepEqual(
+      prints.map(p => p.body.documents),
+      [good.slice(0, 10), good.slice(10, 20), good.slice(20)]
+    );
+    assert.equal(new Set(prints.map(p => p.key)).size, 3, 'each file is a request of its own');
+    assert.ok(prints.every(p => p.body.presentation === 2 && /^[a-f0-9]{32}$/.test(p.body.snapshot_id)));
+    assert.equal(note(), '已下载 22 份单据的打印文件。打开后按实际大小打印。');
+    // Found by a part of its name: all and none are of what is found.
+    a.click('report-print-none');
+    assert.deepEqual([chosen(), a.$('report-print-go').disabled], ['还没有选单据', true]);
+    a.input('report-print-search', '单 1');
+    assert.deepEqual(
+      printItems(a)
+        .filter(i => i.shown)
+        .map(i => i.text),
+      ['单 1', ...Array.from({length: 10}, (_, i) => '单 1' + i)]
+    );
+    assert.match(a.$('report-print-plan').textContent, /找到 11 份/);
+    a.click('report-print-all');
+    printItems(a)[1].tick.click();
+    assert.equal(chosen(), '已选 10 份，20 页');
+    a.input('report-print-search', '');
+    assert.equal(printItems(a).filter(i => i.on).length, 10);
+    // The second of three fails: the first is on the disk, and it is said.
+    a.click('report-print-all');
+    prints.length = a.downloads.length = 0;
+    ended = 2;
+    a.click('report-print-go');
+    await until(() => /没有生成/.test(note()), 'the failure', 15000);
+    assert.equal(note(), '前 1 个文件已经下载，第 2 个没有生成。请少选一些单据再试。');
+    assert.deepEqual([a.downloads.length, prints.length], [1, 2]);
+    await rest();
+    assert.equal(a.$('report-print-go').disabled, false, 'it can be tried again');
+    assert.equal(a.$('report-export-xlsx').disabled, false);
+    // Cancelled while the first is made.
+    prints.length = a.downloads.length = 0;
+    ended = 'running';
+    a.click('report-print-go');
+    await until(() => /正在生成第 1 个打印文件，共 3 个…/.test(note()) && !a.$('report-cancel').hidden, 'on its way');
+    assert.equal(a.$('report-print-go').disabled, true);
+    a.click('report-cancel');
+    await rest();
+    assert.equal(note(), '已取消，没有生成文件。');
+    assert.deepEqual([a.downloads.length, a.$('report-print-go').disabled], [0, false]);
+    // The report was replaced between.
+    ended = 'succeeded';
+    prints.length = 0;
+    answer = () => json({error: 'IDEMPOTENCY_CONFLICT', detail: {reason: 'SUPERSEDED', entry: 'version'}}, 409);
+    a.click('report-print-go');
+    await until(() => /没有生成/.test(note()), 'superseded');
+    assert.equal(note(), '打印文件没有生成。这张报表换了版本，或已经撤回：请重新打开并运行后再打印。');
+    // Answers of a job that is not this print, and plans that cannot be: nothing is believed.
+    answer = n =>
+      json({...job(n, 'queued'), print: {template_id: 'c'.repeat(32), template_version: 1, documents: 3}}, 202);
+    a.click('report-print-go');
+    await until(() => /无法验证/.test(note()), 'another print');
+    answer = null;
+    for (const [what, said] of [
+      [() => json({error: 'RESULT_TOO_LARGE'}, 409), '这次运行的行太多，不能打印（最多 20000 行）。请先缩小范围。'],
+      [() => json({error: 'BUDGET_EXCEEDED', count: 2400}, 413), '这次运行的单据超过 2000 份，请先缩小范围。'],
+      [
+        () => json({error: 'UNSUPPORTED_COMBINATION', detail: {reason: 'NOT_PRINTED', entry: 'presentations.2'}}, 422),
+        '这张单据不能打印：请联系报表的发布者。',
+      ],
+      [() => json({...whole, fields: ['no.such']}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, items: [{key: [], rows: 1, pages: 1, size: 1}]}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, items: [{key: ['x'], rows: 1, pages: 21, size: 1}]}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, items: [{key: ['x'], rows: 1}]}), '服务返回了无法验证的响应。'],
+      [() => json({...whole, more: 1}), '服务返回了无法验证的响应。'],
+    ]) {
+      plan = what;
+      await open();
+      assert.equal(a.$('report-print-note').textContent, said);
+      assert.equal(a.$('report-print-plan'), null);
+    }
+    // When none can be printed there is nothing to choose.
+    plan = () => json({...whole, items: [items[5]]});
+    await open();
+    assert.equal(a.$('report-print-go'), null);
+    assert.equal(a.$('report-print-refused').querySelectorAll('li').length, 1);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('S32-B: a server that does not print offers no printing, and a version that is not published is not printed', async () => {
+  const name = '草稿对账 ' + randomBytes(3).toString('hex');
+  const template = await teamTemplate(statementTemplate());
+  const saved = await asPerson(token, 'POST', '/team/reports', {
+    id: '',
+    expected_version: 0,
+    config: printedReport(name, template),
+  });
+  for (const printing of [false, true]) {
+    const a = app(
+      async (path, options) => {
+        if (!path.endsWith('/capabilities')) return undefined;
+        const real = await (await fetch(url + path, options)).json();
+        return json({...real, printing});
+      },
+      {companies: true, hash: '#reports/team/' + saved.id}
+    );
+    try {
+      await a.login(token);
+      await openRun(a);
+      assert.equal(!!a.$('report-prints'), printing);
+      if (printing) {
+        assert.equal(a.$('report-print-open-2').disabled, true);
+        assert.equal(a.$('report-print-note').textContent, '这个版本还没有发布，发布之后才能打印。');
+      }
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+});
+
+test('S32-B: a designer lets the reader print a document in the editor; saving keeps it, and a template with an issue number is refused in words', async () => {
+  const name = '可打印 ' + randomBytes(3).toString('hex');
+  const plain = await teamTemplate(statementTemplate()),
+    numbered = await teamTemplate({
+      ...statementTemplate(),
+      schema_version: '2.1',
+      bands: {
+        page_header: {height: 15, elements: [text2('e1', 'issue_number', '', '', 0, 2, 100, 10, 10, 'left')]},
+        detail: statementTemplate().bands.detail,
+      },
+    });
+  const report = printedReport(name, plain);
+  report.presentations = [
+    report.presentations[0],
+    {kind: 'document', label: '对账单', template: {id: plain, version: 1}},
+    {kind: 'document', label: '发票', template: {id: numbered, version: 1}},
+  ];
+  const saved = await asPerson(token, 'POST', '/team/reports', {id: '', expected_version: 0, config: report});
+  const a = app(undefined, {companies: true, hash: '#reports/team/' + saved.id});
+  const latest = () => asPerson(token, 'GET', '/team/reports/' + saved.id);
+  const editing = async () => {
+    await until(() => buttonOf(a.$('reports-one-view'), '编辑'), 'the report');
+    buttonOf(a.$('reports-one-view'), '编辑').click();
+    await until(() => a.$('report-document-print-0'), 'the editor');
+  };
+  try {
+    await a.login(token);
+    await editing();
+    assert.deepEqual([a.$('report-document-print-0').checked, a.$('report-document-print-1').checked], [false, false]);
+    a.$('report-document-print-0').click();
+    a.$('report-document-print-1').click();
+    a.click('report-save');
+    await until(() => !/^(正在保存…)?$/.test(a.$('report-editor-note').textContent), 'the answer');
+    assert.equal(
+      a.$('report-editor-note').textContent,
+      '单据“发票” 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。'
+    );
+    a.$('report-document-print-1').click();
+    a.click('report-save');
+    await until(() => !a.$('report-editor-note') || a.$('reports-one-view').hidden === false, 'saved');
+    assert.deepEqual(
+      (await latest()).config.presentations.map(p => p.print),
+      [undefined, true, undefined]
+    );
+    // Opened again and saved for another reason, the mark stays; taken off, it goes.
+    await editing();
+    assert.deepEqual([a.$('report-document-print-0').checked, a.$('report-document-print-1').checked], [true, false]);
+    a.$('report-document-print-0').click();
+    a.click('report-save');
+    await until(() => !a.$('report-editor-note') || a.$('reports-one-view').hidden === false, 'saved again');
+    assert.deepEqual(
+      (await latest()).config.presentations.map(p => p.print),
+      [undefined, undefined, undefined]
+    );
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// ---- S24-C: many documents of one snapshot issued one by one, and a document cancelled (issue-batch.js, issue.js, ADR 0025) ------------------
+const rowTemplate = (name, binding) => ({
+  schema_version: '1.0',
+  kind: 'document',
+  name,
+  binding,
+  elements: [
+    {
+      id: 'n1',
+      source: 'literal',
+      field: '',
+      text: name,
+      x: 10,
+      y: 25,
+      width: 190,
+      height: 12,
+      font_size: 18,
+      align: 'left',
+    },
+  ],
+});
+// A published template of one's own, a frozen snapshot of its dataset, and the issue page with the template picked.
+async function issueReady(a, make) {
+  await a.login();
+  a.configure();
+  a.click('snapshot');
+  await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+  const [id, version] = a.$('query-dataset').value.split('@');
+  const config = make({integration_id: a.$('query-product').value, dataset: {id, version}});
+  const saved = await asPerson(token, 'POST', '/document-templates', {id: '', expected_version: 0, config});
+  await asPerson(token, 'POST', '/document-templates/' + saved.id + '/release', {
+    action: 'publish',
+    version: 1,
+    expected_revision: 0,
+  });
+  a.w.document.querySelector('[data-page="issue"]').click();
+  const radio = () => [...a.$('issue-templates').querySelectorAll('input')].find(r => r.value === saved.id);
+  await until(radio, 'the template listed');
+  if (!radio().checked) radio().click();
+  await until(() => !a.$('issue-batch-open').disabled, 'ready to issue');
+  return saved.id;
+}
+const batchItems = a =>
+  [...a.$('issue-batch-list').querySelectorAll('.print-item')].map(l => ({
+    text: l.querySelector('.print-key').textContent,
+    help: l.querySelector('.help').textContent,
+    tick: l.querySelector('input'),
+  }));
+const batchListed = a =>
+  until(
+    () => a.$('issue-batch-list').children.length && !/正在列出/.test(a.$('issue-batch-note').textContent),
+    'the plan'
+  );
+const batchPosts = a => a.trace.filter(t => t.method === 'POST' && /\/issues$/.test(t.path));
+
+test(
+  'S24-C: the rows of a snapshot are listed, two are issued as one batch, one of them is cancelled with a reason, and the batch opened again offers it and the row left out',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const bodies = [];
+    const a = app((path, options) => {
+      if (options?.method === 'POST' && path.endsWith('/issues')) bodies.push(JSON.parse(options.body));
+    });
+    try {
+      const name = '批量 ' + tagOf();
+      const template = await issueReady(a, binding => rowTemplate(name, binding));
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.deepEqual(
+        batchItems(a).map(i => [i.text.slice(0, 5), i.tick.checked]),
+        [
+          ['第 1 行', true],
+          ['第 2 行', true],
+          ['第 3 行', true],
+        ]
+      );
+      assert.equal(a.$('issue-batch-chosen').textContent, '已选 3 份');
+      assert.match(a.$('issue-batch-ends').textContent, /^这份快照还能出具 \d+ 分钟$/);
+      // The rows a person writes, and what is not a list of rows.
+      a.input('issue-batch-rows', '3-1');
+      a.click('issue-batch-list-rows');
+      assert.match(a.$('issue-batch-note').textContent, /^行号请写成“1-20, 25”这样/);
+      a.input('issue-batch-rows', '1-2，3');
+      a.click('issue-batch-list-rows');
+      await until(() => !a.$('issue-batch-go').closest('[hidden]') && batchItems(a).length === 3, 'listed again');
+      batchItems(a)[1].tick.click();
+      assert.equal(a.$('issue-batch-chosen').textContent, '已选 2 份');
+      a.click('issue-batch-go');
+      assert.equal(a.$('sh-d-issue').hidden, false);
+      assert.equal(a.$('issue-confirm').textContent, '出具 2 份');
+      assert.match(a.$('issue-summary').textContent, /2 份，每份有自己的编号和文件/);
+      assert.equal(bodies.length, 0, 'nothing is issued before the yes');
+      a.click('issue-confirm');
+      await until(() => /^已出具 2 份，编号/.test(a.$('issue-batch-note').textContent), 'issued', 30000);
+      assert.deepEqual(
+        bodies.map(b => b.row_index),
+        [0, 2]
+      );
+      assert.match(bodies[0].batch, /^[a-f0-9]{32}$/);
+      assert.equal(bodies[1].batch, bodies[0].batch, 'one label');
+      assert.equal(new Set(batchPosts(a).map(t => t.key)).size, 2, 'a key each');
+      assert.equal(a.downloads.length, 0, 'nothing is downloaded by itself');
+      const after = batchItems(a);
+      assert.match(after[0].help, /^No\. /);
+      assert.equal(after[1].help, '');
+      assert.deepEqual(
+        after.map(i => [i.tick.checked, i.tick.disabled]),
+        [
+          [false, true],
+          [false, false],
+          [false, true],
+        ]
+      );
+      // The register shows the batch, and all of it again.
+      await until(() => a.$('issue-records-note').textContent === '这一批 2 条', 'the batch in the register');
+      const rows = () => [...a.$('issue-records-body').rows];
+      const number = after[0].help;
+      const record = () => rows().find(r => r.cells[0].textContent === number);
+      const voidOf = r => [...r.querySelectorAll('button')].find(b => b.textContent === '作废…');
+      // The cancellation: a reason is needed; the product answers; the record says so and hands out nothing.
+      voidOf(record()).click();
+      assert.equal(a.$('sh-d-void').hidden, false);
+      assert.equal(a.w.document.activeElement.id, 'issue-void-reason');
+      assert.match(a.$('issue-void-summary').textContent, new RegExp(number + '模板' + name + ' · 版本 1单据第 1 行'));
+      const submit = () =>
+        a.$('issue-void-form').dispatchEvent(new a.w.Event('submit', {bubbles: true, cancelable: true}));
+      submit();
+      assert.equal(a.$('issue-void-note').textContent, '请写明作废理由。');
+      a.input('issue-void-reason', '客户退回：金额有误');
+      submit();
+      await until(() => a.$('sh-d-void').hidden, 'cancelled');
+      await until(() => /^已作废/.test(record().cells[1].textContent), 'the record');
+      assert.match(record().cells[1].textContent, /^已作废\d{4}-\d\d-\d\dT[\d:]+Z · 客户退回：金额有误$/);
+      assert.equal(record().cells[7].textContent, '不再提供下载');
+      assert.equal(a.$('notice').textContent, number + ' 已作废，文件不再提供下载。');
+      assert.equal(rows().filter(r => voidOf(r)).length, 1, 'the other one can still be cancelled');
+      assert.deepEqual(
+        batchItems(a).map(i => [i.help, i.tick.disabled]),
+        [
+          [number + ' 已作废', false],
+          ['', false],
+          [after[2].help, true],
+        ],
+        'the list of the batch follows'
+      );
+      a.click('issue-records-all');
+      await until(() => /^\d+ 条$/.test(a.$('issue-records-note').textContent), 'the whole register');
+      // Opened again, the batch offers the cancelled document and the one left out, and leaves the choice to the person.
+      a.click('issue-batch-close');
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.deepEqual(
+        batchItems(a).map(i => [i.tick.checked, i.tick.disabled]),
+        [
+          [false, false],
+          [false, false],
+          [false, true],
+        ]
+      );
+      assert.equal(a.$('issue-batch-note').textContent, '这份快照已经出具了 1 份，还有 2 份：请勾选要出具的。');
+      assert.equal(a.$('issue-batch-go').disabled, true);
+      const task = [...a.$('tasks-body').rows].map(r => r.textContent);
+      assert.ok(template && task);
+      const audit = await asPerson(token, 'GET', '/audit?limit=20');
+      assert.ok(audit.some(e => e.action === 'issue.cancel' && e.outcome === 'succeeded'));
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+);
+
+test(
+  'S24-C: a batch waits for a quota, asks again with the same key after a lost answer, goes on past a document that fails, and stops when told; what is left keeps its tick',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const asked = [];
+    let held = null;
+    const a = app(async (path, options) => {
+      if (options?.method !== 'POST' || !path.endsWith('/issues')) return;
+      const row = JSON.parse(options.body).row_index;
+      asked.push([row, options.headers['Idempotency-Key']]);
+      const times = asked.filter(x => x[0] === row).length;
+      if (row === 0 && times === 1)
+        return new Response(JSON.stringify({error: 'QUOTA_EXCEEDED', quota: 'jobs_in_flight'}), {
+          status: 429,
+          headers: {'Content-Type': 'application/json'},
+        });
+      if (row === 0 && times === 2) {
+        // The server admits it and the answer is lost.
+        await fetch(url + path, options);
+        throw new TypeError('network');
+      }
+      if (row === 1 && times === 1) return problem(422, 'UNSUPPORTED_COMBINATION');
+      if (held) await held;
+    });
+    try {
+      await issueReady(a, binding => rowTemplate('批量停 ' + tagOf(), binding));
+      a.click('issue-batch-open');
+      await batchListed(a);
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => /份没有出具，原因写在名单里/.test(a.$('issue-batch-note').textContent), 'the end', 30000);
+      assert.equal(a.$('issue-batch-note').textContent, '已出具 2 份，1 份没有出具，原因写在名单里。');
+      const first = asked.filter(x => x[0] === 0);
+      assert.equal(first.length, 3);
+      assert.equal(new Set(first.map(x => x[1])).size, 1, 'the same request each time');
+      const items = batchItems(a);
+      assert.match(items[0].help, /^No\. /);
+      assert.match(items[1].help, /^没有出具：/);
+      assert.match(items[2].help, /^No\. /);
+      const label = a.trace.map(t => /batch=([a-f0-9]{32})/.exec(t.path)).find(Boolean)[1];
+      assert.equal((await asPerson(token, 'GET', '/issues?batch=' + label + '&limit=100')).length, 2, 'none twice');
+      // The one that failed is issued by itself, under a new key.
+      items[1].tick.click();
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => /^已出具 1 份，编号/.test(a.$('issue-batch-note').textContent), 'the rest', 30000);
+      const second = asked.filter(x => x[0] === 1);
+      assert.notEqual(second[1][1], second[0][1]);
+      // Frozen again, the template is still picked. Stop: what was submitted ends, what was not keeps its tick and is issued afterwards.
+      const frozen = async () => {
+        const jobs = a.$('tasks-body').rows.length;
+        a.w.document.querySelector('[data-page="workspace"]').click();
+        a.click('snapshot');
+        await until(
+          () =>
+            a.$('tasks-body').rows.length > jobs &&
+            !a.$('export').disabled &&
+            a.$('result-kind').textContent === '冻结快照',
+          'frozen again'
+        );
+        a.w.document.querySelector('[data-page="issue"]').click();
+        await until(() => !a.$('issue-batch-open').disabled, 'ready');
+        assert.equal(a.$('issue-batch').hidden, true, 'the list of the other snapshot is gone');
+        a.click('issue-batch-open');
+        await batchListed(a);
+        await until(() => batchItems(a).every(i => !i.tick.disabled), 'the new snapshot');
+      };
+      await frozen();
+      assert.deepEqual(
+        batchItems(a).map(i => i.tick.checked),
+        [true, true, true]
+      );
+      const before = asked.length;
+      let release;
+      held = new Promise(done => (release = done));
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => asked.length === before + 1, 'the first is on its way');
+      const leaving = new a.w.Event('beforeunload', {cancelable: true});
+      a.w.dispatchEvent(leaving);
+      assert.equal(leaving.defaultPrevented, true, 'the browser asks before the page is closed');
+      assert.equal(a.$('issue-batch-close').disabled, true);
+      a.click('issue-batch-stop');
+      assert.match(a.$('issue-batch-note').textContent, /^正在停止/);
+      release();
+      held = null;
+      const stopped = '已停止。已出具 1 份，还有 2 份没有出具，仍然勾着。';
+      await until(() => a.$('issue-batch-note').textContent === stopped, 'at rest', 30000);
+      assert.equal(asked.length, before + 1);
+      assert.equal(a.$('issue-batch-chosen').textContent, '已选 2 份');
+      // Another snapshot: a row's place means another row, so nothing is ticked for the person.
+      await frozen();
+      assert.equal(
+        a.$('issue-batch-note').textContent,
+        '换了快照，行号的意思变了，所以没有替你勾选：请核对后勾选要出具的行。'
+      );
+      assert.equal(a.$('issue-batch-chosen').textContent, '还没有选单据');
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+      a.click('logout');
+      assert.equal(a.$('issue-batch').hidden, true);
+      assert.equal(a.$('issue-batch-list').children.length, 0);
+    } finally {
+      a.close();
+    }
+  }
+);
+
+test(
+  'S24-C: a product that refuses a cancellation, does not answer, or cannot be asked is told apart; without the role nothing is offered',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    let refuse = () => problem(403, 'AUTH_SCOPE_DENIED'),
+      cancels = true,
+      roles = null;
+    const intercept = async (path, options) => {
+      if (/\/cancellation$/.test(path)) return refuse();
+      if (path.endsWith('/capabilities') && !cancels) {
+        const c = await (await fetch(url + path, options)).json();
+        return json({
+          ...c,
+          issue_cancellation: Object.fromEntries(Object.keys(c.issue_cancellation).map(k => [k, false])),
+        });
+      }
+      if (path.endsWith('/session') && roles)
+        return json({...(await (await fetch(url + path, options)).json()), roles});
+    };
+    const voids = a => [...a.$('issue-records-body').querySelectorAll('button')].filter(b => b.textContent === '作废…');
+    const a = app(intercept);
+    try {
+      await issueReady(a, binding => rowTemplate('不作废 ' + tagOf(), binding));
+      a.click('issue-go');
+      a.click('issue-confirm');
+      await until(() => a.downloads.length === 1 && voids(a).length, 'issued', 30000);
+      voids(a)[0].click();
+      a.input('issue-void-reason', '订单取消');
+      const answer = async said => {
+        a.$('issue-void-form').dispatchEvent(new a.w.Event('submit', {bubbles: true, cancelable: true}));
+        await until(() => !a.$('issue-void-confirm').disabled, 'answered');
+        assert.match(a.$('issue-void-note').textContent, said);
+        assert.equal(a.$('sh-d-void').hidden, false, 'the dialog stays with what was written');
+        assert.equal(a.$('issue-void-reason').value, '订单取消');
+      };
+      await answer(/^来源产品不同意作废/);
+      refuse = () => problem(503, 'AUTHORITY_UNAVAILABLE');
+      await answer(/^没有得到确认，这份单据可能已经在来源产品里作废。.*不会重复作废。$/);
+      refuse = () => {
+        throw new TypeError('network');
+      };
+      await answer(/^没有得到确认/);
+      refuse = () => problem(422, 'UNSUPPORTED_COMBINATION');
+      await answer(/请到来源产品里办理/);
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+    cancels = false;
+    for (const who of [null, ['viewer']]) {
+      roles = who;
+      const b = app(intercept);
+      try {
+        await b.login();
+        b.w.location.hash = '#issue';
+        b.w.dispatchEvent(new b.w.Event('hashchange'));
+        await until(() => b.$('issue-records-body').rows.length, 'the register');
+        assert.equal(voids(b).length, 0);
+        assert.equal(b.$('issue-void-where').hidden, !!who, 'an issuer is told where to go');
+      } finally {
+        b.close();
+      }
+    }
+  }
+);
+
+test(
+  'S24-C: the groups of a snapshot are listed by their keys; one that cannot be issued is named and left out, too many say how to have fewer, and the groups left over are ticked in the next snapshot',
+  {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
+  async () => {
+    const plans = [];
+    let many = false,
+      expired = false;
+    const a = app(async (path, options) => {
+      if (options?.method !== 'POST') return;
+      if (path.endsWith('/issue-plans')) {
+        const body = JSON.parse(options.body);
+        plans.push(body);
+        if (many)
+          return new Response(JSON.stringify({error: 'BUDGET_EXCEEDED', count: 812}), {
+            status: 413,
+            headers: {'Content-Type': 'application/json'},
+          });
+        const at = body.select.groups?.findIndex(g => g[0] === groups[0]);
+        if (body.select.all || at >= 0)
+          return new Response(
+            JSON.stringify({
+              error: 'UNSUPPORTED_COMBINATION',
+              detail: {reason: 'DOES_NOT_FIT', band: 'page_header', element: 'e1'},
+              item: Math.max(at ?? 0, 0),
+            }),
+            {status: 422, headers: {'Content-Type': 'application/json'}}
+          );
+      }
+      if (expired && path.endsWith('/issues')) return problem(409, 'INTEGRITY_FAILURE');
+    });
+    let groups = [];
+    try {
+      const id = await issueReady(a, binding => {
+        // The customers, in the order of the snapshot.
+        groups = [...new Set([...a.$('result-table').tBodies[0].rows].map(r => r.cells[0].textContent))];
+        return {...statementTemplate(), binding};
+      });
+      assert.ok(id && groups.length >= 2, groups.join());
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.equal(a.$('issue-batch-rows').closest('.issue-row').hidden, true, 'a template of groups asks for no rows');
+      assert.deepEqual(
+        batchItems(a).map(i => i.text),
+        groups.slice(1)
+      );
+      assert.match(a.$('issue-batch-refused').textContent, /^1 份不能出具：.*放不下/);
+      assert.ok(a.$('issue-batch-refused').textContent.includes(groups[0]));
+      assert.deepEqual(plans[0].select, {all: true});
+      assert.deepEqual(plans[1].select, {groups: groups.slice(1).map(g => [g])});
+      // The snapshot stops being issued from: what is left is ticked again in the next one, by its key.
+      expired = true;
+      a.click('issue-batch-go');
+      a.click('issue-confirm');
+      await until(() => /没有出具/.test(a.$('issue-batch-note').textContent), 'stopped');
+      expired = false;
+      a.click('issue-batch-close');
+      a.click('issue-batch-open');
+      await batchListed(a);
+      assert.equal(
+        a.$('issue-batch-note').textContent,
+        '上一个快照没有出具完的 ' + (groups.length - 1) + ' 份已经勾上，请核对。'
+      );
+      a.click('issue-batch-close');
+      many = true;
+      a.click('issue-batch-open');
+      await until(() => /812/.test(a.$('issue-batch-note').textContent), 'too many');
+      assert.equal(
+        a.$('issue-batch-note').textContent,
+        '这份快照是 812 份单据，一次最多出具 500 份：请先用筛选缩小数据范围，分几次出具。'
+      );
+      assert.equal(a.$('issue-batch-go').closest('.print-plan').hidden, true);
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+);

@@ -196,8 +196,7 @@ window.reportingEnglish = {
     'The result has more than {0} rows and is shown page by page; the totals are of all {1} rows.',
   '按“{0}”的小计不在屏幕上，在下载的 Excel 里。': 'The subtotals by “{0}” are in the Excel file, not on screen.',
   'PDF 只用于不超过 {0} 行的结果。': 'A PDF is of {0} rows at most.',
-  '单据只能从不超过 {0} 行的结果预览：请先缩小范围。':
-    'Documents are previewed from a result of {0} rows at most: narrow it first.',
+  '单据只能从不超过 {0} 行的结果预览。': 'Documents are previewed from a result of {0} rows at most.',
   '最多行数是 1001 到 100000 的整数，而且行数乘以列数不能超过 200 万':
     'The most rows is a whole number from 1001 to 100000, and rows times columns is 2 million at most',
   一次最多读多少行: 'Most rows of one read',
@@ -2480,6 +2479,45 @@ window.reportingEnglish = {
   '{0} 没有生成。{1}': '{0} was not made. {1}',
   '那次运行用的是版本 {0}，现在是版本 {1}：请重新运行。':
     'That run was of version {0} and the report is now at version {1}: run it again.',
+  // ---- prints.js and the prints of reports.js (S32-B)
+  打印单据: 'Print documents',
+  '打印 {0} 份单据 · “{1}”版本 {2}': 'Print of {0} documents · “{1}” version {2}',
+  '显示正式出具的编号，不能不带编号打印': 'Shows the number of an issued document, so it cannot be printed without one',
+  '一份单据超过 1000 行': 'The document has more than 1000 rows',
+  一份单据太大: 'The document is too large',
+  数据无法按模板排版: 'The data cannot be laid out by the template',
+  '不带编号，每页印有打印时间和任务号。': 'Without a number; every page has the time of the print and its task ID.',
+  '正在排版…': 'Laying out…',
+  全部行: 'All rows',
+  '共 {0} 份，{1} 页': '{0} documents, {1} pages',
+  '{0} 份不能打印，不在文件里：': '{0} cannot be printed and are not in the file:',
+  要打印的单据: 'Documents to print',
+  '{0} 行 · {1} 页': '{0} rows · {1} pages',
+  查找单据: 'Find a document',
+  '找到 {0} 份': '{0} found',
+  全选: 'Select all',
+  全不选: 'Select none',
+  下载打印文件: 'Download the print file',
+  '已选 {0} 份，{1} 页': '{0} selected, {1} pages',
+  '一个文件放不下，分成 {0} 个': 'Too much for one file: it will be {0} files',
+  还没有选单据: 'No document selected',
+  '这张单据不能打印：请联系报表的发布者。': 'This document cannot be printed; contact whoever published the report.',
+  '这个版本还没有发布，发布之后才能打印。': 'This version is not published; it can be printed once it is.',
+  '这张报表换了版本，或已经撤回：请重新打开并运行后再打印。':
+    'The report has another version now, or was withdrawn: open it again and run it, then print.',
+  '这次运行的行太多，不能打印（最多 20000 行）。请先缩小范围。':
+    'This run has too many rows to print (20000 at most). Narrow it first.',
+  '这次运行的单据超过 2000 份，请先缩小范围。': 'This run is more than 2000 documents; narrow it first.',
+  '正在生成第 {0} 个打印文件，共 {1} 个…': 'Making print file {0} of {1}…',
+  '正在生成打印文件…': 'Making the print file…',
+  '已下载 {0} 份单据的打印文件。打开后按实际大小打印。':
+    'The print of {0} documents is downloaded. Open it and print it at its actual size.',
+  '前 {0} 个文件已经下载，第 {1} 个没有生成。{2}': '{0} files are downloaded; file {1} was not made. {2}',
+  '打印文件没有生成。{0}': 'The print file was not made. {0}',
+  '请少选一些单据再试。': 'Select fewer documents and try again.',
+  '有单据放不进模板。': 'A document does not fit its template.',
+  '已取消。前 {0} 个文件已经下载。': 'Cancelled. {0} files are already downloaded.',
+  '已取消，没有生成文件。': 'Cancelled; no file was made.',
   工作台: 'Workbench',
   'IDP Reporting 报表': 'IDP Reporting reports',
   // ---- report-editor.js, reports.js and the workbench (S28-D)
@@ -2549,8 +2587,13 @@ window.reportingEnglish = {
   '这张报表没有表格，只有单据，所以也没有文件可以下载。':
     'This report has documents and no table, so there is no file to download.',
   加上表格: 'Add a table',
-  '读者可以用这些模板预览某一行的单据，带预览标记。模板的版本固定在报表里。':
-    'The reader can preview the document of a row with these templates, marked as a preview. The report fixes the version of the template.',
+  '读者可以用这些模板预览某一行的单据，带预览标记。勾选“读者可以打印”后，还可以成批打印，不带编号。模板的版本固定在报表里。':
+    'The reader can preview the document of a row with these templates, marked as a preview. With “The reader may print it” ticked, many can also be printed at a time, without a number. The report fixes the version of the template.',
+  读者可以打印: 'The reader may print it',
+  '{0} 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。':
+    '{0} cannot be printed by the reader: its template shows an issue number, or is an old one (1.x). Untick “The reader may print it”, or choose another template.',
+  '单据“{0}”': 'Document “{0}”',
+  一张单据: 'A document',
   '改用已发布的版本 {0}': 'Use the published version {0}',
   '移除单据：{0}': 'Remove the document: {0}',
   添加单据: 'Add a document',
@@ -2999,4 +3042,103 @@ window.reportingEnglish = {
     'The version of the table in force is read: once a new version is confirmed the next read uses it, and the dataset does not change.',
   '还没有生效的数据表：先给出一张，再请另一位建模者确认。':
     'No table is in force yet: give one, then ask another modeler to confirm it.',
+
+  // ---- issue-batch.js and the cancellation on the issue page (S24-C)
+  '这份文件已作废，不再提供下载；出具记录里写着作废的时间和理由。':
+    'This document has been cancelled and can no longer be downloaded; the issue register says when and why.',
+  已作废: 'Cancelled',
+  批量出具: 'Issue many',
+  '每份单据单独出具，各有自己的编号。': 'Each document is issued on its own, with its own number.',
+  '哪些行（不填就是全部）': 'Which rows (empty for all)',
+  列出单据: 'List documents',
+  要出具的单据: 'Documents to issue',
+  出具进度: 'Issue progress',
+  停止: 'Stop',
+  '出具所选…': 'Issue selected…',
+  '行号请写成“1-20, 25”这样，每个在 1 到 1000 之间，小的在前。':
+    'Write row numbers like “1-20, 25”, each from 1 to 1000, the smaller one first.',
+  '一次最多出具 {0} 份，现在是 {1} 行。': 'At most {0} documents can be issued at a time; this is {1} rows.',
+  '正在列出单据…': 'Listing documents…',
+  '这份快照有 {0} 行，一次最多出具 500 份：请填要出具的行号。':
+    'This snapshot has {0} rows and at most 500 documents can be issued at a time: enter the rows to issue.',
+  '这份快照是 {0} 份单据，一次最多出具 500 份：请先用筛选缩小数据范围，分几次出具。':
+    'This snapshot makes {0} documents and at most 500 can be issued at a time: narrow the data with filters and issue in several goes.',
+  '很多单据都不能出具，例如：{0}。请先检查模板。':
+    'Many of the documents cannot be issued, for example: {0}. Check the template first.',
+  '这份快照已经不能再出具：来源的读取已到期。请重新冻结快照。':
+    'Nothing more can be issued from this snapshot: its read from the source has expired. Freeze a new snapshot.',
+  '不能批量出具：来源产品或服务器不支持用这个模板出具，或模板用到的底稿、图片现在不可用。':
+    'Cannot issue: the source product or the server does not support issuing with this template, or a background or image it uses is not available now.',
+  '{0} 份不能出具：': '{0} cannot be issued:',
+  '没有可以出具的单据。': 'There is no document that can be issued.',
+  '这份快照没有单据。': 'This snapshot has no documents.',
+  '换了快照，行号的意思变了，所以没有替你勾选：请核对后勾选要出具的行。':
+    'This is another snapshot, where row numbers mean other rows, so nothing is ticked for you: check and tick the rows to issue.',
+  '上一个快照没有出具完的 {0} 份已经勾上，请核对。':
+    'The {0} left over from the last snapshot are ticked; please check them.',
+  '这份快照已经出具了 {0} 份，还有 {1} 份：请勾选要出具的。':
+    '{0} from this snapshot have been issued and {1} are left: tick the ones to issue.',
+  都已经出具: 'All are issued',
+  'No. {0} 已作废': 'No. {0} cancelled',
+  '正在出具…': 'Issuing…',
+  '没有出具：{0}': 'Not issued: {0}',
+  '没有得到答复，请刷新出具记录核对': 'No answer; refresh the issue register to check',
+  '已选 {0} 份': '{0} selected',
+  '这份快照还能出具 {0} 分钟': '{0} min left to issue from this snapshot',
+  '这份快照还能出具不到 1 分钟': 'Less than 1 min left to issue from this snapshot',
+  这份快照已经不能再出具: 'Nothing more can be issued from this snapshot',
+  '每份单据单独出具；编号由来源产品逐份确认':
+    'Each document is issued on its own; the source product confirms each number',
+  份数: 'Documents',
+  '{0} 份，每份有自己的编号和文件': '{0}, each with its own number and file',
+  '出具期间请不要关闭这个页面。可以随时停止，已经出具的不受影响。文件不会自动下载，在出具记录里逐份下载。':
+    'Keep this page open while they are issued. You can stop at any time; what has been issued stands. Files are not downloaded by themselves: download each from the issue register.',
+  '出具 {0} 份': 'Issue {0}',
+  '正在停止：等已经提交的几份有结果…': 'Stopping: waiting for the ones already submitted…',
+  '已出具 {0} / {1}': '{0} / {1} issued',
+  '没有出具 {0}': '{0} not issued',
+  任务已取消: 'The job was cancelled',
+  '正在等待，会自动继续。': 'Waiting; it goes on by itself.',
+  '服务器没有答复，正在重试…': 'The server did not answer; trying again…',
+  '这份快照的读取已到期。': 'This snapshot’s read from the source has expired.',
+  '已出具 {0} 份，还有 {1} 份没有出具。': '{0} issued, {1} not issued yet.',
+  '已出具 {0} 份。': '{0} issued.',
+  '请重新冻结快照再出具其余的；换了快照，行号会变。':
+    'Freeze a new snapshot to issue the rest; row numbers change with the snapshot.',
+  '请重新冻结快照再打开批量出具，没有出具的会替你勾上。':
+    'Freeze a new snapshot and open this again; the ones not issued will be ticked for you.',
+  '已停止。已出具 {0} 份，还有 {1} 份没有出具，仍然勾着。': 'Stopped. {0} issued; {1} not issued and still ticked.',
+  '已出具 {0} 份，{1} 份没有出具，原因写在名单里。': '{0} issued, {1} not issued; the list says why.',
+  '已出具 {0} 份，编号写在名单里，文件在下面的出具记录里下载。':
+    '{0} issued. The numbers are in the list; download the files from the issue register below.',
+  '批量出具…': 'Issue many…',
+  显示全部记录: 'Show all records',
+  '这一批 {0} 条': 'This batch: {0} records',
+  '有的记录没有“作废…”：它们的来源产品不能从这里申请作废，请到来源产品里办理。':
+    'Some records have no “Cancel document…”: their source product cannot be asked from here. Cancel them in the source product.',
+  看这一批: 'Show this batch',
+  '作废…': 'Cancel document…',
+  '作废 No. {0}': 'Cancel No. {0}',
+  '上一份单据的作废申请还没有答复，请稍等。': 'The last cancellation has not been answered yet; please wait.',
+  '没有得到确认，这份单据可能已经在来源产品里作废。请稍后再点一次“申请作废”：会先核对，不会重复作废。':
+    'No confirmation came back; the document may already be cancelled in the source product. Select “Request cancellation” again in a while: it is checked first and never cancelled twice.',
+  '来源产品不同意作废：你在来源产品里可能没有作废的权限，或者它的规则不允许（例如已经结账）。':
+    'The source product does not agree: you may not have the permission to cancel there, or its rules do not allow it (a closed period, for example).',
+  '来源产品里没有这份已确认的单据，不能作废。请联系管理员核对编号。':
+    'The source product has no such confirmed document, so it cannot be cancelled. Ask your administrator to check the number.',
+  '这个来源产品不能从这里申请作废，请到来源产品里办理。':
+    'This source product cannot be asked from here; cancel the document in the source product.',
+  '作废理由写成一行文字，1 到 200 个字。': 'Write the reason on one line, 1 to 200 characters.',
+  '请写明作废理由。': 'Write the reason.',
+  '正在向来源产品申请…': 'Asking the source product…',
+  'No. {0} 已作废，文件不再提供下载。': 'No. {0} is cancelled; its file can no longer be downloaded.',
+  'No. {0} 的作废申请：{1}': 'Cancellation of No. {0}: {1}',
+  不再提供下载: 'No longer available',
+  作废这份单据: 'Cancel this document',
+  '由来源产品决定能不能作废；作废以后不能恢复':
+    'The source product decides whether it can be cancelled; it cannot be undone',
+  '作废后，编号不再使用，文件不再提供下载，出具记录保留并写明已作废。已经发出去的文件收不回来。要更正，请重新出具一份。':
+    'After that the number is not used again, the file can no longer be downloaded, and the register keeps the record and says it is cancelled. Copies already sent out cannot be called back. To correct a document, issue a new one.',
+  '作废理由（交给来源产品，并记在出具记录里）': 'Reason (given to the source product and kept in the register)',
+  申请作废: 'Request cancellation',
 };

@@ -255,6 +255,8 @@ func rowLevelSecurity(t *testing.T, admin *pgxpool.Pool) {
 	t.Run("a_context_sees_and_writes_only_its_identity", func(t *testing.T) { w.identityContext(t) })
 	t.Run("no_context_outlives_its_call", func(t *testing.T) { w.noLeakBetweenCalls(t) })
 	t.Run("worker_scope", func(t *testing.T) { w.workerScope(t) })
+	// S24-B: here, while the snapshots of the three identities can still be issued from (the sweep below removes them).
+	t.Run("a_batchs_label_counts_and_lists_the_jobs_of_its_identity_alone", func(t *testing.T) { w.batches(t) })
 	t.Run("a_store_without_its_policies_is_refused", func(t *testing.T) { w.policiesAreChecked(t) })
 	t.Run("the_sweep_deletes_across_identities_only_in_the_worker_scope", func(t *testing.T) { w.sweepAcrossIdentities(t) })
 	t.Run("designs_are_seen_and_written_only_by_their_identity", func(t *testing.T) { w.designs(t) })

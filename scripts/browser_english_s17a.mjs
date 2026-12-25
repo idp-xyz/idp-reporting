@@ -10,7 +10,13 @@
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
-import {demoReports, publishDemoReports} from './demo_reports.mjs';
+import {
+  demoReports,
+  labelReport,
+  publishDemoReports,
+  publishLabelReport,
+  publishStatementTemplate,
+} from './demo_reports.mjs';
 
 const {values: args} = parseArgs({
   options: {
@@ -141,8 +147,9 @@ const nav = async p => {
 
 // What a person sees that is wrong in English: the page or the header wider than the window, a visible control whose text is cut
 // (its content wider than its box, with no ellipsis by design), and visible text with Chinese once the data is taken out.
+// The longest name of the data goes out first: one may be the beginning of another.
 const MEASURE = data => `(()=>{
-const data=${JSON.stringify(data)};const HAN=/[\\u3400-\\u9fff]/;
+const data=${JSON.stringify([...data].sort((a, b) => b.length - a.length))};const HAN=/[\\u3400-\\u9fff]/;
 const vis=e=>{const b=e.getBoundingClientRect();const cs=getComputedStyle(e);return b.width>0&&b.height>0&&cs.visibility!=='hidden'&&b.bottom>0&&b.top<innerHeight&&b.right>0&&b.left<innerWidth&&!e.closest('[hidden],[inert],.sr-only,[aria-hidden="true"]');};
 const d=document.documentElement,h=document.querySelector('.console-header');
 const cut=[];for(const b of document.querySelectorAll('button,[role=tab],.nav-item,.pill,.badge')){if(!vis(b)||b.closest('svg'))continue;const cs=getComputedStyle(b);if(cs.textOverflow==='ellipsis'||cs.overflow==='visible'&&cs.whiteSpace!=='nowrap')continue;if(b.scrollWidth>b.clientWidth+2&&b.textContent.trim())cut.push((b.id||b.className||b.tagName)+': '+b.textContent.trim().slice(0,40)+' '+b.scrollWidth+'>'+b.clientWidth);}
@@ -282,6 +289,7 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
       } else if (v && typeof v === 'object') Object.values(v).forEach(collect);
     };
     collect(demoReports);
+    collect(labelReport(null));
     data = [...new Set([...data, ...words])].sort((a, b) => b.length - a.length);
     await click('#reports-refresh');
     await waitFor(`document.querySelectorAll('#reports-shelves .report-link').length===2`, 'the reports');
@@ -376,6 +384,117 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await sleep(300);
     await shot('en-dataset-390');
     await measure('a dataset 390');
+    await viewport(1440, 900);
+    // S32-B: the documents of a run that may be printed, and the print in the task list.
+    const labels = await publishLabelReport(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    await nav('reports');
+    await evalJs(`location.hash='#reports/team/${labels.id}'`);
+    await waitFor(`!!document.querySelector('[data-parameter="country"] select')`, 'the report of the labels');
+    for (const [parameter, value] of [
+      ['service', 'express'],
+      ['country', 'CA'],
+    ])
+      await evalJs(
+        `(()=>{const s=document.querySelector('[data-parameter="${parameter}"] select');s.value='${value}';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await click('#report-run');
+    await waitFor(
+      `!!document.getElementById('report-print-open-1')&&!document.getElementById('report-run').disabled`,
+      'the offer to print',
+      40000
+    );
+    await click('#report-print-open-1');
+    await waitFor(`!!document.getElementById('report-print-go')`, 'the labels of the run', 60000);
+    await evalJs(`document.getElementById('report-prints').scrollIntoView({block:'start',behavior:'instant'})`);
+    await shot('en-report-print-1440');
+    await measure('the labels of a run 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-report-print-390');
+    await measure('the labels of a run 390');
+    await viewport(1440, 900);
+    await click('#report-print-go');
+    await waitFor(`/is downloaded/.test(document.getElementById('report-note').textContent)`, 'the print', 60000);
+    // The page of the tasks, by its address: the rail opens their panel.
+    await evalJs(`location.hash='#tasks'`);
+    await waitFor(
+      `/^Print of 300/.test(document.querySelector('#tasks-body td').textContent)`,
+      'the print in the tasks'
+    );
+    await shot('en-tasks-print-1440');
+    await measure('the tasks with a print 1440');
+    // S24-C: many documents issued at once, and one of them cancelled.
+    const statement = await publishStatementTemplate(
+      base,
+      token,
+      readFileSync(args['colleague-token-file'], 'utf8').trim()
+    );
+    data.push(statement.name);
+    await evalJs(`location.hash='#issue'`);
+    await waitFor(`!document.getElementById('page-issue').hidden`, 'the issue page');
+    await click('#issue-data-open');
+    await waitFor(
+      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
+      'the data drawer'
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('query-product');if(s.value!=='brant-contract-demo'){s.value='brant-contract-demo';s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
+    );
+    await waitFor(
+      `[...document.getElementById('query-dataset').options].some(o=>o.value.startsWith('receivables.aging@'))`,
+      'the receivables',
+      30000
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('query-dataset'),v=[...s.options].find(o=>o.value.startsWith('receivables.aging@')).value;if(s.value!==v){s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
+    );
+    await waitFor(`!document.getElementById('snapshot').disabled`, 'a query that can be frozen', 30000);
+    await click('#snapshot');
+    await waitFor(
+      `!!document.querySelector('#issue-templates input[type=radio][data-space=team]')`,
+      'the template',
+      60000
+    );
+    await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
+    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the template is picked', 30000);
+    await click('#issue-batch-open');
+    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
+    await shot('en-issue-batch-1440');
+    await measure('the documents to issue 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-issue-batch-390');
+    await measure('the documents to issue 390');
+    await viewport(1440, 900);
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await measure('the confirmation of three documents 1440');
+    await click('#issue-confirm');
+    await waitFor(`/^3 issued/.test(document.getElementById('issue-batch-note').textContent)`, 'issued', 60000);
+    await waitFor(`document.querySelectorAll('#issue-records-body button.danger').length===3`, 'the register', 30000);
+    await evalJs(`document.querySelectorAll('#issue-records-body button.danger')[1].click()`);
+    await waitFor(`!document.getElementById('sh-d-void').hidden`, 'the dialog of the cancellation');
+    await shot('en-issue-void-1440');
+    await measure('the cancellation of a document 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-issue-void-390');
+    await measure('the cancellation of a document 390');
+    await viewport(1440, 900);
+    await evalJs(`document.getElementById('issue-void-reason').value='Returned by the customer'`);
+    await click('#issue-void-confirm');
+    await waitFor(
+      `/Cancelled/.test(document.getElementById('issue-records-body').textContent)`,
+      'the register says so',
+      30000
+    );
+    await shot('en-issue-voided-1440');
+    await measure('the register with a cancelled document 1440');
+    await viewport(390, 844, true);
+    await sleep(300);
+    await shot('en-issue-voided-390');
+    await measure('the register with a cancelled document 390');
     await viewport(1440, 900);
   }
   await viewport(390, 844, true);

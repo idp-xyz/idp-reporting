@@ -558,14 +558,15 @@ func run() error {
 		defer templates.Close()
 	}
 	var issuer r.Issuer
+	var printer r.Printer
 	if templates != nil && renderer != nil {
 		v, err := issuance.New(templates, assets, renderer)
 		if err != nil {
 			return err
 		}
-		issuer = v
+		issuer, printer = v, v
 	}
-	s, e := r.NewService(r.Config{Repository: repo, Connections: connections, CursorKeys: cursorKeys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Quotas: quotas, Objects: objectBucket})
+	s, e := r.NewService(r.Config{Repository: repo, Connections: connections, CursorKeys: cursorKeys, Writer: xlsx.Writer{}, Formats: formats, Issuer: issuer, Printer: printer, Quotas: quotas, Objects: objectBucket})
 	if e != nil {
 		return e
 	}
@@ -618,6 +619,12 @@ func run() error {
 	if store, ok := repo.(reports.Store); ok {
 		if handler, e = httpapi.WithReports(handler, s, auth, store, templates); e != nil {
 			return e
+		}
+		// S32-A: the prints of a report's run.
+		if s.CanPrint() {
+			if handler, e = httpapi.WithPrints(handler, s, auth, store, templates, assets, renderer, pdf.MaxPrintSize); e != nil {
+				return e
+			}
 		}
 	}
 	if readsItself(p.Integrations) {

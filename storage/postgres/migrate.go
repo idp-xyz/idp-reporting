@@ -437,9 +437,37 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("the record of which sweeps reconciled the object store and of the objects they left behind (%d rows of the sweeps ledger say one or the other; the counts of what each sweep deleted stay)", n), nil
 		}
+	case reportPrintsVersion:
+		// The audit's events of prints (S32-A) are the only record of who printed what once the jobs are reduced; the jobs themselves stay and a
+		// binary older than the step does not know what they are.
+		var jobs int64
+		if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM reporting_s01.audit_events WHERE action = 'report.print'), (SELECT count(*) FROM reporting_s01.jobs WHERE kind = 'export' AND data ? 'Print')").Scan(&n, &jobs); err != nil {
+			return "", err
+		}
+		if n > 0 || jobs > 0 {
+			return fmt.Sprintf("%d of the audit's events of prints, and the use of %d print jobs (a binary older than this step reads them as corrupt)", n, jobs), nil
+		}
+	case issueBatchesVersion:
+		// The label of a batch (S24-B) is part of the request a labelled issue job's key binds. The step drops the label's column and
+		// leaves the payloads, so no row is lost; what is lost is the jobs' readability for the version the step goes back to: a binary
+		// older than the step computes the request without the label, and reads a labelled job as corrupt. The count is read from the
+		// step's own index, which holds the labelled jobs alone.
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.jobs WHERE batch IS NOT NULL").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("the use of %d issue jobs that carry the label of a batch: a binary older than this step reads them as corrupt (INTEGRITY_FAILURE for their views and for the issue listing of their identities; one that is still queued is failed at its claim). Their issue records and files are not touched, and the labels stay in the jobs' payloads, from which this step fills its column again", n), nil
+		}
 	}
 	return "", nil
 }
+
+// issueBatchesVersion is the step that gives the label of a batch its column and its index (issue_batches, S24-B). TestMigrationSetRules
+// holds the number to the step's name, so that a step renumbered before it is merged cannot leave the down step's rule on another.
+const issueBatchesVersion = 22
+
+// reportPrintsVersion is the step that lets the audit record a print (report_prints, S32-A), held to its name by TestMigrationSetRules.
+const reportPrintsVersion = 23
 
 // keptResultsVersion is the step that readies the store for results kept beyond their read (kept_results, S25-B1): the index of the
 // stored-results count without the issued files, and the ledger's record of the reconciliations and of the objects left behind.

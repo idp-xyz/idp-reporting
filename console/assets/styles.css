@@ -674,13 +674,13 @@ body:not(.embed) {
 .connection-card .lang-switch {
   float: right;
 }
-/* English is longer than the Chinese the console was laid out for: a text button that is quiet (two characters wide in Chinese)
-   takes its text's width, and the rails' labels are a size smaller. Chinese is unchanged. */
-html[lang="en"] .button.quiet {
+/* A quiet button of the shell has a text, and takes its width (打开报表 and 原始数据 lay over one another in a task's row before S32-B). */
+.button.quiet {
   width: auto;
   min-width: 29px;
   padding: 0 7px;
 }
+/* English is longer than the Chinese the console was laid out for: the rails' labels are a size smaller. Chinese is unchanged. */
 html[lang="en"] .app-rail .nav-item small,
 html[lang="en"] #page-dashboard .toolrail button small,
 html[lang="en"] #page-documents .toolrail button small {
@@ -2240,6 +2240,79 @@ tr.layout-subtotal td {
 #page-issue .panel {
   margin-bottom: 20px;
 }
+#page-issue .panel-heading .row {
+  flex-wrap: wrap;
+}
+/* S24-C: many documents of one snapshot, under the form of one. The list and its foot are the print panel's (S32-B). */
+.issue-batch {
+  border-top: 1px solid var(--line);
+  padding: 14px 20px 18px;
+}
+.issue-batch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.issue-batch-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.issue-batch-head .btn {
+  margin-left: auto;
+}
+.issue-batch .issue-row {
+  padding: 10px 0;
+}
+.issue-batch .issue-row input {
+  width: 200px;
+}
+.issue-batch .print-plan > :first-child,
+.issue-batch .print-refused[hidden] + .print-tools {
+  border-top: 0;
+}
+.issue-batch progress {
+  display: block;
+  width: calc(100% - 28px);
+  height: 6px;
+  margin: 10px 14px;
+  accent-color: var(--blue);
+}
+.issue-batch progress[hidden] {
+  display: none;
+}
+.issue-batch .print-actions #issue-batch-ends {
+  margin-left: auto;
+}
+.issue-batch .print-actions .btn {
+  margin-left: 0;
+}
+.issue-batch-note span + span {
+  margin-left: 6px;
+}
+.issue-batch .help.issue-done {
+  color: var(--ok);
+}
+.issue-batch .help.issue-bad,
+.issue-batch-note.report-wrong,
+#issue-void-note.report-wrong,
+#report-print-note.report-wrong {
+  color: var(--err);
+}
+.issue-void {
+  display: block;
+  max-width: 220px;
+  margin-top: 3px;
+  white-space: normal;
+  color: var(--muted);
+}
+#issue-void-where {
+  padding: 0 20px 16px;
+}
+#issue-void-form .field {
+  margin-top: 14px;
+}
 /* The register: the number, the state and the time stay on one line; the identifiers and digests may wrap. */
 #page-issue .tasks-table td {
   white-space: normal;
@@ -2454,6 +2527,96 @@ tr.layout-subtotal td {
 }
 .report-documents > .help {
   margin: 8px 0 0;
+}
+/* What stands beside a document's name is level with the name's box, not with the box and its label. */
+.report-document-line > .field ~ * {
+  margin-top: 21px;
+}
+/* S32-B: the documents of a run that may be printed, and the choice of them. The list scrolls inside itself: a wave has hundreds. */
+.report-prints > .result-actions {
+  margin-top: 10px;
+}
+.print-plan {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.print-plan h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.print-plan h4 .help {
+  font-weight: 400;
+}
+.print-refused {
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  max-height: 160px;
+  overflow: auto;
+}
+.print-refused p,
+.print-refused ul {
+  margin: 0;
+}
+.print-refused ul {
+  padding-left: 18px;
+}
+.print-refused li .help {
+  margin-left: 10px;
+}
+.print-tools,
+.print-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+.print-tools input {
+  flex: 0 1 240px;
+}
+.print-list {
+  max-height: 320px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  padding: 4px 0;
+}
+.print-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 14px;
+  cursor: pointer;
+}
+.print-item[hidden] {
+  display: none;
+}
+.print-item:hover {
+  background: var(--soft);
+}
+.print-key {
+  overflow-wrap: anywhere;
+}
+.print-item .help {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.print-chosen {
+  margin: 0;
+}
+.print-files {
+  margin-left: 10px;
+  color: var(--muted);
+}
+.print-actions .btn {
+  margin-left: auto;
 }
 .report-earlier {
   padding: 14px 20px 16px;

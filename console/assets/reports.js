@@ -33,6 +33,7 @@ window.reportingReportRefusal = (() => {
     'TABLE',
     'DATASET_ABSENT',
     'SUPERSEDED',
+    'NOT_PRINTED',
   ];
   return {
     valid: v =>
@@ -410,6 +411,8 @@ window.createReportingReports = function (ports) {
           return '你的数据目录里没有这张报表要用的数据集版本。请联系报表的发布者或平台运营方。';
         case 'FORMAT':
           return '这张报表不提供这种文件格式。';
+        case 'NOT_PRINTED':
+          return '这张单据不能打印：请联系报表的发布者。';
         default:
           return '报表与现在的数据集不再相符，需要设计者更新后重新发布。';
       }
@@ -663,8 +666,7 @@ window.createReportingReports = function (ports) {
     cancelButton = null,
     runNote = null,
     outcome = null,
-    controls = [],
-    exportButtons = [];
+    controls = [];
   function render() {
     const report = shown,
       c = report.view.config;
@@ -865,8 +867,11 @@ window.createReportingReports = function (ports) {
       open(report.space, report.id, true, action === 'publish' ? version : report.view.version);
     } catch (error) {
       if (ports.stale(error) || shown !== report) return;
-      if (error.status === 409 && error.code === 'IDEMPOTENCY_CONFLICT' && action === 'publish')
+      if (error.status === 409 && error.code === 'IDEMPOTENCY_CONFLICT' && action === 'publish') {
+        // What is known of the release is out of date: the confirmation waits until it has been read again.
+        report.release = null;
         return versions.conflict();
+      }
       ports.notify(
         error.code === 'APPROVAL_REQUIRED'
           ? error.detail && error.detail.reason === 'TEMPLATE'
@@ -938,13 +943,17 @@ window.createReportingReports = function (ports) {
     if (!runButton) return;
     runButton.disabled = on;
     cancelButton.hidden = !on || !waiting;
-    for (const b of exportButtons) b.disabled = on;
+    // What makes a file of the result on show waits with the page, and is there again whatever came of it.
+    if (outcome)
+      for (const b of outcome.querySelectorAll('[id^="report-export-"],[id^="report-print-open-"],#report-print-go'))
+        b.disabled = on || b.dataset.off === 'true';
     if (text !== undefined) says(text);
   }
+  let stopping = null; // what a cancelled print says: some of its files may be on the disk
   function halt() {
     running = 0;
     waiting = '';
-    exportButtons = [];
+    stopping = null;
   }
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   // One submission: a key per set of conditions, kept while its answer is not known, so that asking again does not run it twice.
@@ -961,13 +970,13 @@ window.createReportingReports = function (ports) {
     }
   }
   // Waits for a job as long as the page's run is this one: often at first, then every two seconds; after five minutes it asks no more.
-  async function done(id, mine) {
+  async function done(id, mine, doing) {
     const end = Date.now() + 300000;
     for (let wait = 250; Date.now() < end; wait = Math.min(2000, wait * 1.4)) {
       const job = ports.remember(await ports.call('/jobs/' + id));
       if (!alive(mine)) return null;
       if (!['queued', 'running'].includes(job.state)) return job;
-      says(job.state === 'queued' ? '已提交，正在排队…' : '正在读取数据…');
+      says(job.state === 'queued' ? '已提交，正在排队…' : doing || '正在读取数据…');
       await pause(wait);
       if (!alive(mine)) return null;
     }
@@ -1085,8 +1094,9 @@ window.createReportingReports = function (ports) {
     try {
       const job = ports.remember(await ports.call('/jobs/' + id + '/cancel', {method: 'POST'}));
       if (alive(mine) && job.state === 'cancelled') {
+        const text = stopping ? stopping() : '已取消，没有生成结果。';
         halt();
-        working(false, '已取消，没有生成结果。');
+        working(false, text);
       }
     } catch (error) {
       if (!ports.stale(error) && alive(mine)) ports.notify('取消运行：' + ports.message(error), 'error');
@@ -1249,7 +1259,6 @@ window.createReportingReports = function (ports) {
       {result, job, dataset} = report,
       c = report.view.config;
     outcome.replaceChildren();
-    exportButtons = [];
     const box = node('article', undefined, 'panel report-result'),
       head = node('div', undefined, 'panel-heading'),
       text = node('div'),
@@ -1264,7 +1273,6 @@ window.createReportingReports = function (ports) {
       const kind = ports.formats[format];
       if (!kind || !table || (result.number && format !== 'xlsx')) continue;
       const b = button('下载 ' + kind.label, () => save(format), 'btn', 'download', 'report-export-' + format);
-      exportButtons.push(b);
       tools.append(b);
     }
     head.append(text, tools);
@@ -1302,6 +1310,10 @@ window.createReportingReports = function (ports) {
       }
       if (table.table.footnote) box.append(node('p', table.table.footnote, 'layout-footnote'));
     }
+    const printed = c.presentations
+      .map((p, index) => ({index, label: p.label || '单据', print: p.kind === 'document' && p.print === true}))
+      .filter(p => p.print);
+    if (prints && printed.length && result.rows.length && ports.printing()) box.append(printBox(printed));
     if (documents.length && result.rows.length && !result.number) box.append(documentBox(documents));
     const until = window.reportingServedUntil.note(job, false);
     const evidence = node('div', undefined, 'evidence');
@@ -1323,7 +1335,7 @@ window.createReportingReports = function (ports) {
       said.push('按“' + (by ? by.label : table.table.subtotals.by) + '”的小计不在屏幕上，在下载的 Excel 里。');
     }
     if (files.includes('pdf')) said.push('PDF 只用于不超过 ' + MAX_ROWS + ' 行的结果。');
-    if (documents.length) said.push('单据只能从不超过 ' + MAX_ROWS + ' 行的结果预览：请先缩小范围。');
+    if (documents.length) said.push('单据只能从不超过 ' + MAX_ROWS + ' 行的结果预览。');
     const p = node('p', undefined, 'help report-large');
     p.id = 'report-large';
     p.append(...said.map(text => node('span', text)));
@@ -1372,8 +1384,106 @@ window.createReportingReports = function (ports) {
     box.append(list, node('p', '预览带有标记，不是正式出具的单据。', 'help'));
     return box;
   }
-  const fileName = report =>
-    report.view.config.name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').slice(0, 80) || 'report';
+  const plainName = text => text.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').slice(0, 80);
+  const fileName = report => plainName(report.view.config.name) || 'report';
+  // S32-B: the documents of the run that the report lets its reader print (prints.js). A version that is not the published one prints nothing.
+  const prints = window.createReportingPrints
+    ? window.createReportingPrints({node, button, verbatim, stale: ports.stale, unverified: refused})
+    : null;
+  function printBox(documents) {
+    const report = shown,
+      path = pathOf(report.space) + '/' + report.id;
+    return prints.box(documents, {
+      columns: report.result.columns,
+      zone: report.dataset.timezone,
+      blocked:
+        report.release && report.release.published_version !== report.view.version
+          ? '这个版本还没有发布，发布之后才能打印。'
+          : '',
+      plan: index =>
+        ports.call(path + '/print-plans', {
+          method: 'POST',
+          body: {snapshot_id: report.job.snapshot_id, presentation: index},
+        }),
+      print: stack,
+      refused: error => printRefusal(error, report),
+    });
+  }
+  function printRefusal(error, report) {
+    ports.refused(error);
+    if (error.detail && error.detail.reason === 'SUPERSEDED')
+      return '这张报表换了版本，或已经撤回：请重新打开并运行后再打印。';
+    if (error.detail && error.detail.reason === 'NOT_PRINTED') return '这张单据不能打印：请联系报表的发布者。';
+    if (error.code === 'RESULT_TOO_LARGE') return '这次运行的行太多，不能打印（最多 20000 行）。请先缩小范围。';
+    if (error.status === 413) return '这次运行的单据超过 2000 份，请先缩小范围。';
+    return refusal(error, report);
+  }
+  // The files of a print, one after the other: each is asked for, waited for and handed over before the next one, so that what is on the disk is
+  // always the first of them.
+  async function stack(d, files) {
+    if (running || !shown || !shown.job || !files.length) return;
+    const report = shown,
+      mine = (running = ++runs),
+      total = files.reduce((sum, f) => sum + f.documents.length, 0);
+    let made = 0;
+    waiting = '';
+    stopping = () => stopped(made);
+    const doing = () =>
+      files.length > 1 ? '正在生成第 ' + (made + 1) + ' 个打印文件，共 ' + files.length + ' 个…' : '正在生成打印文件…';
+    try {
+      for (const file of files) {
+        waiting = '';
+        working(true, doing());
+        const job = await submit(pathOf(report.space) + '/' + report.id + '/prints', {
+          snapshot_id: report.job.snapshot_id,
+          presentation: d.index,
+          documents: file.documents,
+        });
+        if (!alive(mine)) return;
+        if (!job.print || job.print.documents !== file.documents.length || !job.report || job.report.id !== report.id)
+          throw refused();
+        waiting = job.job_id;
+        working(true, doing());
+        const ended = await done(job.job_id, mine, doing());
+        if (!ended) return;
+        if (ended.state === 'cancelled') {
+          halt();
+          return working(false, stopped(made));
+        }
+        if (ended.state !== 'succeeded' || !ended.artifact_id)
+          throw Object.assign(new Error(ended.error_code), {status: 409, code: ended.error_code || 'EXECUTION_FAILED'});
+        waiting = '';
+        working(true, doing());
+        await ports.download(
+          ended.artifact_id,
+          'pdf',
+          fileName(report) + '-' + (plainName(d.label) || 'print') + (files.length > 1 ? '-' + (made + 1) : '') + '.pdf'
+        );
+        if (!alive(mine)) return;
+        made++;
+      }
+      halt();
+      working(false, '已下载 ' + total + ' 份单据的打印文件。打开后按实际大小打印。');
+    } catch (error) {
+      if (ports.stale(error) || !alive(mine)) return;
+      halt();
+      working(false);
+      // A job that ended without a file says so by its code alone (the 409 made above).
+      const reason =
+        error.status === 409 && ['BUDGET_EXCEEDED', 'EXECUTION_FAILED'].includes(error.code)
+          ? '请少选一些单据再试。'
+          : error.status === 409 && error.code === 'UNSUPPORTED_COMBINATION'
+            ? '有单据放不进模板。'
+            : printRefusal(error, report);
+      says(
+        made
+          ? '前 ' + made + ' 个文件已经下载，第 ' + (made + 1) + ' 个没有生成。' + reason
+          : '打印文件没有生成。' + reason,
+        true
+      );
+    }
+  }
+  const stopped = made => (made ? '已取消。前 ' + made + ' 个文件已经下载。' : '已取消，没有生成文件。');
   // A file of the run on show, through the table of the version that was run.
   async function save(format) {
     if (running || !shown || !shown.job) return;
@@ -1397,11 +1507,11 @@ window.createReportingReports = function (ports) {
       await ports.download(ended.artifact_id, format, fileName(report) + '.' + kind.extension);
       if (!alive(mine)) return;
       halt();
-      renderButtons(false, '');
+      working(false, '');
     } catch (error) {
       if (ports.stale(error) || !alive(mine)) return;
       halt();
-      renderButtons(false);
+      working(false);
       says(
         error.code === 'EXECUTION_FAILED' || error.code === 'UNSUPPORTED_COMBINATION'
           ? kind.label + ' 没有生成：报表的内容放不进这种文件。可以换一种格式。'
@@ -1409,11 +1519,6 @@ window.createReportingReports = function (ports) {
         true
       );
     }
-  }
-  // halt() forgets the export buttons of a page that goes; after an export the page stays, and they are its own again.
-  function renderButtons(on, text) {
-    exportButtons = Array.from(outcome.querySelectorAll('[id^="report-export-"]'));
-    working(on, text);
   }
 
   // ---- the host's ports ---------------------------------------------------------------------------------------------------------------

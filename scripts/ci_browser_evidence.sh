@@ -7,7 +7,8 @@
 #      and with --tasks reader – what somebody who may only read pays for a published report (S28-C, the acceptance task of M1) and for having
 #      it run by itself (R2, S28-E), and with --tasks modeler – from a view of a real PostgreSQL to a report that a reader opens, four people's
 #      tasks and no code (D1–D4, S31-C, the acceptance task of M2), and with --tasks files – a table that no system holds, from a paste to a result
-#      (F1–F3, S31-F)
+#      (F1–F3, S31-F), with --tasks large – a report of 23456 rows (L1, S29-D, the acceptance task of M3), and with --tasks print – the labels
+#      of three hundred lines as one PDF (P1, S32-B)
 #   5. scripts/browser_english_s17a.mjs  – the English console (S17-A) at 1440 and 390: overflow, cut-off controls, Chinese left
 #   6. scripts/browser_embed_s03n.mjs    – the embed pages in a product's sandboxed frame (S03-N; one report since S28-E): what the frame may do,
 #      who may not frame it, and that the token and the values stay where they belong. Only a real browser enforces a frame's sandbox.
@@ -63,7 +64,8 @@ stop() {
 
 failed=0
 # S31-C: the product the platform reads itself, on synthetic tables in memory, for the looks of its page.
-demo_flags=(-direct demonstration)
+# S32-B: and the product of many lines, for the look of three hundred labels.
+demo_flags=(-direct demonstration -lines 6300)
 run() { # name script args...
   local name=$1; shift
   start "$name"
@@ -89,7 +91,13 @@ run baseline-files scripts/ux_baseline_s07.mjs --out "$out/baseline-files.json" 
 # S29-D: the acceptance task of M3, on a product whose results have more than a thousand rows.
 demo_flags=(-lines 23456)
 run baseline-large scripts/ux_baseline_s07.mjs --out "$out/baseline-large.json" --label ci --tasks large --colleague-token-file "$work/colleague" --reader-token-file "$work/reader"
-demo_flags=(-direct demonstration -files)
+# S32-B: printing, the first acceptance task of M4: the labels of three hundred lines as one PDF.
+demo_flags=(-lines 6300)
+run baseline-print scripts/ux_baseline_s07.mjs --out "$out/baseline-print.json" --label ci --tasks print --colleague-token-file "$work/colleague" --reader-token-file "$work/reader"
+# S24-C: the official documents, the second: three issued at once, one of them cancelled.
+demo_flags=()
+run baseline-issue scripts/ux_baseline_s07.mjs --out "$out/baseline-issue.json" --label ci --tasks issue --colleague-token-file "$work/colleague"
+demo_flags=(-direct demonstration -files -lines 6300)
 # S17-A: the English console, last (it leaves the profile with no stored language choice, so a Chinese run after it would not see one).
 run english scripts/browser_english_s17a.mjs --out "$out/english" --colleague-token-file "$work/colleague"
 
@@ -145,4 +153,8 @@ hold "$out/baseline-modeler.json" 28 3 0 0 || failed=1
 hold "$out/baseline-files.json" 22 2 0 0 || failed=1
 # S29-D: the acceptance task of M3: a detail report of 23456 rows, a page in the middle, the last one, the whole workbook.
 hold "$out/baseline-large.json" 6 0 0 0 || failed=1
+# S32-B: printing, the first acceptance task of M4: two conditions, the run, the labels, one of them taken out, the file.
+hold "$out/baseline-print.json" 8 0 0 0 || failed=1
+# S24-C: the official documents, the second acceptance task of M4: three issued at once (7 / 1), one of them cancelled (2 / 0).
+hold "$out/baseline-issue.json" 9 1 0 0 || failed=1
 exit $failed

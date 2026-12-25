@@ -6,8 +6,8 @@ Engineering's acceptance of the same day under the owner's general delegation ("
 gap) was not that answer; the ADR was then put to the owner as one question, and the answer is at the end. Extends ADR 0003 (it
 changes none of its decisions) and amends ADR 0013 decision 5 in one respect. ADR 0026 (accepted the same day) changes, once its
 slices have landed, two sentences here about how long a file lives; they are marked where they stand.
-Implementation: S24-A (cancellation on the server: written, docs/S24A_SCOPE.md), S24-B (batches on the server), S24-C (the console's
-issue page).
+Implementation: S24-A (cancellation on the server: written, docs/S24A_SCOPE.md), S24-B (batches on the server: written, docs/S24B_SCOPE.md), S24-C (the console's
+issue page: written, docs/S24C_SCOPE.md).
 
 ## Context
 

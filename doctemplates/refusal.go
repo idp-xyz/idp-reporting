@@ -25,6 +25,8 @@ const (
 	// ReasonBandOverflow: a band, or the table's header and total rows, is taller than the space
 	// its page has for it.
 	ReasonBandOverflow = "BAND_OVERFLOW"
+	// ReasonIssueNumber: the template shows the number of an issued document, and what was asked for has none (a print, S32-A).
+	ReasonIssueNumber = "ISSUE_NUMBER"
 )
 
 // Detail says why and where a document was refused: the reason and, where they apply, the band,

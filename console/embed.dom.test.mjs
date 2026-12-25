@@ -28,6 +28,7 @@ const [
   companiesScript,
   filtersScript,
   presentScript,
+  printsScript,
   reportsScript,
 ] = await Promise.all(
   [
@@ -46,6 +47,7 @@ const [
     'companies.js',
     'filters.js',
     'present.js',
+    'prints.js',
     'reports.js',
   ].map(read)
 );
@@ -344,6 +346,7 @@ async function embedPage({
   w.eval(companiesScript);
   w.eval(filtersScript);
   w.eval(presentScript);
+  w.eval(printsScript);
   w.eval(reportsScript);
   w.eval(appScript);
   const $ = id => w.document.getElementById(id);
@@ -1151,6 +1154,7 @@ test('the console page loads none of the embed code, and answers no message', as
   w.eval(companiesScript);
   w.eval(filtersScript);
   w.eval(presentScript);
+  w.eval(printsScript);
   w.eval(reportsScript);
   w.eval(appScript);
   const other = new JSDOM('', {url: HOST + '/'}).window;
@@ -1219,8 +1223,16 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     'sh-d-issue',
     'sh-d-issue-title',
     'issue-summary',
+    'issue-confirm-lead',
     'issue-confirm-note',
     'issue-confirm',
+    'issue-void-form',
+    'issue-void-summary',
+    'issue-void-reason',
+    'issue-void-note',
+    'issue-void-confirm',
+    'sh-d-void',
+    'sh-d-void-title',
     'page-tasks',
     'page-system',
     'page-schedules',
@@ -1329,6 +1341,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     ['versions.js', versionsScript],
     ['lang.js', languageScript],
     ['filters.js', filtersScript],
+    ['prints.js', printsScript],
     ['reports.js', reportsScript],
   ]) {
     for (const pattern of [
@@ -1359,6 +1372,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     ['en.js', englishScript],
     ['lang.js', languageScript],
     ['filters.js', filtersScript],
+    ['prints.js', printsScript],
     ['reports.js', reportsScript],
   ]) {
     assert.equal(/postMessage\(/.test(code) && name !== 'embed.js', false, name + ' posts a message');

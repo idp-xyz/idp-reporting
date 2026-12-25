@@ -9,7 +9,7 @@
 // S12-D: --tasks team runs instead the three tasks of ADR 0018's team space, which need two people of one tenant: the demo started with
 // REPORTING_DEMO_COLLEAGUE_TOKEN, whose token --colleague-token-file names (docs/UX_BASELINE_S07.md, "团队任务"). Its totals are held apart.
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
-//   [--tasks core|team|reader|modeler|files|large --colleague-token-file FILE [--reader-token-file FILE]]
+//   [--tasks core|team|reader|modeler|files|large|print|issue --colleague-token-file FILE [--reader-token-file FILE]]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
 // S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
 // demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
@@ -27,16 +27,26 @@
 // S29-D: --tasks large runs the acceptance task of M3 (ADR 0033): somebody who holds the viewer role alone opens a published detail report whose
 // result has more than a thousand rows, goes to a page in the middle and to the last one, and takes the whole workbook (L1), whose every row and
 // total is held to what the source made. The demo must run with -lines 23456.
+// S32-B: --tasks print runs the acceptance task of M4's printing (ADR 0034): the same person opens a report of three hundred lines that wait for
+// a label, takes one out of the choice and gets the others as one PDF, a page each (P1). The demo must run with -lines 6300 and the PDF flags.
+// S24-C: --tasks issue runs the other half of M4's acceptance (ADR 0025): an issuer issues the three documents of a snapshot at once, each under its
+// own number (B1), and cancels one of them with a reason (B2). The demo must run with the PDF flags.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
 import {inflateRawSync} from 'node:zlib';
-import {demoReports, largeReport, publishDemoReports} from './demo_reports.mjs';
+import {
+  demoReports,
+  largeReport,
+  publishDemoReports,
+  publishLabelReport,
+  publishStatementTemplate,
+} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large --colleague-token-file FILE [--reader-token-file FILE]]'
+      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large|print|issue --colleague-token-file FILE [--reader-token-file FILE]]'
   );
   process.exit(2);
 };
@@ -70,13 +80,13 @@ try {
 if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(baseUrl.hostname))
   usage('--base must be an http loopback address');
 const set = args.tasks || 'core';
-if (!['core', 'team', 'reader', 'modeler', 'files', 'large'].includes(set))
-  usage('--tasks is core, team, reader, modeler, files or large');
+if (!['core', 'team', 'reader', 'modeler', 'files', 'large', 'print', 'issue'].includes(set))
+  usage('--tasks is core, team, reader, modeler, files, large, print or issue');
 if ((set !== 'core') !== !!args['colleague-token-file'])
   usage('--colleague-token-file goes with every --tasks but core, and only with them');
-const reads = ['reader', 'modeler', 'large'].includes(set);
+const reads = ['reader', 'modeler', 'large', 'print'].includes(set);
 if (reads !== !!args['reader-token-file'])
-  usage('--reader-token-file goes with --tasks reader, modeler and large, and only with them');
+  usage('--reader-token-file goes with --tasks reader, modeler, large and print, and only with them');
 const token = readFileSync(args['token-file'], 'utf8').trim();
 const colleagueToken = set !== 'core' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
 const readerToken = reads ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
@@ -1352,6 +1362,134 @@ async function largeTasks() {
   });
 }
 
+// ---- S32: what M4's printing is for (ADR 0034): the labels of a wave in one file, by somebody who may only read --------------------------------
+async function printTasks() {
+  const report = await publishLabelReport(base, token, colleagueToken);
+  // The lines of express to CA as adapters/contractsim/lines.go makes them: every 21st from the second, in the order the report asks for.
+  const two = n => String(n).padStart(2, '0'),
+    lines = Array.from({length: 6300}, (_, n) => n)
+      .filter(n => n % 3 === 1 && n % 7 === 1)
+      .map(n => ({day: '2026-10-' + two((n % 31) + 1), no: 'SL-' + String(n + 1).padStart(7, '0')}))
+      .sort((a, b) => (a.day + a.no < b.day + b.no ? -1 : 1))
+      .map(l => l.no),
+    damaged = lines[lines.length >> 1];
+  await task('P1 只读者：登录 → 打开报表 → 选服务和目的国 → 运行 → 打印标签：去掉一张，其余得到一个 PDF', async () => {
+    await signIn(readerToken);
+    const link = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(report.name)})`;
+    await waitFor(`!document.getElementById('page-reports').hidden&&${link}`, 'the published reports', 30000);
+    await clickExpr(link, report.name);
+    await waitFor(q('#report-run'), 'the report', 30000);
+    await choose(`document.querySelector('[data-parameter="service"] select')`, 'express', '服务');
+    await choose(`document.querySelector('[data-parameter="country"] select')`, 'CA', '目的国');
+    await click('#report-run');
+    await waitFor(`${q('#report-print-open-1')}&&!document.getElementById('report-run').disabled`, 'the run', 60000);
+    await click('#report-print-open-1');
+    await waitFor(
+      `${q('#report-print-go')}||/。/.test(document.getElementById('report-print-note').textContent)`,
+      'the labels of the run',
+      60000
+    );
+    const title = await evalJs(
+      `(document.getElementById('report-print-title')||document.getElementById('report-print-note')).textContent`
+    );
+    if (title !== `标签共 ${lines.length} 份，${lines.length} 页`) throw new Error('the plan reads ' + title);
+    const listed = await evalJs(
+      `[...document.querySelectorAll('#report-print-list .print-key')].map(k=>k.textContent)`
+    );
+    if (JSON.stringify(listed) !== JSON.stringify(lines))
+      throw new Error('the list has ' + listed.length + ' labels, from ' + listed[0] + '; not ' + lines[0]);
+    await typeInto('#report-print-search', damaged);
+    await clickExpr(
+      `[...document.querySelectorAll('#report-print-list .print-item')].find(l=>!l.hidden)`,
+      '标签 ' + damaged
+    );
+    const chosen = await evalJs(`document.getElementById('report-print-chosen').textContent`);
+    if (chosen !== `已选 ${lines.length - 1} 份，${lines.length - 1} 页`) throw new Error('chosen: ' + chosen);
+    await evalJs(
+      `(()=>{const o=URL.createObjectURL.bind(URL);window.__file=null;URL.createObjectURL=b=>{window.__file=b;return o(b);};})()`
+    );
+    await click('#report-print-go');
+    await waitFor(
+      `window.__file||/没有生成/.test(document.getElementById('report-note').textContent)`,
+      'the print',
+      60000
+    );
+    if (!(await evalJs(`!!window.__file`)))
+      throw new Error('the page says ' + (await evalJs(`document.getElementById('report-note').textContent`)));
+    const pdf = Buffer.from(
+      await evalJs(
+        `new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(window.__file);})`
+      ),
+      'base64'
+    ).toString('latin1');
+    // A page for each label, of the label's own size: 100 mm are 283.46 points.
+    const sheets = [...pdf.matchAll(/\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/g)].map(m => m.slice(1).map(Number));
+    if (!pdf.startsWith('%PDF-') || sheets.length !== lines.length - 1)
+      throw new Error('the file has ' + sheets.length + ' pages');
+    if (sheets.some(s => s.some(side => Math.abs(side - 283.46) > 0.1)))
+      throw new Error('a page is ' + sheets.find(s => s.some(side => Math.abs(side - 283.46) > 0.1)));
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 30000);
+    const [job] = await api('GET', '/jobs?limit=1', undefined, readerToken);
+    if (job.kind !== 'export' || job.print?.documents !== lines.length - 1)
+      throw new Error('the job is ' + JSON.stringify(job));
+  });
+}
+
+// ---- S24-C: many documents issued at once, and one of them cancelled (ADR 0025) ----------------------------------------------------------------
+async function issueTasks() {
+  // The precondition: a statement for each customer, designed in the team space by one person and published by another.
+  await publishStatementTemplate(base, token, colleagueToken);
+  const text = id => evalJs(`document.getElementById(${JSON.stringify(id)}).textContent`);
+  let numbers;
+  await task('B1 登录 → 出具 → 冻结快照 → 批量出具三份对账单', async () => {
+    await signIn();
+    await openPage('issue');
+    await click('#issue-data-open');
+    await waitFor(
+      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
+      'the data drawer'
+    );
+    await chooseCompany();
+    await clickBtn('#sh-d-data', '创建快照');
+    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the only template is picked', 60000);
+    await click('#issue-batch-open');
+    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await click('#issue-confirm');
+    await waitFor(
+      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
+      'issued',
+      90000
+    );
+    const records = await api('GET', '/issues?limit=100');
+    numbers = records.map(r => r.number);
+    if (records.length !== 3 || new Set(numbers).size !== 3 || new Set(records.map(r => r.batch)).size !== 1)
+      throw new Error('the register has ' + JSON.stringify(records.map(r => [r.number, r.batch])));
+    const customers = records.map(r => r.group.key[0]).sort();
+    if (customers.join() !== 'customer_a,customer_b,customer_c') throw new Error('the documents are of ' + customers);
+  });
+  await task('B2 作废其中一份，写明理由', async () => {
+    const row = `[...document.querySelectorAll('#issue-records-body tr')].find(r=>r.cells[0].textContent===${JSON.stringify('No. ' + numbers[1])})`;
+    await waitFor(`!!${row}`, 'the record');
+    await clickExpr(`[...${row}.querySelectorAll('button')].find(b=>b.textContent==='作废…')`, '作废…');
+    await waitFor(`!document.getElementById('sh-d-void').hidden`, 'the dialog');
+    if (!(await text('issue-void-summary')).includes('No. ' + numbers[1])) throw new Error('another document');
+    await typeInto('#issue-void-reason', '客户退回：金额有误');
+    await click('#issue-void-confirm');
+    await waitFor(`${row}?.cells[1].textContent.startsWith('已作废')`, 'the register says so', 30000);
+    const records = await api('GET', '/issues?limit=100');
+    const cancelled = records.filter(r => r.cancellation).map(r => [r.number, r.cancellation.reason]);
+    if (JSON.stringify(cancelled) !== JSON.stringify([[numbers[1], '客户退回：金额有误']]))
+      throw new Error('cancelled: ' + JSON.stringify(cancelled));
+    const file = records.find(r => r.cancellation).artifact_id;
+    const answer = await fetch(base + '/api/reporting/v1/artifacts/' + file + '/content', {
+      headers: {Authorization: 'Bearer ' + token},
+    });
+    if (answer.status !== 409) throw new Error('its file is answered with ' + answer.status);
+  });
+}
+
 async function main() {
   const list = await (await fetch(`http://127.0.0.1:${cdp}/json/list`)).json();
   const target = list.find(t => t.type === 'page');
@@ -1373,6 +1511,8 @@ async function main() {
   else if (set === 'modeler') await modelerTasks();
   else if (set === 'files') await filesTasks();
   else if (set === 'large') await largeTasks();
+  else if (set === 'print') await printTasks();
+  else if (set === 'issue') await issueTasks();
   else await coreTasks();
 
   const meterState = await read();

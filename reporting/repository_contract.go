@@ -49,6 +49,10 @@ func ExportRequestHashWithLayout(snapshotID, format, layoutID string, layoutVers
 // presentation names, the presentation (when there is one) is whole and names its layout, and nothing of an issue job is set. An export of
 // a report's run (S28-B) has a presentation that names no layout, and its hash binds the report's version instead.
 func exportFields(j Job) bool {
+	if j.Print != nil {
+		// A print (S32-A) has a template of its own in place of a table's presentation, and its hash binds the documents too.
+		return j.Report != nil && j.Presentation == nil && j.Format == "pdf" && j.LargeRows == 0 && j.Print.valid() && j.RequestHash == PrintRequestHash(j.SnapshotID, *j.Report, *j.Print)
+	}
 	if j.Report != nil {
 		return j.Presentation != nil && j.Presentation.LayoutID == "" && j.Presentation.LayoutVersion == 0 && j.Presentation.Validate() == nil &&
 			j.RequestHash == ExportRequestHashOfReport(j.SnapshotID, j.Format, *j.Report) && j.TemplateID == "" && j.Template == ""
@@ -71,22 +75,43 @@ func IssueRequestHash(templateID string, version int, templateSHA256, snapshotID
 	}{templateID, version, templateSHA256, snapshotID, row})
 }
 
+// IssueBatchRequestHash binds a labelled issue job to its request and to the label of its batch (S24-B, ADR 0025 decision 9): request
+// is the hash of the same issue without a label (IssueRequestHash, or IssueGroupRequestHash), so that a replay of the key with another
+// label, or with none, is a conflict. Without a label it is that hash itself: an issue job without one, and every issue job admitted
+// before labels existed, keeps its hash.
+func IssueBatchRequestHash(request, batch string) string {
+	if batch == "" {
+		return request
+	}
+	return Digest(struct{ Request, Batch string }{request, batch})
+}
+
+// ValidBatch says whether a label of a batch is well formed: an id of the platform's form (32 lowercase hexadecimal characters), which
+// the client makes. It names nothing the platform keeps: no batch exists but the jobs that carry the label.
+func ValidBatch(batch string) bool { return validID(batch) }
+
 // issueFields checks what an issue job freezes, apart from its request hash: the template and, in place of one
-// another, the row (a 1.x template) or the group (a schema 2.0 template, S03-K), which has no row.
+// another, the row (a 1.x template) or the group (a schema 2.0 template, S03-K), which has no row; and the label of its batch, when
+// it has one (S24-B).
 func issueFields(j Job) bool {
 	template := validID(j.TemplateID) && j.TemplateVersion >= 1 && len(j.Template) >= 2 && len(j.Template) <= MaxTemplateBytes && json.Valid([]byte(j.Template)) && j.TemplateSHA256 == bytesDigest([]byte(j.Template))
+	if j.Batch != "" && !ValidBatch(j.Batch) {
+		return false
+	}
 	if j.Group != nil {
 		return template && j.RowIndex == 0 && ValidGroupShape(*j.Group)
 	}
 	return template && j.RowIndex >= 0 && j.RowIndex < MaxRows
 }
 
-// issueRequestHash is the request hash an admitted issue job must carry: a row job's, or a group job's.
+// issueRequestHash is the request hash an admitted issue job must carry: a row job's, or a group job's, bound to the job's label when
+// it has one (IssueBatchRequestHash).
 func issueRequestHash(j Job) string {
+	request := IssueRequestHash(j.TemplateID, j.TemplateVersion, j.TemplateSHA256, j.SnapshotID, j.RowIndex)
 	if j.Group != nil {
-		return IssueGroupRequestHash(j.TemplateID, j.TemplateVersion, j.TemplateSHA256, j.SnapshotID, *j.Group)
+		request = IssueGroupRequestHash(j.TemplateID, j.TemplateVersion, j.TemplateSHA256, j.SnapshotID, *j.Group)
 	}
-	return IssueRequestHash(j.TemplateID, j.TemplateVersion, j.TemplateSHA256, j.SnapshotID, j.RowIndex)
+	return IssueBatchRequestHash(request, j.Batch)
 }
 
 // ValidProductRef: a reference the source product gave (its reservation or its confirmation) is 1..128
@@ -151,11 +176,12 @@ func ValidateAdmission(j Job) error {
 	default:
 		return ErrInvalid
 	}
-	if j.Kind != "issue" && (j.TemplateID != "" || j.TemplateVersion != 0 || j.TemplateSHA256 != "" || j.Template != "" || j.RowIndex != 0 || j.Group != nil) {
+	// Only an issue job freezes a template and a row or a group, and only an issue job carries the label of a batch (S24-B).
+	if j.Kind != "issue" && (j.TemplateID != "" || j.TemplateVersion != 0 || j.TemplateSHA256 != "" || j.Template != "" || j.RowIndex != 0 || j.Group != nil || j.Batch != "") {
 		return ErrInvalid
 	}
 	// Only an export job presents its snapshot (S23-A).
-	if j.Kind != "export" && j.Presentation != nil {
+	if j.Kind != "export" && (j.Presentation != nil || j.Print != nil) {
 		return ErrInvalid
 	}
 	// An issue job names no report, and what a run says of its report is whole (S28-B).

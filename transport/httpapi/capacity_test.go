@@ -100,6 +100,8 @@ func TestEveryRouteThatReadsABodyRefusesAnOversizedOneBeforeParsingIt(t *testing
 		{"/dashboards", document}, {"/dashboards/abc/release", small},
 		{"/document-templates", document}, {"/document-templates/abc/release", small}, {"/document-templates/abc/previews", document},
 		{"/issues", small}, {"/document-previews", document}, {"/document-checks", document},
+		// S24-B: a plan's selection names groups by their key values, cells of one snapshot: the bound of a document, in both spaces.
+		{"/issue-plans", document}, {"/team/issue-plans", document}, {"/team/issues", small},
 		{"/document-backgrounds", document}, {"/document-images", document},
 	} {
 		for _, chunked := range []bool{false, true} {

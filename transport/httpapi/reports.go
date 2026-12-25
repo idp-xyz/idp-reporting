@@ -143,6 +143,9 @@ func (m reportRoutes) accept(req *http.Request, p r.Principal, d reports.Documen
 		if b := entry.Layout.Binding; b.Integration != d.Binding.Integration || b.Dataset != d.Binding.Dataset {
 			return absent
 		}
+		if presentation.Print && doctemplates.Printable(entry.Layout) != nil {
+			return reports.Refuse(r.ErrUnsupported, reports.ReasonNotPrinted, at)
+		}
 		// The approval covers what the version pins (ADR 0031 decision 4): whoever saved the template version is not its second person.
 		if approving && m.space.team && (entry.SavedBy == "" || entry.SavedBy == m.space.actor(p)) {
 			return reports.Refuse(privatedocs.ErrApprovalRequired, reports.ReasonTemplate, at)

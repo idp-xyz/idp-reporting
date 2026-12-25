@@ -297,6 +297,22 @@ come, so a server should have some 300 MB for every large job it runs at once (o
 
 A read of 100,000 rows that the platform makes itself (S29-C) spent 0.24 s and allocated 52 MB in checking, ordering, adding up and keeping them in memory, with a source that answers at once.
 
+## Prints (S32-A, 2026-12-24)
+
+A print is bounded by what it is laid out as (12 MiB), because the memory and the time of a render and the size of its file follow that whatever the template is. `TestTypstTheLargestPrintOfASampleIsAFile` fills one print up to the bounds with each of the 37 samples of the pack (`REPORTING_PRINTS_ALL=1`; three of them otherwise) through the real layout and Typst,
+with 1 GiB of address space, half of what a render has. One document of the sample is repeated, so real prints embed more characters of the fonts. The machine is the one above, with other work running on it.
+
+| Sample | Documents in one print | Pages | Laid out | File | Time |
+|---|---|---|---|---|---|
+| Ocean bill of lading (`bol`), the largest file | 97 | 97 | 12.0 MiB | 6.2 MiB | 2.7 s |
+| Pro-forma invoice, the heaviest document | 87 | 87 | 11.9 MiB | 5.9 MiB | 2.3 s |
+| Order (two pages) | 212 | 424 | 12.0 MiB | 5.1 MiB | 2.6 s |
+| Pick list (`wms_pick`) | 331 | 331 | 12.0 MiB | 5.9 MiB | 2.6 s |
+| Carton label | 500 | 500 | 7.9 MiB | 3.9 MiB | 2.0 s |
+| Return disposition, the slowest | 305 | 305 | 12.0 MiB | 5.8 MiB | 3.8 s |
+
+So a wave of 500 pick lists is two prints and one of 500 carton labels is one. An artifact holds 8 MiB and a render has 15 s.
+
 ## Growth (G4)
 
 Bytes, from the real service writing the rows (`-growth`), with `pg_column_size` of the whole row (the stored size of the row's columns; a heap

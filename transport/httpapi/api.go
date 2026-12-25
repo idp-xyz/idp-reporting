@@ -473,12 +473,14 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 		}
 		return send(w, 200, v)
 	})
+	// The caller's issues, newest first. S24-B (ADR 0025 decision 9): `batch` narrows the page to the issues admitted under that label,
+	// in every state, and `before` starts it after the caller's issue of that id (a batch is up to 500 issues, a page at most 100).
 	bind("GET "+base+"/issues", func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
-		limit, e := listingLimit(req, 25, r.MaxIssueListing)
+		l, e := issueListing(req)
 		if e != nil {
 			return e
 		}
-		v, e := service.Issues(req.Context(), p, limit)
+		v, e := service.IssuesPage(req.Context(), p, l)
 		if e != nil {
 			return e
 		}
@@ -486,6 +488,10 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 	})
 	bind("POST "+base+"/issues", func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 		// Mounted for its answer only: the template handler (S03-G) overrides it when templates exist.
+		return r.ErrUnsupported
+	})
+	bind("POST "+issuePlansPath, func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
+		// Mounted for its answer only, as POST /issues is: the template handler overrides it (S24-B, issue_plans.go).
 		return r.ErrUnsupported
 	})
 	bind("GET "+base+"/issues/{id}", func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
@@ -531,20 +537,31 @@ type catalogEntry struct {
 	Description string `json:"description,omitempty"`
 }
 
-// listingLimit is the one query parameter a listing takes: limit, once, 1..most, or absent (fallback). Any other query is ErrInvalid.
-func listingLimit(req *http.Request, fallback, most int) (int, error) {
-	values := req.URL.Query()
-	if len(values) > 1 || (len(values) == 1 && len(values["limit"]) != 1) {
-		return 0, r.ErrInvalid
-	}
-	if len(values["limit"]) == 1 {
-		n, e := strconv.Atoi(values.Get("limit"))
-		if e != nil || n < 1 || n > most {
-			return 0, r.ErrInvalid
+// issueListing reads GET /issues's query: limit (1..MaxIssueListing, default 25) and, since S24-B, batch (the label of a batch) and
+// before (the last issue of the previous page), each at most once and not empty; any other key is ErrInvalid, and so is a value the
+// service would refuse (a limit out of range, a label or a cursor that is not of the form of an id).
+func issueListing(req *http.Request) (r.IssueListing, error) {
+	l := r.IssueListing{Limit: 25}
+	for key, v := range req.URL.Query() {
+		if len(v) != 1 || v[0] == "" {
+			return r.IssueListing{}, r.ErrInvalid
 		}
-		return n, nil
+		switch key {
+		case "limit":
+			n, e := strconv.Atoi(v[0])
+			if e != nil {
+				return r.IssueListing{}, r.ErrInvalid
+			}
+			l.Limit = n
+		case "batch":
+			l.Batch = v[0]
+		case "before":
+			l.Before = v[0]
+		default:
+			return r.IssueListing{}, r.ErrInvalid
+		}
 	}
-	return fallback, nil
+	return l, nil
 }
 
 // jobListing reads GET /jobs's query (S07-C, S07-E): limit (1..MaxJobListing, default 50), kind, state and before, each at most once
@@ -589,8 +606,12 @@ func capabilities(service *r.Service, p r.Principal, embedding bool) map[string]
 // integrations), whether a cancellation of an issued document can be asked of it: whether the product's connection has the capability.
 // It is the one part of the document that depends on the caller, and it promises nothing about a document: whether the product lets
 // this person cancel that one is the product's answer to the request.
+//
+// printing (S32-A) says that the documents of a run can be printed here; whether one may be is its report's to say.
+//
+// template_routes names POST /issue-plans beside POST /issues (S24-B): a client that finds it there plans a batch on the server.
 func capabilitiesLabelled(service *r.Service, p r.Principal, embedding bool, profile string) map[string]any {
-	view := map[string]any{"profile": profile, "production_approved": false, "query_shapes": "published catalog only", "formats": service.Formats(), "source_interfaces": []string{"DescribeCatalog", "PrepareRead", "ReadPage", "AuthorizeCurrent"}, "issuance": service.CanIssue(), "issue_cancellation": service.CanCancel(p), "routes": []string{"GET /catalog", "GET /companies", "POST /queries", "POST /snapshot-jobs", "GET /jobs/{id}", "POST /jobs/{id}/cancel", "GET /snapshots/{id}/rows", "POST /exports", "GET /artifacts/{id}/content", "GET /issues", "GET /issues/{id}", "POST /issues/{id}/cancellation"}, "template_routes": []string{"POST /issues", "GET, POST /document-templates", "GET /document-templates/{id}", "GET, POST /document-templates/{id}/release", "GET /document-templates/{id}/published", "POST /document-templates/{id}/previews"}}
+	view := map[string]any{"profile": profile, "production_approved": false, "query_shapes": "published catalog only", "formats": service.Formats(), "source_interfaces": []string{"DescribeCatalog", "PrepareRead", "ReadPage", "AuthorizeCurrent"}, "issuance": service.CanIssue(), "printing": service.CanPrint(), "issue_cancellation": service.CanCancel(p), "routes": []string{"GET /catalog", "GET /companies", "POST /queries", "POST /snapshot-jobs", "GET /jobs/{id}", "POST /jobs/{id}/cancel", "GET /snapshots/{id}/rows", "POST /exports", "GET /artifacts/{id}/content", "GET /issues", "GET /issues/{id}", "POST /issues/{id}/cancellation"}, "template_routes": []string{"POST /issues", "POST /issue-plans", "GET, POST /document-templates", "GET /document-templates/{id}", "GET, POST /document-templates/{id}/release", "GET /document-templates/{id}/published", "POST /document-templates/{id}/previews"}}
 	view["embedding"] = embedding
 	q := service.Quotas()
 	view["quotas"] = map[string]int{r.QuotaJobsInFlight: q.JobsInFlight, r.QuotaStoredResults: q.StoredResults, r.QuotaAdmissionsPerHour: q.AdmissionsPerHour, r.QuotaQueriesInFlight: q.QueriesInFlight, r.QuotaStoredRows: q.StoredRows}
@@ -662,6 +683,9 @@ const (
 	bodySmall    = 4 << 10          // exports, issues, the release and publish actions
 	bodyQuery    = 64 << 10         // POST /queries and /snapshot-jobs
 	bodyDocument = r.MaxResultBytes // the documents and the uploads
+	// bodyPlan bounds POST /issue-plans (S24-B): a selection names up to 500 groups by their key values, which are cells of one frozen
+	// snapshot, and a snapshot's result is at most MaxResultBytes. A list of row indices is far below it.
+	bodyPlan = r.MaxResultBytes
 )
 
 // errTooLarge is a body over its route's bound.
@@ -773,6 +797,16 @@ func problem(w http.ResponseWriter, e error, status int) {
 			body[name] = v
 		}
 	}
+	// A plan's refusal (S24-B) says which item of the selection it is about, by its position, or how many documents the selection is
+	// when that is more than a batch: an index and a count, never a value.
+	var item *planItemError
+	if errors.As(e, &item) && ok {
+		body["item"] = item.item
+	}
+	var size *planSizeError
+	if errors.As(e, &size) && ok {
+		body["count"] = size.count
+	}
 	_ = send(w, status, body)
 }
 
@@ -807,6 +841,9 @@ func auditLogOf(ctx context.Context) r.AuditLog {
 // and its `succeeded` event is the store's: written with the cancellation, in its transaction, so that the event exists exactly when
 // the cancellation does (reporting.Repository.RecordCancellation). The route therefore adds no `succeeded` event of its own
 // (authenticated): a repeat, which answers the recorded cancellation without writing anything, leaves `requested` alone.
+//
+// The plan of a batch of issues (S24-B, POST /issue-plans) records nothing, like a preview or a check: it admits nothing and stores
+// nothing, and an audit event would be the one thing it wrote. Each issue of the batch is recorded when it is submitted.
 func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 	path := routePath(pattern)
 	designKind := func() string {
@@ -845,6 +882,11 @@ func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 		return r.AuditIssueCancel, "issue", true
 	case strings.HasSuffix(path, "/api/reporting/v1/exports"), strings.HasSuffix(path, reportExportsPath):
 		return "export.submit", "export", false
+	case strings.HasSuffix(path, reportPrintsPath):
+		// S32-A: the event names the print job, which stands on every page of the paper (recordObject).
+		return r.AuditReportPrint, "export", false
+	case strings.HasSuffix(path, reportPlansPath):
+		return "", "", false
 	case strings.Contains(path, "/api/reporting/v1/schedules"):
 		// S16-A: a schedule's creation, pause, resumption and deletion; its runs are recorded by the scheduler (schedule.run).
 		return "schedule.change", "schedule", false
@@ -861,6 +903,14 @@ func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
+	object string // what the action made, when its event names that (recordObject)
+}
+
+// recordObject says what the action made, for its audit event. Without an audit there is nothing to say it to.
+func recordObject(w http.ResponseWriter, id string) {
+	if rec, ok := w.(*statusRecorder); ok {
+		rec.object = id
+	}
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
@@ -903,18 +953,21 @@ func routePath(pattern string) string {
 // (S28-A): a change of any of them is a designer's (S12-A).
 var designPaths = []string{"/layouts", "/dashboards", "/document-templates", "/document-backgrounds", "/document-images", "/reports"}
 
-// The two paths of a report that are a reader's (S28-B).
+// The paths of a report that are a reader's (S28-B, S32-A).
 const (
 	reportRunsPath    = "/api/reporting/v1/reports/{id}/runs"
 	reportExportsPath = "/api/reporting/v1/reports/{id}/exports"
+	reportPrintsPath  = "/api/reporting/v1/reports/{id}/prints"
+	reportPlansPath   = "/api/reporting/v1/reports/{id}/print-plans"
 )
 
 // cancellationPath is the path of the cancellation of an issued document (S24-A), as the role and the audit of a route read it.
 const cancellationPath = "/api/reporting/v1/issues/{id}/cancellation"
 
 // RequiredRole is the role a route needs (S12-A, ADR 0018), from its method and the pattern the mux matched: a publication or withdrawal
-// (".../release") is a publisher's, an official issue an issuer's and so is its cancellation (S24-A, ADR 0025 decision 2), any other
-// change of a design a designer's; reading, querying, freezing, exporting, previewing and checking are a viewer's, and so is a
+// (".../release") is a publisher's, an official issue an issuer's and so are its cancellation (S24-A, ADR 0025 decision 2) and the plan
+// of a batch of issues (S24-B, ADR 0025 decision 8: it changes nothing, and it is the issuer who is about to issue what it answers), any
+// other change of a design a designer's; reading, querying, freezing, exporting, previewing and checking are a viewer's, and so is a
 // schedule's every route (S16-A): a schedule submits a viewer's jobs, as its owner, at each run. Every /admin/ route is an
 // administrator's (S18-B), and every route under /data-sources a modeler's (S31-B). A route added later falls under the same rules.
 func RequiredRole(method, pattern string) string {
@@ -934,12 +987,12 @@ func RequiredRole(method, pattern string) string {
 	switch {
 	case strings.HasSuffix(path, "/release"):
 		return r.RolePublisher
-	case strings.HasSuffix(path, "/api/reporting/v1/issues"), strings.HasSuffix(path, cancellationPath):
+	case strings.HasSuffix(path, "/api/reporting/v1/issues"), strings.HasSuffix(path, cancellationPath), strings.HasSuffix(path, issuePlansPath):
 		return r.RoleIssuer
 	case strings.HasSuffix(path, "/previews"):
 		return r.RoleViewer
-	case strings.HasSuffix(path, reportRunsPath), strings.HasSuffix(path, reportExportsPath):
-		// S28-B: running a report and exporting its run is reading.
+	case strings.HasSuffix(path, reportRunsPath), strings.HasSuffix(path, reportExportsPath), strings.HasSuffix(path, reportPlansPath), strings.HasSuffix(path, reportPrintsPath):
+		// S28-B, S32-A: running a report, exporting its run and printing what the report allows is reading.
 		return r.RoleViewer
 	}
 	for _, d := range designPaths {
@@ -988,7 +1041,7 @@ func authenticated(authenticate Authenticate, fn func(http.ResponseWriter, *http
 		// S12-B: the action is recorded; a publication and an issue are recorded before they run and refused when that fails (ADR 0018 Q4).
 		if action, kind, mandatory := AuditAction(req.Method, req.Pattern); audit != nil && action != "" {
 			event := r.AuditEvent{ID: r.NewID(), Identity: p.Identity, Action: action, ObjectKind: kind, ObjectID: req.PathValue("id"), Outcome: "requested"}
-			if len(event.ObjectID) > 64 {
+			if len(event.ObjectID) > 64 || action == r.AuditReportPrint {
 				event.ObjectID = ""
 			}
 			if mandatory && audit.Record(ctx, event) != nil {
@@ -999,6 +1052,9 @@ func authenticated(authenticate Authenticate, fn func(http.ResponseWriter, *http
 			w = rec
 			defer func() {
 				event.ID, event.Outcome = r.NewID(), outcomeOf(rec.status)
+				if rec.object != "" {
+					event.ObjectID = rec.object
+				}
 				// A cancellation's `succeeded` is the store's, written with the cancellation in its transaction (S24-A; AuditAction):
 				// a second one here would say a repeat cancelled again. Its refusals and failures are recorded here like any other's.
 				if action == r.AuditIssueCancel && event.Outcome == "succeeded" {

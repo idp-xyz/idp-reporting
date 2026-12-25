@@ -144,10 +144,10 @@ func ValidateReduced(j Job) error {
 	default:
 		return ErrInvalid
 	}
-	if j.Kind != "issue" && (j.TemplateID != "" || j.TemplateVersion != 0 || j.TemplateSHA256 != "" || j.Template != "" || j.RowIndex != 0 || j.Group != nil) {
+	if j.Kind != "issue" && (j.TemplateID != "" || j.TemplateVersion != 0 || j.TemplateSHA256 != "" || j.Template != "" || j.RowIndex != 0 || j.Group != nil || j.Batch != "") {
 		return ErrInvalid
 	}
-	if j.Kind != "export" && j.Presentation != nil {
+	if j.Kind != "export" && (j.Presentation != nil || j.Print != nil) {
 		return ErrInvalid
 	}
 	// Which report was run stays; what it was run with is gone (S28-B).

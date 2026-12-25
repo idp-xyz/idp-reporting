@@ -1439,7 +1439,9 @@ window.createReportingDatasets = function (ports) {
       day.addEventListener('input', () => (d.day = day.value));
       line.append(field('dataset-preview-day', '数据时点', day));
     }
-    line.append(button('检查并预览', () => preview(), 'btn', 'eye', 'dataset-look'));
+    const look = button('检查并预览', () => preview(), 'btn', 'eye', 'dataset-look');
+    look.disabled = busy; // the companies may arrive while a check is under way
+    line.append(look);
     body.append(line);
     const shown = node('div');
     shown.id = 'dataset-preview';

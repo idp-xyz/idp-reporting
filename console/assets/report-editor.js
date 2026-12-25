@@ -222,7 +222,13 @@ window.createReportingReportEditor = function (ports) {
       for (const f of c.fixed.filters || []) fixed('filter', f.field, f.operator, f.value);
       for (const p of c.presentations)
         if (p.kind === 'table') draft.table = Object.assign({}, copy(p.table), p.label ? {label: p.label} : {});
-        else draft.documents.push({label: p.label, id: p.template.id, version: p.template.version});
+        else
+          draft.documents.push({
+            label: p.label,
+            id: p.template.id,
+            version: p.template.version,
+            print: p.print === true,
+          });
       if (!dataset) moveTo(now);
       render();
     } catch (error) {
@@ -296,7 +302,12 @@ window.createReportingReportEditor = function (ports) {
       config.presentations.push(Object.assign({kind: 'table'}, label ? {label} : {}, {table: copy(table)}));
     }
     for (const p of d.documents)
-      config.presentations.push({kind: 'document', label: p.label.trim(), template: {id: p.id, version: p.version}});
+      config.presentations.push(
+        Object.assign(
+          {kind: 'document', label: p.label.trim(), template: {id: p.id, version: p.version}},
+          p.print ? {print: true} : {}
+        )
+      );
     const formats = d.table ? d.formats.filter(f => ports.makes().includes(f)) : [];
     if (formats.length) config.export_formats = formats;
     return config;
@@ -831,10 +842,13 @@ window.createReportingReportEditor = function (ports) {
   // The published templates of the space on this dataset version, read when they are first asked for.
   function documentPart() {
     const d = draft,
-      p = panel('单据', '读者可以用这些模板预览某一行的单据，带预览标记。模板的版本固定在报表里。'),
+      p = panel(
+        '单据',
+        '读者可以用这些模板预览某一行的单据，带预览标记。勾选“读者可以打印”后，还可以成批打印，不带编号。模板的版本固定在报表里。'
+      ),
       body = node('div', undefined, 'report-part-body');
     d.documents.forEach((doc, i) => {
-      const line = node('div', undefined, 'report-line'),
+      const line = node('div', undefined, 'report-line report-document-line'),
         known = d.templates && d.templates.find(t => t.id === doc.id);
       line.append(
         textField('report-document-' + i, '读者看到的名字', doc.label, 64, v => (doc.label = v)),
@@ -852,6 +866,17 @@ window.createReportingReportEditor = function (ports) {
             'btn small'
           )
         );
+      const allow = node('label', undefined, 'report-check'),
+        tick = node('input');
+      tick.type = 'checkbox';
+      tick.id = 'report-document-print-' + i;
+      tick.checked = doc.print === true;
+      tick.addEventListener('change', () => {
+        doc.print = tick.checked;
+        touched();
+      });
+      allow.append(tick, document.createTextNode('读者可以打印'));
+      line.append(allow);
       line.append(
         quiet('close', '移除单据：' + (doc.label || i + 1), () => {
           d.documents.splice(i, 1);
@@ -885,7 +910,7 @@ window.createReportingReportEditor = function (ports) {
               button(
                 t.name,
                 () => {
-                  d.documents.push({label: t.name.slice(0, 64), id: t.id, version: t.published});
+                  d.documents.push({label: t.name.slice(0, 64), id: t.id, version: t.published, print: false});
                   touched();
                   render('report-document-' + (d.documents.length - 1));
                 },
@@ -1030,6 +1055,15 @@ window.createReportingReportEditor = function (ports) {
           return '一张单据的模板版本不在了，或不属于这个数据集版本：请重新选择。';
         case 'FORMAT':
           return '这台服务器不生成其中一种文件。';
+        case 'NOT_PRINTED': {
+          // The table, when there is one, is the first of the presentations (build).
+          const at = /^presentations\.(\d+)$/.exec(entry),
+            doc = at && draft && draft.documents[Number(at[1]) - (draft.table ? 1 : 0)];
+          return (
+            (doc && doc.label ? '单据“' + doc.label + '”' : '一张单据') +
+            ' 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。'
+          );
+        }
         case 'TABLE':
           return '表格与数据集不相符：请在工作台调整表格。';
         case 'SHAPE':

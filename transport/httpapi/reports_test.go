@@ -16,6 +16,7 @@ import (
 	"idp.local/reporting/adapters/contractsim"
 	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/export/xlsx"
+	"idp.local/reporting/issuance"
 	"idp.local/reporting/layouts"
 	r "idp.local/reporting/reporting"
 	"idp.local/reporting/reports"
@@ -28,6 +29,7 @@ type reportSource struct {
 	r.Adapter
 	mu      sync.Mutex
 	version string
+	without string // a column that the catalog no longer has
 	fails   error
 	asked   int
 }
@@ -40,19 +42,22 @@ func (a *reportSource) set(version string, fails error) {
 
 func (a *reportSource) DescribeCatalog(ctx context.Context, sc r.SourceContext) ([]r.Dataset, error) {
 	a.mu.Lock()
-	version, fails := a.version, a.fails
+	version, without, fails := a.version, a.without, a.fails
 	a.asked++
 	a.mu.Unlock()
 	if fails != nil {
 		return nil, fails
 	}
 	sets, e := a.Adapter.DescribeCatalog(ctx, sc)
-	if e != nil || version == "" {
+	if e != nil || version == "" && without == "" {
 		return sets, e
 	}
 	sets = slices.Clone(sets)
 	for i := range sets {
-		sets[i].Ref.Version = version
+		if version != "" {
+			sets[i].Ref.Version = version
+		}
+		sets[i].Columns = slices.DeleteFunc(slices.Clone(sets[i].Columns), func(c r.Column) bool { return c.ID == without })
 	}
 	return sets, nil
 }
@@ -76,7 +81,10 @@ const (
 	teamReports = "/api/reporting/v1/team/reports"
 )
 
-func newReportHTTP(t *testing.T) *reportHTTP {
+func newReportHTTP(t *testing.T) *reportHTTP { return newReportHTTPWith(t, nil) }
+
+// newReportHTTPWith is it with the prints of S32-A when there is a renderer for them.
+func newReportHTTPWith(t *testing.T, renderer *printRenderer) *reportHTTP {
 	t.Helper()
 	p := contractsim.DemoPrincipal()
 	finance, transit := contractsim.Financial(), contractsim.Transit()
@@ -87,17 +95,25 @@ func newReportHTTP(t *testing.T) *reportHTTP {
 		transit.Grant(contractsim.DemoOwner(q, contractsim.TransitIntegration), contractsim.TransitGrant())
 	}
 	v := &reportHTTP{t: t, repo: memory.New(time.Now), finance: &reportSource{Adapter: finance}, transit: &reportSource{Adapter: transit}}
-	service, e := r.NewService(r.Config{Repository: v.repo, Connections: []r.Connection{
-		{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: v.finance},
-		{Tenant: p.Tenant, Integration: contractsim.TransitIntegration, SourceTenant: "tenant_a", Adapter: v.transit},
-	}, CursorKey: []byte(secret), Writer: xlsx.Writer{}})
-	if e != nil {
-		t.Fatal(e)
-	}
+	var e error
 	if v.templates, e = doctemplates.Open(filepath.Join(t.TempDir(), "templates")); e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { v.templates.Close() })
+	config := r.Config{Repository: v.repo, Connections: []r.Connection{
+		{Tenant: p.Tenant, Integration: contractsim.FinanceIntegration, SourceTenant: "tenant_a", Adapter: v.finance},
+		{Tenant: p.Tenant, Integration: contractsim.TransitIntegration, SourceTenant: "tenant_a", Adapter: v.transit},
+	}, CursorKey: []byte(secret), Writer: xlsx.Writer{}}
+	if renderer != nil {
+		if config.Printer, e = issuance.New(v.templates, nil, renderer); e != nil {
+			t.Fatal(e)
+		}
+		config.Formats = map[string]r.WorkbookWriter{"pdf": xlsx.Writer{}}
+	}
+	service, e := r.NewService(config)
+	if e != nil {
+		t.Fatal(e)
+	}
 	demo, _ := httpapi.DemoBearer(secret, p)
 	auth := func(req *http.Request) (r.Principal, error) {
 		q, e := demo(req)
@@ -112,6 +128,11 @@ func newReportHTTP(t *testing.T) *reportHTTP {
 	h, e := httpapi.WithReports(core, service, auth, v.repo, v.templates)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if renderer != nil {
+		if h, e = httpapi.WithPrints(h, service, auth, v.repo, v.templates, nil, renderer, printSize); e != nil {
+			t.Fatal(e)
+		}
 	}
 	v.h = httpapi.WithAudit(h, v.repo)
 	return v
@@ -437,10 +458,12 @@ func TestTheRolesAndTheAuditOfReports(t *testing.T) {
 			{"POST " + base + "/{id}/release", r.RolePublisher, "design.release", true},
 			{"POST " + base + "/{id}/runs", r.RoleViewer, "", false},
 			{"POST " + base + "/{id}/exports", r.RoleViewer, "export.submit", false},
+			{"POST " + base + "/{id}/print-plans", r.RoleViewer, "", false},
+			{"POST " + base + "/{id}/prints", r.RoleViewer, "report.print", false},
 		} {
 			method, _, _ := strings.Cut(c.pattern, " ")
 			want := "report"
-			if c.action == "export.submit" {
+			if c.action == "export.submit" || c.action == "report.print" {
 				want = "export"
 			}
 			action, kind, mandatory := httpapi.AuditAction(method, c.pattern)

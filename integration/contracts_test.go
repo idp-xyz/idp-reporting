@@ -903,6 +903,11 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 	t.Run("an_issue_cancellation_is_kept_once_beside_its_record_with_its_audit_event", func(t *testing.T) {
 		cancellationContract(t, envVia(t, through, factory(t)))
 	})
+	// S24-B (ADR 0025 decision 9): the label of a batch is kept on its issue jobs, bound by their keys, and lists the jobs of its
+	// identity alone (batch_test.go).
+	t.Run("a_batchs_label_is_kept_on_its_issue_jobs_bound_by_their_keys_and_lists_its_identitys_alone", func(t *testing.T) {
+		batchContract(t, envVia(t, through, factory(t)))
+	})
 }
 func TestMemoryContract(t *testing.T) {
 	runContract(t, direct, func(*testing.T) r.Repository { return memory.New(time.Now) })

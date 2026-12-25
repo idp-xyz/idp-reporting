@@ -274,7 +274,7 @@ func (w *Writer) issuePage(d doctemplates.Document, values map[string]string, ba
 
 // issuePageWith is issuePage for a document that may be of schema 2.1: c says what the issue number is and what the images are.
 func (w *Writer) issuePageWith(d doctemplates.Document, values map[string]string, background []byte, table *doctemplates.TableData, stamp string, c coded) (*page, error) {
-	if stamp == "" || hasControl(stamp) || utf8.RuneCountInString(stamp) > 128 || strings.Contains(stamp, bannerText) {
+	if !validStamp(stamp) {
 		return nil, r.ErrInvalid
 	}
 	m := newPlainMeasurer(w.fonts)
@@ -282,26 +282,41 @@ func (w *Writer) issuePageWith(d doctemplates.Document, values map[string]string
 	if err != nil {
 		return nil, err
 	}
+	if err := stampPage(p, d, stamp, m); err != nil {
+		return nil, err
+	}
+	p.Title = "Issued document"
+	return p, nil
+}
+
+func validStamp(stamp string) bool {
+	return stamp != "" && !hasControl(stamp) && utf8.RuneCountInString(stamp) <= 128 && !strings.Contains(stamp, bannerText)
+}
+
+// stampPage puts a stamp in the strip of every page, in place of the preview's banner: of an issued document, or of a print (print.go).
+func stampPage(p *page, d doctemplates.Document, stamp string, m *measurer) error {
+	if !validStamp(stamp) {
+		return r.ErrInvalid
+	}
 	pre, _ := d.PagePreset()
 	strip := pre.Strip
 	lines := stampLines(stamp, strip.StampLines)
 	for k, line := range lines {
 		width, err := m.width(line, strip.StampSize, false)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if width > strip.Width*mm+0.05 {
-			return nil, fmt.Errorf("pdf: the issue stamp does not fit its strip: %w", r.ErrUnsupported)
+			return fmt.Errorf("pdf: the stamp does not fit its strip: %w", r.ErrUnsupported)
 		}
 		if k == 0 {
 			continue
 		}
 		p.Banner.Extra = append(p.Banner.Extra, bannerLine{Text: line, Baseline: strip.Y*mm + ascent*strip.StampSize + float64(k)*stampLead*strip.StampSize})
 	}
-	p.Title = "Issued document"
 	p.Banner.Text, p.Banner.Fill = lines[0], stampFill
 	p.Banner.Size, p.Banner.Baseline = strip.StampSize, strip.Y*mm+ascent*strip.StampSize
-	return p, nil
+	return nil
 }
 
 // issueLayout is what an issued document and its check have in common: the preview's pages laid

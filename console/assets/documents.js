@@ -10,6 +10,7 @@ window.reportingRefusal = (() => {
     NOT_SUMMED: '来源没有声明这个指标可以相加，不能做分组合计',
     TOO_MANY_PAGES: '超过 100 页',
     BAND_OVERFLOW: '带放不下：超出页面留给它的高度',
+    ISSUE_NUMBER: '显示正式出具的编号，不能不带编号打印',
   };
   const bandLabels = {
     page_header: '页眉带',
@@ -88,6 +89,22 @@ window.reportingServedUntil = (() => {
   };
   return {valid, note};
 })();
+// What a cancelled document carries (S24-A, ADR 0025 decision 3): the product's reference and time, and the reason a person gave.
+window.reportingCancellation = {
+  valid: c =>
+    !!c &&
+    typeof c === 'object' &&
+    Object.keys(c).sort().join() === 'cancelled_at,reason,ref' &&
+    typeof c.ref === 'string' &&
+    c.ref.length >= 1 &&
+    c.ref.length <= 128 &&
+    typeof c.cancelled_at === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(c.cancelled_at) &&
+    Number.isFinite(Date.parse(c.cancelled_at)) &&
+    typeof c.reason === 'string' &&
+    c.reason.length >= 1 &&
+    c.reason.length <= 400,
+};
 window.reportingIssueGroup = (() => {
   const valid = g =>
     !!g &&
@@ -1172,16 +1189,11 @@ window.createReportingDocuments = function (ports) {
       : '当前身份尚无出具记录。';
   }
   // The rows of the register, for the studio's dialog and the issue page alike (S09-G): the values must have passed checkIssues.
-  function issueRows(body, values, onDownload) {
+  // more(v) → what else may be done with a record: nodes of the page that shows them (S24-C), or nothing.
+  function issueRows(body, values, onDownload, more) {
     body.replaceChildren();
     for (const v of values) {
-      const state =
-        issueStates[v.state] +
-        (v.error_code
-          ? ' · ' +
-            v.error_code +
-            (Object.hasOwn(issueFailures, v.error_code) ? '（' + issueFailures[v.error_code] + '）' : '')
-          : '');
+      const state = v.cancellation ? '已作废' : issueStates[v.state] + (v.error_code ? ' · ' + issueReason(v) : '');
       const row = node('tr');
       // Number, state, issue time, template, snapshot and row, file digest and pages, the product's confirmation, then the action.
       for (const text of [
@@ -1196,8 +1208,18 @@ window.createReportingDocuments = function (ports) {
         v.confirmation_ref ? v.confirmation_ref + ' · ' + v.confirmed_at : '—',
       ])
         row.append(node('td', text));
+      if (v.cancellation) {
+        const why = node('small', v.cancellation.cancelled_at + ' · ');
+        const reason = node('span', v.cancellation.reason);
+        reason.setAttribute('translate', 'no');
+        why.className = 'issue-void';
+        why.append(reason);
+        row.cells[1].append(why);
+      }
       const actions = node('td');
-      if (v.state === 'succeeded' && v.expired) {
+      // A cancelled document is no longer handed out, whether its file is kept or not.
+      if (v.cancellation) actions.append(node('span', '不再提供下载'));
+      else if (v.state === 'succeeded' && v.expired) {
         const l = node('span', '已过期并清除');
         l.className = 'badge neutral expired';
         actions.append(l);
@@ -1210,10 +1232,13 @@ window.createReportingDocuments = function (ports) {
         const until = window.reportingServedUntil.note(v, true);
         if (until) actions.append(until);
       }
+      if (more) actions.append(...more(v));
       row.append(actions);
       body.append(row);
     }
   }
+  const issueReason = v =>
+    v.error_code + (Object.hasOwn(issueFailures, v.error_code) ? '（' + issueFailures[v.error_code] + '）' : '');
   const hex64 = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
     reference = v => typeof v === 'string' && v.length >= 1 && v.length <= 128;
   // A UTC time to the second as the server writes it (YYYY-MM-DDTHH:MM:SSZ) that is a real instant; the fixed width makes string order time order.
@@ -1253,6 +1278,10 @@ window.createReportingDocuments = function (ports) {
         (v.error_code !== undefined &&
           (v.state !== 'failed' || typeof v.error_code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(v.error_code))) ||
         (v.expired !== undefined && (v.expired !== true || v.state !== 'succeeded')) ||
+        (v.batch !== undefined && !validID(v.batch)) ||
+        (v.integration_id !== undefined && (typeof v.integration_id !== 'string' || !v.integration_id)) ||
+        (v.cancellation !== undefined &&
+          (v.state !== 'succeeded' || !window.reportingCancellation.valid(v.cancellation))) ||
         !window.reportingServedUntil.valid(v)
       )
         throw Error('无法验证出具记录。');
@@ -3849,7 +3878,7 @@ window.createReportingDocuments = function (ports) {
     openServer,
     bridge,
     // The register's checks and rows, shared with the issue page (S09-G): what the dialog shows and what the page shows are one rendering.
-    issueRecords: {check: checkIssues, rows: issueRows},
+    issueRecords: {check: checkIssues, rows: issueRows, reason: issueReason},
     pdfPages: n => api.pdfPages(n),
     clear(logout = false) {
       past = [];

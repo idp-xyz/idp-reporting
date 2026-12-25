@@ -15,7 +15,7 @@ import {readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync} from 'node:
 import {createServer} from 'node:http';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
-import {demoReports, publishDemoReports} from './demo_reports.mjs';
+import {demoReports, publishDemoReports, publishLabelReport, publishStatementTemplate} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
@@ -1049,15 +1049,15 @@ async function main() {
       `document.getElementById('shell-label').textContent==='能力与环境'&&document.querySelectorAll('#identity-details dt').length===5&&document.querySelectorAll('#capability-details dt').length>=5`
     )
   );
-  // ADR 0016 (S10-B): the session's products, each with the state its catalog answered; on the demo all of them answer (S31-C: the fourth is the one the platform reads itself).
+  // ADR 0016 (S10-B): the session's products, each with the state its catalog answered; on the demo all of them answer (S31-C: the last is the one the platform reads itself; S32-B: the one of many lines).
   await waitFor(
-    `document.querySelectorAll('#connection-list li .badge').length===4&&[...document.querySelectorAll('#connection-list li .badge')].every(b=>b.textContent.startsWith('可用'))`,
+    `document.querySelectorAll('#connection-list li .badge').length===5&&[...document.querySelectorAll('#connection-list li .badge')].every(b=>b.textContent.startsWith('可用'))`,
     'the product connections checked'
   );
   check(
-    'the system page lists the four products of the session, each 可用 with its number of datasets',
+    'the system page lists the five products of the session, each 可用 with its number of datasets',
     await evalJs(
-      `JSON.stringify([...document.querySelectorAll('#connection-list li code')].map(c=>c.textContent))===JSON.stringify(['brant-contract-demo','shipment-contract-demo','transit-contract-demo','warehouse-direct-demo'])`
+      `JSON.stringify([...document.querySelectorAll('#connection-list li code')].map(c=>c.textContent).sort())===JSON.stringify(['brant-contract-demo','lines-contract-demo','shipment-contract-demo','transit-contract-demo','warehouse-direct-demo'])`
     )
   );
   await shot('console-13-system');
@@ -1436,6 +1436,113 @@ async function main() {
     await contrast('the history of a report 1440 light', 3);
     await shot('report-versions');
     await clickBtn('#rp-d-versions', '关闭');
+
+    // ---- S32-B: the documents of a run that may be printed: hundreds in a list that scrolls inside itself ------------------------------------
+    const labels = await publishLabelReport(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    await nav('reports');
+    await click('#reports-refresh');
+    await waitFor(link(labels.name), labels.name);
+    await clickExpr(link(labels.name), labels.name);
+    await waitFor(q('#report-run'), 'the report of the labels');
+    for (const [parameter, value] of [
+      ['service', 'express'],
+      ['country', 'CA'],
+    ])
+      await evalJs(
+        `(()=>{const s=document.querySelector('[data-parameter="${parameter}"] select');s.value='${value}';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await click('#report-run');
+    await waitFor(q('#report-print-open-1'), 'the offer to print', 40000);
+    await waitFor(`!document.getElementById('report-run').disabled`, 'the page at rest', 40000);
+    await click('#report-print-open-1');
+    await waitFor(q('#report-print-go'), 'the labels of the run', 60000);
+    await evalJs(`document.getElementById('report-prints').scrollIntoView({block:'start',behavior:'instant'})`);
+    check(
+      'the labels (S32-B): three hundred lines inside a list of their own height, the button that prints them below it and in the panel',
+      await evalJs(
+        `(()=>{const l=document.getElementById('report-print-list'),p=document.getElementById('report-print-plan').getBoundingClientRect(),g=document.getElementById('report-print-go').getBoundingClientRect(),b=l.getBoundingClientRect();return l.children.length===300&&b.height<=340&&l.scrollHeight>b.height&&g.top>=b.bottom-1&&g.bottom<=p.bottom+1&&g.right<=p.right+1&&[...l.children].slice(0,20).every(i=>i.getBoundingClientRect().height>=24);})()`
+      )
+    );
+    await look('the labels of a run', 'report-print');
+    await click('#report-print-go');
+    await waitFor(`/^已下载 300 份/.test(document.getElementById('report-note').textContent)`, 'the print', 60000);
+    // The page of the tasks, by its address: the rail opens their panel.
+    await evalJs(`location.hash='#tasks'`);
+    await waitFor(
+      `/^打印 300 份/.test(document.querySelector('#tasks-body td').textContent)`,
+      'the print in the tasks'
+    );
+    check(
+      'what can be done with a task: every button as wide as its text, none over another',
+      await evalJs(
+        `[...document.querySelectorAll('#tasks-body tr')].every(row=>{const b=[...row.querySelectorAll('button')].map(b=>[b.scrollWidth<=b.clientWidth+1,b.getBoundingClientRect()]);return b.every(([fits,r],i)=>fits&&b.every(([,o],k)=>k<=i||r.right<=o.left+1||r.bottom<=o.top+1));})`
+      )
+    );
+    await look('the tasks with a print', 'tasks-print');
+
+    // ---- S24-C: many documents issued at once, and one of them cancelled --------------------------------------------------------------------
+    await publishStatementTemplate(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
+    await evalJs(`location.hash='#issue'`);
+    await waitFor(`!document.getElementById('page-issue').hidden`, 'the issue page');
+    await click('#issue-data-open');
+    await waitFor(
+      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
+      'the data drawer'
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('query-product');if(s.value!=='brant-contract-demo'){s.value='brant-contract-demo';s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
+    );
+    await waitFor(
+      `[...document.getElementById('query-dataset').options].some(o=>o.value.startsWith('receivables.aging@'))`,
+      'the receivables',
+      30000
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('query-dataset'),v=[...s.options].find(o=>o.value.startsWith('receivables.aging@')).value;if(s.value!==v){s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
+    );
+    await waitFor(`!document.getElementById('snapshot').disabled`, 'a query that can be frozen', 30000);
+    await click('#snapshot');
+    await waitFor(
+      `!!document.querySelector('#issue-templates input[type=radio][data-space=team]')`,
+      'the template',
+      60000
+    );
+    await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
+    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the template is picked', 30000);
+    await click('#issue-batch-open');
+    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
+    await look('the documents to issue', 'issue-batch');
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await click('#issue-confirm');
+    await waitFor(
+      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
+      'issued',
+      60000
+    );
+    const voids = `[...document.querySelectorAll('#issue-records-body button')].filter(b=>b.textContent==='作废…')`;
+    await waitFor(`${voids}.length===3`, 'the batch in the register', 30000);
+    await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
+    await look('three documents issued', 'issue-batch-done');
+    await clickExpr(voids + '[1]', '作废…');
+    await waitFor(`!document.getElementById('sh-d-void').hidden`, 'the dialog of the cancellation');
+    check(
+      'the cancellation (S24-C): the focus is on the reason, and the dialog says which number',
+      await evalJs(
+        `document.activeElement.id==='issue-void-reason'&&/No\\. [A-Z]+-\\d+/.test(document.getElementById('issue-void-summary').textContent)`
+      )
+    );
+    await look('the cancellation of a document', 'issue-void');
+    await evalJs(`document.getElementById('issue-void-reason').value='客户退回：金额有误'`);
+    await click('#issue-void-confirm');
+    await waitFor(
+      `/已作废/.test(document.getElementById('issue-records-body').textContent)`,
+      'the register says so',
+      30000
+    );
+    await evalJs(`document.getElementById('issue-records-wrap').scrollIntoView({block:'center',behavior:'instant'})`);
+    await look('the register with a cancelled document', 'issue-voided');
 
     // ---- S31-C: the datasets page: the first words, a dataset proposed from a view, what is wrong said at its column, the preview, the versions ----
     await nav('datasets');

@@ -23,7 +23,7 @@ import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {parseArgs} from 'node:util';
 import {join} from 'node:path';
-import {demoReports, publishDemoReports} from './demo_reports.mjs';
+import {demoReports, publishDemoReports, publishStatementTemplate} from './demo_reports.mjs';
 
 const usage = why => {
   console.error(
@@ -114,6 +114,9 @@ const FIGURES = {
   '44-dataset-preview': DESKTOP,
   '45-table': DESKTOP,
   '46-table-confirm': DESKTOP,
+  '47-issue-batch': DESKTOP,
+  '48-issue-void': DESKTOP,
+  '49-report-print': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -719,6 +722,11 @@ async function main() {
   await sleep(200);
 
   // ---- 31/32 the official issue on its page (S09-G): the published 1.x template, for the snapshot's first row ------------------------------------
+  const statement = await publishStatementTemplate(
+    base,
+    token,
+    readFileSync(args['colleague-token-file'], 'utf8').trim()
+  );
   await nav('issue');
   await waitFor(q('#issue-templates input[type=radio]'), 'the published templates', 30000);
   await clickExpr(
@@ -728,7 +736,8 @@ async function main() {
   await idle();
   await top();
   await shot('31-issue-page');
-  if (await evalJs(`!document.getElementById('issue-go').disabled`)) {
+  const issues = await evalJs(`!document.getElementById('issue-go').disabled`);
+  if (issues) {
     await click('#issue-go');
     await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
     await clickBtn('#sh-d-issue', '确认出具');
@@ -744,6 +753,70 @@ async function main() {
     await top();
   } else note('32-issued: the demo offers no official issue (no PDF renderer or issuance); the figure shows the page');
   await shot('32-issued');
+
+  // ---- 47/48 a document for every customer at once, and one of them made void (S24-C) ---------------------------------------------------------
+  await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
+  if (issues) {
+    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the statement is picked', 30000);
+    await click('#issue-batch-open');
+    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await click('#issue-confirm');
+    await waitFor(
+      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
+      'the three documents issued',
+      90000
+    );
+    await idle();
+    await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
+    await sleep(200);
+    await shot('47-issue-batch');
+    const voids = `[...document.querySelectorAll('#issue-records-body button')].filter(b=>b.textContent==='作废…')`;
+    await waitFor(voids + '.length===3', 'the records of the batch');
+    await clickExpr(voids + '[1]', '作废…');
+    await waitFor(`!document.getElementById('sh-d-void').hidden`, 'the dialog that makes a document void');
+    await typeInto('#issue-void-reason', '客户退回：金额有误');
+    await shot('48-issue-void');
+    await key('Escape');
+    await sleep(200);
+  } else {
+    note('47, 48: the demo offers no official issue; the figures show the page');
+    await shot('47-issue-batch');
+    await shot('48-issue-void');
+  }
+
+  // ---- 49 the documents of a report's run, printed without a number (S32-B) -------------------------------------------------------------------
+  const printed = {
+    ...receivables,
+    name: '客户对账单',
+    description: '每个客户一张对账单，运行以后可以打印。',
+    presentations: [
+      receivables.presentations[0],
+      {kind: 'document', label: '对账单', template: {id: statement.id, version: 1}, print: true},
+    ],
+  };
+  await publishDemoReports(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim(), [printed]);
+  await nav('reports');
+  await evalJs(`document.getElementById('reports-refresh')?.click()`);
+  const printable = `[...document.querySelectorAll('#reports-shelves .report-link')].find(a=>a.querySelector('b').textContent===${JSON.stringify(printed.name)})`;
+  await waitFor(printable, 'the report that prints', 30000);
+  await clickExpr(printable, printed.name);
+  await waitFor(`!!document.querySelector('[data-parameter="company"] input:checked')`, 'its conditions');
+  await sleep(300);
+  await click('#report-run');
+  await waitFor(
+    `!!document.getElementById('report-table')&&!document.getElementById('report-run').disabled`,
+    'its run',
+    40000
+  );
+  if (await evalJs(`!!document.getElementById('report-print-open-1')`)) {
+    await click('#report-print-open-1');
+    await waitFor(`!!document.getElementById('report-print-go')`, 'the documents to print', 40000);
+    await evalJs(`document.getElementById('report-prints').scrollIntoView({block:'center',behavior:'instant'})`);
+    await sleep(200);
+  } else note('49-report-print: the demo prints no document (no PDF renderer); the figure shows the report');
+  await shot('49-report-print');
 
   // ---- 43/44 a dataset made over a view of the product that the platform reads itself (S31-C) -----------------------------------------------
   await nav('datasets');

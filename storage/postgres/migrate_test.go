@@ -67,6 +67,20 @@ func TestMigrationSetRules(t *testing.T) {
 	if strings.Contains(real[keptResultsVersion-1].Up, "DROP INDEX") || strings.Contains(real[keptResultsVersion-1].Down, "CREATE INDEX") {
 		t.Error("kept_results builds an index and drops one, on the same table, in one transaction")
 	}
+	// The down step of issue_batches has a rule of its own too (S24-B: it is refused while a labelled job exists, unless accepted), found
+	// by the step's number.
+	if issueBatchesVersion < 1 || issueBatchesVersion > len(real) || real[issueBatchesVersion-1].Name != "issue_batches" {
+		t.Errorf("issueBatchesVersion is %d, which is not the step issue_batches", issueBatchesVersion)
+	}
+	if reportPrintsVersion < 1 || reportPrintsVersion > len(real) || real[reportPrintsVersion-1].Name != "report_prints" {
+		t.Errorf("reportPrintsVersion is %d, which is not the step report_prints", reportPrintsVersion)
+	}
+	// The step reads the labels the payloads kept before it adds the column: adding it takes the table's exclusive lock, which must not
+	// be held while every issue job's payload is read.
+	up := real[issueBatchesVersion-1].Up
+	if read, add := strings.Index(up, "data->>'Batch'"), strings.Index(up, "ADD COLUMN batch"); read < 0 || add < 0 || read > add {
+		t.Error("issue_batches adds its column before it has read the labels of the payloads")
+	}
 }
 
 // lastStatement is the SQL of a migration file without its comment lines, and without the final semicolon: for a file of one statement.

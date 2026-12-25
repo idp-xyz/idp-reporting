@@ -199,6 +199,27 @@ func TestNothingTakesALargeResultForAnEmptyOne(t *testing.T) {
 	}
 }
 
+// Neither a document nor a plan of documents is made of a large result (S24-B, ADR 0033): both say that it is too large, and nothing is admitted.
+func TestNoDocumentIsIssuedFromALargeResult(t *testing.T) {
+	l := newLarge(t, 1001, 5000, func(c *r.Config) {
+		c.Issuer = &fakeIssuer{}
+		c.Formats = map[string]r.WorkbookWriter{"pdf": xlsx.Writer{}}
+	})
+	j := l.freeze(contractsim.LinesQuery(), "whole")
+	for _, groups := range []bool{false, true} {
+		if _, e := l.IssuableSnapshot(t.Context(), l.p, j.SnapshotID, groups); !errors.Is(e, r.ErrTooLarge) {
+			t.Errorf("a plan (groups %v): %v", groups, e)
+		}
+	}
+	in := r.IssueInput{TemplateID: r.NewID(), TemplateVersion: 1, Template: []byte("{}"), SnapshotID: j.SnapshotID}
+	if _, e := l.SubmitIssue(t.Context(), l.p, in, "issue"); !errors.Is(e, r.ErrTooLarge) {
+		t.Errorf("an issue: %v", e)
+	}
+	if jobs, e := l.Jobs(t.Context(), l.p, r.JobListing{Limit: 10, Kind: "issue"}); e != nil || len(jobs) != 0 {
+		t.Errorf("%v %v", jobs, e)
+	}
+}
+
 func TestASmallAnswerOfALargeDatasetIsASmallResult(t *testing.T) {
 	q := contractsim.LinesQuery()
 	q.Filters = []r.Filter{{Field: "line.no", Operator: r.OpPrefix, Value: "SL-0000"}} // 999 of them: SL-0000001 to SL-0000999

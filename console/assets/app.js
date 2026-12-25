@@ -374,6 +374,25 @@
           issued: (id, number, sha256) => documentsPorts.issued(id, number, sha256),
           preview: (body, path) => documentsPorts.download(body, path),
           records: documents.issueRecords,
+          // S24-C: a batch and a cancellation are not the workbench's: they are stale only when the session has changed.
+          steady: async (path, options) => {
+            const m = always();
+            const value = await request(path, options);
+            if (!current(m)) throw new Stale();
+            return value;
+          },
+          stale: error => error instanceof Stale,
+          message: error => errorMessage(error),
+          job: checkJob,
+          notify,
+          refresh: () => loadJobs().catch(() => {}),
+          result: () =>
+            state.lastResult && state.query ? {columns: state.lastResult.columns, zone: state.query.timezone} : null,
+          // Whether the product of a record can be asked to cancel a document (S24-A).
+          cancels: id =>
+            !!state.capabilities &&
+            !!state.capabilities.issue_cancellation &&
+            state.capabilities.issue_cancellation[id] === true,
           data: from => drawer.open(from),
           open: page => openPage(page),
         })
@@ -448,6 +467,8 @@
             return exportFormats;
           },
           makes: () => (state.capabilities ? state.capabilities.formats.filter(f => exportFormats[f]) : []),
+          // S32-B: whether the server prints the documents of a run.
+          printing: () => !!state.capabilities && state.capabilities.printing === true,
           can: role => !embedded && Array.isArray(state.roles) && state.roles.includes(role),
           operators: () => narrowing.operators,
           design: request => designReportTable(request).catch(error => fail(error)),
@@ -705,7 +726,11 @@
       publish: makeDrawer('rp-d-publish', [], () => null),
     });
   // The issue page's 出具前确认 (S09-G) is a dialog of the shell like the layout designer's; the page gets it once the drawers exist.
-  if (issuePage) issuePage.dialog(makeDrawer('sh-d-issue', [], () => $('issue-confirm')));
+  if (issuePage)
+    issuePage.dialog(
+      makeDrawer('sh-d-issue', [], () => $('issue-confirm')),
+      makeDrawer('sh-d-void', [], () => $('issue-void-reason'))
+    );
   // The name of the dataset a query names, in the user's words (S09-C): the catalogue entry's title where the console has it, the id otherwise.
   function datasetName(dataset) {
     const known = state.datasets.find(d => d.dataset.id === dataset.id && d.dataset.version === dataset.version);
@@ -1072,6 +1097,7 @@
       return '这个布局不属于当前快照的数据集，导出文件不能带它；请换一个布局或不带布局导出。';
     if (error.code === 'LAYOUT_EXPORT_INVALID')
       return '已保存的布局不再符合数据集的规则（列或类型已变）：请在设计器里调整并保存，再导出。';
+    if (error.code === 'ISSUE_CANCELLED') return '这份文件已作废，不再提供下载；出具记录里写着作废的时间和理由。';
     if (error.code === 'TEMPLATE_NOT_PUBLISHED')
       return '只能正式出具当前已发布的模板版本；当前发布可能刚改变，请核对后重试。';
     // S29 (ADR 0033): what a result of more than a thousand rows does not do, and the way out.
@@ -1242,7 +1268,11 @@
             throw new Failure(0, 'INVALID_RESPONSE');
           throw new Failure(503, 'OVERLOADED');
         }
-        throw new Failure(response.status, code, detail, problems, file);
+        const refusal = new Failure(response.status, code, detail, problems, file);
+        // S24-B: which document of a plan the refusal is about, by its place, and how many a plan that is too large would have.
+        for (const k of ['item', 'count'])
+          if (problem && Number.isSafeInteger(problem[k]) && problem[k] >= 0) refusal[k] = problem[k];
+        throw refusal;
       }
       if (settings.binary) {
         if (response.headers.get('Content-Type') !== settings.binary) throw new Failure(409, 'INTEGRITY_FAILURE');
@@ -1586,6 +1616,7 @@
     'issue.submit': '提交正式出具',
     'issue.cancel': '作废正式出具',
     'export.submit': '提交导出',
+    'report.print': '打印单据',
     'artifact.download': '下载文件',
     'role.refused': '被角色拒绝',
     'schedule.change': '更改定时报表',
@@ -3951,7 +3982,9 @@
         node(
           'b',
           j.kind === 'export'
-            ? exportFormats[j.format || 'xlsx'].label +
+            ? j.print
+              ? '打印 ' + j.print.documents + ' 份单据 · “' + j.report.name + '”版本 ' + j.report.version
+              : exportFormats[j.format || 'xlsx'].label +
                 ' 导出' +
                 (j.layout ? ' · 布局版本 ' + j.layout.version : '') +
                 (j.report ? ' · “' + j.report.name + '”版本 ' + j.report.version : '')
@@ -3977,9 +4010,17 @@
       status.append(
         node(
           'span',
-          (statuses[j.state] || '待刷新') + (j.state === 'failed' && j.error_code ? ' · ' + j.error_code : ''),
+          j.kind === 'issue' && j.issue.cancellation
+            ? '已作废'
+            : (statuses[j.state] || '待刷新') + (j.state === 'failed' && j.error_code ? ' · ' + j.error_code : ''),
           'badge' +
-            (j.state === 'failed' || j.state === 'restricted' ? ' danger' : j.state === 'succeeded' ? '' : ' neutral')
+            (j.kind === 'issue' && j.issue.cancellation
+              ? ' danger'
+              : j.state === 'failed' || j.state === 'restricted'
+                ? ' danger'
+                : j.state === 'succeeded'
+                  ? ''
+                  : ' neutral')
         )
       );
       const actions = node('td');
@@ -4006,7 +4047,8 @@
             )
           )
         );
-      if (j.artifact_id && j.state === 'succeeded' && !j.expired)
+      // S24-C: a cancelled document is no longer handed out.
+      if (j.artifact_id && j.state === 'succeeded' && !j.expired && !(j.kind === 'issue' && j.issue.cancellation))
         actions.append(
           button('下载', () =>
             perform(
@@ -4050,6 +4092,8 @@
       v.template_version >= 1 &&
       typeof v.template_sha256 === 'string' &&
       /^[a-f0-9]{64}$/.test(v.template_sha256) &&
+      (v.batch === undefined || isID(v.batch)) &&
+      (v.cancellation === undefined || (state === 'succeeded' && window.reportingCancellation.valid(v.cancellation))) &&
       (v.group === undefined
         ? Number.isSafeInteger(v.row_index) && v.row_index >= 0
         : v.row_index === undefined && window.reportingIssueGroup.valid(v.group))
@@ -4079,6 +4123,20 @@
           !isID(j.layout.id) ||
           !Number.isSafeInteger(j.layout.version) ||
           j.layout.version < 1)) ||
+      // S32-B: a print says how many documents its file has, through which template version.
+      (j.print !== undefined &&
+        (j.kind !== 'export' ||
+          j.format !== 'pdf' ||
+          !j.report ||
+          !j.print ||
+          typeof j.print !== 'object' ||
+          Object.keys(j.print).sort().join(',') !== 'documents,template_id,template_version' ||
+          !isID(j.print.template_id) ||
+          !Number.isSafeInteger(j.print.template_version) ||
+          j.print.template_version < 1 ||
+          !Number.isSafeInteger(j.print.documents) ||
+          j.print.documents < 1 ||
+          j.print.documents > 500)) ||
       (j.report !== undefined && (j.kind === 'issue' || j.layout !== undefined || !validReportRun(j.report)))
     )
       throw new Failure(0, 'INVALID_RESPONSE');
