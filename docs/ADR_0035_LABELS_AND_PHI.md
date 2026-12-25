@@ -113,6 +113,10 @@ value that went in, and the same label still prints with this platform stopped.
 - Labels never pass through this platform when they print, so it cannot say how many were printed. PHI can.
 - A customer who uses this platform without PHI has no labels beyond the four 2.x presets.
 
+Note, 2026-12-25. PHI's side is no longer proposed: the product owner accepted ADR-FUS-013 and had PHI Studio deleted at once instead of
+frozen until labels can be designed here. The four gaps under "What must exist in PHI first" are closed on PHI's main branch. There are
+therefore not two designers for a while but none: until L3 a label can only be written by hand.
+
 ## Rejected
 
 - **Labels as PDF through M4.** No new contract, but every label would need this platform online, the batch limits of M4 would become
