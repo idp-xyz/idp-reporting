@@ -1,5 +1,5 @@
 'use strict';
-// The labels (L2, L3, L4, docs/ADR_0035_LABELS_AND_PHI.md, docs/ADR_0037_PRINT_FROM_HERE.md): kept here in versions, drawn and printed by
+// The labels (L2, L3, L4, docs/ADR_0035_LABELS_AND_PHI.md, docs/ADR_0038_PRINT_FROM_HERE.md): kept here in versions, drawn and printed by
 // PHI. Whoever may look at a label prints what was published of it (label-print.js); a label is designed on the canvas (label-editor.js) or
 // comes as a file, and this page shows PHI's picture of it, and saves and publishes its versions. What a label may be, what PHI prints and
 // where a version stands are the server's answers; the page puts them in words and decides nothing.

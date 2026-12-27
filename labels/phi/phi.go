@@ -1,4 +1,4 @@
-// Package phi talks to PHI, the printing product, for the labels designed here (ADR 0035 decision 9, ADR 0037): what it prints, how a label
+// Package phi talks to PHI, the printing product, for the labels designed here (ADR 0035 decision 9, ADR 0038): what it prints, how a label
 // will look, which printers there are, that a label is to be printed, and what came of it. The rules are the webhook deliverer's: https (plain http only to a loopback IP address, for
 // tests), no redirect followed, every answer bounded, and nothing of the address, the key, the label or the answer in a log. PHI's words for
 // a refusal are the one part of an answer that is returned, because they name the element a designer has to change.

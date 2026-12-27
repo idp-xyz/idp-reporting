@@ -459,7 +459,7 @@ connection.
 
 ## Labels and PHI (L2, L4)
 
-Labels are designed and kept here and printed by PHI (ADR 0035, ADR 0037). With every print PHI is handed the label and its values; it keeps no label. While this platform is down
+Labels are designed and kept here and printed by PHI (ADR 0035, ADR 0038). With every print PHI is handed the label and its values; it keeps no label. While this platform is down
 none of its labels is printed.
 
 ```json

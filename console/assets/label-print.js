@@ -1,5 +1,5 @@
 'use strict';
-// The print of a label (L4, docs/ADR_0037_PRINT_FROM_HERE.md, docs/L4_SCOPE.md): the values are typed or scanned, a printer is chosen, and
+// The print of a label (L4, docs/ADR_0038_PRINT_FROM_HERE.md, docs/L4_SCOPE.md): the values are typed or scanned, a printer is chosen, and
 // PHI is handed the label with them. labels.js opens this view and takes over again when somebody leaves it.
 //
 // It is made for a person who stands at a printer with a scanner: the first box has the focus, Enter goes to the next one and never prints by

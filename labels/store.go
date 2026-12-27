@@ -9,7 +9,7 @@ import (
 	r "idp.local/reporting/reporting"
 )
 
-// The labels a tenant keeps (L2, ADR 0035; L4, ADR 0037). Labels live in the tenant's shared space and nowhere else: PHI keeps none. A version
+// The labels a tenant keeps (L2, ADR 0035; L4, ADR 0038). Labels live in the tenant's shared space and nowhere else: PHI keeps none. A version
 // is published by anyone who may publish, whoever saved it: the product owner's answer to question 2 of ADR 0035, which sets ADR 0018's second
 // person aside for labels alone.
 //

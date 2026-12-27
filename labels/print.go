@@ -10,7 +10,7 @@ import (
 	r "idp.local/reporting/reporting"
 )
 
-// A label is printed by handing PHI the label and its values in one request (L4, ADR 0037). Nothing of a print is kept here but the audit's
+// A label is printed by handing PHI the label and its values in one request (L4, ADR 0038). Nothing of a print is kept here but the audit's
 // event: the values are the caller's, and what became of the paper is PHI's to say.
 
 // MaxCopies is the most copies of one print. More are several prints, so that a wrong number typed in haste does not empty a roll.

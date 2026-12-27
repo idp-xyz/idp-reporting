@@ -1,4 +1,4 @@
-# L4 · Labels are printed from here (ADR 0037)
+# L4 · Labels are printed from here (ADR 0038)
 
 2026-12-25. The fourth slice of labels. A person opens a label, fills it in, chooses a printer and prints. The label goes to PHI together with its values, for this one print; PHI
 keeps no label any more, and "published" means that it can be printed.

@@ -77,7 +77,7 @@
     },
     {
       "name": "labels",
-      "description": "Labels (L2, L4, ADR 0035, ADR 0037, WithLabels): designed and kept here, drawn and printed by PHI. They are the tenant's, not one person's. A deployment without PHI answers `\"phi\": false` and refuses to save, publish or print (422, `detail.reason` NO_PHI)."
+      "description": "Labels (L2, L4, ADR 0035, ADR 0038, WithLabels): designed and kept here, drawn and printed by PHI. They are the tenant's, not one person's. A deployment without PHI answers `\"phi\": false` and refuses to save, publish or print (422, `detail.reason` NO_PHI)."
     }
   ],
   "paths": {
@@ -8484,7 +8484,7 @@
           "labels"
         ],
         "summary": "Print a label",
-        "description": "L4 (ADR 0037). PHI is handed the version as it was published, the values and the printer in one request, and keeps no design. Everybody in the tenant may print a published version. A version that was never published can be tried on paper by a designer or a publisher, one copy at a time; a withdrawn one by nobody. The key names this print for the caller: after a 503 nobody knows whether PHI has it, and the same request sent again with the same key is printed once. An answer says that PHI took it, not that paper came out: read the prints for that. Recorded as `label.print` with PHI's job.",
+        "description": "L4 (ADR 0038). PHI is handed the version as it was published, the values and the printer in one request, and keeps no design. Everybody in the tenant may print a published version. A version that was never published can be tried on paper by a designer or a publisher, one copy at a time; a withdrawn one by nobody. The key names this print for the caller: after a 503 nobody knows whether PHI has it, and the same request sent again with the same key is printed once. An answer says that PHI took it, not that paper came out: read the prints for that. Recorded as `label.print` with PHI's job.",
         "x-reporting-mount": "labels",
         "parameters": [
           {

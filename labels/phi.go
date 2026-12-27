@@ -11,7 +11,7 @@ import (
 // Gateway is what this platform asks of PHI. tenant is this platform's tenant; which tenant that is in PHI, and at which of its sites it may
 // print, is the operator's to say. Every error is a *Refusal of this package (the tenant has no PHI, or no site), a *Refused or an *Outage.
 //
-// PHI is a way to a printer and keeps no design (ADR 0037): whoever prints brings the label and its values with the request.
+// PHI is a way to a printer and keeps no design (ADR 0038): whoever prints brings the label and its values with the request.
 type Gateway interface {
 	// Serves says whether the tenant has a PHI.
 	Serves(tenant string) bool

@@ -1,4 +1,4 @@
-# ADR 0037 · A label stays here and goes to PHI with every print
+# ADR 0038 · A label stays here and goes to PHI with every print
 
 Date: 2026-12-25. Status: **proposed**: the direction is the product owner's, the three questions at the end are open. It changes decisions 1, 2, 6 and 9 of
 ADR 0035 and gives up one promise of its decision 2.

@@ -288,7 +288,7 @@
 - **人工维护的数据表**（S31-F，`adapters/direct/files.go`、`adapters/direct/files`、`transport/httpapi/files.go`、`storage/postgres/files.go`）：这里平台自己保存业务数据，不过期，所以多了三件事。**谁能看到整张表**：上传、查看行、比较、确认、清空、删除都要 `modeler` 且名单是 `*`；其他建模者只看到有哪些表和列，读者按名单只看到自己的行。**一个人不能让自己的数字生效**：确认者必须不是保存者，平台按保存者的摘要核对，配置里没有关掉它的选项；确认与停用先记审计再执行。**存下的不能改**：一版的行带摘要，数据库的策略只许把行清空，不许改写；手工改过的一版读取时拒绝。粘贴的文字在服务端解析：正文至多 1 MiB，耗时只随长度增长（`TestTheLargestTextIsReadInItsLength`），只有制表符与逗号两种分隔，没有公式求值，没有压缩包；拒绝只带行、列与代码，不带值，日志也没有。测试：`runFileContract`（内存、PostgreSQL、以应用角色在行级安全下）、`TestWhatIsNotExactIsRefused`、`TestAVersionThatWouldStopAReportIsFound`、`TestWhoKeepsTheFiles`、`TestATableIsGivenConfirmedReadAndReplaced`、`TestWhoMayWorkOnFilesAndOnWhich`、`TestTheRolesAndTheAuditOfFiles`、`TestTheShippedServerKeepsTheTablesPeopleGiveIt`。审查时看：名单为 `*` 的建模者是哪几位，两人是否真的互相核对过合计；表里有没有个人信息，用完是否清空；有没有人用它重抄某个系统已有的数据。
 - **已知不覆盖**：视图或命名查询调用的函数若以别的身份执行（`SECURITY DEFINER`、`dblink`），平台的只读事务管不到它在别处的写入；只有一个范围列，没有列级或行级的其他规则；数据库管理员能看到平台的语句与参数（含筛选值）；数据是否真实、口径是否正确仍要对账（上线清单第 18 项）。
 
-## 标签与 PHI（L2、L3、L4，ADR 0035、ADR 0037，docs/L2_SCOPE.md 至 docs/L4_SCOPE.md）
+## 标签与 PHI（L2、L3、L4，ADR 0035、ADR 0038，docs/L2_SCOPE.md 至 docs/L4_SCOPE.md）
 
 标签在这里设计和保存，由打印产品 PHI 打印：每次打印把标签和这一次的值一起交给 PHI。要审查的是：送出去的是什么、送到哪里、谁能让一张标签变得可以打印、谁能打印，以及页面说的打印结果是不是真的。
 
@@ -296,7 +296,7 @@
 - **去哪里**（`labels/phi/phi.go`）：地址、密钥的变量名、租户的对应都只在配置里，没有接口能改。必须 https 且校验名字，明文只允许回环 IP；不跟随重定向（密钥在请求头里），不用环境里的代理；每种应答都有字节上限，每次请求有时限。变量名写成本服务器另一个密钥的名字时拒绝启动，免得把它送给 PHI。测试：`TestTheKeyStaysAtTheAddress`、`TestNoProxyOfTheEnvironment`、`TestTheConfiguration`、`TestWhatAnAnswerMeans`。
 - **一个租户到不了另一个**：PHI 的租户和站点由登录者的租户查配置得到，请求里没有它们；别的站点的打印机不列出，写了它的名字也被拒绝；标签在行级安全下只属于自己的租户。测试：`TestPostgresLabelContract`（以应用角色在行级安全下再跑一遍）、`transport/httpapi/labels_test.go`。
 - **一个人可以既保存又发布**（ADR 0035 第 2 问，产品负责人的决定）：标签不受 ADR 0018 第二个人的限制，谁保存、谁发布都进审计。要把两件事分给两个人，只能靠分别给 `designer` 与 `publisher`。
-- **谁能打印**（ADR 0037 第 1 问，等产品负责人回答）：租户里能登录的人都能打印已发布的标签；每次打印先核对值再交出去，记审计 `label.print`，对象是 PHI 的任务编号。一次至多 500 张。测试：`transport/httpapi/label_prints_test.go`、`integration/label_prints_test.go`。
+- **谁能打印**（ADR 0038 第 1 问，等产品负责人回答）：租户里能登录的人都能打印已发布的标签；每次打印先核对值再交出去，记审计 `label.print`，对象是 PHI 的任务编号。一次至多 500 张。测试：`transport/httpapi/label_prints_test.go`、`integration/label_prints_test.go`。
 - **不会多打**：交给 PHI 的键由标签、人和客户端的 `Idempotency-Key` 算出，同一个请求再送一次只打一次，两个人的键不会相同；没有应答时说明不知道，不自己换键重打。平台不排队，不会在人走开以后忽然打出来。
 - **结果是 PHI 说的**：“已送到打印机”不写成“已打印”，PHI 不能确定的写“需要核对”。打印的列表给能看这张标签的人看，没有值，也没有是谁打的。
 - **PHI 的原话**：拒绝的原因要给设计者看，因为它指出是哪个元素。去掉控制字符与看不见的方向字符，至多 500 字，页面只作文字显示；不进日志、不进指标。预览图带自己的 `Content-Security-Policy`，页面以数据地址显示它，没有新的来源。测试：`TestPHIsWordsArePlain`、`console/labels.dom.test.mjs`。

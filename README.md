@@ -12,7 +12,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 
 ## 控制台
 
-服务端在 `/console/` 提供控制台，不需要前端构建（docs/CONSOLE.md）。应用栏的入口：报表（首页：按名字打开一张已发布的报表，填条件，运行，看表格，下载，打印单据与标签，设为定时；设计者从工作台“存为报表”、编辑，同事发布；ADR 0031，S28）、报表工作台（查询、预览、快照、导出与报表布局；公司范围是来源列出的公司按名字勾选的选择器，来源没有名单时仍填 ID，ADR 0015，S09-D；数据集在目录里发布了筛选与排序时，查询面板按声明给出它们，结果处处写明筛选后的范围，ADR 0023，S20-B）、看板工作室、模板中心（自己的模板与 37 个只读样例）、文档工作室（文档模板的画布与预览）、标签（设计、发布、选打印机打印；由 PHI 打印，ADR 0035、ADR 0037，L4）、出具（用已发布模板按冻结快照的一行正式出具，或一次出具一批；出具记录，作废；ADR 0014 决定 12、ADR 0025）、任务面板、能力与环境；“帮助”打开随服务提供的用户手册 `/console/manual/`。三个设计器共用一个版本与发布模型（ADR 0011）。产品页面可以用框架嵌入同一组视图，或只嵌入一张报表（ADR 0006、ADR 0031，docs/EMBEDDING.md）。
+服务端在 `/console/` 提供控制台，不需要前端构建（docs/CONSOLE.md）。应用栏的入口：报表（首页：按名字打开一张已发布的报表，填条件，运行，看表格，下载，打印单据与标签，设为定时；设计者从工作台“存为报表”、编辑，同事发布；ADR 0031，S28）、报表工作台（查询、预览、快照、导出与报表布局；公司范围是来源列出的公司按名字勾选的选择器，来源没有名单时仍填 ID，ADR 0015，S09-D；数据集在目录里发布了筛选与排序时，查询面板按声明给出它们，结果处处写明筛选后的范围，ADR 0023，S20-B）、看板工作室、模板中心（自己的模板与 37 个只读样例）、文档工作室（文档模板的画布与预览）、标签（设计、发布、选打印机打印；由 PHI 打印，ADR 0035、ADR 0038，L4）、出具（用已发布模板按冻结快照的一行正式出具，或一次出具一批；出具记录，作废；ADR 0014 决定 12、ADR 0025）、任务面板、能力与环境；“帮助”打开随服务提供的用户手册 `/console/manual/`。三个设计器共用一个版本与发布模型（ADR 0011）。产品页面可以用框架嵌入同一组视图，或只嵌入一张报表（ADR 0006、ADR 0031，docs/EMBEDDING.md）。
 
 ## 代码结构
 
@@ -31,7 +31,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 | `tracecontext/` | W3C Trace Context：`traceparent` 的严格解析、请求的 span、适配器发给来源产品的头（docs/S14A_SCOPE.md）；只依赖标准库 |
 | `export/` | XLSX、PDF（固定版本的 Typst，PDF/A-2b）与条码；`present` 是两种导出共用的表现层（布局的列、标签、格式、小计与标记，ADR 0024） |
 | `doctemplates/`、`issuance/`、`privatedocs/` | 文档模板与样例包、出具的渲染、私有版本目录 |
-| `labels/` | 标签模板、它的版本与发布，到 PHI 的转换和与 PHI 的连接，打印（ADR 0035、ADR 0037，docs/L1_SCOPE.md 至 docs/L4_SCOPE.md） |
+| `labels/` | 标签模板、它的版本与发布，到 PHI 的转换和与 PHI 的连接，打印（ADR 0035、ADR 0038，docs/L1_SCOPE.md 至 docs/L4_SCOPE.md） |
 | `layouts/`、`dashboards/` | 报表列布局、看板 |
 | `reports/` | 报表：问什么、读者选什么、怎样呈现（ADR 0031，S28） |
 | `embedding/` | 谁可以在框架里显示平台的页面（ADR 0006） |
@@ -92,7 +92,7 @@ npm run format:check                                           # Prettier（ADR 
 | 产品定义：给谁用、场景的优先级、不做什么 | docs/PRODUCT.md |
 | 路线图与进度 | docs/ROADMAP.md |
 | 架构基线与接口合同 | docs/s00/ARCHITECTURE.md、docs/s00/INTERFACES.md |
-| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0037_PRINT_FROM_HERE.md（0013、0021、0037 为提案；0012 仅决定 6 与数据的保存已接受）；docs/ADR_0035_LABELS_AND_PHI.md（标签在这里设计、由 PHI 打印），docs/ADR_0037_PRINT_FROM_HERE.md（每次打印把标签交给 PHI） |
+| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0038_PRINT_FROM_HERE.md（0013、0021、0038 为提案；0012 仅决定 6 与数据的保存已接受）；docs/ADR_0035_LABELS_AND_PHI.md（标签在这里设计、由 PHI 打印），docs/ADR_0038_PRINT_FROM_HERE.md（每次打印把标签交给 PHI） |
 | API | docs/API.md |
 | 控制台与设计器 | docs/CONSOLE.md、docs/STUDIO.md，用户手册 docs/manual/ |
 | 嵌入 | docs/EMBEDDING.md |

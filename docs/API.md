@@ -1112,7 +1112,7 @@ A table that is refused is 400 `{"error":"INVALID_REQUEST","file_problems":[{"ro
 no version of a file is in force, what is read from it is 409 `INTEGRITY_FAILURE`. The evidence of a result names the version it was made from: `source_watermark`
 `budget-2026@3`. Saves, removals and deletions are recorded in the audit as `design.change`, confirmations and suspensions as `design.release` before they run, of kind `file`.
 
-## Labels (L2, docs/L2_SCOPE.md; L3, docs/L3_SCOPE.md; L4, docs/L4_SCOPE.md; ADR 0035, ADR 0037)
+## Labels (L2, docs/L2_SCOPE.md; L3, docs/L3_SCOPE.md; L4, docs/L4_SCOPE.md; ADR 0035, ADR 0038)
 
 Labels are designed and kept here and drawn and printed by PHI, which is handed the label with every print. They are the tenant's: everybody in it may look at them, have one
 drawn and print what is published, a `designer` saves and deletes, a `publisher` publishes and withdraws, and one person may be both. The template is `LabelTemplate` of docs/openapi.json (docs/L1_SCOPE.md says what

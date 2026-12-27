@@ -25,7 +25,7 @@ type LabelParts struct {
 
 const labelPrintsPath = "/api/reporting/v1/labels/{id}/prints"
 
-// WithLabels mounts the labels (L2, docs/L2_SCOPE.md, ADR 0035; L4, docs/L4_SCOPE.md, ADR 0037) under /api/reporting/v1/labels: saved in
+// WithLabels mounts the labels (L2, docs/L2_SCOPE.md, ADR 0035; L4, docs/L4_SCOPE.md, ADR 0038) under /api/reporting/v1/labels: saved in
 // versions in the tenant's shared space, published and withdrawn there, drawn and printed by PHI. Everybody of the tenant may look at them,
 // have PHI draw one and print one that is published; a designer saves and deletes, a publisher releases (RequiredRole), and one person may be
 // both (ADR 0035 question 2).

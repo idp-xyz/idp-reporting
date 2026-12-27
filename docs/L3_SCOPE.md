@@ -1,6 +1,6 @@
 # L3 · The label canvas (ADR 0035)
 
-> Changed by L4 (docs/L4_SCOPE.md, ADR 0037): a label is printed from here, also before it is published, and its name can always be changed (decision 10).
+> Changed by L4 (docs/L4_SCOPE.md, ADR 0038): a label is printed from here, also before it is published, and its name can always be changed (decision 10).
 
 2026-12-25. The third and last slice of labels. A label is designed on the page: nobody writes a file by hand any more. PHI draws it while it is being changed, so what a designer approves is what the printer gets.
 

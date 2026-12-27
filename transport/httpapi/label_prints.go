@@ -10,7 +10,7 @@ import (
 	r "idp.local/reporting/reporting"
 )
 
-// The prints of labels (L4, docs/L4_SCOPE.md, ADR 0037): the label and its values go to PHI together, in one request, and PHI prints them on
+// The prints of labels (L4, docs/L4_SCOPE.md, ADR 0038): the label and its values go to PHI together, in one request, and PHI prints them on
 // the printer that was named. This platform keeps nothing of it but the audit's event.
 
 // maxPrintKey bounds the key of a print. PHI is sent a digest of it.

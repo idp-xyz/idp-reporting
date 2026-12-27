@@ -1060,7 +1060,7 @@ A print is an export job whose file is documents of a report's run, one behind t
 - **What it costs**: at most 500 documents, 1000 pages and 12 MiB of laid-out pages in one job, a few seconds of a renderer (docs/CAPACITY.md "Prints"). A job that ends with `BUDGET_EXCEEDED` was over those, or the renderer was slow or busy: print fewer at a time.
 - **Going back** below 023 is refused while there is an event of a print or a print job. With `--accept-data-loss` the events are deleted; the jobs stay, and an older server answers `INTEGRITY_FAILURE` for them.
 
-## Labels (L2, L3, L4, ADR 0035, ADR 0037)
+## Labels (L2, L3, L4, ADR 0035, ADR 0038)
 
 Migration 025 adds the labels that PHI prints. `labels` has one row per label, `label_versions` each saved version once with its digest and who saved it,
 `label_releases` each publication and withdrawal, `label_messages` what every print of a published version hands to PHI. They are the tenant's shared
