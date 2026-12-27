@@ -76,6 +76,10 @@
       "description": "The datasets of the products the platform reads itself (S31-B, ADR 0032, WithDatasets): what can be read, the definitions over it, their versions and publications; and, of a product whose tables are files people keep in the platform (S31-F), those files. Mounted when a connection is direct; every route is a modeler's (403 AUTH_ROLE_DENIED for others)."
     },
     {
+      "name": "fills",
+      "description": "Templates that people fill in without a dataset, and what they filled in (ADR 0041, WithFills): everybody who is signed in fills in what was published, of their own templates and of the tenant's shared ones. A record is its owner's alone: to anybody else it is not found. No document of it has a number, and each says that it was entered by hand."
+    },
+    {
       "name": "labels",
       "description": "Labels (L2, L4, ADR 0035, ADR 0038, WithLabels): designed and kept here, drawn and printed by PHI. They are the tenant's, not one person's. A deployment without PHI answers `\"phi\": false` and refuses to save, publish or print (422, `detail.reason` NO_PHI)."
     }
@@ -970,6 +974,19 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "description": "`team`: one of the tenant's, of a shared template that people fill in (ADR 0041).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "team"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1809,6 +1826,72 @@
           },
           "413": {
             "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/document-templates/{id}/copy": {
+      "post": {
+        "operationId": "bindTemplate",
+        "tags": [
+          "document-templates"
+        ],
+        "summary": "Take a template that people fill in as one of a dataset",
+        "description": "Its fields are mapped to the dataset's columns or to fixed text, the layout stays, and the copy is a new template of the caller's own; the pictures go with it.",
+        "x-reporting-mount": "document-templates",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateBindRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new template.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
           },
           "500": {
             "$ref": "#/components/responses/ExecutionFailed"
@@ -3958,6 +4041,72 @@
           }
         },
         "description": " S12-C (ADR 0018): the same route over the tenant's shared design space instead of the caller's own; every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED (another publisher approves by publishing it)."
+      }
+    },
+    "/api/reporting/v1/team/document-templates/{id}/copy": {
+      "post": {
+        "operationId": "bindTeamTemplate",
+        "tags": [
+          "document-templates"
+        ],
+        "summary": "Take a template that people fill in as one of a dataset",
+        "description": "Its fields are mapped to the dataset's columns or to fixed text, the layout stays, and the copy is a new template of the caller's own; the pictures go with it.",
+        "x-reporting-mount": "document-templates",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateBindRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new template.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
       }
     },
     "/api/reporting/v1/team/issues": {
@@ -8128,6 +8277,610 @@
         }
       }
     },
+    "/api/reporting/v1/fill-templates": {
+      "get": {
+        "operationId": "listFillTemplates",
+        "tags": [
+          "fills"
+        ],
+        "summary": "The templates the caller may fill in",
+        "description": "The published versions, of the tenant's shared templates first and then of the caller's own.",
+        "x-reporting-mount": "fills",
+        "responses": {
+          "200": {
+            "description": "The templates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FillTemplates"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/fill-templates/{space}/{id}": {
+      "get": {
+        "operationId": "getFillTemplate",
+        "tags": [
+          "fills"
+        ],
+        "summary": "What a template asks for",
+        "x-reporting-mount": "fills",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "description": "`own` or `team`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "team"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The published version's fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FillTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/fill-templates/{space}/{id}/previews": {
+      "post": {
+        "operationId": "previewFill",
+        "tags": [
+          "fills"
+        ],
+        "summary": "See what was typed so far on the template",
+        "description": "Nothing is kept. What is still missing is left empty; what is wrong is refused. Marked as a preview.",
+        "x-reporting-mount": "fills",
+        "parameters": [
+          {
+            "name": "space",
+            "in": "path",
+            "required": true,
+            "description": "`own` or `team`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "team"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FillPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A PDF/A-2b preview, or with `page` a picture of one page of it.",
+            "headers": {
+              "X-Content-SHA256": {
+                "$ref": "#/components/headers/XContentSHA256"
+              },
+              "Content-Disposition": {
+                "description": "`attachment; filename=\"document-preview.pdf\"`, or `inline; filename=\"document-preview.png\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page": {
+                "description": "Of a picture: the page it shows.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Pages": {
+                "description": "Of a picture: how many pages there are.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "TEMPLATE_NOT_PUBLISHED: the template was withdrawn, or another version of it is published now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "description": "UNSUPPORTED_COMBINATION: what was filled in is not what the template asks for (`fill_problems`), or does not fit it (`detail`, with `document` in a file of several); or this deployment makes no PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/fills": {
+      "get": {
+        "operationId": "listFills",
+        "tags": [
+          "fills"
+        ],
+        "summary": "What the caller has filled in",
+        "description": "Newest first, without what was typed.",
+        "x-reporting-mount": "fills",
+        "responses": {
+          "200": {
+            "description": "The caller's records.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fills"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createFill",
+        "tags": [
+          "fills"
+        ],
+        "summary": "Keep what was filled in",
+        "description": "It may be unfinished. Kept until its owner deletes it.",
+        "x-reporting-mount": "fills",
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FillCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The record.",
+            "headers": {
+              "Location": {
+                "description": "The record's address.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fill"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "TEMPLATE_NOT_PUBLISHED: the template was withdrawn, or another version of it is published now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "REQUEST_TOO_LARGE, or BUDGET_EXCEEDED: the record is over 256 KiB, or the caller already keeps as many as one person can (500).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/fills/{id}": {
+      "get": {
+        "operationId": "getFill",
+        "tags": [
+          "fills"
+        ],
+        "summary": "Open a record",
+        "x-reporting-mount": "fills",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The record, with what was typed and the names of the fields it was typed for.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FillOpened"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceFill",
+        "tags": [
+          "fills"
+        ],
+        "summary": "Change a record",
+        "description": "It is of the template it was made for, in the version that is published now.",
+        "x-reporting-mount": "fills",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FillReplace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fill"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT: the record was changed since. TEMPLATE_NOT_PUBLISHED: the template was withdrawn, or another version of it is published now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteFill",
+        "tags": [
+          "fills"
+        ],
+        "summary": "Delete a record",
+        "description": "What was typed is erased.",
+        "x-reporting-mount": "fills",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/fills/{id}/outputs": {
+      "post": {
+        "operationId": "outputFill",
+        "tags": [
+          "fills"
+        ],
+        "summary": "Make the file of a record",
+        "description": "One PDF with every document of the record, each beginning on a page of its own. It has no number and no banner; each page says that it was entered by hand. The file is not kept. Recorded as `fill.output`, with the record's id and nothing of what was typed.",
+        "x-reporting-mount": "fills",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FillOutputRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A PDF/A-2b file.",
+            "headers": {
+              "X-Content-SHA256": {
+                "$ref": "#/components/headers/XContentSHA256"
+              },
+              "Content-Disposition": {
+                "description": "`attachment; filename=\"filled-in.pdf\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Pages": {
+                "description": "How many pages it has.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT: the record was changed since. TEMPLATE_NOT_PUBLISHED: the template was withdrawn, or another version of it is published now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "description": "UNSUPPORTED_COMBINATION: what was filled in is not what the template asks for (`fill_problems`), or does not fit it (`detail`, with `document` in a file of several); or this deployment makes no PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/api/reporting/v1/labels": {
       "get": {
         "operationId": "listLabels",
@@ -10230,6 +10983,21 @@
           "phi": {
             "$ref": "#/components/schemas/LabelPHI",
             "description": "Present only when PHI refused a label or did not answer (L2)."
+          },
+          "fill_problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillProblem"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Present only when what was filled in is refused (ADR 0041): the first 100 things that are wrong with it, by document, row and field, and never a value."
+          },
+          "document": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99,
+            "description": "Present only when one document of several that were filled in could not be laid out (ADR 0041): its position, counted from 0; `detail` says why."
           }
         },
         "required": [
@@ -12292,6 +13060,14 @@
           "bands": {
             "type": "object",
             "description": "2.x: the bands and their items."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillField"
+            },
+            "maxItems": 128,
+            "description": "2.x: what a template that people fill in asks for (ADR 0041); present exactly when the binding is the reserved `~fill`."
           }
         },
         "required": [
@@ -12420,6 +13196,10 @@
           },
           "catalog": {
             "$ref": "#/components/schemas/TemplateCatalog"
+          },
+          "filled_in": {
+            "type": "boolean",
+            "description": "Whether people fill it in, without a dataset (ADR 0041)."
           }
         },
         "required": [
@@ -12429,7 +13209,8 @@
           "name",
           "schema_version",
           "preset",
-          "catalog"
+          "catalog",
+          "filled_in"
         ],
         "additionalProperties": false,
         "description": "A template in the listing: the latest version, without opening it."
@@ -12884,13 +13665,23 @@
               ]
             },
             "description": "By slot id; a slot not mapped is the literal `[<label>]`."
+          },
+          "filled_in": {
+            "type": "boolean",
+            "description": "`true` takes the sample without a dataset, as a template that people fill in (ADR 0041); `dataset` and `mapping` are then absent."
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "own",
+              "team"
+            ],
+            "description": "Where the copy is saved; the caller's own space when absent."
           }
         },
-        "required": [
-          "dataset",
-          "mapping"
-        ],
-        "additionalProperties": false
+        "required": [],
+        "additionalProperties": false,
+        "description": "Either `dataset` and `mapping`, or `filled_in`."
       },
       "BackgroundRef": {
         "type": "object",
@@ -13020,14 +13811,24 @@
           "row_index": {
             "type": "integer",
             "minimum": 0
+          },
+          "fill": {
+            "$ref": "#/components/schemas/FillDocument"
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "own",
+              "team"
+            ],
+            "description": "Whose pictures a template that people fill in has; absent: one's own."
           }
         },
         "required": [
-          "config",
-          "snapshot_id",
-          "row_index"
+          "config"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Of a template of a dataset: `snapshot_id` and `row_index`. Of one that people fill in (ADR 0041): neither, and `fill` when it is not to be shown with its fields' samples."
       },
       "DocumentCheckRequest": {
         "type": "object",
@@ -15527,6 +16328,711 @@
           "revision",
           "current_version",
           "history"
+        ],
+        "additionalProperties": false
+      },
+      "FillField": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "integer",
+              "decimal",
+              "date",
+              "choice"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "document",
+              "row"
+            ],
+            "description": "`document`: once in a document. `row`: a column of its rows."
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "max_length": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Of a text, in characters; absent: 256, or 1000 of one of several lines."
+          },
+          "multiline": {
+            "type": "boolean"
+          },
+          "scale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "The decimals of a decimal."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "Of a choice."
+          },
+          "sum": {
+            "type": "boolean",
+            "description": "Of a number of the rows: its total can be shown."
+          },
+          "product": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Of a number of the rows: it is worked out, the product of two others, and never typed."
+          },
+          "sample": {
+            "type": "string",
+            "description": "Shown while the template is designed."
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "type",
+          "scope"
+        ],
+        "additionalProperties": false,
+        "description": "What a template asks for (ADR 0041)."
+      },
+      "FillDocument": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "By field id. A number is digits with a point, a date is YYYY-MM-DD."
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "Of a template with rows, by field id."
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "additionalProperties": false,
+        "description": "What was typed for one document."
+      },
+      "FillProblem": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "row": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Absent of a value of the document itself."
+          },
+          "field": {
+            "type": "string",
+            "description": "Absent of the rows as a whole."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "MISSING",
+              "NOT_A_NUMBER",
+              "TOO_MANY_DECIMALS",
+              "NOT_A_DATE",
+              "NOT_AN_OPTION",
+              "TOO_LONG",
+              "NOT_PRINTABLE",
+              "UNKNOWN_FIELD",
+              "NO_ROWS",
+              "TOO_MANY_ROWS"
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "FillTemplateSummary": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "enum": [
+              "own",
+              "team"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The published version."
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "table": {
+            "type": "boolean",
+            "description": "Whether a document has rows."
+          },
+          "field_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "space",
+          "id",
+          "version",
+          "name",
+          "kind",
+          "preset",
+          "table",
+          "field_count"
+        ],
+        "additionalProperties": false
+      },
+      "FillTemplates": {
+        "type": "object",
+        "properties": {
+          "pdf": {
+            "type": "boolean",
+            "description": "Whether this deployment makes PDF files."
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillTemplateSummary"
+            }
+          }
+        },
+        "required": [
+          "pdf",
+          "templates"
+        ],
+        "additionalProperties": false
+      },
+      "FillTemplate": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "enum": [
+              "own",
+              "team"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The published version."
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "table": {
+            "type": "boolean",
+            "description": "Whether a document has rows."
+          },
+          "field_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillField"
+            }
+          },
+          "pdf": {
+            "type": "boolean"
+          },
+          "max_rows": {
+            "type": "integer"
+          },
+          "max_documents": {
+            "type": "integer"
+          },
+          "places": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "By element id: the field that stands there."
+          }
+        },
+        "required": [
+          "space",
+          "id",
+          "version",
+          "name",
+          "kind",
+          "preset",
+          "table",
+          "field_count",
+          "fields",
+          "pdf",
+          "max_rows",
+          "max_documents",
+          "places"
+        ],
+        "additionalProperties": false
+      },
+      "FillPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "document": {
+            "$ref": "#/components/schemas/FillDocument"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Asks for a picture of this page and not for the file; the last page when there are fewer."
+          }
+        },
+        "required": [
+          "version",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "FillCreate": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string",
+            "enum": [
+              "own",
+              "team"
+            ]
+          },
+          "template_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillDocument"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "space",
+          "template_id",
+          "version",
+          "name",
+          "documents"
+        ],
+        "additionalProperties": false
+      },
+      "FillReplace": {
+        "type": "object",
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillDocument"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "expected_revision",
+          "version",
+          "name",
+          "documents"
+        ],
+        "additionalProperties": false
+      },
+      "FillSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "template": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "team"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "space",
+              "id",
+              "version",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "document_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "template",
+          "document_count",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "Fill": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "template": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "team"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "space",
+              "id",
+              "version",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "document_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillDocument"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "template",
+          "document_count",
+          "revision",
+          "created_at",
+          "updated_at",
+          "documents"
+        ],
+        "additionalProperties": false
+      },
+      "Fills": {
+        "type": "object",
+        "properties": {
+          "fills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillSummary"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many one person can keep."
+          }
+        },
+        "required": [
+          "fills",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "FillOutputRequest": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "TemplateBindRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "binding": {
+            "$ref": "#/components/schemas/Binding"
+          },
+          "name": {
+            "type": "string",
+            "description": "Empty or absent: the template's name."
+          },
+          "mapping": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "column": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "column"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "literal": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "literal"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "By field id."
+          }
+        },
+        "required": [
+          "version",
+          "binding",
+          "mapping"
+        ],
+        "additionalProperties": false
+      },
+      "FillOpened": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "template": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "team"
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "space",
+              "id",
+              "version",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "document_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillDocument"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FillField"
+            },
+            "description": "Of the version it was filled in for."
+          },
+          "table": {
+            "type": "boolean"
+          },
+          "published_version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The version that can be filled in now; 0 for none."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "template",
+          "document_count",
+          "revision",
+          "created_at",
+          "updated_at",
+          "documents",
+          "fields",
+          "table",
+          "published_version"
         ],
         "additionalProperties": false
       }

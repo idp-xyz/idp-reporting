@@ -33,7 +33,7 @@ func eraseBeforeTheTime(t *testing.T, admin *pgxpool.Pool, dsn string, expect fu
 		}
 		return n
 	}
-	exec("TRUNCATE reporting_s01.jobs, reporting_s01.assets, reporting_s01.erasures")
+	exec("TRUNCATE reporting_s01.jobs, reporting_s01.assets, reporting_s01.erasures, reporting_s01.fills")
 	id := map[string]string{}
 	seed := func(subject string) {
 		for _, thing := range []string{"snapshot", "file", "issued", "record", "job"} {
@@ -55,7 +55,11 @@ VALUES($1,'a tenant','i','https://issuer','`+subject+`','export','succeeded',$1,
 	}
 	seed("one-person")
 	seed("another-person")
+	for _, subject := range []string{"one-person", "another-person"} {
+		exec(`INSERT INTO reporting_s01.fills(id,tenant,issuer,subject,head,data,data_sha256) VALUES($1,'a tenant','https://issuer',$2,'{}','[]',repeat('0',64))`, r.NewID(), subject)
+	}
 	t.Setenv("REPORTING_STORE_DSN", strings.Replace(dsn, "postgres@", "reporting_cli_sweep_t@", 1))
+	defer t.Setenv("REPORTING_STORE_DSN", dsn)
 	person := func(more ...string) []string {
 		return append([]string{"erase", "--tenant", "a tenant", "--issuer", "https://issuer", "--subject", "one-person"}, more...)
 	}
@@ -64,7 +68,7 @@ VALUES($1,'a tenant','i','https://issuer','`+subject+`','export','succeeded',$1,
 	}
 	const untouched = "not touched: issue records, the audit, designs, reports, schedules, datasets, uploaded files"
 	const keptOne = "kept: 1 files of issued documents that are kept beyond their read (--issued-documents takes them too)"
-	out := expect(person("--dry-run"), false, "dry run, would erase: 1 artifacts, 1 snapshots, 0 parts of large results, 0 reads, 1 job payloads reduced\n", keptOne, untouched)
+	out := expect(person("--dry-run"), false, "dry run, would erase: 1 artifacts, 1 snapshots, 0 parts of large results, 0 reads, 1 job payloads reduced\nfilled in: 1 records of what people typed into templates would be deleted\n", keptOne, untouched)
 	if strings.Contains(out, "one-person") || strings.Contains(out, "a tenant") || strings.Contains(out, "left:") || strings.Contains(out, "objects:") {
 		t.Errorf("a dry run says more than counts, or of things that are not there:\n%s", out)
 	}
@@ -77,12 +81,17 @@ VALUES($1,'a tenant','i','https://issuer','`+subject+`','export','succeeded',$1,
 	// With a running job of the person's snapshot nothing of it can go, and the command does not end as if it had.
 	exec("UPDATE reporting_s01.jobs SET state='running' WHERE id=$1", id["one-person job"])
 	expect(person("--dry-run"), false, "dry run, would erase: 0 artifacts, 0 snapshots", "left: 2 results; 1 jobs of this scope are queued or running")
-	if out, err := capture(t, person("--accept-data-loss")...); err == nil || !strings.Contains(err.Error(), "run erase again once its jobs have ended") || !strings.Contains(out, "left: 2 results; 1 jobs of this scope are queued or running") {
+	if out, err := capture(t, person("--accept-data-loss")...); err == nil || !strings.Contains(err.Error(), "run erase again once its jobs have ended") || !strings.Contains(out, "left: 2 results; 1 jobs of this scope are queued or running") ||
+		!strings.Contains(out, "filled in: 1 records of what people typed into templates deleted\n") {
 		t.Errorf("half an erasure: %v %q", err, out)
 	}
 	exec("UPDATE reporting_s01.jobs SET state='succeeded' WHERE id=$1", id["one-person job"])
 	out = expect(person("--accept-data-loss", "--batch", "1"), false, "erased: 1 artifacts, 1 snapshots, 0 parts of large results, 0 reads, 1 job payloads reduced\n", keptOne, untouched)
-	if strings.Contains(out, "left:") || theirs("one-person") != 2 || theirs("another-person") != 4 {
+	// What the person filled in waits for no job: the first run took it.
+	if n := count("SELECT count(*) FROM reporting_s01.fills WHERE subject='another-person'"); n != 1 || count("SELECT count(*) FROM reporting_s01.fills") != 1 {
+		t.Error("what another person filled in went along, or this one's stayed")
+	}
+	if strings.Contains(out, "left:") || strings.Contains(out, "filled in:") || theirs("one-person") != 2 || theirs("another-person") != 4 {
 		t.Errorf("what is there afterwards: %d and %d\n%s", theirs("one-person"), theirs("another-person"), out)
 	}
 	expect(person("--accept-data-loss", "--issued-documents"), false, "erased: 1 artifacts, 0 snapshots", untouched)
@@ -138,5 +147,4 @@ VALUES($1,'a tenant','i','https://issuer','`+subject+`','export','succeeded',$1,
 	if theirs("another-person") != 2 {
 		t.Error("the tenant's results, but for the issued document and its record, should be gone:", theirs("another-person"))
 	}
-	t.Setenv("REPORTING_STORE_DSN", dsn)
 }

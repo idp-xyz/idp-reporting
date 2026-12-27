@@ -38,7 +38,7 @@ func summarize(s doctemplates.Sample) sampleSummary {
 // beyond the identity; a copy binds the sample to the caller's dataset by a mapping, validates the result exactly as a save does (the same
 // authorization, the same store, so the private store's cap applies) and answers the saved template.
 func mountSamples(mux *http.ServeMux, base string, authenticate Authenticate, pack []doctemplates.Sample, s *r.Service, store *doctemplates.Store, renderer DocumentRenderer, assets *doctemplates.Assets,
-	authorize, accept func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
+	authorizeIn func(docSpace) func(*http.Request, r.Principal, doctemplates.Document) error, accept func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
 	find := func(req *http.Request) (doctemplates.Sample, error) {
 		for _, sample := range pack {
 			if sample.Kind == req.PathValue("kind") {
@@ -111,46 +111,70 @@ func mountSamples(mux *http.ServeMux, base string, authenticate Authenticate, pa
 			} `json:"dataset"`
 			Name    string                               `json:"name"`
 			Mapping map[string]doctemplates.FieldMapping `json:"mapping"`
+			// FilledIn takes the sample without a dataset, as a template that people fill in (ADR 0041).
+			FilledIn bool `json:"filled_in"`
+			// Space is where the copy is saved: the caller's own space, or the team's.
+			Space string `json:"space"`
 		}
 		if e = decode(w, req, &input, bodyDocument); e != nil {
 			return e
 		}
-		if input.Dataset == nil || input.Mapping == nil || len(input.Mapping) > doctemplates.MaxSampleFields {
+		if input.FilledIn == (input.Dataset != nil) || input.FilledIn == (input.Mapping != nil) {
 			return r.ErrInvalid
 		}
-		binding := doctemplates.Binding{Integration: input.Dataset.Integration, Dataset: r.Ref{ID: input.Dataset.ID, Version: input.Dataset.Version}}
-		// The dataset must be one the caller may read, as for a saved template.
-		if _, e = describeBinding(req, p, binding); e != nil {
+		space, e := fillSpace(input.Space)
+		if e != nil {
 			return e
 		}
 		name := input.Name
 		if name == "" {
 			name = sample.Name
 		}
-		for _, m := range input.Mapping {
-			if (m.Column != nil && (*m.Column == "" || len(*m.Column) > 128)) || (m.Literal != nil && len([]rune(*m.Literal)) > doctemplates.MaxWrapTextRunes) {
-				return r.ErrInvalid
+		var doc doctemplates.Document
+		if input.FilledIn {
+			doc, e = sample.FillIn(name)
+		} else {
+			binding := doctemplates.Binding{Integration: input.Dataset.Integration, Dataset: r.Ref{ID: input.Dataset.ID, Version: input.Dataset.Version}}
+			// The dataset must be one the caller may read, as for a saved template.
+			if _, e = describeBinding(req, p, binding); e != nil {
+				return e
 			}
+			if e = checkMapping(input.Mapping); e != nil {
+				return e
+			}
+			doc, e = sample.Bind(binding, name, input.Mapping)
 		}
-		doc, e := sample.Bind(binding, name, input.Mapping)
 		if e != nil {
 			return e
 		}
 		// From here the save path: the template is authorized for the dataset as a saved one is (a column the dataset lacks is denied, a
 		// group field that is a metric unsupported), then stored as version 1 of a new template, which the private store's cap bounds.
-		if e = authorize(req, p, doc); e != nil {
+		if e = authorizeIn(space)(req, p, doc); e != nil {
 			return e
 		}
 		if e = accept(req, p, doc); e != nil {
 			return e
 		}
-		entry, e := store.Save(p.Identity, "", 0, doc)
+		entry, e := store.SaveAs(space.owner(p.Identity), space.actor(p), "", 0, doc)
 		if e != nil {
 			return e
 		}
 		// The copy starts in its sample's domain and flow in the template centre; the template is saved whether or not this is.
-		_, _ = store.SetCatalog(p.Identity, entry.ID, 0, privatedocs.Catalog{Domain: sample.Domain, Flow: sample.Flow, Collections: []string{}})
+		_, _ = store.SetCatalog(space.owner(p.Identity), entry.ID, 0, privatedocs.Catalog{Domain: sample.Domain, Flow: sample.Flow, Collections: []string{}})
 		recordObject(w, entry.ID)
 		return send(w, 201, map[string]any{"id": entry.ID, "version": entry.Version, "config": entry.Layout})
 	}))
+}
+
+// checkMapping holds what the slots of a sample, or the fields of a template that people fill in, are mapped to, to its bounds.
+func checkMapping(mapping map[string]doctemplates.FieldMapping) error {
+	if len(mapping) > doctemplates.MaxSampleFields {
+		return r.ErrInvalid
+	}
+	for _, m := range mapping {
+		if (m.Column != nil && (*m.Column == "" || len(*m.Column) > 128)) || (m.Literal != nil && len([]rune(*m.Literal)) > doctemplates.MaxWrapTextRunes) {
+			return r.ErrInvalid
+		}
+	}
+	return nil
 }

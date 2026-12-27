@@ -67,6 +67,7 @@ jobs:
         TestPostgresDesignBackend
         TestPostgresDirectReadContract
         TestPostgresFileContract
+        TestPostgresFillContract
         TestPostgresMigrations
         TestPostgresPartContract
         TestPostgresReportContract
@@ -103,7 +104,7 @@ jobs:
         TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured
         TestTypstTheWidestLegalStampFitsEveryPresetsStrip
         TestTypstTheWidestStampOfAPrintFitsEveryPresetsStrip
-        TestTypstWhatAPrintRefuses
+        TestTypstWhatAPrintRefuses TestTypstFilledInDocumentsSaySoOnEveryPage TestFilledInDocumentsAreRefusedByTheirPlace TestAPictureShowsOnePageOfThePreview
         TestTypstWithAHardCoreLimitOfZero
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,7 +177,7 @@ jobs:
       REPORTING_OBJECT_STORE_TEST_ENDPOINT: http://127.0.0.1:59000
       REPORTING_OBJECT_STORE_TEST_ACCESS_KEY: reportingtest
       REPORTING_OBJECT_STORE_TEST_SECRET_KEY: reportingtestsecret
-      EXPECTED_SKIPS: TestTypstExportsThroughTheService TestTypstLaysOutDocuments TestTypstFailsClosed TestTypstRefusesFontsItNamesDifferently TestTypstWithAHardCoreLimitOfZero TestTypstRendersDocuments TestTypstSlotsBoundPreviewsAndExports TestTypstIssuesDocuments TestTypstIssuesTheWidestLegalStamp TestTypstChecksIssuesBeforeTheProductIsAsked TestTypstRendersEveryPresetAtItsSizeAndIssuesWithItsStamp TestTypstTheWidestLegalStampFitsEveryPresetsStrip TestTypstRendersEverySampleWithItsOwnRows TestTypstDrawsTheOverprintProfileOfA2xTemplate TestTypstTheRaisedLimitsRenderCheckAndIssueWithinTheBudget TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured TestTypstRendersAndIssuesAFormOnOnePage TestTypstPrintsDocumentsOneBehindTheOther TestTypstPrintsLabelsWithCodesAndAPicture TestTypstPrintsSummaries TestTypstTheLargestPrintOfASampleIsAFile TestTypstTheWidestStampOfAPrintFitsEveryPresetsStrip TestTypstWhatAPrintRefuses
+      EXPECTED_SKIPS: TestTypstExportsThroughTheService TestTypstLaysOutDocuments TestTypstFailsClosed TestTypstRefusesFontsItNamesDifferently TestTypstWithAHardCoreLimitOfZero TestTypstRendersDocuments TestTypstSlotsBoundPreviewsAndExports TestTypstIssuesDocuments TestTypstIssuesTheWidestLegalStamp TestTypstChecksIssuesBeforeTheProductIsAsked TestTypstRendersEveryPresetAtItsSizeAndIssuesWithItsStamp TestTypstTheWidestLegalStampFitsEveryPresetsStrip TestTypstRendersEverySampleWithItsOwnRows TestTypstDrawsTheOverprintProfileOfA2xTemplate TestTypstTheRaisedLimitsRenderCheckAndIssueWithinTheBudget TestTypstTheSamplePackRendersWithinTheBudgetAndTheHeaviestAreMeasured TestTypstRendersAndIssuesAFormOnOnePage TestTypstPrintsDocumentsOneBehindTheOther TestTypstPrintsLabelsWithCodesAndAPicture TestTypstPrintsSummaries TestTypstTheLargestPrintOfASampleIsAFile TestTypstTheWidestStampOfAPrintFitsEveryPresetsStrip TestTypstWhatAPrintRefuses TestTypstFilledInDocumentsSaySoOnEveryPage TestFilledInDocumentsAreRefusedByTheirPlace TestAPictureShowsOnePageOfThePreview
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -258,6 +259,9 @@ jobs:
           node --check console/assets/dashboard.js
           node --check console/assets/board.js
           node --check console/assets/documents.js
+          node --check console/assets/fill-model.js
+          node --check console/assets/fill-fields.js
+          node --check console/assets/fills.js
           node --check console/assets/canvas.js
           node --check console/assets/versions.js
           node --check console/assets/issue.js
@@ -281,6 +285,8 @@ jobs:
           node --check console/datasets.dom.test.mjs
           node --check console/labels.dom.test.mjs
           node --check console/label-model.test.mjs
+          node --check console/fills.dom.test.mjs
+          node --check console/fill-model.test.mjs
           node --check scripts/browser_visual_s03c4.mjs
           node --check scripts/browser_canvas_s03i.mjs
           node --check scripts/browser_canvas_s03l.mjs
@@ -297,7 +303,7 @@ jobs:
       # The formatter's verdict on the files package.json's "format" names (ADR 0014 decision 9): a change that is not formatted fails here.
       - name: Formatting
         run: npm run format:check
-      - run: node --test console/dom.test.mjs console/embed.dom.test.mjs console/datasets.dom.test.mjs console/labels.dom.test.mjs console/label-model.test.mjs console/i18n.test.mjs
+      - run: node --test console/dom.test.mjs console/embed.dom.test.mjs console/datasets.dom.test.mjs console/labels.dom.test.mjs console/label-model.test.mjs console/fills.dom.test.mjs console/fill-model.test.mjs console/i18n.test.mjs
 
   pdf:
     name: PDF export and document previews with the pinned Typst, fonts and veraPDF
@@ -383,7 +389,7 @@ jobs:
           REPORTING_DOCUMENT_EVIDENCE_DIR: ${{ runner.temp }}/console-evidence
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          node --test console/dom.test.mjs console/embed.dom.test.mjs console/datasets.dom.test.mjs console/labels.dom.test.mjs console/label-model.test.mjs console/i18n.test.mjs
+          node --test console/dom.test.mjs console/embed.dom.test.mjs console/datasets.dom.test.mjs console/labels.dom.test.mjs console/label-model.test.mjs console/fills.dom.test.mjs console/fill-model.test.mjs console/i18n.test.mjs
           # console_issued.json is the checker's expectation of the issued PDF of the real stack (the product's record,
           # the template's boxes and values) and console_issued.preview.pdf the preview of the same document, so that
           # the checker, not only veraPDF, checks it; console_issued_record.json is the record as it was read, kept out.

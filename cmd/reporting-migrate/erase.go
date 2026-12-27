@@ -52,6 +52,9 @@ func erase(ctx context.Context, pool *pgxpool.Pool, scope postgres.EraseScope, o
 		res, err = postgres.Erase(ctx, pool, scope, bucket, batch, by)
 	}
 	fmt.Fprintf(out, "%s: %d artifacts, %d snapshots, %d parts of large results, %d reads, %d job payloads reduced\n", did, res.Artifacts, res.Snapshots, res.Parts, res.DirectReads, res.Jobs)
+	if res.Fills > 0 {
+		fmt.Fprintf(out, "filled in: %d records of what people typed into templates %s\n", res.Fills, verb)
+	}
 	if res.Objects > 0 {
 		fmt.Fprintf(out, "objects: %d files in the object store %s\n", res.Objects, verb)
 		if bucket == nil {

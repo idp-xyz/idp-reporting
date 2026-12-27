@@ -486,6 +486,15 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 {
 			return fmt.Sprintf("%d of the audit's events of label prints (the only record of who printed a label)", n), nil
 		}
+	case fillsVersion:
+		// What people filled in is theirs and nowhere else.
+		var made int64
+		if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM reporting_s01.fills WHERE state='active'), (SELECT count(*) FROM reporting_s01.audit_events WHERE action='fill.output' OR object_kind='fill')").Scan(&n, &made); err != nil {
+			return "", err
+		}
+		if n > 0 || made > 0 {
+			return fmt.Sprintf("%d records of what people filled in, and %d of the audit's events of the documents made of them", n, made), nil
+		}
 	case issueBatchesVersion:
 		// The label of a batch (S24-B) is part of the request a labelled issue job's key binds. The step drops the label's column and
 		// leaves the payloads, so no row is lost; what is lost is the jobs' readability for the version the step goes back to: a binary

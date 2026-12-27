@@ -171,6 +171,9 @@ func mountIssuePlans(mux *http.ServeMux, plans string, space docSpace, service *
 			return e
 		}
 		layout := entry.Layout
+		if layout.FilledIn() {
+			return r.ErrUnsupported // no product numbers what somebody typed
+		}
 		// A template issued by group takes groups and a template issued by row takes rows; `all` is every document of either.
 		byGroup := layout.Banded() && !layout.IssuedByRow()
 		if (selection.Rows != nil && byGroup) || (selection.Groups != nil && !byGroup) {

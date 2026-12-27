@@ -17,6 +17,7 @@
     library: '单据模板',
     documents: '模板设计器',
     labels: '标签',
+    fills: '填写单据',
     issue: '出具单据',
     tasks: '任务与下载',
     schedules: '定时报表',
@@ -29,6 +30,8 @@
   let reports = null; // the reports (reports.js, S28-C): the console's first page
   let datasets = null; // the datasets of the products the platform reads itself (datasets.js, S31-C): the console only
   let labels = null; // the labels that PHI prints (labels.js, L2): the console only
+  let fills = null; // the documents that are filled in by hand (fills.js, ADR 0041): the console only
+  let fillOpen = () => false; // whether the designer has a template on it that people fill in
   // The shell's wordmark names the page (S06-C) in the page's own words (S09-C, ADR 0014 decision 7); the studios and the centre carry
   // their own wordmarks, hidden inside the console.
   let board = null;
@@ -108,7 +111,17 @@
   });
   // A preview is to be looked at: it opens beside the console, in the browser's own reader. Where the browser does not let a page open one
   // (or in a product's page, which is not ours to leave), it is a file as before.
-  function showPreview(bytes, name) {
+  function saveFile(url, name) {
+    const link = node('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  // A PDF in a tab of its own, or saved where the browser gives none (and in the embed page). It answers whether the tab is there.
+  function openPDF(bytes, name) {
     const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
     let beside = null;
     if (!embedded)
@@ -117,19 +130,12 @@
       } catch (error) {
         beside = null;
       }
-    if (beside) {
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      notify('预览已在新标签页打开。', 'success');
-      return;
-    }
-    const link = node('a');
-    link.href = url;
-    link.download = name;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify('PDF 预览已开始下载。', 'success');
+    if (beside) setTimeout(() => URL.revokeObjectURL(url), 60000);
+    else saveFile(url, name);
+    return !!beside;
+  }
+  function showPreview(bytes, name) {
+    notify(openPDF(bytes, name) ? '预览已在新标签页打开。' : 'PDF 预览已开始下载。', 'success');
   }
   const documentsPorts = {
     named: dataset => datasetName(dataset),
@@ -145,6 +151,8 @@
             openPage('issue', {id, space});
             return true;
           },
+          // The published version of a template that people fill in, on the page where they do.
+          fill: (id, space) => openPage('fills', {id, space}),
         }),
     // Private images (schema 2.1): an upload like a background's; the listing and the bytes of an image are read in the background (no busy state, no notice: the canvas shows a labelled box until they arrive).
     uploadImage: (file, binding, apply) =>
@@ -183,10 +191,12 @@
       return true;
     },
     fetchImage: (known, apply) => {
-      const media = {png: 'image/png', jpeg: 'image/jpeg'}[known.format];
+      // A picture of the team's comes without a word of its format: its first bytes say it.
+      const team = known.space === 'team',
+        media = {png: 'image/png', jpeg: 'image/jpeg'}[known.format] || (team ? 'image/' : '');
       if (!state.session || !media || !isID(known.id)) return false;
       const m = mark();
-      request('/document-images/' + known.id + '/content', {binary: media})
+      request('/document-images/' + known.id + '/content' + (team ? '?space=team' : ''), {binary: media})
         .then(async bytes => {
           if (!current(m)) return;
           const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
@@ -199,7 +209,7 @@
           }
           let raw = '';
           for (const b of bytes) raw += String.fromCharCode(b);
-          apply('data:' + media + ';base64,' + btoa(raw));
+          apply('data:' + (team ? (bytes[0] === 0x89 ? 'image/png' : 'image/jpeg') : media) + ';base64,' + btoa(raw));
         })
         .catch(() => {
           if (current(m)) apply(null);
@@ -221,7 +231,7 @@
         },
         {label: '底稿上传', uncertain: '上传结果未确认；请刷新底稿列表核对，勿直接重复上传。'}
       ),
-    active: () => !!state.session && !!state.lastResult && !state.catalogLoading && !state.busy,
+    active: () => !!state.session && (!!state.lastResult || fillOpen()) && !state.catalogLoading && !state.busy,
     previews: () =>
       !!state.capabilities && Array.isArray(state.capabilities.formats) && state.capabilities.formats.includes('pdf'),
     issuance: () =>
@@ -308,12 +318,14 @@
       ),
   };
   const documents = window.createReportingDocuments(documentsPorts);
+  fillOpen = () => documents.bridge.filling();
   // The template centre (library.js; the console only, the embed page has no such page): its ports are the request function, one verified PDF download, the notice and the studio's bridge.
   const library =
     !embedded && window.createReportingLibrary && $('page-library')
       ? window.createReportingLibrary({
+          // The templates are the session's, not a query's: opened while the first catalogue is still read, the page is not stale.
           call: async (path, options, label, messages) => {
-            const m = mark(),
+            const m = always(),
               stale = () => Object.assign(Error('stale'), {stale: true});
             try {
               const value = await request(path, options);
@@ -345,7 +357,8 @@
             Array.isArray(state.capabilities.formats) &&
             state.capabilities.formats.includes('pdf'),
           studio: () => documents.bridge,
-          prepare: (binding, opening) => withData(binding, {opening}),
+          prepare: (binding, opening) => templateData(binding, opening),
+          fill: (id, space) => openPage('fills', {id, space}),
           datasets: () => datasetChoices(),
           current: () => (state.query && state.query.dataset ? layoutBinding() : null),
         })
@@ -580,6 +593,27 @@
           quiet: () => {
             $('notice').hidden = true;
           },
+        })
+      : null;
+  fills =
+    !embedded && window.createReportingFills && $('page-fills')
+      ? window.createReportingFills({
+          call: async (path, options) => {
+            const m = always();
+            const value = await request(path, options);
+            if (!current(m)) throw new Stale();
+            return value;
+          },
+          stale: error => error instanceof Stale,
+          message: error => errorMessage(error),
+          notify,
+          quiet: () => {
+            $('notice').hidden = true;
+          },
+          discard: text => askLeave(text),
+          keep: (bytes, name) => saveFile(URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'})), name),
+          print: (bytes, name) => openPDF(bytes, name),
+          design: () => openPage('library', {fill: true}),
         })
       : null;
   // The roles of ADR 0018 in the console's words (S12-A2).
@@ -1115,6 +1149,7 @@
     showEnvironment(null);
     if (datasets) datasets.clear();
     if (labels) labels.clear();
+    if (fills) fills.clear();
     state.audit = {events: [], more: '', scope: '', names: new Map()};
     if ($('audit-scope')) $('audit-scope').value = '';
     if ($('audit-body')) renderAudit();
@@ -1245,7 +1280,12 @@
           ? '位置：' +
             window.reportingRefusal.text(
               error.detail,
-              state.lastResult ? Object.fromEntries(state.lastResult.columns.map(c => [c.id, c.label])) : {}
+              Object.fromEntries(
+                ((!fillOpen() && state.lastResult && state.lastResult.columns) || documents.bridge.columns()).map(c => [
+                  c.id,
+                  c.label,
+                ])
+              )
             ) +
             '。'
           : '')
@@ -1399,10 +1439,15 @@
         // S24-B: which document of a plan the refusal is about, by its place, and how many a plan that is too large would have.
         for (const k of ['item', 'count'])
           if (problem && Number.isSafeInteger(problem[k]) && problem[k] >= 0) refusal[k] = problem[k];
+        // ADR 0041: which of several documents that were filled in it is about, or everything that is wrong with them.
+        if (window.reportingFillModel && path.startsWith('/fill'))
+          Object.assign(refusal, window.reportingFillModel.refusal(problem));
         throw refusal;
       }
       if (settings.binary) {
-        if (response.headers.get('Content-Type') !== settings.binary) throw new Failure(409, 'INTEGRITY_FAILURE');
+        const media = response.headers.get('Content-Type') || '';
+        if (settings.binary.endsWith('/') ? !media.startsWith(settings.binary) : media !== settings.binary)
+          throw new Failure(409, 'INTEGRITY_FAILURE');
         const expected = response.headers.get('X-Content-SHA256');
         if (!/^[a-f0-9]{64}$/.test(expected || '') || !window.crypto.subtle)
           throw new Failure(409, 'INTEGRITY_FAILURE');
@@ -1411,6 +1456,12 @@
           .join('');
         if (epoch !== state.epoch) throw new Stale();
         if (actual !== expected) throw new Failure(409, 'INTEGRITY_FAILURE');
+        // A picture of one page says which one it is, and of how many.
+        if (settings.facts)
+          Object.assign(settings.facts, {
+            page: Number(response.headers.get('X-Page')),
+            pages: Number(response.headers.get('X-Pages')),
+          });
         return bytes;
       }
       if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Failure(0, 'INVALID_RESPONSE');
@@ -1549,22 +1600,24 @@
     $('shell-label').textContent = pages[page];
     document.title = 'IDP Reporting · ' + pages[page];
     history.replaceState(null, '', '#' + (address || page));
-    $('sh-data-chip').hidden = !dataPages.includes(page);
+    $('sh-data-chip').hidden = !dataPages.includes(page) || (page === 'documents' && fillOpen());
     document.body.classList.toggle('studio-on', page === 'documents');
     document.body.classList.toggle('library-on', page === 'library');
     document.body.classList.toggle('board-on', page === 'dashboard');
     placeNotice(page);
     if (page === 'reports' && reports && state.session) reports.show(address, detail);
-    if (page === 'library' && library && state.session) library.show();
+    if (page === 'library' && library && state.session) library.show(detail && detail.fill === true);
     if (page === 'boards' && boardHome && state.session) boardHome.show();
     if (page === 'dashboard' && board) board.show();
     // What is open in a studio is a place of its own in the navigation, from the first time it is there until the sign-out.
-    if (page === 'documents' && state.lastResult) $('nav-documents').hidden = false;
+    if (page === 'documents' && (state.lastResult || fillOpen())) $('nav-documents').hidden = false;
     if (page === 'dashboard' && state.lastResult) $('nav-dashboard').hidden = false;
     if (page === 'audit' && state.session) loadAudit(false).catch(error => fail(error, mark(), {label: '操作记录'}));
     if (page === 'schedules' && state.session) loadSchedules().catch(error => fail(error, mark(), {label: '定时报表'}));
     if (page === 'datasets' && datasets && state.session) datasets.show();
     if (page === 'labels' && labels && state.session) labels.show();
+    if (page === 'fills' && fills && state.session)
+      fills.show(detail && isID(detail.id) ? {id: detail.id, space: detail.space === 'team' ? 'team' : 'own'} : null);
     if (page === 'admin' && state.session) loadAdmin().catch(error => fail(error, mark(), {label: '连接与权限'}));
     if (page === 'issue' && issuePage && state.session)
       issuePage.show(detail && typeof detail === 'object' && typeof detail.id === 'string' ? detail : null);
@@ -1767,6 +1820,7 @@
     'export.submit': '提交导出',
     'report.print': '打印单据',
     'label.print': '打印标签',
+    'fill.output': '生成填写的单据',
     'artifact.download': '下载文件',
     'role.refused': '被角色拒绝',
     'schedule.change': '更改定时报表',
@@ -1785,6 +1839,7 @@
     schedule: '定时报表',
     report: '报表',
     label: '标签',
+    fill: '填写的单据',
     dataset: '数据集',
     file: '数据表',
   };
@@ -1885,6 +1940,7 @@
         ['report', '/reports'],
         ['report', '/team/reports'],
         ['label', '/labels'],
+        ['fill', '/fills'],
         ['schedule', '/schedules'],
         ['issue', '/issues?limit=100'],
       ].filter(([kind]) => kinds.has(kind));
@@ -2929,12 +2985,35 @@
     const lost = [];
     const template = documents.bridge.unsaved(),
       board = dashboard.unsaved();
-    if (template && (opening === 'template' || !sameBinding(template.binding, binding)))
+    // One that people fill in is not of the data on show, and stays when that changes.
+    if (template && (opening === 'template' || (!isFill(template.binding) && !sameBinding(template.binding, binding))))
       lost.push('模板“' + template.name + '”');
-    if (board && (opening === 'dashboard' || !sameBinding(board.binding, binding)))
+    // Nor does a template that people fill in change the data under a dashboard.
+    if (board && (opening === 'dashboard' || (!isFill(binding) && !sameBinding(board.binding, binding))))
       lost.push('看板“' + board.name + '”');
     if (!lost.length) return true;
     return askLeave(lost.join('和') + '有未保存的修改。继续会丢掉这些修改。');
+  }
+  const isFill = binding => !!window.reportingFillModel && window.reportingFillModel.isFill(binding);
+  // What the designer needs for a template: the data of its dataset, or nothing for one that people fill in.
+  async function templateData(binding, opening) {
+    // It is about to open: "正在打开模板…" has said its part.
+    const turned = () => {
+      documents.bridge.turn(binding);
+      $('notice').hidden = true;
+      return true;
+    };
+    if (!isFill(binding)) {
+      if (!(await withData(binding, {opening}))) return false;
+      return turned();
+    }
+    if (!state.session) return false;
+    if (!(await atRest())) {
+      notify('上一个操作还没有结束，请稍候。');
+      return false;
+    }
+    if (!(await mayLeave(binding, opening))) return false;
+    return turned();
   }
   let leaving = null;
   function askLeave(text) {

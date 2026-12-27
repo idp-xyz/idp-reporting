@@ -1045,6 +1045,21 @@ body.library-on #notice {
   gap: 12px;
   margin: 10px 0;
 }
+#page-library .pair-group {
+  margin: 14px 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+#page-library .pair-group legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+#page-library .pair-group[hidden] {
+  display: none;
+}
 #page-library .flow-group .radio-card {
   padding: 8px 11px;
 }

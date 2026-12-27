@@ -139,19 +139,21 @@ func sweep(workDir string, now time.Time) {
 	}
 }
 
-// render compiles dir/main.typ to a PDF/A-2b document.
-func (w *Writer) render(ctx context.Context, dir string, created time.Time) ([]byte, error) {
+// render compiles dir/main.typ to a PDF/A-2b document, or with ppi to a picture of its one page.
+func (w *Writer) render(ctx context.Context, dir string, created time.Time, ppi int) ([]byte, error) {
 	packages := filepath.Join(dir, "packages")
-	out := filepath.Join(dir, "out.pdf")
-	_, err := w.run(ctx, dir, "compile",
+	out, form := filepath.Join(dir, "out.pdf"), []string{"--pdf-standard", "a-2b"}
+	if ppi > 0 {
+		out, form = filepath.Join(dir, "out.png"), []string{"--format", "png", "--ppi", strconv.Itoa(ppi)}
+	}
+	_, err := w.run(ctx, dir, append(append([]string{"compile"}, form...),
 		"--root", dir,
 		"--font-path", w.cfg.FontDir, "--ignore-system-fonts", "--ignore-embedded-fonts",
 		"--package-path", packages, "--package-cache-path", packages,
 		"--creation-timestamp", strconv.FormatInt(created.Unix(), 10),
-		"--pdf-standard", "a-2b",
 		"--jobs", strconv.Itoa(w.cfg.Jobs),
 		"--diagnostic-format", "short",
-		filepath.Join(dir, "main.typ"), out)
+		filepath.Join(dir, "main.typ"), out)...)
 	if err != nil {
 		return nil, err
 	}

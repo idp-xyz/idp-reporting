@@ -17,6 +17,9 @@ const script = await readFile(join(root, 'console/assets/app.js'), 'utf8');
 const dashboardScript = await readFile(join(root, 'console/assets/dashboard.js'), 'utf8');
 const canvasScript = await readFile(join(root, 'console/assets/canvas.js'), 'utf8');
 const versionsScript = await readFile(join(root, 'console/assets/versions.js'), 'utf8');
+const fillModelScript = await readFile(join(root, 'console/assets/fill-model.js'), 'utf8');
+const fillFieldsScript = await readFile(join(root, 'console/assets/fill-fields.js'), 'utf8');
+const fillsScript = await readFile(join(root, 'console/assets/fills.js'), 'utf8');
 const studioScript = await readFile(join(root, 'console/assets/studio.js'), 'utf8');
 const documentsScript = await readFile(join(root, 'console/assets/documents.js'), 'utf8');
 const libraryScript = await readFile(join(root, 'console/assets/library.js'), 'utf8');
@@ -212,6 +215,8 @@ function app(intercept, options) {
   w.eval(dashboardScript);
   w.eval(canvasScript);
   w.eval(versionsScript);
+  w.eval(fillModelScript);
+  w.eval(fillFieldsScript);
   w.eval(studioScript);
   w.eval(libraryScript);
   w.eval(issueBatchScript);
@@ -231,6 +236,7 @@ function app(intercept, options) {
   w.eval(labelEditorScript);
   w.eval(labelPrintScript);
   w.eval(labelsScript);
+  w.eval(fillsScript);
   w.eval(script);
   const $ = id => w.document.getElementById(id);
   const input = (id, value) => {
@@ -12134,6 +12140,8 @@ test("S06-A: the studio's code writes no markup, no style attribute, loads nothi
   const a = await designer();
   try {
     for (const [name, code] of [
+      ['fill-fields.js', fillFieldsScript],
+      ['fills.js', fillsScript],
       ['studio.js', studioScript],
       ['versions.js', versionsScript],
       ['issue-batch.js', issueBatchScript],
@@ -13872,6 +13880,7 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
         ['BUTTON', 'boards', '看板'],
         ['BUTTON', 'dashboard', '打开的看板'],
         ['BUTTON', 'issue', '出具单据'],
+        ['BUTTON', 'fills', '填写单据'],
         ['BUTTON', 'labels', '标签'],
         ['BUTTON', 'schedules', '定时报表'],
         ['BUTTON', 'panel:tasks', '任务与下载'],
@@ -14291,6 +14300,7 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
         ['boards', '看板', '看板'],
         ['dashboard', '打开的看板', '打开的看板'],
         ['issue', '出具单据', '出具单据'],
+        ['fills', '填写单据', '填写单据'],
         ['labels', '标签', '标签'],
         ['schedules', '定时报表', '定时报表'],
         ['panel:tasks', '任务与下载', '任务与下载'],
@@ -14890,6 +14900,7 @@ test(
           'boards',
           'dashboard',
           'issue',
+          'fills',
           'labels',
           'schedules',
           'panel:tasks',

@@ -23,6 +23,7 @@ import (
 
 	"idp.local/reporting/delivery/email"
 	"idp.local/reporting/delivery/webhook"
+	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/embedding"
 	"idp.local/reporting/identity/accessjwt"
 	"idp.local/reporting/identity/signin"
@@ -778,6 +779,9 @@ func (c *Config) Validate() error {
 	for n, v := range c.Connections {
 		if v.Tenant == "" || v.Integration == "" || v.SourceTenant == "" || v.Adapter == "" {
 			return configProblem("connections[%d] needs tenant, integration, source_tenant and adapter", n)
+		}
+		if v.Integration == doctemplates.FillBinding.Integration {
+			return configProblem("connections[%d].integration is a name of the platform's own", n) // the templates without a product (ADR 0041)
 		}
 		k := [2]string{v.Tenant, v.Integration}
 		if pairs[k] {

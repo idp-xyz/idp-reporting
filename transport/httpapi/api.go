@@ -818,6 +818,15 @@ func problem(w http.ResponseWriter, e error, status int) {
 			body[name] = v
 		}
 	}
+	// What was filled in is refused with everything that is wrong with it, by document, row and field (ADR 0041), and never a value.
+	var filled *doctemplates.FillRefusal
+	if errors.As(e, &filled) && ok {
+		body["fill_problems"] = filled.Problems
+	}
+	var in *doctemplates.InDocument
+	if errors.As(e, &in) && ok {
+		body["document"] = in.Document
+	}
 	// A label's refusal (L2) says why and at which element or field; PHI's own says so in PHI's words, and its silence by a code, so that a page
 	// does not take PHI for a source product that is away.
 	if detail, found := labels.DetailOf(e); found && ok {
@@ -922,6 +931,8 @@ func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 	case strings.HasSuffix(path, reportPrintsPath):
 		// S32-A: the event names the print job, which stands on every page of the paper (recordObject).
 		return r.AuditReportPrint, "export", false
+	case strings.HasSuffix(path, fillOutputsPath):
+		return r.AuditFillOutput, "fill", false
 	case strings.HasSuffix(path, labelPrintsPath):
 		// L4: the event names PHI's job, which is on PHI's own record of the paper (recordObject).
 		return r.AuditLabelPrint, "label", false

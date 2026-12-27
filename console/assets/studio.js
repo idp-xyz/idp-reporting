@@ -87,7 +87,7 @@ window.createReportingStudio = function (api) {
         ? it.key + ' · ' + types[it.type]
         : it.key +
           ' · ' +
-          (kinds[it.source] || '文本') +
+          (S.filling && it.source === 'group_sum' ? '合计' : kinds[it.source] || '文本') +
           (it.source === 'literal' && it.text
             ? ' “' + it.text.slice(0, 16) + '”'
             : it.field
@@ -97,6 +97,30 @@ window.createReportingStudio = function (api) {
   // ---- dialogs: one at a time, labelled, modal, Tab stays inside, Esc and the backdrop close them, the focus goes back -----------------------------
   const dialogs = {};
   let openId = '';
+  // The fields of a template that people fill in (ADR 0041) have a dialog of their own, and the page where it is filled in is one step away.
+  const fillFields =
+    window.createReportingFillFields && api.fields
+      ? window.createReportingFillFields({
+          host: root,
+          node,
+          icon,
+          fields: api.fields,
+          open: onOpen => open('field', onOpen),
+          close: () => close('field'),
+          insert: (id, detail, at) => api.insertField(id, detail, at),
+          drag: (el, drop) => dragSource(el, drop),
+        })
+      : null;
+  if (api.fill) {
+    const go = node('button', undefined, 'btn');
+    go.type = 'button';
+    go.id = 'st-tool-fill';
+    go.setAttribute('data-act', 'fill');
+    go.append(icon('edit'), document.createTextNode('去填写'));
+    go.title = '打开填写页，用已发布的版本填一份';
+    go.hidden = true;
+    $('st-publish').after(go);
+  }
   for (const el of root.querySelectorAll('.overlay[data-dialog]'))
     dialogs[el.getAttribute('data-dialog')] = {el, previous: null, onClose: null};
   const parked = [];
@@ -274,6 +298,11 @@ window.createReportingStudio = function (api) {
     if (!wide() && fromClick) side.classList.toggle('open', was !== tab || !side.classList.contains('open'));
     render();
   }
+  const openRail = (name, fromClick) =>
+    showSide(
+      railTabs.find(t => t.getAttribute('data-side') === name),
+      !!fromClick
+    );
   tabs(railTabs, t => showSide(t, false));
   railTabs.forEach(t => t.addEventListener('click', () => showSide(t, true)));
   const inspTabs = [...root.querySelectorAll('[data-prop-tab]')];
@@ -540,9 +569,13 @@ window.createReportingStudio = function (api) {
     versions: () => versions.openVersions(),
     preview: () => openPreview(),
     publish: () => versions.openPublish(),
-    binding: openQuery,
+    binding: () => (S.filling ? openRail('data', true) : openQuery()),
     parameters: openQuery,
     'data-preview': openRows,
+    fill: () => {
+      if (!S.saved || !S.pointer) say('先保存并发布，才能填写。');
+      else api.fill();
+    },
     'page-settings': () => open('page'),
     bands: () => open('bands'),
     grouping: () => open('bands'),
@@ -734,7 +767,7 @@ window.createReportingStudio = function (api) {
           S.saved.version === v && S.config
             ? {
                 count: S.count,
-                dataset: S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '—',
+                dataset: S.query ? datasetText() : '—',
                 schema: 'schema ' + S.config.schema_version,
               }
             : null,
@@ -780,7 +813,7 @@ window.createReportingStudio = function (api) {
         bad ? bad + ' 项检查未通过' : '检查通过，没有问题',
         bad ? S.issues[0].detail || S.issues[0].title : '版式和最近一次样本检查都没有问题；请再看一眼 PDF 预览。'
       );
-      text('st-pub-dataset', S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '—');
+      text('st-pub-dataset', S.query ? datasetText() : '—');
       text('st-pub-elements', cur ? S.count + ' 个组件' : '该版本的组件数见“历史”');
       text('st-pub-schema', S.config ? 'schema ' + S.config.schema_version : '—');
       text(
@@ -855,9 +888,8 @@ window.createReportingStudio = function (api) {
     qr: () => (one() ? unsupported1x : ''),
     pageNumber: () => (one() ? unsupported1x : ''),
   };
+  const sums = () => (S.filling ? '合计：把明细里这个字段的各行加起来' : '只有“分组合计”：把分组内各行精确相加');
   const cardTitles = {
-    aggregate: '只有“分组合计”：把分组内各行精确相加',
-    summary: '只有“分组合计”：把分组内各行精确相加',
     signature: '一个框和里面的文字，留出签字或盖章的位置',
   };
   function renderControls() {
@@ -872,7 +904,10 @@ window.createReportingStudio = function (api) {
       if (reason) setAria(el, true, reason);
       else {
         setAria(el, false);
-        el.title = cardTitles[kind] || el.getAttribute('aria-label') || el.textContent.trim();
+        el.title =
+          (kind === 'aggregate' || kind === 'summary' ? sums() : cardTitles[kind]) ||
+          el.getAttribute('aria-label') ||
+          el.textContent.trim();
       }
     }
     const off = (id, v) => {
@@ -918,6 +953,8 @@ window.createReportingStudio = function (api) {
     last[k] = sig;
     fn();
   };
+  const fieldCount = () => (S.result ? S.result.columns.length : 0);
+  const datasetText = () => (S.filling ? '不用数据源' : api.named(S.query.dataset) + ' v' + S.query.dataset.version);
   function renderLayers() {
     const groups = api.elementsOf(),
       hidden = canvas.hidden(),
@@ -978,7 +1015,54 @@ window.createReportingStudio = function (api) {
       });
     });
   }
+  // What a template that people fill in has no use for: it has no query, no rows, no groups and no official number.
+  const DATA_ONLY = [
+    'st-ctx-params',
+    'st-ctx-data',
+    'st-data-change',
+    'st-data-params',
+    'st-data-preview',
+    'st-import-sample',
+    'st-parameters',
+    'st-grouping',
+    'st-refresh-sample',
+    'st-recheck',
+    'st-page-rows',
+    'st-tool-issue',
+    'doc2-add-number',
+    'doc-row',
+    'doc-check-status',
+  ];
+  function renderFilling() {
+    once('filling', String(S.filling), () => {
+      for (const id of DATA_ONLY) if ($(id)) $(id).hidden = S.filling;
+      const row = document.querySelector('label[for="doc-row"]');
+      if (row) row.hidden = S.filling;
+      if ($('st-tool-fill')) $('st-tool-fill').hidden = !S.filling;
+      if ($('st-pub-note'))
+        $('st-pub-note').textContent = S.filling
+          ? '发布不改变编辑器里的内容；“填写单据”里只用当前发布版本。'
+          : '发布不改变编辑器里的内容；正式出具只用当前发布版本。';
+      if ($('st-pv-note'))
+        $('st-pv-note').textContent = S.filling
+          ? '预览带 PREVIEW 标记，用的是字段的示例；真正的单据在“填写单据”里生成。'
+          : '预览带 PREVIEW 标记，不是正式单据；正式的在“出具单据”里生成。';
+      const lead = document.querySelector('#page-documents [data-view="data"] .side-head p');
+      if (lead) lead.textContent = S.filling ? '自己定义要填的内容' : '选择数据集、映射字段、检验样本';
+      // The rail's panel of data is where the fields are made: it is the one to begin with.
+      if (S.filling) openRail('data');
+    });
+  }
   function renderFields() {
+    if (S.filling && fillFields) {
+      const term = $('st-field-search').value.trim().toLowerCase(),
+        all = api.fields.list();
+      once('fields', JSON.stringify(['filling', all, all.map(f => api.fields.uses(f.id)), term]), () => {
+        const box = $('st-field-list');
+        rebuild(box, () => box.append(...fillFields.list(term)));
+      });
+      return;
+    }
     const term = $('st-field-search').value.trim().toLowerCase(),
       cols = S.result ? S.result.columns : [],
       doc = S.config && S.config.group ? S.config.group.fields : [];
@@ -1047,7 +1131,7 @@ window.createReportingStudio = function (api) {
     $('st-insp-icon')
       .querySelector('use')
       .setAttribute('href', '#i-' + (picked.length === 1 ? iconOf(picked[0]) : 'page'));
-    const ds = S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '还没有数据集';
+    const ds = S.query ? datasetText() : '还没有数据集';
     text('st-page-dataset', ds);
     text('st-page-name', S.name);
     text('st-page-meta', 'A4 · 自动分页 · 重复表头');
@@ -1055,7 +1139,9 @@ window.createReportingStudio = function (api) {
       line = [
         S.name,
         ds,
-        S.pages + ' 页（最近一次预览） / ' + (S.result ? S.result.rows.length : 0) + ' 条当前示例',
+        S.filling
+          ? S.pages + ' 页（最近一次预览）'
+          : S.pages + ' 页（最近一次预览） / ' + (S.result ? S.result.rows.length : 0) + ' 条当前示例',
       ].join('\n');
     if (info.getAttribute('data-text') !== line) {
       info.setAttribute('data-text', line);
@@ -1065,7 +1151,7 @@ window.createReportingStudio = function (api) {
         info.append(document.createTextNode(t));
       });
     }
-    once('rules', JSON.stringify([S.schema, S.config && S.config.group]), () => {
+    once('rules', JSON.stringify([S.schema, S.config && S.config.group, S.filling]), () => {
       const list = $('st-rules');
       list.replaceChildren();
       const add = t => list.append(node('li', t));
@@ -1074,6 +1160,12 @@ window.createReportingStudio = function (api) {
         add('每个模板至多 128 个元素；每带至多 96 个；元素编号 e1–e128。');
         add('同一带内的文本框、条码、二维码与图片不能重叠。');
         add('固定带高度 5–245 毫米（0.1 毫米步长）；明细带必有一个明细表，高度随页面伸展。');
+        if (S.filling) {
+          add('整张单据填一次的字段放在区段里，明细每行填一个的字段放在明细表里。');
+          add('打开了“合计”的明细字段，可以把合计放在单据尾。');
+          add('每页最下面印“人工填写，未经系统核对”，没有正式编号。');
+          return;
+        }
         add(
           S.config && S.config.group
             ? '分组字段：' +
@@ -1090,7 +1182,7 @@ window.createReportingStudio = function (api) {
     text('st-refusal', S.refusal ? window.reportingRefusal.text(S.refusal, S.labelMap) : '尚无。');
     $('st-mark-refusal').disabled = !S.refusal;
     const issues = S.issues;
-    once('issues', JSON.stringify(issues.map(i => [i.title, i.detail])), () => {
+    once('issues', JSON.stringify([S.filling, issues.map(i => [i.title, i.detail])]), () => {
       const box = $('st-issues');
       rebuild(box, () => {
         if (!issues.length) {
@@ -1100,7 +1192,13 @@ window.createReportingStudio = function (api) {
           pass.append(
             ico,
             node('strong', '版式检查通过'),
-            node('p', '已检查字段、纸张范围、分带与明细规则。边界样本见下。', 'tiny')
+            node(
+              'p',
+              S.filling
+                ? '已检查字段、纸张范围、分带与明细规则。'
+                : '已检查字段、纸张范围、分带与明细规则。边界样本见下。',
+              'tiny'
+            )
           );
           box.append(pass);
         }
@@ -1123,32 +1221,44 @@ window.createReportingStudio = function (api) {
     $('st-state').title = S.pointer ? '当前发布：v' + S.pointer : '';
     text('autosaveStatus', S.slot);
     text('datasetName', S.name);
-    text('recordBadge', (S.result ? S.result.rows.length : 0) + ' 条示例');
+    text(
+      'recordBadge',
+      S.filling ? '自己填写 · ' + fieldCount() + ' 个字段' : (S.result ? S.result.rows.length : 0) + ' 条示例'
+    );
     text('pageCount', '1 / ' + S.pages);
     const bad = S.issues.length;
     text('st-validation-text', bad ? '版式检查未通过 · ' + bad + ' 项' : '版式检查通过');
     $('st-validation').classList.toggle('bad', bad > 0);
     text(
       'st-source',
-      S.snapshot
-        ? '画布用的数据：' + (S.query ? api.named(S.query.dataset) + ' · ' + S.query.as_of : '')
-        : S.query
-          ? '快速预览 · ' + api.named(S.query.dataset)
-          : '还没有数据'
+      S.filling
+        ? '不用数据源：使用的人自己填写'
+        : S.snapshot
+          ? '画布用的数据：' + (S.query ? api.named(S.query.dataset) + ' · ' + S.query.as_of : '')
+          : S.query
+            ? '快速预览 · ' + api.named(S.query.dataset)
+            : '还没有数据'
     );
     $('st-start').hidden = S.ready;
     $('doc-canvas-host').classList.toggle('banded', !!S.schema && S.schema.startsWith('2'));
-    const ds = S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '尚无数据集';
+    const ds = S.query ? datasetText() : '尚无数据集';
     text('st-comp-dataset', S.query ? api.named(S.query.dataset) : '尚无数据集');
     text(
       'st-comp-rows',
-      S.result ? S.result.rows.length + ' 条示例 · ' + S.result.columns.length + ' 个字段' : '先查询数据。'
+      S.filling
+        ? fieldCount() + ' 个字段'
+        : S.result
+          ? S.result.rows.length + ' 条示例 · ' + S.result.columns.length + ' 个字段'
+          : '先查询数据。'
     );
     text('st-data-name', S.query ? api.named(S.query.dataset) : '没有数据集');
-    text('st-data-id', S.query ? S.query.dataset.id + '@' + S.query.dataset.version : ds);
+    text(
+      'st-data-id',
+      S.filling ? '使用的人自己填写这些字段' : S.query ? S.query.dataset.id + '@' + S.query.dataset.version : ds
+    );
     text(
       'st-data-count',
-      (S.result ? S.result.rows.length : 0) + ' 条 / ' + (S.result ? S.result.columns.length : 0) + ' 字段'
+      S.filling ? fieldCount() + ' 个字段' : (S.result ? S.result.rows.length : 0) + ' 条 / ' + fieldCount() + ' 字段'
     );
   }
   function setCheck(id, bad, title, detail) {
@@ -1224,6 +1334,7 @@ window.createReportingStudio = function (api) {
     );
   }
   function render() {
+    renderFilling();
     renderChrome();
     renderControls();
     renderLayers();
@@ -1232,7 +1343,14 @@ window.createReportingStudio = function (api) {
     versions.sync();
     renderChooser();
     text('st-pv-name', S.name);
-    text('st-pv-source', S.snapshot && S.query ? api.named(S.query.dataset) + ' · ' + S.query.as_of : '还没有数据');
+    text(
+      'st-pv-source',
+      S.filling
+        ? '字段的示例'
+        : S.snapshot && S.query
+          ? api.named(S.query.dataset) + ' · ' + S.query.as_of
+          : '还没有数据'
+    );
     text('st-pv-pages', S.previewed ? S.pages + ' 页' : '尚未预览');
   }
   // The status lines are toasts: shown for a few seconds, and a polite live region all the time.

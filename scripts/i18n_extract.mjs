@@ -16,6 +16,8 @@ export const SCRIPTS = [
   'dashboard.js',
   'canvas.js',
   'versions.js',
+  'fill-model.js',
+  'fill-fields.js',
   'studio.js',
   'library.js',
   'issue-batch.js',
@@ -34,8 +36,12 @@ export const SCRIPTS = [
   'label-editor.js',
   'label-print.js',
   'labels.js',
+  'fills.js',
   'present.js',
 ];
+// What a new template starts with is the document's text and not the console's: it stays as it is, as a sample's does. In the catalog its words
+// would be translated wherever a dataset or a person uses them.
+const DOCUMENT_TEXT = {'fill-model.js': 'starter'};
 export const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt', 'label'];
 // The normal form of a key: what the translator looks up after trimming a text node.
 export const normal = s => s.replace(/\s+/g, ' ').trim();
@@ -80,6 +86,7 @@ function add(keys, key, kind, site) {
 export function scriptKeys(code, file, keys = new Map()) {
   const ast = espree.parse(code, {ecmaVersion: 2024, sourceType: 'script', loc: true});
   const visit = node => {
+    if (node.type === 'FunctionDeclaration' && node.id.name === DOCUMENT_TEXT[file]) return false;
     if ((node.type === 'BinaryExpression' && node.operator === '+') || node.type === 'TemplateLiteral') {
       const list = pieces(node, []);
       if (list.some(p => p.text !== undefined && HAN.test(p.text))) {

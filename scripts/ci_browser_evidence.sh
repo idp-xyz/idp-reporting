@@ -105,6 +105,8 @@ run baseline-print scripts/ux_baseline_s07.mjs --out "$out/baseline-print.json" 
 # S24-C: the official documents, the second: three issued at once, one of them cancelled.
 demo_flags=()
 run baseline-issue scripts/ux_baseline_s07.mjs --out "$out/baseline-issue.json" --label ci --tasks issue --colleague-token-file "$work/colleague"
+# ADR 0041: a document of what people type, with no data at all.
+run baseline-fill scripts/ux_baseline_s07.mjs --out "$out/baseline-fill.json" --label ci --tasks fill --colleague-token-file "$work/colleague" --reader-token-file "$work/reader"
 demo_flags=(-direct demonstration -files -lines 6300 "${labels[@]}")
 # S17-A: the English console, last (it leaves the profile with no stored language choice, so a Chinese run after it would not see one).
 run english scripts/browser_english_s17a.mjs --out "$out/english" --colleague-token-file "$work/colleague"
@@ -170,4 +172,6 @@ hold "$out/baseline-print.json" 8 0 0 0 || failed=1
 # S24-C: the official documents, the second acceptance task of M4: three issued at once (7 / 1), one of them cancelled (2 / 0).
 # ADR 0037: the data comes with the document (two clicks less) and nothing is ticked beforehand (one more).
 hold "$out/baseline-issue.json" 8 1 0 0 || failed=1
+# ADR 0041: a template of one's own fields, made, published and filled in (16 / 4), and two documents of a table from a spreadsheet (6 / 0).
+hold "$out/baseline-fill.json" 22 4 0 0 || failed=1
 exit $failed

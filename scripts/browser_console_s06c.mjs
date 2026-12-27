@@ -435,7 +435,7 @@ async function main() {
   check(
     'the navigation (ADR 0037): what one reads, what one makes, what one manages, each by the name of its page; a studio only while something is open in it; the workbench active',
     await evalJs(
-      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','自助查询','看板','打开的看板','出具单据','标签','定时报表','任务与下载','单据模板','正在编辑的模板','数据集','操作记录','连接与权限','系统状态'])&&document.getElementById('nav-dashboard').hidden&&document.getElementById('nav-documents').hidden&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden;})()`
+      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','自助查询','看板','打开的看板','出具单据','填写单据','标签','定时报表','任务与下载','单据模板','正在编辑的模板','数据集','操作记录','连接与权限','系统状态'])&&document.getElementById('nav-dashboard').hidden&&document.getElementById('nav-documents').hidden&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden;})()`
     ),
     await evalJs(
       `[...document.querySelectorAll('.app-rail .nav-item')].map(b=>[b.getAttribute('aria-label'),b.hidden])`
@@ -1733,6 +1733,50 @@ async function main() {
     await click('#dataset-back');
     await waitFor(q('#datasets-table'), 'the list');
     await look('the list of datasets', 'datasets-list');
+
+    // ---- ADR 0041: a template that people fill in: the designer with its fields, the document as it is typed, many of them from a table ----
+    await nav('fills');
+    await waitFor(q('#fills-design'), 'the documents to fill in');
+    await look('no document to fill in yet', 'fills-empty');
+    const {body: note} = await api('POST', '/document-templates', {
+      id: '',
+      expected_version: 0,
+      config: JSON.parse(
+        await evalJs(`JSON.stringify(window.reportingFillModel.starter('送货单',{id:'a4',width:210,left:10}))`)
+      ),
+    });
+    await api('POST', '/document-templates/' + note.id + '/release', {
+      action: 'publish',
+      version: 1,
+      expected_revision: 0,
+    });
+    await click('#fills-refresh');
+    await waitFor(q(`[data-fill="${note.id}"]`), 'the template');
+    await click(`[data-fill="${note.id}"]`);
+    await waitFor(q('#fl-image'), 'the page as it will be', 30000);
+    const type = (id, value) =>
+      evalJs(
+        `(()=>{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await type('fl-v-f1', '上海远方贸易有限公司');
+    await click('#fl-paste-rows');
+    await type('fl-paste-text', '品名\t数量\t单价\n纸箱\t1200\t3.25\n气泡膜\tabc\t45.5\n');
+    await click('#fl-paste-go');
+    await click('#fl-pdf');
+    await waitFor(q('#page-fills [aria-invalid="true"]'), 'what is missing or wrong');
+    await look('a document with something missing and a number that is none', 'fills-form');
+    check(
+      'the buttons of the document are in sight without scrolling, and the page as it will be stands beside the fields',
+      await evalJs(
+        `(()=>{const b=document.getElementById('fl-pdf').getBoundingClientRect(),i=document.getElementById('fl-image').getBoundingClientRect(),f=document.getElementById('fl-v-f1').getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight&&i.left>=f.right;})()`
+      )
+    );
+    await click('#fl-paste-docs');
+    await type('fl-paste-text', '客户\t品名\t数量\t单价\n甲公司\t笔\t10\t2\n乙公司\t尺\t7\t1.2\n');
+    await sleep(300);
+    await look('a table that becomes two documents', 'fills-paste');
+    await click('#fl-save');
+    await waitFor(`document.getElementById('fl-saved').textContent==='已保存'`, 'saved');
 
     // ---- L2: the labels, with a stand-in for PHI: a file looked at, saved, published ----
     await nav('labels');

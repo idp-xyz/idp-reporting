@@ -9,7 +9,7 @@
 // S12-D: --tasks team runs instead the three tasks of ADR 0018's team space, which need two people of one tenant: the demo started with
 // REPORTING_DEMO_COLLEAGUE_TOKEN, whose token --colleague-token-file names (docs/UX_BASELINE_S07.md, "团队任务"). Its totals are held apart.
 // Usage: node scripts/ux_baseline_s07.mjs --out FILE.json --token-file FILE --label before|after [--base http://127.0.0.1:PORT] [--cdp PORT]
-//   [--tasks core|team|reader|modeler|files|large|summary|print|issue --colleague-token-file FILE [--reader-token-file FILE]]
+//   [--tasks core|team|reader|modeler|files|large|summary|print|issue|fill --colleague-token-file FILE [--reader-token-file FILE]]
 // S23-B adds T11 to the core set (选列、设置格式和小计、保存、导出 Excel) after S20-B's T9; T10 is reserved, so the names skip.
 // S25-C adds T12 (打开定时报表的一次运行 → 下载它的文件). Its schedule is made by the script over the API before the task, not by the person: the
 // demo runs it at the next whole minute. The demo must have its schedules on and vouch for the scope of its reads (-scope-lifetime 24h), as
@@ -34,6 +34,9 @@
 // a label, takes one out of the choice and gets the others as one PDF, a page each (P1). The demo must run with -lines 6300 and the PDF flags.
 // S24-C: --tasks issue runs the other half of M4's acceptance (ADR 0025): an issuer issues the three documents of a snapshot at once, each under its
 // own number (B1), and cancels one of them with a reason (B2). The demo must run with the PDF flags.
+// ADR 0041: --tasks fill does without any data: a designer makes a template with fields of its own, publishes it, fills one in and takes the PDF
+// (W1); a person who may only read makes two documents of rows copied from a spreadsheet, of a template of the company's (W2). The demo must run
+// with the PDF flags.
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {dirname} from 'node:path';
@@ -50,7 +53,7 @@ import {
 const usage = why => {
   console.error(
     why +
-      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large|summary|print|issue --colleague-token-file FILE [--reader-token-file FILE]]'
+      '\nusage: --out FILE.json --token-file FILE --label TEXT [--base http://127.0.0.1:PORT] [--cdp PORT] [--tasks core|team|reader|modeler|files|large|summary|print|issue|fill --colleague-token-file FILE [--reader-token-file FILE]]'
   );
   process.exit(2);
 };
@@ -84,13 +87,13 @@ try {
 if (baseUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(baseUrl.hostname))
   usage('--base must be an http loopback address');
 const set = args.tasks || 'core';
-if (!['core', 'team', 'reader', 'modeler', 'files', 'large', 'summary', 'print', 'issue'].includes(set))
-  usage('--tasks is core, team, reader, modeler, files, large, summary, print or issue');
+if (!['core', 'team', 'reader', 'modeler', 'files', 'large', 'summary', 'print', 'issue', 'fill'].includes(set))
+  usage('--tasks is core, team, reader, modeler, files, large, summary, print, issue or fill');
 if ((set !== 'core') !== !!args['colleague-token-file'])
   usage('--colleague-token-file goes with every --tasks but core, and only with them');
-const reads = ['reader', 'modeler', 'large', 'summary', 'print'].includes(set);
+const reads = ['reader', 'modeler', 'large', 'summary', 'print', 'fill'].includes(set);
 if (reads !== !!args['reader-token-file'])
-  usage('--reader-token-file goes with --tasks reader, modeler, large, summary and print, and only with them');
+  usage('--reader-token-file goes with --tasks reader, modeler, large, summary, print and fill, and only with them');
 const token = readFileSync(args['token-file'], 'utf8').trim();
 const colleagueToken = set !== 'core' ? readFileSync(args['colleague-token-file'], 'utf8').trim() : '';
 const readerToken = reads ? readFileSync(args['reader-token-file'], 'utf8').trim() : '';
@@ -1511,6 +1514,111 @@ async function issueTasks() {
   });
 }
 
+// ---- ADR 0041: a document of what people type: designed, published, filled in, and many at once from a spreadsheet ------------------------------
+async function fillTasks() {
+  const leave = async () => {
+    await click('#logout');
+    await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
+    await sleep(300);
+  };
+  const next = () => clickBtn('#page-library .dialog-footer', '下一步');
+  // The PDF a press of 下载 PDF gives, as text.
+  const taken = async () => {
+    await evalJs(
+      `(()=>{const o=URL.createObjectURL.bind(URL);window.__file=null;URL.createObjectURL=b=>{window.__file=b;return o(b);};})()`
+    );
+    await click('#fl-pdf');
+    await waitFor(`window.__file||/没有/.test(document.getElementById('fl-note').textContent)`, 'the file', 60000);
+    if (!(await evalJs(`!!window.__file`)))
+      throw new Error('the page says ' + (await evalJs(`document.getElementById('fl-note').textContent`)));
+    const pdf = Buffer.from(
+      await evalJs(
+        `new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(window.__file);})`
+      ),
+      'base64'
+    ).toString('latin1');
+    if (!pdf.startsWith('%PDF-')) throw new Error('the file is no PDF');
+    return [...pdf.matchAll(/\/MediaBox\s*\[/g)].length;
+  };
+  await task('W1 登录 → 填写单据 → 新建填写式模板 → 加下拉字段 → 发布 → 去填写 → 下载 PDF', async () => {
+    await signIn();
+    await openPage('fills');
+    await waitFor(q('#fills-design'), 'the page', 30000);
+    await click('#fills-design');
+    await waitFor(q('input[name="lib-flow"][value="blank"]'), 'the questions');
+    await click('input[name="lib-flow"][value="blank"]');
+    await next();
+    await next();
+    await waitFor(btnIn('#page-library .dialog-footer', '下一步'), 'the source');
+    await next();
+    await typeInto('#lib-wizard-name', '送货单');
+    await clickBtn('#page-library .dialog-footer', '创建并打开');
+    await waitFor(q('#ff-add-document'), 'the designer', 30000);
+    await sleep(500);
+    await click('#ff-add-document');
+    await typeInto('#ff-label', '送货方式');
+    await choose(q('#ff-kind'), 'choice', '填什么');
+    await typeInto('#ff-options', '自提\n快递');
+    await click('#ff-save');
+    await waitFor(`document.getElementById('st-field-list').textContent.includes('送货方式')`, 'the field');
+    await clickBtn('#page-documents .topbar', '发布');
+    await waitFor(`${q('#st-d-publish.open')}`, 'the question');
+    await sleep(200);
+    await clickBtn('#st-d-publish', '保存并发布');
+    await waitFor(`document.getElementById('st-state').textContent.startsWith('已发布')`, 'published', 60000);
+    await clickBtn('#page-documents', '去填写');
+    await waitFor(q('#fl-image'), 'the picture', 30000);
+    const boxes = await evalJs(
+      `[...document.querySelectorAll('#fl-form .fl-values [id^=fl-v-]')].map(e=>e.id+' '+e.type)`
+    );
+    const at = type => '#' + boxes.find(b => b.endsWith(' ' + type)).split(' ')[0];
+    await typeInto(at('text'), '上海远方贸易有限公司');
+    // The browser's own date field takes keys in the order of its locale: the script sets its text and pays one typed text for it.
+    texts++;
+    await evalJs(
+      `(()=>{const e=${q(at('date'))};e.value='2026-12-27';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+    await choose(q(at('select-one')), '快递', '送货方式');
+    const cells = await evalJs(`[...document.querySelectorAll('#fl-rows tbody input')].map(e=>e.id)`);
+    for (const [i, value] of ['纸箱', '1200', '3.25'].entries()) await typeInto('#' + cells[i], value);
+    if ((await taken()) !== 1) throw new Error('the file has not one page');
+    const sum = await evalJs(`document.querySelector('#fl-rows tfoot').textContent`);
+    if (!sum.includes('3900.00')) throw new Error('the total is ' + sum);
+  });
+  // The precondition of W2: the template is the company's, published by a second person.
+  const own = (await api('GET', '/document-templates')).find(t => t.name === '送货单'),
+    {config} = await api('GET', '/document-templates/' + own.id + '?version=2'),
+    shared = await api('POST', '/team/document-templates', {id: '', expected_version: 0, config});
+  await api(
+    'POST',
+    '/team/document-templates/' + shared.id + '/release',
+    {action: 'publish', version: 1, expected_revision: 0},
+    colleagueToken
+  );
+  await task('W2 只读者：登录 → 填写单据 → 从 Excel 一次做两份 → 核对 → 下载 PDF', async () => {
+    await leave();
+    await signIn(readerToken);
+    await openPage('fills');
+    await waitFor(q('[data-fill]'), 'the templates', 30000);
+    await click('[data-fill]');
+    await waitFor(q('#fl-paste-docs'), 'the document');
+    await click('#fl-paste-docs');
+    await typeInto(
+      '#fl-paste-text',
+      '客户\t日期\t品名\t数量\t单价\n甲公司\t2026/12/1\t笔\t10\t2\n甲公司\t2026/12/1\t本子\t5\t6.5\n乙公司\t2026/12/2\t尺\t7\t1.2\n'
+    );
+    await waitFor(`document.getElementById('fl-paste').textContent.includes('会做成 2 份单据')`, 'what it makes');
+    await click('#fl-paste-go');
+    await waitFor(`document.getElementById('fl-docs').textContent.includes('共 2 份')`, 'the documents');
+    const sum = await evalJs(`document.querySelector('#fl-rows tfoot').textContent`);
+    if (!sum.includes('52.50')) throw new Error('the total is ' + sum);
+    if ((await taken()) !== 2) throw new Error('the file has not two pages');
+    const {fills} = await api('GET', '/fills', undefined, readerToken);
+    if (fills.length !== 1 || fills[0].document_count !== 2) throw new Error('kept: ' + JSON.stringify(fills));
+    if ((await api('GET', '/fills')).fills.some(f => f.id === fills[0].id)) throw new Error('somebody else sees it');
+  });
+}
+
 async function main() {
   const list = await (await fetch(`http://127.0.0.1:${cdp}/json/list`)).json();
   const target = list.find(t => t.type === 'page');
@@ -1537,6 +1645,7 @@ async function main() {
   else if (set === 'summary') await summaryTasks();
   else if (set === 'print') await printTasks();
   else if (set === 'issue') await issueTasks();
+  else if (set === 'fill') await fillTasks();
   else await coreTasks();
 
   const meterState = await read();

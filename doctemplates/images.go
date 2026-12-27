@@ -211,7 +211,7 @@ func stripJPEG(data []byte) ([]byte, error) {
 }
 
 func OpenImages(dir string) (*Images, error) {
-	store, e := privatedocs.Open(dir, validateImage, imageKey)
+	store, e := privatedocs.OpenCap(dir, MaxTeamImages, validateImage, imageKey)
 	if e != nil {
 		return nil, e
 	}
@@ -278,12 +278,19 @@ func (i *Images) quota(owner r.Identity, binding Binding) error {
 		return e
 	}
 	n := 0
+	if owner.IsTeam() {
+		if len(all) >= MaxTeamImages {
+			return r.ErrBudget
+		}
+		return nil
+	}
 	for _, entry := range all {
 		if entry.Layout.Binding == binding {
 			n++
 		}
 	}
-	if n >= MaxImagesPerDataset {
+	// A person's pictures of all bindings together are as many as those of one.
+	if n >= MaxImagesPerDataset || len(all) >= privatedocs.DefaultCap {
 		return r.ErrBudget
 	}
 	return nil

@@ -38,15 +38,40 @@ func WithDocumentPreviews(fallback http.Handler, s *r.Service, auth Authenticate
 			Config     doctemplates.Document `json:"config"`
 			SnapshotID string                `json:"snapshot_id"`
 			RowIndex   *int                  `json:"row_index"`
+			// Of a template that people fill in (ADR 0041), in the place of a snapshot and a row: whose pictures it has, and what was typed, the
+			// fields' samples without it.
+			Space string                     `json:"space"`
+			Fill  *doctemplates.FillDocument `json:"fill"`
 		}
 		if e := decode(w, req, &input, bodyDocument); e != nil {
 			return e
 		}
-		if input.RowIndex == nil {
+		if input.RowIndex == nil && !input.Config.FilledIn() {
 			return r.ErrInvalid
 		}
 		if e := doctemplates.Validate(input.Config); e != nil {
 			return e
+		}
+		if input.Config.FilledIn() {
+			if input.RowIndex != nil || input.SnapshotID != "" {
+				return r.ErrInvalid
+			}
+			space, e := fillSpace(input.Space)
+			if e != nil {
+				return e
+			}
+			doc := doctemplates.FillSample(input.Config)
+			if input.Fill != nil {
+				doc = *input.Fill
+			}
+			pdf, _, e := renderFilled(req, p, space, renderer, input.Config, []doctemplates.FillDocument{doc}, assets, true)
+			if e != nil {
+				return e
+			}
+			return sendPreviewPDF(w, pdf)
+		}
+		if input.Space != "" || input.Fill != nil {
+			return r.ErrInvalid
 		}
 		return renderDocumentPreview(w, req, s, p, renderer, input.Config, input.SnapshotID, *input.RowIndex, assets)
 	}))
@@ -57,7 +82,12 @@ func WithDocumentPreviews(fallback http.Handler, s *r.Service, auth Authenticate
 	return secured(mux), nil
 }
 
+// describeDocumentBinding is the dataset a template is bound to, as the product answers it to the caller. A template that people fill in has none,
+// and nobody is asked about it (ADR 0041).
 func describeDocumentBinding(req *http.Request, s *r.Service, p r.Principal, b doctemplates.Binding) (r.Dataset, error) {
+	if b == doctemplates.FillBinding {
+		return r.Dataset{Ref: b.Dataset}, nil
+	}
 	catalog, e := catalogOf(req, s, p, b.Integration)
 	if e != nil {
 		return r.Dataset{}, e
@@ -69,12 +99,23 @@ func describeDocumentBinding(req *http.Request, s *r.Service, p r.Principal, b d
 	}
 	return r.Dataset{}, r.ErrDenied
 }
+
+// authorizeDocument says whether the caller may have a template of a dataset.
 func authorizeDocument(req *http.Request, s *r.Service, p r.Principal, config doctemplates.Document, assets *doctemplates.Assets) error {
+	return authorizeDocumentIn(ownSpace, req, s, p, config, assets)
+}
+
+// authorizeDocumentIn is authorizeDocument for a template of a space, which may be one that people fill in: whoever may open the space may have
+// that one, when its pictures are there.
+func authorizeDocumentIn(space docSpace, req *http.Request, s *r.Service, p r.Principal, config doctemplates.Document, assets *doctemplates.Assets) error {
 	if e := doctemplates.Validate(config); e != nil {
 		return e
 	}
-	if e := checkDocumentAssets(req, p, config, assets); e != nil {
+	if e := checkDocumentAssets(req, assetsOf(space, p, config), config, assets); e != nil {
 		return e
+	}
+	if config.FilledIn() {
+		return nil
 	}
 	d, e := describeDocumentBinding(req, s, p, config.Binding)
 	if e != nil {
@@ -199,7 +240,7 @@ func renderDocumentPreview(w http.ResponseWriter, req *http.Request, s *r.Servic
 	if e = authorizeDocument(req, s, p, config, assets); e != nil {
 		return e
 	}
-	background, e := resolveDocumentBackground(p, config, assets)
+	background, e := resolveDocumentBackground(p.Identity, config, assets)
 	if e != nil {
 		return e
 	}
@@ -210,7 +251,7 @@ func renderDocumentPreview(w http.ResponseWriter, req *http.Request, s *r.Servic
 		if !ok {
 			return r.ErrUnsupported
 		}
-		images, e := resolveDocumentImages(p, config, assets)
+		images, e := resolveDocumentImages(p.Identity, config, assets)
 		if e != nil {
 			return e
 		}
@@ -235,9 +276,14 @@ func renderDocumentPreview(w http.ResponseWriter, req *http.Request, s *r.Servic
 
 // sendPreviewPDF answers a preview: the PDF, with its digest.
 func sendPreviewPDF(w http.ResponseWriter, pdf []byte) error {
+	return sendPDF(w, "document-preview.pdf", pdf)
+}
+
+// sendPDF answers a file that is not kept, with its digest.
+func sendPDF(w http.ResponseWriter, name string, pdf []byte) error {
 	digest := sha256.Sum256(pdf)
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", `attachment; filename="document-preview.pdf"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("X-Content-SHA256", hex.EncodeToString(digest[:]))
 	w.WriteHeader(200)
 	_, e := w.Write(pdf)

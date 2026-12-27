@@ -325,6 +325,53 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await shot('en-' + p + '-1440');
     await measure(p + ' 1440');
   }
+  // ADR 0041: a document that people fill in, whose fields have English names here; what is wrong with it is said in English.
+  await nav('fills');
+  await shot('en-fills-empty-1440');
+  await measure('documents to fill in, none yet 1440');
+  {
+    const names = ['Customer', 'Date', 'Item', 'Quantity', 'Price', 'Amount'];
+    const config = JSON.parse(
+      await evalJs(`JSON.stringify(window.reportingFillModel.starter('Delivery note',{id:'a4',width:210,left:10}))`)
+    );
+    config.fields.forEach((f, i) => (f.label = names[i]));
+    const ask = async (path, body) => {
+      const r = await fetch(base + '/api/reporting/v1' + path, {
+        method: 'POST',
+        headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(path + ' ' + r.status + ' ' + (await r.text()));
+      return r.json();
+    };
+    const {id} = await ask('/document-templates', {id: '', expected_version: 0, config});
+    await ask('/document-templates/' + id + '/release', {action: 'publish', version: 1, expected_revision: 0});
+    await click('#fills-refresh');
+    await waitFor(`!!document.querySelector('[data-fill="${id}"]')`, 'the template to fill in');
+    await shot('en-fills-1440');
+    await measure('documents to fill in 1440');
+    await click(`[data-fill="${id}"]`);
+    await waitFor(`!!document.getElementById('fl-image')`, 'the page as it will be', 30000);
+    await click('#fl-paste-rows');
+    await evalJs(
+      `(()=>{const e=document.getElementById('fl-paste-text');e.value='Item\\tQuantity\\tPrice\\nBox\\tabc\\t3.25\\n';e.dispatchEvent(new Event('input',{bubbles:true}));})()`
+    );
+    await sleep(300);
+    await measure('rows from a spreadsheet 1440');
+    await click('#fl-paste-go');
+    await click('#fl-pdf');
+    await waitFor(`!!document.querySelector('#page-fills [aria-invalid="true"]')`, 'what is missing or wrong');
+    await shot('en-fill-1440');
+    await measure('a document to fill in 1440');
+    await viewport(390, 844, true);
+    await sleep(400);
+    await shot('en-fill-390');
+    await measure('a document to fill in 390');
+    await viewport(1440, 900);
+    await sleep(300);
+    await click('#fl-save');
+    await waitFor(`document.getElementById('fl-saved').textContent==='Saved'`, 'saved');
+  }
   // S28-C: the reports, empty and with the demo's two, and one of them run. Their own words are the author's and stay as written.
   await nav('reports');
   await waitFor(`!!document.getElementById('reports-to-workspace')`, 'the empty list');
