@@ -126,6 +126,7 @@ const FIGURES = {
   '53-label-canvas': DESKTOP,
   '54-label-no-room': DESKTOP,
   '55-label-published': DESKTOP,
+  '57-dashboards-team': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -608,6 +609,37 @@ async function main() {
   await shot('15-dashboard-versions');
   await key('Escape');
   await sleep(200);
+
+  // ---- 57 the team's dashboards beside one's own (ADR 0039): one that is published with a later version that waits, one that waits; given over the
+  // API and taken away again, so that the later figures are what they were ----------------------------------------------------------------------
+  {
+    const as = async (secret, method, path, body) => {
+      const r = await fetch(base + '/api/reporting/v1' + path, {
+        method,
+        headers: {Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json'},
+        body: body && JSON.stringify(body),
+      });
+      const answer = await r.json();
+      if (!r.ok) throw new Error(method + ' ' + path + ' ' + r.status + ' ' + JSON.stringify(answer));
+      return answer;
+    };
+    const approver = readFileSync(args['colleague-token-file'], 'utf8').trim();
+    const own = (await as(token, 'GET', '/dashboards'))[0];
+    const {config} = await as(token, 'GET', '/dashboards/' + own.id + '?version=' + own.version);
+    const save = (id, expected_version, name) =>
+      as(token, 'POST', '/team/dashboards', {id, expected_version, config: {...config, name}});
+    const read = await save('', 0, '团队应收'),
+      release = '/team/dashboards/' + read.id + '/release';
+    await as(approver, 'POST', release, {action: 'publish', version: 1, expected_revision: 0});
+    await save(read.id, 1, '团队应收');
+    const waits = await save('', 0, '月末账龄');
+    await nav('boards');
+    await waitFor(`document.querySelectorAll('#boards-team .board-card').length===2`, 'the dashboards of the team');
+    await shot('57-dashboards-team');
+    await as(approver, 'POST', release, {action: 'withdraw', version: 0, expected_revision: 1});
+    for (const d of [read, waits]) await as(token, 'DELETE', '/team/dashboards/' + d.id);
+    await nav('dashboard');
+  }
 
   // ---- 16/17 the tasks panel over the dashboard, and a restore by ID ---------------------------------------------------------------------
   await nav('tasks');

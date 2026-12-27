@@ -276,8 +276,8 @@ window.reportingEnglish = {
   '已加载更早的 {0} 项任务。': 'Loaded {0} older tasks.',
   '没有更早的任务了。': 'No more older tasks.',
   '已知任务状态已刷新。': 'Known task statuses refreshed.',
-  '团队模板需要另一位发布者审批：保存这一版本的人不能发布它，请同事发布。':
-    'A team template needs approval by another publisher: whoever saved this version cannot publish it; ask a colleague to publish.',
+  '这一版由您保存，要另一位有发布权限的同事来发布。':
+    'You saved this version, so a colleague who may publish has to publish it.',
   // ---- dashboard.js
   '请先选择数据并完成查询，并等待操作结束。':
     'Select data and complete a query first, and wait for the operation to finish.',
@@ -3039,8 +3039,8 @@ window.reportingEnglish = {
     'Only the published version is issued, and each document has the number that the business system gave, the time and the number of its record. If the business system refuses or does not confirm, there is no official file. One that is waiting can be cancelled, one that has begun cannot. The record is kept for good; the PDF can be downloaded until the time on the record and not after the document is voided.',
   '{0} 个行字段文本框已改为分组字段文本。新版模板按分组生成单据，字段文本须是分组字段，或在组内各行取值相同，否则不能预览（有问题的元素会被描出）；现在不分组（全部数据一份单据），请在“分组字段”中选择维度字段。':
     '{0} row-field text boxes became group-field texts. Version 2.0 makes one document per group: a field text must be a group field or have the same value on every row of the group, otherwise there is no preview (the elements at fault are outlined). There is no grouping now (one document of all the data): choose dimension fields under Group fields.',
-  '发布让一个保存过的版本成为当前发布版本；有未保存的修改时，“发布”会先保存再发布；也可以撤回发布。看板只有您自己看得到。':
-    'Publishing makes a saved version the published one; with unsaved changes it saves first. You can withdraw it again. A dashboard is seen by you alone.',
+  '发布让一个保存过的版本成为当前发布版本；有未保存的修改时，“发布”会先保存再发布；也可以撤回发布。团队的看板要由另一位同事来发布。':
+    'Publishing makes a saved version the published one; with unsaved changes it saves first. You can withdraw it again. A team dashboard is published by a colleague.',
   '画布上排版；要看实际效果请预览 PDF。模板只保存版式，不存业务数据。每次保存是一个新版本；发布让其中一个可以用来出具。':
     'Lay the document out on the canvas and preview the PDF to see the real thing. A template stores the layout, never business data. Each save is a new version; publishing makes one of them ready to issue.',
   '{0} · {1} 个元素 · {2} 个字段。预览用的是示例自带的数据，不会保存任何东西。':
@@ -3317,8 +3317,59 @@ window.reportingEnglish = {
   前几行的预览: 'Preview of the first rows',
   '· 版本 {0}': '· version {0}',
   '· 还没有保存': '· not saved yet',
-  '把常看的几个数和图放在一起。打开就是最新的数据，只有您自己看得到。':
-    'Keep the figures and charts you look at often in one place. The data is fresh each time you open it, and only you can see it.',
+  '把常看的几个数和图放在一起，打开就是最新的数据。':
+    'Keep the figures and charts you look at often in one place. The data is fresh each time you open it.',
+  团队看板: 'Team dashboards',
+  '团队看板已经有 64 张，放不下了。请先删除不用的，再来共享。':
+    'There are 64 team dashboards already, and no room for another. Delete one that is not used, then share this one.',
+  '您已经有 64 张看板，放不下了。请先删除不用的，再新建。':
+    'You have 64 dashboards already, and no room for another. Delete one that is not used, then make a new one.',
+  '团队看板 v{0}': 'Team dashboard v{0}',
+  '看新版本 v{0}': 'View new version v{0}',
+  等同事发布: 'Waits for a colleague to publish',
+  '· 等同事发布': '· waits for a colleague to publish',
+  等您发布: 'Waits for you to publish',
+  '· 等您发布': '· waits for you to publish',
+  还没有发布: 'Not published yet',
+  '· 还没有发布': '· not published yet',
+  '它用的数据集换了版本，已经打不开。请用新的版本重新做一张，再删除这一张。':
+    'The dataset it uses has moved to another version, so it no longer opens. Make a new one with the new version, then delete this one.',
+  共享给团队: 'Share with the team',
+  '共享给团队：': 'Share with the team: ',
+  '删除：': 'Delete: ',
+  '删除：{0}': 'Delete: {0}',
+  '请先给它起个名字：打开看板，按“编辑”，在“看板属性”里填名称并保存，再来共享。':
+    'Give it a name first: open the dashboard, choose Edit, fill in the name under Dashboard properties and save. Then share it.',
+  '{0}另一位有发布权限的同事发布以后，能读这些数据的同事都看得到。以后的修改在团队的那一份上做，您自己的这份不变。':
+    "{0}Once a colleague who may publish has published it, everyone who may read this data can see it. Later changes are made to the team's copy; your own stays as it is.",
+  '团队里已经有一张同名的看板；要更新它，请直接打开团队的那一张修改。继续会再放一张。':
+    "The team already has a dashboard with this name; to update it, open the team's and change that. Going on adds another one. ",
+  '团队看板里会放一份“{0}”。': 'A copy of “{0}” will be put among the team dashboards. ',
+  共享: 'Share',
+  '这张看板已经发布，同事正在用。请先让有发布权限的同事撤回发布，再来删除。':
+    'This dashboard is published and colleagues use it. Ask a colleague who may publish to withdraw it first, then delete it.',
+  '{0}删除以后，团队里谁都不能再打开它，所有版本一起删除，不能恢复。':
+    '{0}Once deleted, nobody in the team can open it any more. All its versions go with it, and this cannot be undone.',
+  '这张看板已经发布，同事正在用；删除会先撤回发布。':
+    'This dashboard is published and colleagues use it; deleting it withdraws it first. ',
+  '所有版本一起删除，不能恢复。已经共享给团队的那一份不受影响。':
+    'All its versions are deleted, and this cannot be undone. A copy already shared with the team is not affected.',
+  '同事发布到团队的看板会出现在这里。': 'Dashboards that colleagues publish to the team appear here.',
+  共享看板: 'Share dashboard',
+  '“{0}”已经放进团队看板，等另一位有发布权限的同事发布。':
+    '“{0}” is among the team dashboards now, and waits for a colleague who may publish.',
+  删除看板: 'Delete dashboard',
+  '已删除看板“{0}”。': 'Deleted the dashboard “{0}”.',
+  '这张看板已经保存过 20 次，不能再存新的版本。请在“历史”里复制为新看板，再删除这一张。':
+    'This dashboard has been saved 20 times and takes no more versions. Copy it to a new dashboard under History, then delete this one.',
+  '请先保存，再请另一位有发布权限的同事来发布。': 'Save first, then ask a colleague who may publish to publish it.',
+  '这一版已经发布。': 'This version is published.',
+  '这是团队的看板：发布以后，能读这些数据的同事都看得到，每个人只看到自己有权看的。保存的人不能发布自己保存的版本。':
+    'This is a team dashboard: once published, everyone who may read this data can see it, and each sees only what they may. Whoever saves a version cannot publish it.',
+  '发布以后，能读这些数据的同事都看得到这一版。':
+    'Once published, everyone who may read this data can see this version.',
+  '还有一个没有发布的版本 v{0}，已经打开它，接着改。':
+    'There is a version that is not published yet, v{0}. It is open now, so you can go on from it.',
   新建看板: 'New dashboard',
   '例如：每周应收': 'For example: weekly receivables',
   新建并打开: 'Create and open',
@@ -3326,8 +3377,6 @@ window.reportingEnglish = {
   还没有看板: 'No dashboards yet',
   '新建一张，选一个数据集，再加上想看的数和图。':
     'Make one, choose a dataset, then add the figures and charts you want.',
-  '您的账号不能新建看板；需要时请联系平台运营方。':
-    'Your account cannot make dashboards; ask the platform operator if you need to.',
   看板列表: 'Dashboards',
   '看板列表读取失败。': 'The list of dashboards could not be read.',
   '正在打开看板…': 'Opening the dashboard…',
@@ -3365,8 +3414,9 @@ window.reportingEnglish = {
     'A dashboard remembers what is on it, not the data. It is fetched afresh each time, and shows only what you may see.',
   '看板的数据还没有取来。': "The dashboard's data has not been fetched yet.",
   打开看板列表: 'Open the list of dashboards',
-  '看板只属于您自己。要给同事看，请做成报表并发布到团队。':
-    'A dashboard is yours alone. To show it to colleagues, make a report and publish it to the team.',
+  '看板只属于您自己。': 'A dashboard is yours alone.',
+  '看板只属于您自己。要给同事看，请在看板列表里按“共享给团队”。':
+    'A dashboard is yours alone. To show it to colleagues, choose Share with the team in the list of dashboards.',
   下载示例数据: 'Download sample data',
   '画布上只排版；填上数据是什么样，按“预览与导出”看。':
     'The canvas is for layout only; choose Preview & export to see it with data.',

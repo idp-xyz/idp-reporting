@@ -1,6 +1,6 @@
 # ADR 0037 · The console starts from what a person came to do
 
-Date: 2026-12-25. Status: **accepted** as an engineering decision, except the question at the end, which is the product owner's. The owner asked for it on 2026-12-25: walk every page by the business that is done on it, judge it as somebody who uses it ("我觉得现在的ui太难用，没有站在用户的角度设计，自行确认和修改，直到全部走完").
+Date: 2026-12-25. Status: **accepted**. The question at the end was the product owner's, who answered it on 2026-12-26 (ADR 0039). The owner asked for it on 2026-12-25: walk every page by the business that is done on it, judge it as somebody who uses it ("我觉得现在的ui太难用，没有站在用户的角度设计，自行确认和修改，直到全部走完").
 
 It changes the console and what the console needs to be told. It does not change who may see what, what is stored of the business's data, the source protocol, or how an official number comes about.
 
@@ -43,6 +43,6 @@ Every page was walked in a real browser, in Chinese and in English, at 1440, 768
 - The manual's figures were taken again, and its words follow.
 - The embed page keeps its own frame. It has what changed inside the pages it shows, and none of the navigation.
 
-## Question for the product owner
+## Question for the product owner (answered)
 
-1. **May a dashboard be shared, as a report is?** Today a dashboard is seen by the one who made it alone, and the page says so. Who may see what is the owner's. Recommended: yes, in the way of ADR 0031: published to the team by a second person, and seen by whoever may read its data, with no list of names. Until it is answered, a dashboard for others is made as a report with charts in its summaries (ADR 0036).
+1. **May a dashboard be shared, as a report is?** When this was written, a dashboard was seen by the one who made it alone, and the page said so. Who may see what is the owner's. Recommended: yes, in the way of ADR 0031: published to the team by a second person, and seen by whoever may read its data, with no list of names. **Answered on 2026-12-26: yes, as recommended.** It is ADR 0039.

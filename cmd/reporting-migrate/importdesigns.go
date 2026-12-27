@@ -176,8 +176,11 @@ func bindingIdentities(path, issuer string) ([]r.Identity, error) {
 // version for the layouts, the dashboards and the templates (it is read through a memory backend, as the server would read it).
 func checkDesign(store string, owner r.Identity, data []byte) error {
 	cap := privatedocs.DefaultCap
-	if store == "templates" {
+	switch store {
+	case "templates":
 		cap = doctemplates.MaxTemplates
+	case "dashboards":
+		cap = dashboards.MaxDashboards
 	}
 	if err := privatedocs.CheckDocument(data, cap); err != nil {
 		return err

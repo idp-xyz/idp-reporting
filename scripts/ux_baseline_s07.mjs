@@ -806,7 +806,7 @@ async function teamTasks() {
     await idle();
     await sleep(400);
     await publishInStudio();
-    await waitFor(`document.body.innerText.includes('另一位发布者审批')`, 'the approval refusal', 30000);
+    await waitFor(`document.body.innerText.includes('另一位有发布权限的同事')`, 'the approval refusal', 30000);
     await sleep(300);
   });
 

@@ -32,6 +32,8 @@ func TestAuditActionOfEachRouteClass(t *testing.T) {
 		{"PUT", "PUT /api/reporting/v1/document-templates/{id}/catalog", "design.change", "template", false},
 		{"POST", "POST /api/reporting/v1/document-images", "design.change", "image", false},
 		{"POST", "POST /api/reporting/v1/dashboards/{id}/release", "design.release", "dashboard", true},
+		{"POST", "POST /api/reporting/v1/team/dashboards/{id}/release", "design.release", "dashboard", true},
+		{"DELETE", "DELETE /api/reporting/v1/team/dashboards/{id}", "design.change", "dashboard", false},
 		{"POST", "POST /api/reporting/v1/issues", "issue.submit", "issue", true},
 		// S24-A (ADR 0025 decision 2): a cancellation must not run unrecorded, as the issue it cancels; reading an issue records nothing.
 		{"POST", "POST /api/reporting/v1/issues/{id}/cancellation", "issue.cancel", "issue", true},

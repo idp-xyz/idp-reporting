@@ -33,7 +33,7 @@
     },
     {
       "name": "dashboards",
-      "description": "Owner-private dashboards (WithDashboards)."
+      "description": "Dashboards: one's own, and the team's (WithDashboards)."
     },
     {
       "name": "document-templates",
@@ -374,7 +374,7 @@
           "dashboards"
         ],
         "summary": "The caller's dashboards the caller may still read",
-        "description": "The latest version of each; one whose binding or fields are no longer authorized is left out.",
+        "description": "The latest version of each. One whose dataset version its product no longer has is listed with `available` false: it cannot be opened, and can be deleted. One that is no longer the caller's to read is left out.",
         "x-reporting-mount": "dashboards",
         "responses": {
           "200": {
@@ -488,6 +488,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DashboardEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDashboards",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Delete a dashboard with all its versions",
+        "description": "No body. It cannot be undone, and the dashboard no longer counts against the limit of 64.",
+        "x-reporting-mount": "dashboards",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dashboard, deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -3061,6 +3119,360 @@
             "$ref": "#/components/responses/Unavailable"
           }
         }
+      }
+    },
+    "/api/reporting/v1/team/dashboards": {
+      "get": {
+        "operationId": "listDashboardsTeam",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "The team's dashboards the caller may read",
+        "description": "To a designer or a publisher the latest version of each, with `saved_by_me`; to everybody else the published version of each that has one. One whose data is not the caller's to read is left out; to a designer or a publisher, one whose dataset the product now has in another version only is listed with `available` false. The tenant's shared space (ADR 0039): what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others), every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED.",
+        "x-reporting-mount": "dashboards",
+        "responses": {
+          "200": {
+            "description": "The listing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveDashboardsTeam",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Save a new immutable version of a dashboard",
+        "description": "A new dashboard with an empty `id` and `expected_version` 0; else the next version of the given one, against the latest version read (stale is 409). The tenant's shared space (ADR 0039): what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others), every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED.",
+        "x-reporting-mount": "dashboards",
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The saved version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/dashboards/{id}": {
+      "get": {
+        "operationId": "getDashboardsTeam",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "One saved version",
+        "description": "After the current authorization of its binding and fields. The tenant's shared space (ADR 0039): what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others), every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED.",
+        "x-reporting-mount": "dashboards",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDashboardsTeam",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Delete a dashboard with all its versions",
+        "description": "No body. It cannot be undone, and the dashboard no longer counts against the space's limit of 64. One that is published is 409: withdraw it first. The tenant's shared space (ADR 0039): what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others), every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED.",
+        "x-reporting-mount": "dashboards",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dashboard, deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/dashboards/{id}/published": {
+      "get": {
+        "operationId": "getPublishedDashboardsTeam",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "The published version",
+        "description": "404 when none is published. The tenant's shared space (ADR 0039): what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others), every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED.",
+        "x-reporting-mount": "dashboards",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The published version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/dashboards/{id}/release": {
+      "get": {
+        "operationId": "getDashboardsReleaseTeam",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "The release history",
+        "x-reporting-mount": "dashboards",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "description": "The tenant's shared space (ADR 0039): what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others), every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED."
+      },
+      "post": {
+        "operationId": "releaseDashboardsTeam",
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Publish a version or withdraw the published one",
+        "x-reporting-mount": "dashboards",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 4 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The release state after the action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "description": "The tenant's shared space (ADR 0039): what is not published is its designers' and publishers' (403 AUTH_ROLE_DENIED for others), every version records who saved it, and a publication by the person who saved the version is 409 APPROVAL_REQUIRED."
       }
     },
     "/api/reporting/v1/team/document-templates": {
@@ -11442,6 +11854,15 @@
             "type": "integer",
             "minimum": 0,
             "description": "The published version, 0 when none is; absent for a dashboard whose release state was never written."
+          },
+          "available": {
+            "type": "boolean",
+            "const": false,
+            "description": "Present, and false, when the product no longer has the dataset version the dashboard is bound to: it can be deleted and not opened."
+          },
+          "saved_by_me": {
+            "type": "boolean",
+            "description": "In the shared space, for its designers and publishers: whether the caller saved the latest version, which is then another person's to publish."
           }
         },
         "required": [
@@ -11450,7 +11871,7 @@
           "binding"
         ],
         "additionalProperties": false,
-        "description": "A saved dashboard in the listing: the latest version."
+        "description": "A saved dashboard in the listing: the latest version, or for a reader of the shared space the published one."
       },
       "DashboardEntry": {
         "type": "object",
@@ -11463,6 +11884,10 @@
           },
           "config": {
             "$ref": "#/components/schemas/DashboardDocument"
+          },
+          "saved_by_me": {
+            "type": "boolean",
+            "description": "In the shared space, of a version opened by its number: whether the caller saved it."
           }
         },
         "required": [

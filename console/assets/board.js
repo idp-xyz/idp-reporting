@@ -189,6 +189,16 @@ window.createReportingBoardStudio = function (ports) {
     if (!s.result) return ['还没有数据', 'neutral'];
     if (!s.saved) return ['还没有保存', 'neutral'];
     const published = s.release && s.release.published_version === s.saved.version;
+    if (s.space === 'team' && !published && !s.dirty)
+      // What a reader opens is what is published; to those who work on it the release state is read with it.
+      return !s.release && !s.fresh // a version saved just now is nobody's to read yet
+        ? ['团队看板 v' + s.saved.version, '']
+        : [
+            'v' +
+              s.saved.version +
+              (s.mine ? ' · 等同事发布' : ports.can && ports.can('publisher') ? ' · 等您发布' : ' · 还没有发布'),
+            'amber',
+          ];
     const base = published ? '已发布 v' + s.saved.version : '已保存 v' + s.saved.version;
     return [
       s.dirty ? base + ' · 有未保存修改' : base,
@@ -224,6 +234,35 @@ window.createReportingBoardStudio = function (ports) {
     $('bd-insp-meta').textContent = count + (s.saved ? ' · 版本 ' + s.saved.version : ' · 还没有保存');
     structure();
     versions.sync();
+    shared(s);
+  }
+  // The team's dashboard (ADR 0039): the version one saved is published by a colleague, so what is offered is what will be taken; and the words
+  // about who sees it.
+  function shared(s) {
+    const team = s.space === 'team',
+      published = !!s.release && !!s.saved && s.release.published_version === s.saved.version,
+      go = $('bd-publish'),
+      why = !team
+        ? ''
+        : s.dirty
+          ? '请先保存，再请另一位有发布权限的同事来发布。'
+          : s.mine
+            ? '这一版由您保存，要另一位有发布权限的同事来发布。'
+            : published
+              ? '这一版已经发布。'
+              : '';
+    go.disabled = !!why;
+    go.title = why;
+    // A colleague who came to look at it publishes it from where it is looked at.
+    studio.classList.toggle('is-awaited', team && !!s.release && !published && !why);
+    $('bd-scope').textContent = team
+      ? '这是团队的看板：发布以后，能读这些数据的同事都看得到，每个人只看到自己有权看的。保存的人不能发布自己保存的版本。'
+      : ports.data
+        ? '看板只属于您自己。要给同事看，请在看板列表里按“共享给团队”。'
+        : '看板只属于您自己。';
+    $('bd-publish-scope').textContent = team
+      ? '发布以后，能读这些数据的同事都看得到这一版。'
+      : '发布的版本只有您自己可用；数据每次重新取。';
   }
   function structure() {
     const cards = Array.from($('board-widgets').children),
@@ -375,7 +414,16 @@ window.createReportingBoardStudio = function (ports) {
       toggleInspector(false);
     }
   }
-  $('bd-edit').addEventListener('click', () => {
+  $('bd-edit').addEventListener('click', async () => {
+    // Work goes on from the latest version: the server takes no other, and a colleague may have begun one that is not published yet.
+    const s = ports.dashboard.state();
+    if (s.saved && s.latest > s.saved.version && !s.dirty) {
+      await ports.dashboard.openServer(s.saved.id, s.latest, {space: s.space, latest: s.latest});
+      if (s.space === 'team') await ports.dashboard.readRelease();
+      const now = ports.dashboard.state();
+      if (!now.saved || now.saved.version !== s.latest) return;
+      say('还有一个没有发布的版本 v' + s.latest + '，已经打开它，接着改。');
+    }
     editing(true);
     rail[0].focus();
   });

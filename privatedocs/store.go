@@ -10,6 +10,7 @@ import (
 	"errors"
 	r "idp.local/reporting/reporting"
 	"io"
+	"slices"
 	"sync"
 	"time"
 )
@@ -63,7 +64,7 @@ func Open[T any](dir string, validate func(T) error, binding func(T) string) (*S
 }
 
 // OpenCap is Open for a store that keeps at most cap records (1 to 1024) per identity: the 16 of DefaultCap are the bound of the
-// layouts, the dashboards and the images; the document templates keep 64 since S06-B. A store opened with a lower cap than
+// layouts and the images; the document templates keep 64 since S06-B, and the dashboards since ADR 0039. A store opened with a lower cap than
 // the file of an identity holds refuses to read it (integrity), so a cap is only ever raised.
 func OpenCap[T any](dir string, cap int, validate func(T) error, binding func(T) string) (*Store[T], error) {
 	if dir == "" || validate == nil || binding == nil || cap < 1 || cap > 1024 {
@@ -133,8 +134,15 @@ func (s *Store[T]) begin(owner r.Identity) (Txn, []record[T], error) {
 	return nil, nil, e
 }
 
-// commit encodes the records, replaces the owner's document with them and commits the change.
+// commit encodes the records, replaces the owner's document with them and commits the change. Without a record the owner has no document,
+// as before the first one was saved: a document of none is not one (decode).
 func (s *Store[T]) commit(tx Txn, all []record[T]) error {
+	if len(all) == 0 {
+		if e := tx.Store(nil); e != nil {
+			return e
+		}
+		return tx.Commit()
+	}
 	data, e := json.Marshal(database[T]{Schema: 2, Records: all})
 	if e != nil {
 		return e
@@ -329,6 +337,29 @@ func (s *Store[T]) SaveAs(owner r.Identity, saver, id string, expected int, d T)
 	}
 	return entry, nil
 }
+
+// Delete removes a record with every version and release it has. It cannot be undone; its id is never given again. With inUse it refuses
+// one that has a published version (ErrConflict): others may be reading it, and it is withdrawn first.
+func (s *Store[T]) Delete(owner r.Identity, id string, inUse bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !ValidID(id) {
+		return r.ErrInvalid
+	}
+	tx, all, e := s.begin(owner)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	at := slices.IndexFunc(all, func(item record[T]) bool { return item.Versions[0].ID == id })
+	if at < 0 {
+		return r.ErrNotFound
+	}
+	if inUse && releaseState(all[at].Releases).PublishedVersion > 0 {
+		return r.ErrConflict
+	}
+	return s.commit(tx, slices.Delete(all, at, at+1))
+}
 func releaseState(events []ReleaseEvent) ReleaseState {
 	out := ReleaseState{Revision: len(events), History: append([]ReleaseEvent{}, events...)}
 	if len(events) > 0 && events[len(events)-1].Action == "publish" {
@@ -419,6 +450,23 @@ func (s *Store[T]) PublishAs(owner r.Identity, approver, id, action string, vers
 		return releaseState(all[i].Releases), nil
 	}
 	return ReleaseState{}, r.ErrNotFound
+}
+
+// AllPublished is the published version of every record of the owner that has one, from one read of the owner's document.
+func (s *Store[T]) AllPublished(owner r.Identity) ([]Entry[T], error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, e := s.read(owner)
+	if e != nil {
+		return nil, e
+	}
+	out := []Entry[T]{}
+	for _, item := range all {
+		if state := releaseState(item.Releases); state.PublishedVersion > 0 {
+			out = append(out, item.Versions[state.PublishedVersion-1])
+		}
+	}
+	return out, nil
 }
 func (s *Store[T]) Published(owner r.Identity, id string) (Entry[T], error) {
 	s.mu.Lock()

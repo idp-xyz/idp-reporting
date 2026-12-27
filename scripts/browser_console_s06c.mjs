@@ -1535,6 +1535,51 @@ async function main() {
     );
     await look('the groups on a dashboard', 'dashboard-groups');
 
+    // ---- ADR 0039: the dashboard is shared with the team, published by a colleague, and deleted; with the mouse -----------------------------------
+    const colleague = readFileSync(args['colleague-token-file'], 'utf8').trim();
+    const boardItem = (section, name) =>
+      `[...document.querySelectorAll('#${section} .board-item')].find(c=>c.querySelector('b').textContent===${JSON.stringify(name)})`;
+    await evalJs(`document.getElementById('board-server-save').click()`);
+    await waitFor(`document.getElementById('bd-state').textContent==='已保存 v1'`, 'the dashboard saved', 30000);
+    await nav('boards');
+    await waitFor(boardItem('boards-list', '每日运费'), 'the dashboard on the list');
+    await clickExpr(boardItem('boards-list', '每日运费') + `.querySelector('.board-share')`, '共享给团队');
+    check(
+      'the question of a dashboard stands under its card, has the focus, and moves no other card',
+      await evalJs(
+        `(()=>{const q=document.querySelector('.board-ask'),c=q.closest('.board-item').querySelector('.board-card').getBoundingClientRect(),b=q.getBoundingClientRect(),all=[...document.querySelectorAll('#boards-list .board-card')].map(x=>x.getBoundingClientRect());return b.top>=c.bottom&&b.left>=c.left-1&&b.right<=c.right+1&&q.contains(document.activeElement)&&all.every(r=>r.height<170);})()`
+      )
+    );
+    await look('sharing a dashboard', 'boards-share');
+    await clickExpr(`document.querySelector('.board-ask .board-sure')`, '共享');
+    await waitFor(boardItem('boards-team', '每日运费'), 'the dashboard of the team');
+    const shared = (await api('GET', '/team/dashboards')).body.find(d => d.name === '每日运费');
+    const approval = await fetch(`${base}/api/reporting/v1/team/dashboards/${shared.id}/release`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + colleague, 'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'publish', version: 1, expected_revision: 0}),
+    });
+    check('a colleague publishes the dashboard of the team', approval.status === 200, approval.status);
+    await nav('reports');
+    await nav('boards');
+    await waitFor(
+      boardItem('boards-team', '每日运费') + `?.querySelector('.board-marks').textContent==='已发布 v1'`,
+      'published'
+    );
+    await clickExpr(boardItem('boards-team', '每日运费') + `.querySelector('.board-delete')`, '删除');
+    await look('deleting a dashboard of the team', 'boards-delete');
+    await clickExpr(`document.querySelector('.board-ask .board-sure')`, '确认删除');
+    await waitFor(`!(${boardItem('boards-team', '每日运费')})`, 'deleted');
+    check(
+      'the dashboard of the team is gone, and one’s own is not',
+      (await api('GET', '/team/dashboards')).body.length === 0 &&
+        (await api('GET', '/dashboards')).body.some(d => d.name === '每日运费')
+    );
+    // One's own is open still, and is changed: that change is what is asked about before other data takes its place, below.
+    await nav('dashboard');
+    await evalJs(`document.getElementById('board-add-metric').click()`);
+    await waitFor(`document.getElementById('bd-state').textContent.includes('有未保存修改')`, 'an unsaved change');
+
     // ---- S32-B: the documents of a run that may be printed: hundreds in a list that scrolls inside itself ------------------------------------
     const labels = await publishLabelReport(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
     await nav('reports');

@@ -48,10 +48,15 @@ window.createReportingDashboard = function (ports) {
   let result = null,
     query = null,
     config = null,
-    saved = null,
+    saved = null, // {id, version, config, space: '' | 'team', mine: whether this person saved that version (the team's), fresh: saved just now}
     release = null,
     frozen = null,
     latest = 0;
+  // The address of the dashboards of a space: one's own, or the team's (ADR 0039).
+  const shelf = space => (space === 'team' ? '/team' : '') + '/dashboards';
+  // A dashboard keeps twenty versions, and a space sixty-four dashboards (the server's bounds).
+  const MOST_VERSIONS = 20,
+    MOST_BOARDS = 64;
   // The groups of the snapshot on show (S30-D), by what was asked, for as long as it is on show: {result} or {error, why}, or nothing yet.
   const groups = new Map();
   // The studio layer (board.js) is told whenever what state() reports may have changed.
@@ -916,18 +921,21 @@ window.createReportingDashboard = function (ports) {
     return action(() => {
       validate(config);
       acceptable(config);
-      const prior = !fresh && saved && matches(saved.config.binding) ? saved : null;
+      const prior = !fresh && saved && matches(saved.config.binding) ? saved : null,
+        space = prior ? prior.space : '';
+      if (prior && Math.max(latest, prior.version) >= MOST_VERSIONS)
+        throw Error('这张看板已经保存过 20 次，不能再存新的版本。请在“历史”里复制为新看板，再删除这一张。');
       const document = JSON.parse(JSON.stringify(config));
       resetRelease();
       return ports.exchange(
-        '/dashboards',
+        shelf(space),
         {method: 'POST', body: {id: prior?.id || '', expected_version: prior?.version || 0, config: document}},
         value => {
           entry(value, prior?.id, (prior?.version || 0) + 1);
           if (JSON.stringify(canonical(value.config)) !== JSON.stringify(canonical(document)))
             throw Error('服务器返回的配置与保存内容不一致。');
           if (!prior) latest = 0;
-          saved = value;
+          saved = {...value, space, mine: true, fresh: true};
           latest = Math.max(latest, value.version);
           resetRelease();
           serverSays('已保存看板 ' + value.id + ' · 版本 ' + value.version);
@@ -938,13 +946,19 @@ window.createReportingDashboard = function (ports) {
   }
   $('board-server-save').addEventListener('click', () => saveServer(false));
   $('board-server-new').addEventListener('click', () => saveServer(true));
-  function showList(values) {
+  function showList(values, space) {
     if (
       !Array.isArray(values) ||
-      values.length > 16 ||
-      !values.every(v => validID(v.id) && Number.isSafeInteger(v.version) && v.version >= 1 && v.version <= 20)
+      values.length > MOST_BOARDS ||
+      !values.every(
+        v => validID(v.id) && Number.isSafeInteger(v.version) && v.version >= 1 && v.version <= MOST_VERSIONS
+      )
     )
       throw Error('无法验证看板列表。');
+    const now = saved && values.find(v => v.id === saved.id);
+    if (now) latest = Math.max(now.version, saved.version);
+    // The selector is of one's own dashboards; the team's are on their list.
+    if (space) return values;
     $('board-server-listing').replaceChildren();
     for (const value of values) {
       const option = node('option', (value.name || value.id) + ' · 最新版本 ' + value.version);
@@ -953,8 +967,6 @@ window.createReportingDashboard = function (ports) {
       $('board-server-listing').append(option);
     }
     $('board-server-version').value = String(values[0]?.version || 1);
-    const mine = saved && values.find(v => v.id === saved.id);
-    if (mine) latest = Math.max(mine.version, saved.version);
     return values;
   }
   $('board-server-list').addEventListener('click', () =>
@@ -974,7 +986,8 @@ window.createReportingDashboard = function (ports) {
   function listVersions() {
     return action(() => {
       savedBoard();
-      return ports.exchange('/dashboards', undefined, showList, '看板目录');
+      const space = saved.space;
+      return ports.exchange(shelf(space), undefined, values => void showList(values, space), '看板目录');
     });
   }
   function restoreVersion(version) {
@@ -982,7 +995,7 @@ window.createReportingDashboard = function (ports) {
       const id = savedBoard();
       if (!Number.isSafeInteger(version) || version < 1 || version > latest) throw Error('请选择有效的版本。');
       return ports.exchange(
-        '/dashboards/' + id + '?version=' + version,
+        shelf(saved.space) + '/' + id + '?version=' + version,
         undefined,
         value => {
           entry(value, id, version);
@@ -998,22 +1011,25 @@ window.createReportingDashboard = function (ports) {
     $('board-server-version').value = $('board-server-listing').selectedOptions[0]?.dataset.version || '1';
   });
   // The console's button and the embed page (S03-N) open a server version the same way: through this one function and its checks.
-  function openServer(id, version) {
+  // from.space: the team's (ADR 0039); from.published: the published version, whatever it is by now, as a reader of the team's has it (who may
+  // not ask for a version by its number); from.latest: the latest version, where the list has said it.
+  function openServer(id, version, from = {}) {
     return action(() => {
-      if (!validID(id) || !Number.isSafeInteger(version) || version < 1 || version > 20)
+      if (!validID(id) || !Number.isSafeInteger(version) || version < 1 || version > MOST_VERSIONS)
         throw Error('请选择有效看板和版本。');
+      const space = from.space === 'team' ? 'team' : '';
       resetRelease();
       return ports.exchange(
-        '/dashboards/' + id + '?version=' + version,
+        shelf(space) + '/' + id + (from.published ? '/published' : '?version=' + version),
         undefined,
         value => {
-          entry(value, id, version);
+          entry(value, id, from.published ? 0 : version);
           apply(value.config);
           if (!saved || saved.id !== id) latest = 0;
-          saved = value;
-          latest = Math.max(latest, version);
+          saved = {...value, space, mine: value.saved_by_me === true};
+          latest = Math.max(latest, from.latest || 0, value.version);
           resetRelease();
-          serverSays('正在编辑看板 ' + id + ' · 版本 ' + version + '；旧版本保存可能冲突。');
+          serverSays('正在编辑看板 ' + id + ' · 版本 ' + value.version + '；旧版本保存可能冲突。');
         },
         '看板打开'
       );
@@ -1070,7 +1086,7 @@ window.createReportingDashboard = function (ports) {
     return action(() => {
       const id = savedBoard();
       resetRelease();
-      return ports.exchange('/dashboards/' + id + '/release', undefined, showRelease, '看板发布状态');
+      return ports.exchange(shelf(saved.space) + '/' + id + '/release', undefined, showRelease, '看板发布状态');
     });
   }
   // pick: a version picked in 历史, published as it is (an older one is a rollback); without it the editor's saved version, which must match
@@ -1093,7 +1109,7 @@ window.createReportingDashboard = function (ports) {
         version = actionName === 'publish' ? (picked ? pick : saved.version) : 0;
       resetRelease();
       return ports.exchange(
-        '/dashboards/' + id + '/release',
+        shelf(saved.space) + '/' + id + '/release',
         {method: 'POST', body: {action: actionName, version, expected_revision: expected}},
         value => {
           releaseState(value);
@@ -1125,6 +1141,9 @@ window.createReportingDashboard = function (ports) {
       widgets: config ? config.widgets.length : 0,
       name: (config && config.name) || '',
       saved: saved ? {id: saved.id, version: saved.version} : null,
+      space: saved ? saved.space : '',
+      mine: !!saved && saved.mine,
+      fresh: !!saved && saved.fresh === true,
       latest: saved ? Math.max(latest, saved.version) : 0,
       dirty: !!(config && saved && JSON.stringify(canonical(config)) !== JSON.stringify(canonical(saved.config))),
       release: release ? {revision: release.revision, published_version: release.published_version} : null,
@@ -1153,6 +1172,18 @@ window.createReportingDashboard = function (ports) {
     listVersions,
     restoreVersion,
     withdraw: () => changeRelease('withdraw'),
+    // The dashboard was deleted: what is on the canvas of it is not a version of anything any more. Whether it was on the canvas.
+    forget(id) {
+      if (!saved || saved.id !== id) return false;
+      resetRelease();
+      saved = null;
+      latest = 0;
+      if (query) apply(blank());
+      else config = null;
+      serverSays('查询数据后可以打开和保存看板。');
+      tell();
+      return true;
+    },
     clear(logout = false) {
       resetRelease();
       result = null;

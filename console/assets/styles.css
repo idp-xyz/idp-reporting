@@ -6309,6 +6309,53 @@ body.no-administrator .needs-administrator {
   font-size: 15px;
   overflow-wrap: anywhere;
 }
+.boards-title {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+.boards-title[hidden] {
+  display: none;
+}
+#boards-team:not([hidden]) {
+  margin-bottom: 26px;
+}
+.boards-list {
+  align-items: start;
+}
+.board-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.board-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.board-item .board-card {
+  height: auto;
+  min-height: 104px;
+}
+.board-card:disabled {
+  cursor: default;
+  border-color: var(--line);
+}
+.board-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.board-ask {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.board-ask p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
 #page-dashboard .bstudio.is-viewing {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -6316,6 +6363,9 @@ body.no-administrator .needs-administrator {
   .is-viewing
   :is(.toolrail, .sidebar, .inspector, .board-controls, #board-server-save, #bd-publish, #bd-versions, #bd-help) {
   display: none;
+}
+#page-dashboard .is-viewing.is-awaited #bd-publish {
+  display: inline-flex;
 }
 #page-dashboard .toast:empty {
   display: none;

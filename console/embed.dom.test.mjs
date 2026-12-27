@@ -618,6 +618,55 @@ test("a saved dashboard named by the address opens when its authorized result is
   }
 });
 
+test("ADR 0039: a dashboard of the team's opens in the embed page once it is published, to be read and not changed", async () => {
+  const config = {
+    schema_version: '1.0',
+    kind: 'dashboard',
+    name: '团队的',
+    binding: {integration_id: FINANCE, dataset: DATASET},
+    widgets: [{type: 'metric', field: 'ar.open_balance'}],
+  };
+  const saved = await api('/team/dashboards', {
+    method: 'POST',
+    body: JSON.stringify({id: '', expected_version: 0, config}),
+  });
+  assert.equal(saved.status, 201);
+  const {id} = await saved.json();
+  const waiting = await embedPage({view: 'dashboard', resource: {dashboard: id}});
+  try {
+    waiting.give();
+    await until(() => waiting.messages('reporting:error').length > 0, 'refusal');
+    assert.deepEqual(waiting.messages('reporting:error')[0], {
+      type: 'reporting:error',
+      v: 1,
+      code: 'RESOURCE_UNAVAILABLE',
+    });
+  } finally {
+    waiting.close();
+  }
+  const release = await api('/team/dashboards/' + id + '/release', {
+    method: 'POST',
+    headers: {Authorization: 'Bearer ' + colleague},
+    body: JSON.stringify({action: 'publish', version: 1, expected_revision: 0}),
+  });
+  assert.equal(release.status, 200);
+  const a = await embedPage({view: 'dashboard', resource: {dashboard: id}});
+  try {
+    a.give();
+    await a.connected();
+    await queried(a);
+    await until(() => /9,007,199,254,740,993\.01/.test(a.$('board-widgets').textContent), 'dashboard opened');
+    assert.ok(a.w.document.querySelector('.is-viewing'));
+    assert.equal(a.$('bd-edit').hidden, true);
+    assert.equal(a.$('bd-state').textContent, '团队看板 v1');
+    assert.equal(a.trace.filter(t => /team\/dashboards\/.*(release|version=)/.test(t.path)).length, 0);
+    assert.equal(a.messages('reporting:error').length, 0);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
 test('a saved template named by the address, with or without a version, opens in the designer after the query; saves and publishes are told to the parent by id', async () => {
   const id = await seedTemplate('Embedded title');
   const a = await embedPage({view: 'document-designer', resource: {template: id}});
