@@ -108,6 +108,10 @@ test('S17-A: ?lang=en translates the markup and what is written later, keeps nam
   assert.equal($('r').textContent, 'Cancelled · Completed · 应收余额');
   assert.equal($('s').getAttribute('aria-label'), 'Refresh');
   assert.equal(w.reportingLanguage.source($('q')), '已保存 3 · 版本 2；再次保存会创建新版本。');
+  // Several names in one text, each with its own words: every name comes back in its place.
+  $('r').textContent = '“品名”：请填写；“数量”：请填整数，例如 12';
+  await tick();
+  assert.equal($('r').textContent, '“品名”: Fill this in; “数量”: A whole number, such as 12');
   assert.equal(w.reportingLanguage.sourceAttribute($('s'), 'aria-label'), '刷新');
   // Back to Chinese: everything this script wrote is undone, the key is removed, nothing is translated after.
   w.document.querySelector('[data-lang="zh"]').click();
@@ -253,6 +257,8 @@ function english(intercept, search = '?lang=en') {
     'dashboard.js',
     'canvas.js',
     'versions.js',
+    'fill-model.js',
+    'fill-fields.js',
     'studio.js',
     'library.js',
     'issue-batch.js',
@@ -272,6 +278,7 @@ function english(intercept, search = '?lang=en') {
     'label-print.js',
     'labels.js',
     'present.js',
+    'fills.js',
     'app.js',
   ])
     w.eval(scripts[name]);
@@ -321,14 +328,18 @@ function chinese(w, data) {
   const squeeze = t => t.replace(/\s+/g, '');
   const check = (where, text) => {
     // A line of a text the canvas wraps is a piece of the data.
-    if (data.some(d => squeeze(d).includes(squeeze(text)))) return;
-    let rest = text;
+    const part = t => data.some(d => squeeze(d).includes(squeeze(t)));
+    if (part(text)) return;
+    // So is what stands between quotes, cut short as it may be.
+    let rest = text.replace(/“([^“”]*?)…?”/g, (q, t) => (part(t) ? '' : q));
     for (const d of data) rest = rest.split(d).join('');
     if (HAN.test(rest)) left.push(where + ' ' + text.trim());
   };
   const walker = w.document.createTreeWalker(w.document.documentElement, w.NodeFilter.SHOW_TEXT);
   for (let t = walker.nextNode(); t; t = walker.nextNode())
-    if (HAN.test(t.nodeValue) && own(t.parentElement)) check(t.parentElement.tagName, t.nodeValue);
+    if (!own(t.parentElement)) continue;
+    else if (HAN.test(t.nodeValue)) check(t.parentElement.tagName, t.nodeValue);
+    else if (/\bundefined\b/.test(t.nodeValue)) left.push(t.parentElement.tagName + ' ' + t.nodeValue.trim());
   for (const el of w.document.querySelectorAll('*'))
     for (const a of ATTRIBUTES)
       if (HAN.test(el.getAttribute(a) || '') && own(el)) check(el.tagName + ' @' + a, el.getAttribute(a));

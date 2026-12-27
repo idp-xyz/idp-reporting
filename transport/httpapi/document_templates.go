@@ -19,13 +19,18 @@ func WithDocumentTemplates(fallback http.Handler, service *r.Service, authentica
 	if e != nil {
 		return nil, e
 	}
-	authorize := func(req *http.Request, p r.Principal, d doctemplates.Document) error {
-		return authorizeDocument(req, service, p, d, assets)
+	authorizeIn := func(space docSpace) func(*http.Request, r.Principal, doctemplates.Document) error {
+		return func(req *http.Request, p r.Principal, d doctemplates.Document) error {
+			return authorizeDocumentIn(space, req, service, p, d, assets)
+		}
 	}
 	describeBinding := func(req *http.Request, p r.Principal, b doctemplates.Binding) (r.Dataset, error) {
 		return describeDocumentBinding(req, service, p, b)
 	}
 	accept := func(req *http.Request, p r.Principal, d doctemplates.Document) error {
+		if d.FilledIn() {
+			return nil // it adds up what its own fields say may be added (doctemplates.Validate)
+		}
 		dataset, e := describeBinding(req, p, d.Binding)
 		if e != nil {
 			return e
@@ -38,13 +43,13 @@ func WithDocumentTemplates(fallback http.Handler, service *r.Service, authentica
 	// S12-C (ADR 0018 decision 2): the templates of the caller's own space, and the same routes under /team for the tenant's shared space,
 	// whose publications are another person's approval; an issue of a shared template reads its publication there.
 	// S24-B (ADR 0025 decision 8): each space's issues have their plan beside them, POST /issue-plans and POST /team/issue-plans.
-	mountTemplateRoutes(mux, base, "/api/reporting/v1/issues", "/api/reporting/v1/issue-plans", ownSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
-	mountTemplateRoutes(mux, "/api/reporting/v1/team/document-templates", "/api/reporting/v1/team/issues", "/api/reporting/v1/team/issue-plans", teamSpace, service, authenticate, store, renderer, assets, authorize, accept, describeBinding)
+	mountTemplateRoutes(mux, base, "/api/reporting/v1/issues", "/api/reporting/v1/issue-plans", ownSpace, service, authenticate, store, renderer, assets, authorizeIn(ownSpace), accept, describeBinding)
+	mountTemplateRoutes(mux, "/api/reporting/v1/team/document-templates", "/api/reporting/v1/team/issues", "/api/reporting/v1/team/issue-plans", teamSpace, service, authenticate, store, renderer, assets, authorizeIn(teamSpace), accept, describeBinding)
 	// The sample pack (S06-B). A template id is 32 hex digits, so "samples" is never one; its routes are in a mux of their own that
 	// the paths under document-templates/samples go to, because the patterns of the templates' own ids ({id}/release...) and
 	// of the samples ({kind}) overlap on a request none of them is more specific for.
 	samples := http.NewServeMux()
-	mountSamples(samples, base, authenticate, pack, service, store, renderer, assets, authorize, accept, describeBinding)
+	mountSamples(samples, base, authenticate, pack, service, store, renderer, assets, authorizeIn, accept, describeBinding)
 	handler, samplesHandler := secured(mux), secured(samples)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if path := req.URL.Path; path == base+"/samples" || strings.HasPrefix(path, base+"/samples/") {
@@ -97,7 +102,8 @@ func bindIssueGroup(layout doctemplates.Document, snap r.Snapshot, group doctemp
 // another owner.
 func mountTemplateRoutes(mux *http.ServeMux, base, issues, plans string, space docSpace, service *r.Service, authenticate Authenticate, store *doctemplates.Store, renderer DocumentRenderer, assets *doctemplates.Assets, authorize, accept func(*http.Request, r.Principal, doctemplates.Document) error, describeBinding func(*http.Request, r.Principal, doctemplates.Binding) (r.Dataset, error)) {
 	mountIssuePlans(mux, plans, space, service, authenticate, store, authorize)
-	mountSpacedDocuments(mux, base, space, authenticate, store, authorize, accept, func(req *http.Request, p r.Principal, d doctemplates.Document) error {
+	mountFillCopies(mux, base, space, authenticate, store, assets, authorize, accept, describeBinding)
+	mountSpacedDocuments(mux, base, space, authenticate, store, carryFillAssets(space, assets), authorize, accept, func(req *http.Request, p r.Principal, d doctemplates.Document) error {
 		_, e := describeBinding(req, p, d.Binding)
 		return e
 	}, func(d doctemplates.Document) any { return d.Binding }, func(d doctemplates.Document) map[string]any {
@@ -105,7 +111,7 @@ func mountTemplateRoutes(mux *http.ServeMux, base, issues, plans string, space d
 		if pre, ok := d.PagePreset(); ok {
 			preset = pre.ID
 		}
-		return map[string]any{"name": d.Name, "schema_version": d.Schema, "preset": preset}
+		return map[string]any{"name": d.Name, "schema_version": d.Schema, "preset": preset, "filled_in": d.FilledIn()}
 	}, true)
 	if renderer != nil {
 		mux.HandleFunc("POST "+base+"/{id}/previews", authenticated(authenticate, func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
@@ -186,6 +192,9 @@ func mountTemplateRoutes(mux *http.ServeMux, base, issues, plans string, space d
 			}
 			if e != nil {
 				return e
+			}
+			if entry.Layout.FilledIn() {
+				return r.ErrUnsupported // no product numbers what somebody typed
 			}
 			banded := entry.Layout.Banded() && !entry.Layout.IssuedByRow()
 			// A template issued by row (1.x, or a form with no group fields) has rows and no group.

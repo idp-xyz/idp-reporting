@@ -68,9 +68,9 @@ func WithDocumentAssets(fallback http.Handler, s *r.Service, auth Authenticate, 
 	return secured(mux), nil
 }
 
-// resolveDocumentBackground returns the bytes of the background a template names, for the caller and the template's binding (1.x names
-// it in the document, 2.x in page.print). A variables-only print draws none, but the template's reference is still authorized.
-func resolveDocumentBackground(p r.Principal, d doctemplates.Document, assets *doctemplates.Assets) ([]byte, error) {
+// resolveDocumentBackground returns the bytes of the background a template names, of whose they are (assetsOf) and for the template's binding
+// (1.x names it in the document, 2.x in page.print). A variables-only print draws none, but the template's reference is still authorized.
+func resolveDocumentBackground(owner r.Identity, d doctemplates.Document, assets *doctemplates.Assets) ([]byte, error) {
 	ref := d.BackgroundRefOf()
 	if ref == nil {
 		return nil, nil
@@ -79,7 +79,7 @@ func resolveDocumentBackground(p r.Principal, d doctemplates.Document, assets *d
 		// A template naming a background on a deployment without a background store.
 		return nil, r.ErrUnsupported
 	}
-	background, e := assets.Resolve(p.Identity, d.Binding, *ref)
+	background, e := assets.Resolve(owner, d.Binding, *ref)
 	if e != nil {
 		return nil, e
 	}
@@ -89,10 +89,10 @@ func resolveDocumentBackground(p r.Principal, d doctemplates.Document, assets *d
 	return background, nil
 }
 
-// resolveDocumentImages returns the bytes of each image element of a 2.1 template by element id, for the caller and the template's
-// binding: another caller's image is not found, another binding's is denied, a digest that is not the stored one is an
+// resolveDocumentImages returns the bytes of each image element of a 2.1 template by element id, of whose they are (assetsOf) and for the
+// template's binding: another owner's image is not found, another binding's is denied, a digest that is not the stored one is an
 // integrity failure, and a deployment without an image store cannot draw one.
-func resolveDocumentImages(p r.Principal, d doctemplates.Document, assets *doctemplates.Assets) (map[string][]byte, error) {
+func resolveDocumentImages(owner r.Identity, d doctemplates.Document, assets *doctemplates.Assets) (map[string][]byte, error) {
 	var out map[string][]byte
 	for _, bi := range d.Items() {
 		if bi.Item.Type != doctemplates.TypeImage || bi.Item.Image == nil {
@@ -101,7 +101,7 @@ func resolveDocumentImages(p r.Principal, d doctemplates.Document, assets *docte
 		if assets == nil || assets.Images == nil {
 			return nil, r.ErrUnsupported
 		}
-		data, e := assets.Images.Resolve(p.Identity, d.Binding, *bi.Item.Image)
+		data, e := assets.Images.Resolve(owner, d.Binding, *bi.Item.Image)
 		if e != nil {
 			return nil, e
 		}
@@ -161,8 +161,14 @@ func mountDocumentImages(mux *http.ServeMux, s *r.Service, auth Authenticate, im
 	}))
 	// The bytes of one image, for the console's canvas: the caller's own image only (another caller's is not found), and only while
 	// the caller may still read its dataset. It is served as the image it is, with its digest (never cached or sniffed: the wrapper's).
+	// space=team asks for one of the tenant's: those of the shared templates that people fill in (ADR 0041), which everybody there sees.
 	mux.HandleFunc("GET "+base+"/{id}/content", authenticated(auth, func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
-		summary, data, e := images.Content(p.Identity, req.PathValue("id"))
+		q := req.URL.Query()
+		space, e := fillSpace(q.Get("space"))
+		if e != nil || len(q) > 1 || len(q) == 1 && len(q["space"]) != 1 {
+			return r.ErrInvalid
+		}
+		summary, data, e := images.Content(space.owner(p.Identity), req.PathValue("id"))
 		if e != nil {
 			return e
 		}

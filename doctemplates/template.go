@@ -51,6 +51,8 @@ type Document struct {
 	// Page (S06-B) is the page preset and the overprint profile of a 2.x document; a 1.x document has none (it is A4 and
 	// has Print and Background of its own).
 	Page *Page `json:"page,omitempty"`
+	// Fields (ADR 0041) are what a 2.x template that people fill in asks for: it has them exactly when it is bound to FillBinding.
+	Fields []FillField `json:"fields,omitempty"`
 }
 
 // MarshalJSON writes a 1.x document exactly as its fields have always been written and a 2.0 document
@@ -58,14 +60,15 @@ type Document struct {
 func (d Document) MarshalJSON() ([]byte, error) {
 	if d.Banded() {
 		return json.Marshal(struct {
-			Schema  string     `json:"schema_version"`
-			Kind    string     `json:"kind"`
-			Name    string     `json:"name,omitempty"`
-			Binding Binding    `json:"binding"`
-			Page    *Page      `json:"page,omitempty"`
-			Group   *GroupSpec `json:"group,omitempty"`
-			Bands   *Bands     `json:"bands"`
-		}{d.Schema, d.Kind, d.Name, d.Binding, d.Page, d.Group, d.Bands})
+			Schema  string      `json:"schema_version"`
+			Kind    string      `json:"kind"`
+			Name    string      `json:"name,omitempty"`
+			Binding Binding     `json:"binding"`
+			Fields  []FillField `json:"fields,omitempty"`
+			Page    *Page       `json:"page,omitempty"`
+			Group   *GroupSpec  `json:"group,omitempty"`
+			Bands   *Bands      `json:"bands"`
+		}{d.Schema, d.Kind, d.Name, d.Binding, d.Fields, d.Page, d.Group, d.Bands})
 	}
 	type wire Document
 	return json.Marshal(wire(d))
@@ -94,7 +97,13 @@ func Validate(d Document) error {
 		return r.ErrInvalid
 	}
 	if d.Banded() {
-		return validateBanded(d)
+		if e := validateBanded(d); e != nil || !d.FilledIn() && d.Fields == nil {
+			return e
+		}
+		return validateFill(d)
+	}
+	if d.FilledIn() || d.Fields != nil {
+		return r.ErrInvalid
 	}
 	if d.Group != nil || d.Bands != nil || d.Page != nil {
 		return r.ErrInvalid
@@ -281,7 +290,7 @@ func (d *Document) UnmarshalJSON(data []byte) error {
 				return r.ErrInvalid
 			}
 		}
-	} else if fields["group"] != nil || fields["bands"] != nil || fields["page"] != nil {
+	} else if fields["group"] != nil || fields["bands"] != nil || fields["page"] != nil || fields["fields"] != nil {
 		return r.ErrInvalid
 	}
 	// An explicit null is not a page.

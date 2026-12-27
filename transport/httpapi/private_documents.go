@@ -45,9 +45,11 @@ func (d docSpace) actor(p r.Principal) string {
 // came after a document was stored (S26-C: a sum of a metric whose source declares none) must not hide the document from its owner, nor
 // refuse a whole listing for it.
 //
+// prepare, when it is given, makes of a document that is to be saved the one that is: it is asked first, and everything after it is of its answer.
+//
 // With catalogue (the document templates, S06-B) the listing carries each template's catalogue metadata, reading a version records
 // when it was opened, and GET and PUT /{id}/catalog read and replace the metadata.
-func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace, authenticate Authenticate, store *privatedocs.Store[T], authorize, accept func(*http.Request, r.Principal, T) error, authorizeBinding func(*http.Request, r.Principal, T) error, binding func(T) any, summary func(T) map[string]any, catalogue ...bool) {
+func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace, authenticate Authenticate, store *privatedocs.Store[T], prepare func(*http.Request, r.Principal, T) (T, error), authorize, accept func(*http.Request, r.Principal, T) error, authorizeBinding func(*http.Request, r.Principal, T) error, binding func(T) any, summary func(T) map[string]any, catalogue ...bool) {
 	withCatalog := len(catalogue) > 0 && catalogue[0]
 	mux.HandleFunc("GET "+base, authenticated(authenticate, func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 		// Who works on the space's designs is listed the latest version of each; a reader what is published, and nothing of the rest.
@@ -242,6 +244,12 @@ func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace
 		}
 		if e := decode(w, req, &input, bodyDocument); e != nil {
 			return e
+		}
+		if prepare != nil {
+			var e error
+			if input.Config, e = prepare(req, p, input.Config); e != nil {
+				return e
+			}
 		}
 		if e := authorize(req, p, input.Config); e != nil {
 			return e

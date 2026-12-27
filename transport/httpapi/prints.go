@@ -171,11 +171,11 @@ func (m printRoutes) plan(w http.ResponseWriter, req *http.Request, p r.Principa
 	if len(v.documents) > r.MaxPrintPlan {
 		return &planSizeError{count: len(v.documents)}
 	}
-	background, e := resolveDocumentBackground(p, v.layout, m.assets)
+	background, e := resolveDocumentBackground(p.Identity, v.layout, m.assets)
 	if e != nil {
 		return e
 	}
-	images, e := resolveDocumentImages(p, v.layout, m.assets)
+	images, e := resolveDocumentImages(p.Identity, v.layout, m.assets)
 	if e != nil {
 		return e
 	}

@@ -15,6 +15,13 @@ import (
 
 const MaxBackgroundBytes = 512 << 10
 
+// What a tenant's shared space keeps of the templates that people fill in (Assets.Carry, ADR 0041): a person has 8 backgrounds and 16 pictures. The
+// file of either store of one owner is at most 8 MiB, whatever their number is.
+const (
+	MaxTeamBackgrounds = 32
+	MaxTeamImages      = 64
+)
+
 type BackgroundRef struct {
 	ID     string `json:"id"`
 	SHA256 string `json:"sha256"`
@@ -108,7 +115,7 @@ func validateAsset(a backgroundAsset) error {
 	return nil
 }
 func OpenAssets(dir string) (*Assets, error) {
-	store, e := privatedocs.Open(dir, validateAsset, backgroundKey)
+	store, e := privatedocs.OpenCap(dir, MaxTeamBackgrounds, validateAsset, backgroundKey)
 	if e != nil {
 		return nil, e
 	}
@@ -122,11 +129,11 @@ func OpenAssets(dir string) (*Assets, error) {
 
 // OpenAssetsBackend opens the backgrounds and the images over two backends (S11-B: the platform's database, shared by every server).
 func OpenAssetsBackend(backgrounds, images privatedocs.Backend) (*Assets, error) {
-	store, e := privatedocs.OpenBackend(backgrounds, privatedocs.DefaultCap, validateAsset, backgroundKey)
+	store, e := privatedocs.OpenBackend(backgrounds, MaxTeamBackgrounds, validateAsset, backgroundKey)
 	if e != nil {
 		return nil, e
 	}
-	img, e := privatedocs.OpenBackend(images, privatedocs.DefaultCap, validateImage, imageKey)
+	img, e := privatedocs.OpenBackend(images, MaxTeamImages, validateImage, imageKey)
 	if e != nil {
 		store.Close()
 		return nil, e
@@ -183,13 +190,13 @@ func (a *Assets) Put(ctx context.Context, owner r.Identity, binding Binding, dat
 	return BackgroundRef{ID: entry.ID, SHA256: digest}, nil
 }
 
-// quota refuses a ninth background of an owner.
+// quota refuses a ninth background of a person, and one more than MaxTeamBackgrounds of a tenant's shared space.
 func (a *Assets) quota(owner r.Identity) error {
 	all, e := a.store.List(owner)
 	if e != nil {
 		return e
 	}
-	if len(all) >= 8 {
+	if len(all) >= 8 && !owner.IsTeam() || len(all) >= MaxTeamBackgrounds {
 		return r.ErrBudget
 	}
 	return nil

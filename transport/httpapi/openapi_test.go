@@ -156,6 +156,9 @@ func composedForProbing(t *testing.T) (http.Handler, *string) {
 			return httpapi.WithDocumentTemplates(next, service, auth, templates, renderer, assets)
 		},
 		func(next http.Handler) (http.Handler, error) {
+			return httpapi.WithFills(next, auth, httpapi.FillParts{Store: memory.New(time.Now), Templates: templates, Renderer: renderer, Assets: assets})
+		},
+		func(next http.Handler) (http.Handler, error) {
 			return httpapi.WithEmbedding(next, service, auth, config)
 		},
 		func(next http.Handler) (http.Handler, error) {

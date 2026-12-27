@@ -47,7 +47,7 @@ var everything = kept{snapshots: 1, files: 1, issued: 1, records: 1, parts: 4, r
 func newEraseWorld(t *testing.T, admin *pgxpool.Pool) *eraseWorld {
 	t.Helper()
 	w := &eraseWorld{t: t, admin: admin, bucket: &faultyStore{ObjectStore: objects.NewMemory(time.Now)}, owners: eraseOwners, ids: map[string]map[string]string{}}
-	w.exec("TRUNCATE reporting_s01.jobs, reporting_s01.assets, reporting_s01.asset_parts, reporting_s01.direct_reads, reporting_s01.erasures, reporting_s01.sweeps")
+	w.exec("TRUNCATE reporting_s01.jobs, reporting_s01.assets, reporting_s01.asset_parts, reporting_s01.direct_reads, reporting_s01.erasures, reporting_s01.sweeps, reporting_s01.fills")
 	for name, o := range w.owners {
 		ids := map[string]string{}
 		for _, thing := range []string{"snapshot", "file", "issued", "record", "read", "loose", "job of the snapshot", "job of the file", "job of the issue", "failed job"} {
@@ -74,7 +74,18 @@ func newEraseWorld(t *testing.T, admin *pgxpool.Pool) *eraseWorld {
 		w.job(o, ids["job of the issue"], "succeeded", ids["snapshot"], ids["issued"])
 		w.job(o, ids["failed job"], "failed", "", "")
 	}
+	// What people filled in is of a person and of no product: two of Anna's, one of them deleted, and one of Bert's; Anna elsewhere has one too.
+	for _, o := range []string{"t x anna active", "t x anna deleted", "t x bert active", "u x anna active", "t y anna active"} {
+		f := strings.Fields(o)
+		w.exec(`INSERT INTO reporting_s01.fills(id,tenant,issuer,subject,state,head,data,data_sha256) VALUES($1,$2,$3,$4,$5,'{}','[]',$6)`, r.NewID(), f[0], f[1], f[2], f[3], r.Digest("x"))
+	}
 	return w
+}
+
+// filled is how many rows of what people filled in there are of a person, "" for everybody's.
+func (w *eraseWorld) filled(tenant, issuer, subject string) int {
+	w.t.Helper()
+	return count(w.t, w.admin, "SELECT count(*) FROM reporting_s01.fills WHERE $1 IN ('', tenant) AND $2 IN ('', issuer) AND $3 IN ('', subject)", tenant, issuer, subject)
 }
 
 func (w *eraseWorld) exec(sql string, args ...any) {
@@ -154,17 +165,18 @@ func durableErasures(t *testing.T) {
 		of    []string
 		left  kept
 		batch int
+		fills int
 	}{
-		"a person at a product": {postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "anna", Integration: "finance"}, []string{"anna finance"}, most, 500},
-		"a person":              {postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "anna"}, []string{"anna finance", "anna shipping"}, most, 1},
-		"a product":             {postgres.EraseScope{Tenant: "t", Issuer: "x", Integration: "finance"}, []string{"anna finance", "bert finance"}, most, 2},
-		"a tenant":              {whole, []string{"anna finance", "anna shipping", "bert finance"}, most, 500},
-		"with what was issued":  {postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "bert", Issued: true}, []string{"bert finance"}, all, 1},
+		"a person at a product": {postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "anna", Integration: "finance"}, []string{"anna finance"}, most, 500, 0},
+		"a person":              {postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "anna"}, []string{"anna finance", "anna shipping"}, most, 1, 2},
+		"a product":             {postgres.EraseScope{Tenant: "t", Issuer: "x", Integration: "finance"}, []string{"anna finance", "bert finance"}, most, 2, 0},
+		"a tenant":              {whole, []string{"anna finance", "anna shipping", "bert finance"}, most, 500, 3},
+		"with what was issued":  {postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "bert", Issued: true}, []string{"bert finance"}, all, 1, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newEraseWorld(t, admin)
 			n := len(c.of)
-			want := postgres.EraseResult{Artifacts: n, Snapshots: n, Parts: 4 * n, DirectReads: n, Jobs: c.left.reduced * n, Objects: n, IssuedKept: n}
+			want := postgres.EraseResult{Artifacts: n, Snapshots: n, Parts: 4 * n, DirectReads: n, Fills: c.fills, Jobs: c.left.reduced * n, Objects: n, IssuedKept: n}
 			if c.scope.Issued {
 				want.Artifacts, want.Objects, want.IssuedKept = 2*n, 2*n, 0
 			}
@@ -172,8 +184,8 @@ func durableErasures(t *testing.T) {
 				t.Fatalf("a dry run: %+v %v, want %+v", got, e, want)
 			}
 			w.expect(nil)
-			if count(t, admin, "SELECT count(*) FROM reporting_s01.erasures") != 0 {
-				t.Fatal("a dry run was recorded as an erasure")
+			if count(t, admin, "SELECT count(*) FROM reporting_s01.erasures") != 0 || w.filled("", "", "") != 5 {
+				t.Fatal("a dry run was recorded as an erasure, or took what somebody filled in")
 			}
 			got, e := postgres.Erase(ctx, admin, c.scope, w.bucket, c.batch, "the operator")
 			if e != nil || got != want || !got.Complete() {
@@ -184,9 +196,12 @@ func durableErasures(t *testing.T) {
 				left[owner] = c.left
 			}
 			w.expect(left)
+			if w.filled("", "", "") != 5-c.fills || c.fills > 0 && w.filled(c.scope.Tenant, c.scope.Issuer, c.scope.Subject) != 0 {
+				t.Errorf("%d records of what people filled in are left", w.filled("", "", ""))
+			}
 			if count(t, admin, `SELECT count(*) FROM reporting_s01.erasures WHERE run_by='the operator' AND tenant=$1 AND issuer=$2 AND coalesce(subject,'')=$3 AND subject IS DISTINCT FROM '' AND coalesce(integration,'')=$4 AND issued=$5
-AND artifacts=$6 AND snapshots=$7 AND parts=$8 AND direct_reads=$9 AND jobs=$10 AND objects=$11 AND complete AND finished_at >= at`,
-				c.scope.Tenant, c.scope.Issuer, c.scope.Subject, c.scope.Integration, c.scope.Issued, want.Artifacts, want.Snapshots, want.Parts, want.DirectReads, want.Jobs, want.Objects) != 1 {
+AND artifacts=$6 AND snapshots=$7 AND parts=$8 AND direct_reads=$9 AND jobs=$10 AND objects=$11 AND fills=$12 AND complete AND finished_at >= at`,
+				c.scope.Tenant, c.scope.Issuer, c.scope.Subject, c.scope.Integration, c.scope.Issued, want.Artifacts, want.Snapshots, want.Parts, want.DirectReads, want.Jobs, want.Objects, want.Fills) != 1 {
 				t.Error("the record does not say what was erased")
 			}
 			// Again: there is nothing left to do.
@@ -203,7 +218,7 @@ AND artifacts=$6 AND snapshots=$7 AND parts=$8 AND direct_reads=$9 AND jobs=$10 
 			w.job(w.owners["bert finance"], job, state, w.ids["bert finance"]["snapshot"], "")
 			// Bert's snapshot, its file, its parts, his read and the part a job may still be writing stay, and the jobs whose results are there.
 			held := kept{snapshots: 1, files: 1, issued: 1, records: 1, parts: 4, reads: 1, reduced: 1, objects: 2}
-			want := postgres.EraseResult{Artifacts: 2, Snapshots: 2, Parts: 4, DirectReads: 0, Jobs: 7, Objects: 2, Unfinished: 1, Held: 2, IssuedKept: 3}
+			want := postgres.EraseResult{Artifacts: 2, Snapshots: 2, Parts: 4, DirectReads: 0, Fills: 3, Jobs: 7, Objects: 2, Unfinished: 1, Held: 2, IssuedKept: 3}
 			if got, e := postgres.ErasableNow(ctx, admin, whole); e != nil || got != want {
 				t.Fatalf("%s: a dry run: %+v %v, want %+v", state, got, e, want)
 			}
@@ -304,6 +319,18 @@ AND artifacts=$6 AND snapshots=$7 AND parts=$8 AND direct_reads=$9 AND jobs=$10 
 			t.Error("a refused erasure was recorded")
 		}
 	})
+	t.Run("a person of whom there is only what they filled in", func(t *testing.T) {
+		w := newEraseWorld(t, admin)
+		w.exec("UPDATE reporting_s01.fills SET subject='carl' WHERE subject='bert'")
+		got, e := postgres.Erase(ctx, admin, postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "carl"}, nil, 500, "o")
+		if e != nil || got != (postgres.EraseResult{Fills: 1}) || w.filled("", "", "") != 4 {
+			t.Fatalf("%+v %v", got, e)
+		}
+		if count(t, admin, "SELECT count(*) FROM reporting_s01.erasures WHERE subject='carl' AND fills=1 AND complete AND finished_at IS NOT NULL") != 1 {
+			t.Error("the record does not say that it was done")
+		}
+		w.expect(nil)
+	})
 	t.Run("an issued file without a read of its own goes with its snapshot", func(t *testing.T) {
 		// It is served through the snapshot alone, so what would be left is a file nobody can open.
 		w := newEraseWorld(t, admin)
@@ -311,7 +338,7 @@ AND artifacts=$6 AND snapshots=$7 AND parts=$8 AND direct_reads=$9 AND jobs=$10 
 			w.asset(w.owners["bert finance"], r.NewID(), "artifact", fmt.Sprintf(`{"SnapshotID":%q,"Issue":"r"%s}`, w.ids["bert finance"]["snapshot"], prepared))
 		}
 		scope := postgres.EraseScope{Tenant: "t", Issuer: "x", Subject: "bert"}
-		want := postgres.EraseResult{Artifacts: 3, Snapshots: 1, Parts: 4, DirectReads: 1, Jobs: 3, Objects: 1, IssuedKept: 1}
+		want := postgres.EraseResult{Artifacts: 3, Snapshots: 1, Parts: 4, DirectReads: 1, Fills: 1, Jobs: 3, Objects: 1, IssuedKept: 1}
 		if got, e := postgres.ErasableNow(ctx, admin, scope); e != nil || got != want {
 			t.Fatalf("a dry run: %+v %v", got, e)
 		}
@@ -391,7 +418,13 @@ func erasureRoles(t *testing.T, admin, app, sweeper *pgxpool.Pool, role string) 
 	}
 	w.expect(nil)
 	w.exec("GRANT UPDATE ON reporting_s01.erasures TO " + role)
-	if got, e := postgres.Erase(ctx, sweeper, scope, w.bucket, 500, "o"); e != nil || !got.Complete() || got.Jobs != 3 {
+	w.exec("REVOKE DELETE ON reporting_s01.fills FROM " + role)
+	if _, e := postgres.Erase(ctx, sweeper, scope, w.bucket, 500, "o"); !errors.Is(e, r.ErrDenied) || !strings.Contains(e.Error(), "DELETE and UPDATE on fills (run reporting-migrate roles again)") {
+		t.Fatal("a role that cannot delete what people filled in erased:", e)
+	}
+	w.expect(nil)
+	w.exec("GRANT DELETE ON reporting_s01.fills TO " + role)
+	if got, e := postgres.Erase(ctx, sweeper, scope, w.bucket, 500, "o"); e != nil || !got.Complete() || got.Jobs != 3 || got.Fills != 1 {
 		t.Fatalf("the sweep role: %+v %v", got, e)
 	}
 	w.expect(map[string]kept{"bert finance": {issued: 1, records: 1, reduced: 3, objects: 1}})

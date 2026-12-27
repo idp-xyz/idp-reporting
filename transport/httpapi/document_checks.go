@@ -130,7 +130,7 @@ func checkDocumentRows(w http.ResponseWriter, req *http.Request, s *r.Service, p
 	if e = authorizeDocument(req, s, p, config, assets); e != nil {
 		return e
 	}
-	background, e := resolveDocumentBackground(p, config, assets)
+	background, e := resolveDocumentBackground(p.Identity, config, assets)
 	if e != nil {
 		return e
 	}

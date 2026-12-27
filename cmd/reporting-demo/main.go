@@ -15,6 +15,7 @@ import (
 	"idp.local/reporting/embedding"
 	"idp.local/reporting/export/pdf"
 	"idp.local/reporting/export/xlsx"
+	"idp.local/reporting/fills"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/issuance"
 	"idp.local/reporting/labels/phi"
@@ -616,6 +617,12 @@ func run() error {
 	}
 	if templates != nil {
 		if handler, e = httpapi.WithDocumentTemplates(handler, s, auth, templates, documents, assets); e != nil {
+			return e
+		}
+	}
+	// ADR 0041: the templates that people fill in, and what they filled in, in the demo's store.
+	if store, ok := repo.(fills.Store); ok && templates != nil {
+		if handler, e = httpapi.WithFills(handler, auth, httpapi.FillParts{Store: store, Templates: templates, Renderer: documents, Assets: assets}); e != nil {
 			return e
 		}
 	}

@@ -41,6 +41,7 @@ type EraseScope struct {
 // EraseResult counts what an erasure deleted (of a dry run: would delete) and what it left.
 type EraseResult struct {
 	Artifacts, Snapshots, Parts, DirectReads int
+	Fills                                    int // records of what people filled in (029)
 	Jobs                                     int // finished jobs that lost their query
 	Objects                                  int // those of the artifacts whose file was in the object store
 	// Unfinished is the queued and running jobs of the scope, whose snapshots and reads were left; Held is the results left because of them.
@@ -109,6 +110,11 @@ DELETE FROM reporting_s01.direct_reads x USING picked WHERE x.id = picked.id`)
 AND NOT EXISTS (SELECT 1 FROM reporting_s01.assets s WHERE s.id = p.asset_id) ORDER BY p.asset_id, p.number FOR UPDATE OF p LIMIT $5)
 DELETE FROM reporting_s01.asset_parts x USING picked WHERE x.asset_id = picked.asset_id AND x.number = picked.number`)
 
+	// eraseFills is what people filled in, emptied rows included. No product has a part in it: an erasure of one product leaves it.
+	eraseFillsIn = `f.tenant = $1 AND f.issuer = $2 AND ($3 = '' OR f.subject = $3) AND $4 = ''`
+	eraseFills   = `WITH picked AS (SELECT f.id FROM reporting_s01.fills f WHERE ` + eraseFillsIn + ` ORDER BY f.id FOR UPDATE OF f LIMIT $5)
+DELETE FROM reporting_s01.fills x USING picked WHERE x.id = picked.id`
+
 	// eraseCount is what there is: the files, those of them in the object store, the snapshots, all parts and reads, the jobs that would lose their
 	// query, the unfinished jobs, the results held by them, the issued documents the scope does not take, and whether the scope is known at all.
 	eraseCount = erasing(`WITH taken AS (SELECT a.id, a.kind, a.data ? 'Object' AS object, ` + eraseFree + ` AS free FROM ` + eraseFrom + ` WHERE {a} AND ` + eraseTaken + `),
@@ -122,7 +128,8 @@ SELECT (SELECT count(*) FROM taken WHERE free AND kind = 'artifact'), (SELECT co
 (SELECT count(*) FROM reporting_s01.jobs j WHERE {j} AND j.state IN ('queued','running')),
 (SELECT count(*) FROM taken WHERE NOT free),
 (SELECT count(*) FROM reporting_s01.assets a WHERE {a} AND a.kind = 'artifact' AND ` + eraseIssued + ` AND NOT $5::boolean),
-EXISTS (SELECT 1 FROM reporting_s01.jobs j WHERE {j}) OR EXISTS (SELECT 1 FROM reporting_s01.assets a WHERE {a})`)
+(SELECT count(*) FROM reporting_s01.fills f WHERE ` + eraseFillsIn + `),
+EXISTS (SELECT 1 FROM reporting_s01.jobs j WHERE {j}) OR EXISTS (SELECT 1 FROM reporting_s01.assets a WHERE {a}) OR EXISTS (SELECT 1 FROM reporting_s01.fills f WHERE ` + eraseFillsIn + `)`)
 )
 
 // ErasableNow counts what Erase would delete of the scope and what it would leave, and deletes nothing.
@@ -136,19 +143,27 @@ func ErasableNow(ctx context.Context, pool *pgxpool.Pool, scope EraseScope) (Era
 	return erasable(ctx, pool, scope)
 }
 
+// erasable is eraseLeft of a scope the store knows something of: one it does not know is most likely misspelt.
 func erasable(ctx context.Context, pool *pgxpool.Pool, scope EraseScope) (EraseResult, error) {
+	v, known, e := eraseLeft(ctx, pool, scope)
+	if e == nil && !known {
+		return EraseResult{}, fmt.Errorf("the store has never had a job of this scope: check the tenant, the issuer, the person and the product against the bindings file: %w", r.ErrNotFound)
+	}
+	return v, e
+}
+
+// eraseLeft counts what there is of a scope and says whether there is anything of it, a job without its result included. Of somebody who only
+// filled in templates nothing is there any more once that is erased.
+func eraseLeft(ctx context.Context, pool *pgxpool.Pool, scope EraseScope) (EraseResult, bool, error) {
 	var v EraseResult
 	var known bool
 	e := asWorker(ctx, pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, eraseCount, append(scope.args(), scope.Issued)...).Scan(&v.Artifacts, &v.Objects, &v.Snapshots, &v.Parts, &v.DirectReads, &v.Jobs, &v.Unfinished, &v.Held, &v.IssuedKept, &known)
+		return tx.QueryRow(ctx, eraseCount, append(scope.args(), scope.Issued)...).Scan(&v.Artifacts, &v.Objects, &v.Snapshots, &v.Parts, &v.DirectReads, &v.Jobs, &v.Unfinished, &v.Held, &v.IssuedKept, &v.Fills, &known)
 	})
 	if e != nil {
-		return EraseResult{}, e
+		return EraseResult{}, false, e
 	}
-	if !known {
-		return EraseResult{}, fmt.Errorf("the store has never had a job of this scope: check the tenant, the issuer, the person and the product against the bindings file: %w", r.ErrNotFound)
-	}
-	return v, nil
+	return v, known, nil
 }
 
 // Erase deletes what the scope says, batch rows in a transaction at most, and records it with the name of who ran it. Files of the scope that are
@@ -165,12 +180,16 @@ func Erase(ctx context.Context, pool *pgxpool.Pool, scope EraseScope, objects r.
 	if e := sweepable(ctx, pool, false, false); e != nil {
 		return res, e
 	}
-	var records bool
-	if e := pool.QueryRow(ctx, `SELECT has_table_privilege(current_user,'reporting_s01.erasures','INSERT') AND has_table_privilege(current_user,'reporting_s01.erasures','UPDATE')`).Scan(&records); e != nil {
+	var records, filled bool
+	if e := pool.QueryRow(ctx, `SELECT has_table_privilege(current_user,'reporting_s01.erasures','INSERT') AND has_table_privilege(current_user,'reporting_s01.erasures','UPDATE'),
+has_table_privilege(current_user,'reporting_s01.fills','DELETE') AND has_table_privilege(current_user,'reporting_s01.fills','UPDATE')`).Scan(&records, &filled); e != nil {
 		return res, e
 	}
 	if !records {
 		return res, fmt.Errorf("the connected role cannot record an erasure, it lacks INSERT and UPDATE on erasures (run reporting-migrate roles again): %w", r.ErrDenied)
+	}
+	if !filled {
+		return res, fmt.Errorf("the connected role cannot erase what people filled in, it lacks DELETE and UPDATE on fills (run reporting-migrate roles again): %w", r.ErrDenied)
 	}
 	there, e := erasable(ctx, pool, scope)
 	if e != nil {
@@ -195,7 +214,7 @@ func Erase(ctx context.Context, pool *pgxpool.Pool, scope EraseScope, objects r.
 	e = eraseAll(ctx, pool, id, scope, objects, batch, &res)
 	if e == nil {
 		var left EraseResult
-		if left, e = erasable(ctx, pool, scope); e == nil {
+		if left, _, e = eraseLeft(ctx, pool, scope); e == nil {
 			// What came meanwhile and could be deleted is left as much as what is held.
 			res.Unfinished, res.Held, res.IssuedKept = left.Unfinished, left.Held+left.Artifacts+left.Snapshots, left.IssuedKept
 		}
@@ -263,7 +282,7 @@ func eraseAll(ctx context.Context, pool *pgxpool.Pool, id int64, scope EraseScop
 	for _, step := range []struct {
 		sql, column string
 		count       *int
-	}{{eraseJobs, "jobs", &res.Jobs}, {eraseReads, "direct_reads", &res.DirectReads}, {eraseParts, "parts", &res.Parts}} {
+	}{{eraseJobs, "jobs", &res.Jobs}, {eraseReads, "direct_reads", &res.DirectReads}, {eraseParts, "parts", &res.Parts}, {eraseFills, "fills", &res.Fills}} {
 		for {
 			var n int64
 			if e := eraseBatch(ctx, pool, func(tx pgx.Tx) error {

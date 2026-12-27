@@ -74,13 +74,26 @@ func (w *Writer) printPage(ctx context.Context, d doctemplates.Document, docs []
 		return nil, r.ErrInvalid
 	}
 	m := newPlainMeasurer(w.fonts)
+	whole, err := joinPages(ctx, len(docs), func(n int) (*page, int, error) { return layOutPrinted(d, docs[n], background, images, m) })
+	if err != nil {
+		return nil, err
+	}
+	if err := stampPage(whole, d, stamp, m); err != nil {
+		return nil, err
+	}
+	whole.Title = "Printed documents"
+	return whole, nil
+}
+
+// joinPages puts the pages of n documents one behind the other. They are refused when one of them is, and when they are more than one file may be.
+func joinPages(ctx context.Context, n int, layOut func(n int) (*page, int, error)) (*page, error) {
 	var whole *page
 	total := 0
-	for _, doc := range docs {
+	for k := range n {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		p, size, err := layOutPrinted(d, doc, background, images, m)
+		p, size, err := layOut(k)
 		if err != nil {
 			return nil, err
 		}
@@ -98,9 +111,5 @@ func (w *Writer) printPage(ctx context.Context, d doctemplates.Document, docs []
 			return nil, fmt.Errorf("pdf: the documents are more than one print may be: %w", r.ErrBudget)
 		}
 	}
-	if err := stampPage(whole, d, stamp, m); err != nil {
-		return nil, err
-	}
-	whole.Title = "Printed documents"
 	return whole, nil
 }

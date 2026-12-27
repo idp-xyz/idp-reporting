@@ -174,6 +174,8 @@ type page struct {
 	Footer *footerPlace `json:"-"`
 	// Media are the files the pictures of a 2.1 document are read from, by name, written next to data.json.
 	Media map[string][]byte `json:"-"`
+	// PPI, when set, asks for a picture of the one page at this many pixels an inch, and not for a document (FillPicture).
+	PPI int `json:"-"`
 }
 
 // footerPlace is the page (from 1) and top (points) of the document footer band of a 2.0 document.
@@ -407,11 +409,11 @@ func (w *Writer) renderDocument(ctx context.Context, p *page, background []byte,
 	if err := os.Mkdir(filepath.Join(dir, "packages"), 0o700); err != nil {
 		return nil, err
 	}
-	out, err := w.render(bounded, dir, created)
+	out, err := w.render(bounded, dir, created, p.PPI)
 	if err != nil {
 		return nil, budget(widerThanMeasuredError(err))
 	}
-	if !bytes.HasPrefix(out, []byte("%PDF-")) {
+	if start := map[bool]string{false: "%PDF-", true: "\x89PNG\r\n"}[p.PPI > 0]; !bytes.HasPrefix(out, []byte(start)) {
 		return nil, errors.New("pdf: Typst wrote no PDF")
 	}
 	return out, nil

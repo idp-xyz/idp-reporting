@@ -330,16 +330,11 @@ func (s Sample) Bind(binding Binding, name string, mapping map[string]FieldMappi
 			return Document{}, r.ErrInvalid
 		}
 	}
-	// A deep copy through the document's own form.
-	raw, e := json.Marshal(s.Document)
+	d, e := copyDocument(s.Document)
 	if e != nil {
 		return Document{}, e
 	}
-	var d Document
-	if e = json.Unmarshal(raw, &d); e != nil {
-		return Document{}, e
-	}
-	d.Binding, d.Name = binding, name
+	d.Binding, d.Name, d.Fields = binding, name, nil
 	// resolve says what a slot is in the copy: the column it is mapped to, or the literal text.
 	resolve := func(slot string) (column, literal string, isColumn bool) {
 		if m, ok := mapping[slot]; ok {

@@ -59,13 +59,13 @@
     SEPARATOR_ENGLISH = {' · ': ' · ', ' / ': ' / ', '；': '; ', '：': ': ', '，': ', ', '、': ', '};
   const cache = new Map();
 
-  // A pattern's values translated; null when a value (not between quotes) is still Chinese after it, unless loose.
+  // A pattern's values translated; null when a value is still Chinese after it (but for what stands between quotes), unless loose.
   function fill(p, m, loose) {
     let out = p.english;
     for (let i = 0; i < p.slots.length; i++) {
       const slot = p.slots[i],
         value = slot.quoted ? m[i + 1] : translate(m[i + 1]);
-      if (!loose && !slot.quoted && HAN.test(value)) return null;
+      if (!loose && !slot.quoted && HAN.test(value.replace(QUOTED, ''))) return null;
       out = out.split('{' + slot.n + '}').join(value);
     }
     return out;
@@ -119,7 +119,8 @@
     }
     const quoted = [];
     const masked = s.replace(QUOTED, q => '\u0001' + (quoted.push(q) - 1) + '\u0002'),
-      unmask = t => t && t.replace(/\u0001(\d+)\u0002/g, (_, i) => quoted[i]);
+      // A piece of a text that was split has the marks of the whole, and leaves them to it.
+      unmask = t => t && t.replace(/\u0001(\d+)\u0002/g, (mark, i) => (i in quoted ? quoted[i] : mark));
     let best = s;
     for (const out of [loose, unmask(joined(masked)), unmask(affixed(masked))])
       if (out !== null && hans(out) < hans(best)) best = out;

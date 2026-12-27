@@ -23,6 +23,7 @@ import (
 	"idp.local/reporting/doctemplates"
 	"idp.local/reporting/export/pdf"
 	"idp.local/reporting/export/xlsx"
+	"idp.local/reporting/fills"
 	"idp.local/reporting/identity/accessjwt"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/issuance"
@@ -58,6 +59,7 @@ type Store interface {
 	direct.FileStore
 	// The labels (L2, migration 025).
 	labels.Store
+	fills.Store
 	// Designs answers the backend of one of the private stores in this store (S11-B: design_store database).
 	Designs(store string) (privatedocs.Backend, error)
 	Close()
@@ -556,6 +558,12 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 	}
 	if templates != nil {
 		if err := compose(httpapi.WithDocumentTemplates(handler, svc, authenticate, templates, documents, assets)); err != nil {
+			return err
+		}
+	}
+	// ADR 0041: the templates that people fill in, and what they filled in, where there are templates.
+	if templates != nil {
+		if err := compose(httpapi.WithFills(handler, authenticate, httpapi.FillParts{Store: s.store, Templates: templates, Renderer: documents, Assets: assets})); err != nil {
 			return err
 		}
 	}

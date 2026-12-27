@@ -156,6 +156,27 @@ window.createReportingDocuments = function (ports) {
     images = [],
     imageUrls = new Map(),
     imagesAsked = false;
+  // A template that people fill in (ADR 0041) has its own fields in the place of a dataset, and no data. While one is open, what the designer asks
+  // of a dataset (its columns, what adds up) is made of the fields, anew with every change of them; the data on show elsewhere is kept aside.
+  const fill = window.reportingFillModel;
+  let filling = false,
+    aside = null;
+  const filledIn = d => !!fill && fill.isFill(d?.binding);
+  const basis = d => (filling && filledIn(d) ? fill.data(d.fields) : {result, query});
+  const snapshot = () => (filling ? '' : ports.snapshot());
+  function adopt() {
+    if (!filling) return;
+    ({result, query} = fill.data(config ? config.fields : []));
+    fieldOptions();
+  }
+  // What a text of a band may show, and what a column of the table: of a dataset both show any column; a field that is filled in once in a
+  // document can stand in either, one that is filled in in every row only in the table.
+  const bandColumns = () => (filling ? result.columns.filter(c => c.scope === 'document') : result.columns);
+  const rowColumns = () =>
+    filling
+      ? [...result.columns.filter(c => c.scope === 'row'), ...result.columns.filter(c => c.scope !== 'row')]
+      : result.columns;
+  const optionText = c => (filling ? c.label : c.label + '（' + c.id + '）');
   const HISTORY = 200;
   const keys = (v, k) =>
     v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).sort().join(',') === k.slice().sort().join(',');
@@ -172,6 +193,7 @@ window.createReportingDocuments = function (ports) {
   });
   function validate(d) {
     if (is2(d)) return validate2(d);
+    if (filledIn(d)) throw Error('不用数据源的模板只能是新版模板。');
     if (Array.isArray(d?.elements) && d.elements.length < 1) throw Error('至少保留一个文本框。');
     if (Array.isArray(d?.elements) && d.elements.length > 24) throw Error('最多24个文本框。');
     const expected =
@@ -504,8 +526,10 @@ window.createReportingDocuments = function (ports) {
   }
   function validate2(d) {
     const fail = m => {
-      throw Error(m);
-    };
+        throw Error(m);
+      },
+      {result, query} = basis(d),
+      own = filledIn(d);
     if (Object.hasOwn(d, 'name') && !nameOk(d.name)) fail(NAME_RULE);
     if (
       !keys(
@@ -514,6 +538,7 @@ window.createReportingDocuments = function (ports) {
           'schema_version',
           'kind',
           'binding',
+          ...(own ? ['fields'] : []),
           ...(d.page !== undefined ? ['page'] : []),
           ...(d.group !== undefined ? ['group'] : []),
           'bands',
@@ -536,7 +561,12 @@ window.createReportingDocuments = function (ports) {
       bwT: tenths(pre.width - 2 * pre.left),
       safeH: tenths(pre.bottom) - tenths(pre.top),
     };
+    if (own) {
+      const wrong = fill.wrongFields(d.fields) || (d.group !== undefined ? '自己定义字段的模板不能分组。' : '');
+      if (wrong) fail(wrong);
+    }
     const columns = new Set(result.columns.map(c => c.id)),
+      once = new Set(result.columns.filter(c => !own || c.scope === 'document').map(c => c.id)),
       instants = new Set(result.columns.filter(c => c.type === 'datetime').map(c => c.id)),
       metrics = new Set((query.metrics || []).map(m => m.id)),
       dimensions = new Set(query.dimensions || []),
@@ -607,14 +637,15 @@ window.createReportingDocuments = function (ports) {
                   ? '同一带内的文本框、条码、二维码与图片不能重叠。'
                   : '同一带内的文本框不能重叠。'
               );
+        if (own && e.source === 'issue_number') fail(e.id + '：不用数据源的模板没有正式编号。');
         if (
           (e.type === 'text' || e.type === 'barcode' || e.type === 'qrcode') &&
           e.source === 'field' &&
-          !columns.has(e.field)
+          !once.has(e.field)
         )
-          fail(e.id + '：字段不在当前结果中。');
+          fail(own ? e.id + '：这里只能放整张单据填一次的字段。' : e.id + '：字段不在当前结果中。');
         if (e.type === 'text' && e.source === 'group_sum' && (!columns.has(e.field) || !metrics.has(e.field)))
-          fail(e.id + '：分组合计需要当前结果中的指标字段。');
+          fail(own ? e.id + '：合计需要一个打开了“合计”的明细字段。' : e.id + '：分组合计需要当前结果中的指标字段。');
         if (e.type === 'text' && e.datetime !== undefined && !instants.has(e.field))
           fail(e.id + '：“时间显示”只能用于日期时间字段。');
       }
@@ -901,6 +932,7 @@ window.createReportingDocuments = function (ports) {
         dataset: {id: d.binding.dataset.id, version: d.binding.dataset.version},
       },
     };
+    if (filledIn(d)) value.fields = d.fields.map(fill.canonical);
     if (d.page !== undefined) {
       value.page = {};
       if (d.page.preset !== undefined) value.page.preset = d.page.preset;
@@ -1001,6 +1033,14 @@ window.createReportingDocuments = function (ports) {
         if (e.type === 'text' && e.source === 'group_sum' && !may.includes(e.field))
           throw Error(e.id + '：' + window.reportingRefusal.reasons.NOT_SUMMED + '。请移除它，或改选可以相加的指标。');
   }
+  // A template that people fill in takes its pictures along when it is saved to another space, where they have other ids and the same content.
+  const unplaced = d => {
+    const out = canonical(d);
+    if (!filledIn(d)) return out;
+    if (out.page?.print?.background) out.page.print.background.id = '';
+    for (const n of fixedBands) for (const e of out.bands[n]?.elements || []) if (e.image) e.image.id = '';
+    return out;
+  };
   function saveServer(fresh, then) {
     action(() => {
       validate(config);
@@ -1013,8 +1053,14 @@ window.createReportingDocuments = function (ports) {
         {method: 'POST', body: {id: prior?.id || '', expected_version: prior?.version || 0, config: document}},
         v => {
           serverEntry(v, prior?.id, (prior?.version || 0) + 1);
-          if (JSON.stringify(canonical(v.config)) !== JSON.stringify(document)) throw Error('服务器保存内容不一致。');
+          if (JSON.stringify(unplaced(v.config)) !== JSON.stringify(unplaced(document)))
+            throw Error('服务器保存内容不一致。');
           saved = v;
+          // The pictures of a shared one are the team's from now on: the template names them as the server does.
+          if (filling && JSON.stringify(canonical(v.config)) !== JSON.stringify(document)) {
+            config = canonical(v.config);
+            render();
+          }
           resetRelease();
           if (then) setTimeout(then, 0);
           $('doc-server-status').textContent = '已保存模板 ' + v.id + ' · 版本 ' + v.version;
@@ -1067,6 +1113,7 @@ window.createReportingDocuments = function (ports) {
         window.reportingTemplateSpace.path('/document-templates/') + id + '?version=' + version,
         undefined,
         v => {
+          turn(v?.config?.binding);
           serverEntry(v, id, version);
           replaceTemplate(v.config);
           saved = v;
@@ -1148,14 +1195,14 @@ window.createReportingDocuments = function (ports) {
             '。'
         );
       const row = Number($('doc-row').value);
-      if (!ports.snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
+      if (!snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
         throw Error('请先查询数据，再填写有效的行号。');
       // A 2.0 template is issued for the row group that holds the row (S03-K): the server finds the group by the row and freezes it.
       // A form without group fields is issued by row, as a 1.x template is: one document per row.
       const byRow = is2(config) && !config.bands.detail && !config.group,
         banded = is2(config) && !byRow;
       const said = banded ? '正在出具第 ' + row + ' 行所在的那一组…' : '正在出具第 ' + row + ' 行…',
-        body = {template_id: id, version: saved.version, snapshot_id: ports.snapshot(), row_index: row - 1};
+        body = {template_id: id, version: saved.version, snapshot_id: snapshot(), row_index: row - 1};
       $('doc-issue-status').textContent = said;
       // The register says how it ended, whatever that was: the line above it is not left at what was begun.
       Promise.resolve(ports.issue(body, banded)).then(() => {
@@ -1326,11 +1373,24 @@ window.createReportingDocuments = function (ports) {
     previews();
     const id = version ? savedID() : cleanSaved(),
       row = Number($('doc-row').value);
-    if (!ports.snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
+    if (filling) {
+      if (!version || version === saved.version) previewFill(saved.config);
+      else fetchVersion(version, v => action(() => previewFill(v.config)));
+      return;
+    }
+    if (!snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
       throw Error('请先查询数据，再填写有效的行号。');
     ports.download(
-      {version: version || saved.version, snapshot_id: ports.snapshot(), row_index: row - 1},
+      {version: version || saved.version, snapshot_id: snapshot(), row_index: row - 1},
       window.reportingTemplateSpace.path('/document-templates/') + id + '/previews',
+      refusalFor()
+    );
+  }
+  // A template that people fill in is shown with its fields' samples.
+  function previewFill(d) {
+    ports.download(
+      {config: JSON.parse(JSON.stringify(d)), space: window.reportingTemplateSpace.get() === 'team' ? 'team' : 'own'},
+      undefined,
       refusalFor()
     );
   }
@@ -1358,6 +1418,7 @@ window.createReportingDocuments = function (ports) {
       future = [];
     }
     config = next;
+    adopt();
     showChecks(null);
     render();
     $('doc-status').textContent = '模板已更新。';
@@ -1376,6 +1437,7 @@ window.createReportingDocuments = function (ports) {
     }
     to.push({config, label: step.label});
     config = step.config;
+    adopt();
     showChecks(null);
     render();
     $('doc-status').textContent = verb + '：' + step.label + '。';
@@ -1574,6 +1636,11 @@ window.createReportingDocuments = function (ports) {
   }
   // A template with a table is 1.3 whatever else changes (print settings, background); without one the given version applies.
   const schemaFor = (c, otherwise) => (c.table ? '1.3' : otherwise);
+  const noSum = () =>
+      filling
+        ? '还没有打开了“合计”的明细字段：先在“数据”里打开它。'
+        : '当前数据没有来源声明可以相加的指标，不能添加分组合计。',
+    noField = '还没有整张单据填一次的字段：先在“数据”里添加。';
   const only1x = () => {
     if (is2(config))
       throw Error(
@@ -1595,6 +1662,10 @@ window.createReportingDocuments = function (ports) {
     codeSources = {literal: '固定文字', field: '字段', issue_number: '出具编号'},
     alignLabels = {left: '左对齐', center: '居中', right: '右对齐'},
     fillLabels = {none: '无填充', grey1: '浅灰 1', grey2: '浅灰 2', grey3: '灰 3', grey4: '深灰 4'};
+  const sources = labels =>
+    Object.entries(labels)
+      .filter(([k]) => !filling || k !== 'issue_number')
+      .map(([k, t]) => [k, filling && k === 'group_sum' ? '合计' : t]);
   const propLabels = {
     x: 'x（毫米）',
     y: 'y（毫米）',
@@ -1701,8 +1772,9 @@ window.createReportingDocuments = function (ports) {
   // The detail band a form lacks: a table of the first columns of the result (at most six, across the whole band at 10 pt), under the bands above it. The bands' stack must leave it the least room.
   const addDetail = d => {
     if (d.bands.detail) throw Error('已有明细带。');
-    const n = Math.min(6, result.columns.length);
-    if (!n) throw Error('当前结果没有字段可作为明细表的列。');
+    const columns = filling ? result.columns.filter(c => c.scope === 'row') : result.columns,
+      n = Math.min(6, columns.length);
+    if (!n) throw Error(filling ? '请先添加一个“明细每行填一个”的字段。' : '当前结果没有字段可作为明细表的列。');
     const stack = ['page_header', 'document_header', 'page_footer'].reduce(
       (s, k) => s + (d.bands[k] ? tenths(d.bands[k].height) : 0),
       0
@@ -1719,7 +1791,7 @@ window.createReportingDocuments = function (ports) {
           x: 0,
           width: bw / 10,
           font_size: 10,
-          columns: result.columns
+          columns: columns
             .slice(0, n)
             .map((c, k) => ({field: c.id, width: (k === n - 1 ? bw - each * (n - 1) : each) / 10})),
         },
@@ -1808,9 +1880,12 @@ window.createReportingDocuments = function (ports) {
         )
       )
     );
-    $('doc2-group-status').textContent = fields.length
-      ? '分组：' + fields.join('、') + '。每个不同取值一份文档；预览、检查与出具按所给行号所在的分组。'
-      : '不分组：全部数据一份单据。字段文本须在全部行取值相同，否则请选择分组字段。';
+    $('doc2-group').hidden = filling;
+    $('doc2-group-status').textContent = filling
+      ? '填一次就是一份单据，不用分组。'
+      : fields.length
+        ? '分组：' + fields.join('、') + '。每个不同取值一份文档；预览、检查与出具按所给行号所在的分组。'
+        : '不分组：全部数据一份单据。字段文本须在全部行取值相同，否则请选择分组字段。';
     // Bands: add or remove each optional band, set its height.
     const rows = bandOrder.map(name => {
       const band = config.bands[name],
@@ -1963,7 +2038,10 @@ window.createReportingDocuments = function (ports) {
       const id = freeId(d),
         H = tenths(band.height),
         metricIds = summedIds();
-      if (kind === 'sum' && !metricIds.length) throw Error('当前数据没有来源声明可以相加的指标，不能添加分组合计。');
+      if (kind === 'sum' && !metricIds.length) throw Error(noSum());
+      if (kind === 'number' && filling) throw Error('不用数据源的模板没有正式编号。');
+      if (kind === 'field' && filling && !bandColumns().some(c => c.id === (o.field || $('doc2-field').value)))
+        throw Error(o.field ? '这个字段是明细每行填一个的，只能放在明细表里。' : noField);
       let e;
       if (kind === 'line')
         e = rel
@@ -2099,8 +2177,9 @@ window.createReportingDocuments = function (ports) {
       $('doc2-image-listing'),
       images.map(v => [v.id, imageText(v)])
     );
-    $('doc-image-status').textContent =
-      '当前数据集可用图片 ' + images.length + ' 张（私有，只有您自己可见；上传后不可修改）。';
+    $('doc-image-status').textContent = filling
+      ? '可用图片 ' + images.length + ' 张（私有，只有您自己可见；上传后不可修改）。'
+      : '当前数据集可用图片 ' + images.length + ' 张（私有，只有您自己可见；上传后不可修改）。';
     if (config && is2(config)) renderBanded();
   }
   // The listing says which format the bytes of an id are; it is read once the template names an image, or when asked.
@@ -2130,7 +2209,10 @@ window.createReportingDocuments = function (ports) {
     const have = imageUrls.get(ref.id);
     if (have) return have.sha === ref.sha256 ? have.url : '';
     if (!imagesAsked && config && query) loadImages();
-    const known = images.find(v => v.id === ref.id && v.sha256 === ref.sha256);
+    // The team's picture of a shared template that people fill in is in nobody's own list: its route says itself what it is.
+    const known =
+      images.find(v => v.id === ref.id && v.sha256 === ref.sha256) ||
+      (filling && window.reportingTemplateSpace.get() === 'team' ? {...ref, space: 'team'} : null);
     if (!known || !ports.fetchImage) return '';
     if (
       ports.fetchImage(known, url => {
@@ -2242,13 +2324,13 @@ window.createReportingDocuments = function (ports) {
       G.content.append(
         fl(
           '来源',
-          selectInput('doc2-p-source', Object.entries(sourceLabels), e.source, v =>
+          selectInput('doc2-p-source', sources(sourceLabels), e.source, v =>
             edit2('修改 ' + id + ' 来源', d => {
               const x = elementOf(d, id).e,
                 metricIds = summedIds(),
-                first = result.columns[0]?.id || '';
-              if (v === 'group_sum' && !metricIds.length)
-                throw Error('当前数据没有来源声明可以相加的指标，不能添加分组合计。');
+                first = bandColumns()[0]?.id || '';
+              if (v === 'group_sum' && !metricIds.length) throw Error(noSum());
+              if (v === 'field' && !first) throw Error(noField);
               x.source = v;
               if (v !== 'field') delete x.datetime;
               if (v === 'literal') {
@@ -2288,9 +2370,10 @@ window.createReportingDocuments = function (ports) {
             '字段',
             selectInput(
               'doc2-p-field',
-              result.columns
-                .filter(c => e.source !== 'group_sum' || c.id === e.field || summedIds().includes(c.id))
-                .map(c => [c.id, c.label + '（' + c.id + '）']),
+              (e.source === 'group_sum'
+                ? result.columns.filter(c => c.id === e.field || summedIds().includes(c.id))
+                : bandColumns()
+              ).map(c => [c.id, optionText(c)]),
               e.field,
               v =>
                 edit2('修改 ' + id + ' field', d => {
@@ -2338,7 +2421,7 @@ window.createReportingDocuments = function (ports) {
       G.content.append(
         fl(
           '值的来源',
-          selectInput('doc2-p-source', Object.entries(codeSources), e.source, v =>
+          selectInput('doc2-p-source', sources(codeSources), e.source, v =>
             edit2('修改 ' + id + ' 来源', d => {
               const x = elementOf(d, id).e;
               x.source = v;
@@ -2347,7 +2430,7 @@ window.createReportingDocuments = function (ports) {
                 x.text = x.text || (x.type === 'barcode' ? 'INV-0001' : 'https://example.invalid/');
               } else if (v === 'field') {
                 x.text = '';
-                x.field = x.field || result.columns[0]?.id || '';
+                x.field = x.field || bandColumns()[0]?.id || '';
               } else {
                 x.text = '';
                 x.field = '';
@@ -2373,7 +2456,7 @@ window.createReportingDocuments = function (ports) {
             '字段',
             selectInput(
               'doc2-p-field',
-              result.columns.map(c => [c.id, c.label + '（' + c.id + '）']),
+              bandColumns().map(c => [c.id, optionText(c)]),
               e.field,
               v => set('field', v)
             )
@@ -2528,9 +2611,9 @@ window.createReportingDocuments = function (ports) {
           '字段',
           selectInput(
             'doc2-col-field-' + k,
-            result.columns
+            rowColumns()
               .filter(x => x.id === c.field || !used.has(x.id))
-              .map(x => [x.id, x.label + '（' + x.id + '）']),
+              .map(x => [x.id, optionText(x)]),
             c.field,
             v =>
               col((cols, x) => {
@@ -2617,7 +2700,9 @@ window.createReportingDocuments = function (ports) {
     reconcile(box, [top, ...rows]);
     listOptions(
       $('doc2-col-field'),
-      result.columns.filter(c => !used.has(c.id)).map(c => [c.id, c.label + '（' + c.id + '）'])
+      rowColumns()
+        .filter(c => !used.has(c.id))
+        .map(c => [c.id, optionText(c)])
     );
   }
   // A new column takes half of the widest column (both at least 8 mm), next to it; the table keeps its width.
@@ -2929,7 +3014,8 @@ window.createReportingDocuments = function (ports) {
   $('doc-add-row').addEventListener('click', () => add('row'));
   $('doc-add-total').addEventListener('click', () => add('total'));
   $('doc-reset').addEventListener('click', () =>
-    action(() =>
+    action(() => {
+      if (filling) return replaceTemplate(fill.starter(config?.name, presetById(config?.page?.preset || 'a4')));
       replaceTemplate({
         schema_version: '1.0',
         kind: 'document',
@@ -2948,8 +3034,8 @@ window.createReportingDocuments = function (ports) {
             align: 'left',
           },
         ],
-      })
-    )
+      });
+    })
   );
   $('doc-print-apply').addEventListener('click', () =>
     action(() => {
@@ -3060,11 +3146,12 @@ window.createReportingDocuments = function (ports) {
     action(() => {
       previews();
       validate(config);
+      if (filling) return previewFill(config);
       const row = Number($('doc-row').value);
-      if (!ports.snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
+      if (!snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
         throw Error('请先查询数据，再填写有效的行号。');
       ports.download(
-        {config: JSON.parse(JSON.stringify(config)), snapshot_id: ports.snapshot(), row_index: row - 1},
+        {config: JSON.parse(JSON.stringify(config)), snapshot_id: snapshot(), row_index: row - 1},
         undefined,
         refusalFor()
       );
@@ -3135,11 +3222,7 @@ window.createReportingDocuments = function (ports) {
       return;
     }
     checks = null;
-    if (
-      !request ||
-      request.snapshot_id !== ports.snapshot() ||
-      JSON.stringify(request.config) !== JSON.stringify(config)
-    )
+    if (!request || request.snapshot_id !== snapshot() || JSON.stringify(request.config) !== JSON.stringify(config))
       return;
     try {
       checkShape(v);
@@ -3203,8 +3286,8 @@ window.createReportingDocuments = function (ports) {
     action(() => {
       previews();
       validate(config);
-      if (!ports.snapshot()) throw Error('请先查询数据，再检查样本。');
-      const body = {config: JSON.parse(JSON.stringify(config)), snapshot_id: ports.snapshot(), samples: 'boundary'};
+      if (!snapshot()) throw Error('请先查询数据，再检查样本。');
+      const body = {config: JSON.parse(JSON.stringify(config)), snapshot_id: snapshot(), samples: 'boundary'};
       $('doc-check-status').textContent = '正在检查样本…';
       ports.check(body, v => showChecks(v, body));
     })
@@ -3370,8 +3453,7 @@ window.createReportingDocuments = function (ports) {
         is2(config) &&
         detail &&
         tableOf2(config) &&
-        canvas.selection().length === 1 &&
-        canvas.selection()[0] === tableOf2(config).id
+        (filling || (canvas.selection().length === 1 && canvas.selection()[0] === tableOf2(config).id))
       ) {
         if (![...$('doc2-col-field').options].some(o => o.value === field)) throw Error('这个字段已经是明细表的列。');
         $('doc2-col-field').value = field;
@@ -3382,6 +3464,130 @@ window.createReportingDocuments = function (ports) {
       else add('row', {studio: true, field, at});
     });
   }
+  // ---- the fields of a template that people fill in (ADR 0041) ----
+  // Where a field stands on the page: in how many texts and codes, and in how many columns of the table.
+  function usesOf(d, id) {
+    const out = {texts: 0, columns: 0};
+    if (!is2(d)) return out;
+    for (const n of fixedBands) out.texts += (d.bands[n]?.elements || []).filter(e => e.field === id).length;
+    out.columns = (tableOf2(d)?.columns || []).filter(c => c.field === id).length;
+    return out;
+  }
+  // One change of the fields: '' or why it was refused.
+  function changeFields(label, fn) {
+    if (!filling || !config || !ports.active()) return '请等待上一个操作结束。';
+    try {
+      const d = clone(config);
+      fn(d);
+      apply(d, label);
+      return '';
+    } catch (e) {
+      return e.message;
+    }
+  }
+  // f without an id is a new one, and is put on the page too where place says so.
+  function putField(f, place) {
+    const fresh = !f.id,
+      field = fill.canonical(fresh ? {...f, id: fill.freeID(config ? config.fields : [])} : f);
+    return changeFields((fresh ? '添加字段“' : '修改字段“') + field.label + '”', d => {
+      const at = d.fields.findIndex(o => o.id === field.id),
+        used = usesOf(d, field.id);
+      if (at >= 0) {
+        if (field.scope === 'row' && used.texts && !(field.sum && d.fields[at].sum))
+          throw Error('它已经放在单据的 ' + used.texts + ' 个位置上：请先从版面上移除，再改成明细字段。');
+        d.fields[at] = field;
+      } else d.fields.push(field);
+      const wrong = fill.wrongFields(d.fields);
+      if (wrong) throw Error(wrong);
+      if (at < 0 && place) placeField(d, field);
+    });
+  }
+  // A new field is seen at once: a column of the table, or its name and its value in the band that is worked in, which grows when it is full.
+  function placeField(d, field) {
+    if (field.scope === 'row') {
+      const t = tableOf2(d);
+      if (!t) {
+        const kept = result;
+        // addDetail takes the columns of the fields as they are now.
+        result = fill.data(d.fields).result;
+        try {
+          addDetail(d);
+        } finally {
+          result = kept;
+        }
+        return;
+      }
+      let at = 0;
+      t.columns.forEach((c, k) => {
+        if (tenths(c.width) > tenths(t.columns[at].width)) at = k;
+      });
+      const w = tenths(t.columns[at].width),
+        take = Math.floor(w / 2);
+      if (t.columns.length >= 12 || w < 160)
+        throw Error('明细表放不下新的一列：请先移除或调窄别的列，或不选“同时放到版面上”。');
+      t.columns[at].width = (w - take) / 10;
+      t.columns.push({field: field.id, width: take / 10, ...(fill.number(field) ? {align: 'right'} : {})});
+      return;
+    }
+    const name = currentBand() || 'document_header';
+    if (!d.bands[name]) d.bands[name] = {height: bandDefaults[name], elements: []};
+    const band = d.bands[name],
+      small = band.height < 6 ? 8 : 10,
+      h = small === 8 ? 5 : 6,
+      words = field.label + '：',
+      w = Math.min(40, Math.max(12, Math.ceil(runes(words) * small * 0.36) + 2)),
+      total = Math.min(geo.bw, w + 50);
+    let at;
+    try {
+      at = freeSpot(band, total, h);
+    } catch (e) {
+      at = {x: 0, y: Math.ceil(band.height)};
+      band.height = at.y + h + 1;
+    }
+    if (at.x + total > geo.bw) at = {x: 0, y: Math.ceil(band.height)};
+    if (at.y + h > band.height) band.height = at.y + h + 1;
+    const box = {type: 'text', wrap: false, y: at.y, height: h, font_size: small, align: 'left', bold: false};
+    band.elements.push({...box, id: freeId(d), source: 'literal', text: words, field: '', x: at.x, width: w});
+    band.elements.push({
+      ...box,
+      id: freeId(d),
+      source: 'field',
+      text: '',
+      field: field.id,
+      x: at.x + w,
+      width: Math.round((total - w) * 10) / 10,
+    });
+  }
+  const moveField = (id, by) =>
+    changeFields('移动字段', d => {
+      const at = d.fields.findIndex(o => o.id === id),
+        same = d.fields.map((o, i) => (o.scope === d.fields[at]?.scope ? i : -1)).filter(i => i >= 0),
+        to = same[same.indexOf(at) + by];
+      if (at < 0 || to === undefined) return;
+      [d.fields[at], d.fields[to]] = [d.fields[to], d.fields[at]];
+    });
+  // A field that is taken away leaves the page too. The table goes with its last column.
+  const dropField = id =>
+    changeFields('删除字段', d => {
+      const f = d.fields.find(o => o.id === id);
+      if (!f) return;
+      const of = d.fields.find(o => o.product && o.product.includes(id));
+      if (of) throw Error('“' + of.label + '”是用它算出来的：请先改掉或删除“' + of.label + '”。');
+      if (d.fields.length < 2) throw Error('至少要有一个字段。');
+      d.fields = d.fields.filter(o => o !== f);
+      for (const n of fixedBands)
+        if (d.bands[n]) d.bands[n].elements = d.bands[n].elements.filter(e => e.field !== id || e.source === 'literal');
+      const t = tableOf2(d),
+        k = t ? t.columns.findIndex(c => c.field === id) : -1;
+      if (k < 0) return;
+      const [gone] = t.columns.splice(k, 1);
+      if (!t.columns.length) delete d.bands.detail;
+      else {
+        const next = t.columns[k > 0 ? k - 1 : 0];
+        next.width = (tenths(next.width) + tenths(gone.width)) / 10;
+      }
+      if (!fixedBands.some(n => d.bands[n]) && !d.bands.detail) d.bands.document_header = {height: 30, elements: []};
+    });
   // ---- the clipboard: elements of the template, kept for this session (no data, no storage) ----
   let clip = null;
   function picked() {
@@ -3726,6 +3932,9 @@ window.createReportingDocuments = function (ports) {
   const bridge = {
     ready: () => !!result && !!query && ports.active(),
     nameOk,
+    // Whether a template that people fill in is open: it needs no data (app.js).
+    filling: () => filling,
+    turn,
     binding: () => (query ? binding() : null),
     columns: () => (result ? result.columns.map(c => ({id: c.id, label: c.label, type: c.type})) : []),
     blank(name, preset) {
@@ -3733,6 +3942,11 @@ window.createReportingDocuments = function (ports) {
       if (name !== undefined && !nameOk(name)) throw Error(NAME_RULE);
       const pre = presetById(preset || 'a4');
       if (!pre) throw Error('页面预设无效。');
+      if (filling) {
+        const d = fill.starter(name, pre);
+        validate(d);
+        return d;
+      }
       const total = Math.round((pre.width - 2 * pre.left) * 10),
         n = Math.min(result.columns.length, total >= 1500 ? 6 : total >= 1000 ? 4 : 2);
       if (n < 1) throw Error('当前数据集没有可用字段。');
@@ -3777,7 +3991,12 @@ window.createReportingDocuments = function (ports) {
       config && (dirty() || (!own() && past.length)) ? {name: titleText() || '未命名', binding: config.binding} : null,
   };
   const api = {
-    named: dataset => (ports.named ? ports.named(dataset) : dataset.id),
+    named: dataset =>
+      fill && dataset.id === fill.BINDING.dataset.id && filling
+        ? '不用数据源'
+        : ports.named
+          ? ports.named(dataset)
+          : dataset.id,
     canvas,
     bandLabels,
     nameOk,
@@ -3797,6 +4016,7 @@ window.createReportingDocuments = function (ports) {
     state() {
       return {
         ready: !!config && !!result && !!query,
+        filling,
         config,
         result,
         query,
@@ -3811,7 +4031,7 @@ window.createReportingDocuments = function (ports) {
         count: countOf(config),
         issues: issues(),
         checks,
-        snapshot: ports.snapshot(),
+        snapshot: snapshot(),
         pages,
         previewed,
         previews: ports.previews(),
@@ -3832,6 +4052,15 @@ window.createReportingDocuments = function (ports) {
     },
     insert,
     insertField,
+    // The fields of a template that people fill in (studio.js asks for them): each change is one step to undo. '' or why it was refused.
+    fields: {
+      list: () => (filling && config ? clone(config.fields) : []),
+      uses: id => usesOf(config, id),
+      put: putField,
+      move: moveField,
+      drop: dropField,
+    },
+    fill: ports.fill ? () => (own() ? ports.fill(saved.id, window.reportingTemplateSpace.get()) : null) : null,
     rename,
     pdfPages(n) {
       pages = n;
@@ -3886,6 +4115,174 @@ window.createReportingDocuments = function (ports) {
       ? () => ports.issuePage(saved && saved.id ? saved.id : '', window.reportingTemplateSpace.get())
       : null,
   };
+  function clear(logout = false) {
+    past = [];
+    future = [];
+    conversion = [];
+    $('doc2-panel').hidden = true;
+    for (const id of ['doc-panel-elements', 'doc-panel-table', 'doc-panel-background', 'doc-panel-print'])
+      $(id).hidden = false;
+    $('doc-convert').hidden = true;
+    $('doc-convert-status').textContent = '尚无打开的模板。';
+    $('doc-convert-notes').replaceChildren();
+    for (const id of [
+      'doc2-group',
+      'doc2-bands',
+      'doc2-table',
+      'doc2-props',
+      'doc2-add-band',
+      'doc2-field',
+      'doc2-col-field',
+    ])
+      $(id).replaceChildren();
+    scope = '';
+    checks = null;
+    $('doc-check-body').replaceChildren();
+    $('doc-check-wrap').hidden = true;
+    $('doc-check-status').textContent = '检查样本：用当前模板试排第一行、最后一行与各字段最长、最短的行，不生成 PDF。';
+    $('doc-check').hidden = true;
+    canvas.clear();
+    backgrounds = [];
+    $('doc-background-file').value = '';
+    $('doc-background-listing').replaceChildren();
+    images = [];
+    imageUrls = new Map();
+    imagesAsked = false;
+    $('doc-image-file').value = '';
+    $('doc2-image-listing').replaceChildren();
+    $('doc-image-status').textContent = '尚无打开的模板。';
+    $('doc-background-status').textContent = '尚无打开的模板。';
+    $('doc-pdf').hidden = $('doc-saved-pdf').hidden = true;
+    $('doc-issue').hidden = true;
+    $('doc-issues-body').replaceChildren();
+    $('doc-issues-wrap').hidden = true;
+    $('doc-issue-status').textContent = '正式出具需要已发布的模板、数据与行号。';
+    resetRelease();
+    result = null;
+    query = null;
+    if (logout) {
+      config = null;
+      saved = null;
+    }
+    $('doc-print-mode').value = 'full';
+    $('doc-offset-x').value = '0';
+    $('doc-offset-y').value = '0';
+    $('doc-print-status').textContent = '尚无打开的模板。';
+    $('doc-server-listing').replaceChildren();
+    $('doc-server-version').value = '1';
+    $('doc-server-status').textContent = '查询数据后可以打开和保存模板。';
+    $('doc-elements').replaceChildren();
+    $('doc-field').replaceChildren();
+    $('doc-table-columns').replaceChildren();
+    $('doc-table-status').textContent = '无明细表。';
+    $('doc-json').value = '';
+    $('doc-text').value = '';
+    $('doc-row').value = '1';
+    $('doc-status').textContent = '先查询数据，再生成 PDF。';
+    clip = null;
+    painter = null;
+    versionCache = new Map();
+    chooserRows = [];
+    latest = 0;
+    serverList = [];
+    pages = 1;
+    previewed = false;
+    if (studio) studio.reset(logout);
+  }
+  // The options of the lists of fields: of the dataset on show, or of the template's own.
+  function fieldOptions() {
+    const option = (id, list, text) =>
+      $(id).replaceChildren(
+        ...list.map(c => {
+          const o = node('option', text(c));
+          o.value = c.id;
+          return o;
+        })
+      );
+    option('doc-field', result.columns, c => c.label);
+    option('doc-table-columns', result.columns, c => c.label);
+    option('doc2-field', bandColumns(), optionText);
+  }
+  function refresh(value, q) {
+    resetRelease();
+    result = value;
+    query = q;
+    images = [];
+    imageUrls = new Map();
+    imagesAsked = false;
+    $('doc2-image-listing').replaceChildren();
+    $('doc-image-status').textContent = '图片按需读取：模板含图片时自动读取，也可点“读取私有图片”。';
+    if (saved && !sameBinding(saved.config)) saved = null;
+    $('doc-server-status').textContent = saved
+      ? '正在编辑模板 ' + saved.id + ' · 版本 ' + saved.version
+      : '还没有保存。';
+    const key = JSON.stringify([q, snapshot()]);
+    if (key !== scope) {
+      past = [];
+      future = [];
+      scope = key;
+      pages = 1;
+      previewed = false;
+    }
+    try {
+      if (!filling) validate(config);
+    } catch {
+      past = [];
+      future = [];
+      conversion = [];
+      config = {
+        schema_version: '1.0',
+        kind: 'document',
+        binding: binding(),
+        elements: [
+          {
+            id: 'n1',
+            source: 'literal',
+            field: '',
+            text: 'Document preview',
+            x: 10,
+            y: 25,
+            width: 190,
+            height: 12,
+            font_size: 18,
+            align: 'left',
+          },
+        ],
+      };
+    }
+    fieldOptions();
+    render();
+    $('doc-pdf').hidden = $('doc-saved-pdf').hidden = !ports.previews();
+    $('doc-check').hidden = filling || !ports.previews();
+    $('doc-issue').hidden = filling || !ports.issuance();
+    $('doc-status').textContent = ports.previews()
+      ? '单页文本模板；填写要预览的行号后生成 PDF。'
+      : '单页文本模板；这里没有启用 PDF，不能预览。';
+    touch();
+  }
+  // Between a template of a dataset and one that people fill in: what was open is left (app.js asked about its changes), and the data that was
+  // on show is there again afterwards.
+  function turn(binding) {
+    const to = filledIn({binding});
+    if (to === filling) return;
+    past = [];
+    future = [];
+    conversion = [];
+    saved = null;
+    config = null;
+    clip = null;
+    versionCache = new Map();
+    showChecks(null);
+    canvas.reset();
+    const back = aside;
+    filling = to;
+    aside = to && result ? {value: result, query} : null;
+    if (to) {
+      const own = fill.data([]);
+      refresh(own.result, own.query);
+    } else if (back) refresh(back.value, back.query);
+    else clear();
+  }
   studio = window.createReportingStudio ? window.createReportingStudio(api) : null;
   return {
     openServer,
@@ -3894,148 +4291,19 @@ window.createReportingDocuments = function (ports) {
     issueRecords: {check: checkIssues, rows: issueRows, reason: issueReason},
     pdfPages: n => api.pdfPages(n),
     clear(logout = false) {
-      past = [];
-      future = [];
-      conversion = [];
-      $('doc2-panel').hidden = true;
-      for (const id of ['doc-panel-elements', 'doc-panel-table', 'doc-panel-background', 'doc-panel-print'])
-        $(id).hidden = false;
-      $('doc-convert').hidden = true;
-      $('doc-convert-status').textContent = '尚无打开的模板。';
-      $('doc-convert-notes').replaceChildren();
-      for (const id of [
-        'doc2-group',
-        'doc2-bands',
-        'doc2-table',
-        'doc2-props',
-        'doc2-add-band',
-        'doc2-field',
-        'doc2-col-field',
-      ])
-        $(id).replaceChildren();
-      scope = '';
-      checks = null;
-      $('doc-check-body').replaceChildren();
-      $('doc-check-wrap').hidden = true;
-      $('doc-check-status').textContent =
-        '检查样本：用当前模板试排第一行、最后一行与各字段最长、最短的行，不生成 PDF。';
-      $('doc-check').hidden = true;
-      canvas.clear();
-      backgrounds = [];
-      $('doc-background-file').value = '';
-      $('doc-background-listing').replaceChildren();
-      images = [];
-      imageUrls = new Map();
-      imagesAsked = false;
-      $('doc-image-file').value = '';
-      $('doc2-image-listing').replaceChildren();
-      $('doc-image-status').textContent = '尚无打开的模板。';
-      $('doc-background-status').textContent = '尚无打开的模板。';
-      $('doc-pdf').hidden = $('doc-saved-pdf').hidden = true;
-      $('doc-issue').hidden = true;
-      $('doc-issues-body').replaceChildren();
-      $('doc-issues-wrap').hidden = true;
-      $('doc-issue-status').textContent = '正式出具需要已发布的模板、数据与行号。';
-      resetRelease();
-      result = null;
-      query = null;
-      if (logout) {
-        config = null;
-        saved = null;
+      // The data that was on show is gone; a template that people fill in is not made of it.
+      if (filling && !logout) {
+        aside = null;
+        return;
       }
-      $('doc-print-mode').value = 'full';
-      $('doc-offset-x').value = '0';
-      $('doc-offset-y').value = '0';
-      $('doc-print-status').textContent = '尚无打开的模板。';
-      $('doc-server-listing').replaceChildren();
-      $('doc-server-version').value = '1';
-      $('doc-server-status').textContent = '查询数据后可以打开和保存模板。';
-      $('doc-elements').replaceChildren();
-      $('doc-field').replaceChildren();
-      $('doc-table-columns').replaceChildren();
-      $('doc-table-status').textContent = '无明细表。';
-      $('doc-json').value = '';
-      $('doc-text').value = '';
-      $('doc-row').value = '1';
-      $('doc-status').textContent = '先查询数据，再生成 PDF。';
-      clip = null;
-      painter = null;
-      versionCache = new Map();
-      chooserRows = [];
-      latest = 0;
-      serverList = [];
-      pages = 1;
-      previewed = false;
-      if (studio) studio.reset(logout);
+      filling = false;
+      aside = null;
+      clear(logout);
     },
     refresh(value, q) {
-      resetRelease();
-      result = value;
-      query = q;
-      images = [];
-      imageUrls = new Map();
-      imagesAsked = false;
-      $('doc2-image-listing').replaceChildren();
-      $('doc-image-status').textContent = '图片按需读取：模板含图片时自动读取，也可点“读取私有图片”。';
-      if (saved && !sameBinding(saved.config)) saved = null;
-      $('doc-server-status').textContent = saved
-        ? '正在编辑模板 ' + saved.id + ' · 版本 ' + saved.version
-        : '还没有保存。';
-      const key = JSON.stringify([q, ports.snapshot()]);
-      if (key !== scope) {
-        past = [];
-        future = [];
-        scope = key;
-        pages = 1;
-        previewed = false;
-      }
-      try {
-        validate(config);
-      } catch {
-        past = [];
-        future = [];
-        conversion = [];
-        config = {
-          schema_version: '1.0',
-          kind: 'document',
-          binding: binding(),
-          elements: [
-            {
-              id: 'n1',
-              source: 'literal',
-              field: '',
-              text: 'Document preview',
-              x: 10,
-              y: 25,
-              width: 190,
-              height: 12,
-              font_size: 18,
-              align: 'left',
-            },
-          ],
-        };
-      }
-      $('doc-field').replaceChildren();
-      $('doc-table-columns').replaceChildren();
-      $('doc2-field').replaceChildren();
-      for (const c of value.columns) {
-        const o = node('option', c.label);
-        o.value = c.id;
-        $('doc-field').append(o);
-        const p = node('option', c.label);
-        p.value = c.id;
-        $('doc-table-columns').append(p);
-        const f = node('option', c.label + '（' + c.id + '）');
-        f.value = c.id;
-        $('doc2-field').append(f);
-      }
-      render();
-      $('doc-pdf').hidden = $('doc-saved-pdf').hidden = $('doc-check').hidden = !ports.previews();
-      $('doc-issue').hidden = !ports.issuance();
-      $('doc-status').textContent = ports.previews()
-        ? '单页文本模板；填写要预览的行号后生成 PDF。'
-        : '单页文本模板；这里没有启用 PDF，不能预览。';
-      touch();
+      // A template that people fill in goes on without the data that was read for something else.
+      if (filling) aside = {value, query: q};
+      else refresh(value, q);
     },
   };
 };

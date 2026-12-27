@@ -329,7 +329,7 @@ func (w *Writer) present(ctx context.Context, s r.Snapshot, p *r.Presentation, s
 	if err := os.Mkdir(filepath.Join(dir, "packages"), 0o700); err != nil {
 		return nil, err
 	}
-	out, err := w.render(bounded, dir, created)
+	out, err := w.render(bounded, dir, created, 0)
 	if err != nil {
 		return nil, budget(err)
 	}

@@ -70,7 +70,7 @@ func checkGroupRows(w http.ResponseWriter, req *http.Request, s *r.Service, p r.
 		return e
 	}
 	// The background a 2.x template names in its overprint profile, resolved as a 1.x one is (none in a variables-only print).
-	background, e := resolveDocumentBackground(p, config, assets)
+	background, e := resolveDocumentBackground(p.Identity, config, assets)
 	if e != nil {
 		return e
 	}
@@ -83,7 +83,7 @@ func checkGroupRows(w http.ResponseWriter, req *http.Request, s *r.Service, p r.
 		if resolved, ok = checker.(ResolvedChecker); !ok {
 			return r.ErrUnsupported
 		}
-		if with.Images, e = resolveDocumentImages(p, config, assets); e != nil {
+		if with.Images, e = resolveDocumentImages(p.Identity, config, assets); e != nil {
 			return e
 		}
 	}

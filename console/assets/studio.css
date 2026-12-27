@@ -3704,3 +3704,72 @@ body.studio-on .console-main {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* ADR 0041: a field that people fill in (fill-fields.js), in its dialog and in the list on the left. */
+#page-documents .ff-form {
+  display: grid;
+  gap: 12px;
+}
+#page-documents .ff-form .field-full {
+  margin: 0;
+}
+#page-documents .ff-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+#page-documents .ff-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+#page-documents .ff-check input {
+  width: auto;
+  flex: none;
+  margin: 3px 0 0;
+}
+#page-documents .ff-check small {
+  display: block;
+  color: var(--t-8f9daf);
+}
+#page-documents .ff-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#page-documents .ff-scope legend {
+  padding: 0 0 6px;
+  font-size: 11px;
+  color: var(--t-8f9daf);
+}
+#page-documents .ff-wrong {
+  margin: 0;
+  font-size: 12px;
+  color: var(--err);
+}
+#page-documents .ff-wrong:empty,
+#page-documents .ff-form [hidden] {
+  display: none;
+}
+#page-documents .ff-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#page-documents .ff-row {
+  display: flex;
+  align-items: center;
+}
+#page-documents .ff-row > .data-field {
+  flex: 1;
+  min-width: 0;
+}
+#page-documents .ff-row > .quiet {
+  flex: none;
+}

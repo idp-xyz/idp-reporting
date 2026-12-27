@@ -128,6 +128,9 @@ const FIGURES = {
   '55-label-published': DESKTOP,
   '56-label-print': DESKTOP,
   '57-dashboards-team': DESKTOP,
+  '58-fill-designer': DESKTOP,
+  '59-fill': DESKTOP,
+  '60-fill-many': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
 const note = text => {
@@ -1088,6 +1091,68 @@ async function main() {
     await top();
     await sleep(300);
     await shot('56-label-print');
+  }
+
+  // ---- 58–60 a template that people fill in (ADR 0041): its fields in the designer, one filled in, many at once from a spreadsheet; the
+  // template is given over the API --------------------------------------------------------------------------------------------------------
+  {
+    const made = await evalJs(
+      `(()=>{const m=window.reportingFillModel,d=m.starter('送货单',{id:'a4',width:210,left:10});
+d.fields.splice(2,0,{id:'f7',label:'送货方式',type:'choice',scope:'document',options:['自提','快递','专车'],sample:'专车'});
+const t=(id,x,o)=>({id,type:'text',source:'literal',text:'',field:'',wrap:false,x,y:24,width:18,height:6,font_size:10,align:'left',bold:false,...o});
+d.bands.document_header.height=34;
+d.bands.document_header.elements.push(t('e9',0,{text:'方式：'}),t('e10',18,{width:70,source:'field',field:'f7'}));
+return JSON.stringify(d)})()`
+    );
+    const ask = async (path, body) => {
+      const r = await fetch(base + '/api/reporting/v1' + path, {
+        method: 'POST',
+        headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+      });
+      const answer = await r.json();
+      if (!r.ok) throw new Error(path + ' ' + r.status + ' ' + JSON.stringify(answer));
+      return answer;
+    };
+    const {id} = await ask('/document-templates', {id: '', expected_version: 0, config: JSON.parse(made)});
+    await ask('/document-templates/' + id + '/release', {action: 'publish', version: 1, expected_revision: 0});
+    await nav('library');
+    await waitFor(q('article[aria-label="送货单"] .catalog-name'), 'the template');
+    await click('article[aria-label="送货单"] .catalog-name');
+    await waitFor(q('#st-field-list .ff-row'), 'its fields', 30000);
+    // The figures before this one left the inspector at the checks.
+    await click('#st-itab-properties');
+    await sleep(800);
+    await shot('58-fill-designer');
+    await nav('fills');
+    await waitFor(q(`[data-fill="${id}"]`), 'the template to fill in');
+    await click(`[data-fill="${id}"]`);
+    await waitFor(q('#fl-image'), 'the picture', 30000);
+    const put = (field, value) =>
+      evalJs(
+        `(()=>{const e=document.getElementById(${JSON.stringify(field)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      );
+    await put('fl-v-f1', '上海远方贸易有限公司');
+    await put('fl-v-f2', '2026-12-27');
+    await put('fl-v-f7', '专车');
+    await click('#fl-paste-rows');
+    await put('fl-paste-text', '品名\t数量\t单价\n纸箱 60×40×40\t1200\t3.25\n气泡膜\t30\t45.5\n封箱胶带\t120\t2.8\n');
+    await click('#fl-paste-go');
+    await sleep(600);
+    await waitFor(`!${q('#fl-picture')}.classList.contains('fl-old')`, 'the picture of what was typed', 30000);
+    await evalJs(`document.activeElement.blur()`);
+    await top();
+    await shot('59-fill');
+    await click('#fl-paste-docs');
+    await put(
+      'fl-paste-text',
+      '客户\t日期\t品名\t数量\t单价\n甲公司\t2026/12/1\t笔\t10\t2\n甲公司\t2026/12/1\t本子\t5\t6.5\n乙公司\t2026/12/2\t尺\t7\t1.2\n'
+    );
+    await sleep(300);
+    await shot('60-fill-many');
+    // Nothing is left to be asked about.
+    await click('#fl-save');
+    await waitFor(`document.getElementById('fl-saved').textContent==='已保存'`, 'saved');
   }
 
   // ---- 10 a company the source refuses, last because it needs a session of its own: the demo lists its one company whole, so nothing else can

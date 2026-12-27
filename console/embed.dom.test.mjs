@@ -1243,6 +1243,7 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     'environment-note',
     'page-datasets',
     'page-labels',
+    'page-fills',
     'page-audit',
     'audit-refresh',
     'audit-title',

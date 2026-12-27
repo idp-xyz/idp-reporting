@@ -37,9 +37,10 @@ The schema is a sequence of embedded migrations, `storage/postgres/migrations/NN
 | 026 | label_images | `label_images` with row-level security (L3, "Labels") | the images of labels: a version that shows one can then neither be drawn nor published again (refused while there is an image, unless accepted); PHI has no label |
 | 027 | run_retention | the counts `runs` and `schedules` of the `sweeps` ledger, and two partial indexes for the sweep (S16-C, "Scheduled reports") | how many runs and deleted schedules each sweep deleted (refused while a sweep has counted any, unless accepted); what a sweep deleted does not come back |
 | 028 | label_prints | the audit's action `label.print` (L4, "Labels") | the audit's events of label prints, the only record of who printed a label (refused while there are any, unless accepted) |
+| 029 | fills | `fills` with row-level security, the audit's action `fill.output` and kind `fill`, and the count `fills` of `erasures` (ADR 0041, "What people fill in") | what people filled in, and the audit's events of the documents made of it (refused while there are any, unless accepted); the templates stay |
 
 011 to 014 each add tables and are described where their tables are: "Designs in the store" (011 `designs`), "The audit" (012
-`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024) and "Labels" (025, 026, 028). 027 adds to "Scheduled reports" and to "Retention".
+`audit_events`), "Scheduled reports" (013 `schedules`, `schedule_runs`), "Cancelled issues" (014 `issue_cancellations`), "Reports" (017), "Reads of directly read databases" (018), "Datasets of directly read databases" (019), "Tables that people keep" (020), "Large results" (021), "Batches of issues" (022), "Prints" (023), "Erasing before the time" (024), "Labels" (025, 026, 028) and "What people fill in" (029). 027 adds to "Scheduled reports" and to "Retention".
 
 The ledger `reporting_s01.schema_migrations` records every applied step with the SHA-256 of its up file,
 the time and who applied it. The `profile` row names the deployment kind (`production` or
@@ -104,7 +105,7 @@ Two roles, created by the DBA with their own login and password policy, and an o
   the identity a transaction says it works on, and of every identity only in a worker's transaction.
 
 - the sweep role (optional, `roles --sweep-role NAME`) is what the scheduled retention sweep connects as: USAGE on
-  the schema, SELECT on every table, UPDATE and DELETE on `assets`, (018) `direct_reads`, (021) `asset_parts` and (027) `schedule_runs` and `schedules` (UPDATE because PostgreSQL requires it for the row
+  the schema, SELECT on every table, UPDATE and DELETE on `assets`, (018) `direct_reads`, (021) `asset_parts`, (027) `schedule_runs` and `schedules` and (029) `fills` (UPDATE because PostgreSQL requires it for the row
   locks the sweep takes), UPDATE on `jobs` (it reduces finished payloads), INSERT on the `sweeps` ledger, INSERT and UPDATE on (024) `erasures`, and every
   other rule of the application role (no TRUNCATE, no DDL, no ownership, no attributes, no memberships). It is the
   one role that deletes. Without it the migrator runs the sweep; the server's role never can. `status` reports the
@@ -372,6 +373,14 @@ It reads `data` of every kept row; where the files are inline (no object store) 
 
 Not covered: deleting private configuration stores, legal holds, an archive of issued documents beyond `retention.issued`.
 
+### What people fill in (ADR 0041)
+
+A row of `fills` is one person's record of what they typed into a template: its name, the template and its version, and the values. The platform keeps it until that person deletes it; the retention sweep does not touch it. A deleted record is emptied at once,
+and its row is used again by the person's next record, because the application role never deletes. At most 500 records a person, 256 KiB each. The file that is made of a record is answered and not stored.
+
+It is personal data of whatever kind people type. Row-level security gives a row to its own identity alone; the worker scope, which an erasure runs in, reads and deletes all of them. No page and no route shows one person's record to another, an administrator included. Somebody who leaves the company
+leaves their records behind: `reporting-migrate erase` of that person deletes them (next section).
+
 ### Erasing before the time (S33-A)
 
 ```bash
@@ -390,6 +399,7 @@ The names are those of the bindings file, and `--integration` is the name of the
 |---|---|
 | snapshots, export files and prints, with their parts and objects | the issue records, always (the number, the group's key values, the digest of the file) |
 | the rows the platform read itself (at most 15 minutes old) | the files of issued documents that are kept beyond their read, unless `--issued-documents` is given: nobody can make them again |
+| what people filled in of the templates that ask for values (ADR 0041), of the person or the tenant; not with `--integration`, no product has a part in it | |
 | of every finished job, the query, the read and what a report was asked with | the jobs themselves (state, times, which report, which template), the audit |
 | | designs, reports, schedules, datasets, and the tables people gave the platform: they are not results, and are removed on their pages |
 
@@ -402,7 +412,7 @@ A large tenant takes its time: `--timeout` (5 minutes by default) ends a run par
 
 ```sql
 SET reporting.scope = 'worker';   -- as the sweep role or the application role; the table's owner needs no scope
-SELECT at, finished_at, complete, run_by, tenant, issuer, subject, integration, issued, artifacts, snapshots, jobs, objects FROM reporting_s01.erasures ORDER BY id DESC LIMIT 20;
+SELECT at, finished_at, complete, run_by, tenant, issuer, subject, integration, issued, artifacts, snapshots, jobs, objects, fills FROM reporting_s01.erasures ORDER BY id DESC LIMIT 20;
 ```
 
 `complete` says that nothing of the scope was left; a row without `finished_at` is a run that was cut short. The record names the person it is about: it is personal data of its own, and for the deployment to remove when the proof is no longer needed (as the migrator).

@@ -753,7 +753,7 @@ func (w *Writer) renderSource(ctx context.Context, source string) ([]byte, error
 	if err := os.Mkdir(filepath.Join(dir, "packages"), 0o700); err != nil {
 		return nil, err
 	}
-	return w.render(ctx, dir, created)
+	return w.render(ctx, dir, created, 0)
 }
 
 // fontsNamed copies the configured fonts with their family name changed to one that Typst

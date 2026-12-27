@@ -5757,12 +5757,15 @@ body.no-administrator .needs-administrator {
   margin: 0 0 10px;
 }
 /* L2: the labels page (labels.js). PHI's picture stands beside the values it was drawn with, and under them where it is narrow. */
-#page-labels h1:focus {
+#page-labels h1:focus,
+#page-fills h1:focus {
   outline: none;
 }
+#page-fills > .btn:first-child,
 #page-labels > .btn:first-child {
   margin-bottom: 10px;
 }
+#page-fills > .panel,
 #page-labels > .panel {
   margin-bottom: 16px;
 }
@@ -6646,4 +6649,234 @@ body.no-administrator .needs-administrator {
   overflow-wrap: anywhere;
   overflow: visible;
   max-width: none;
+}
+
+/* ADR 0041: a document that is filled in by hand (fills.js): the values on the left, the server's picture of the page on the right. */
+.fl-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+  gap: 24px 28px;
+  padding: 20px;
+}
+.fl-left {
+  min-width: 0;
+}
+#fl-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+#fl-form h3 {
+  margin: 4px 0 -8px;
+  font-size: 14px;
+  color: var(--ink);
+}
+#fl-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+#fl-form p,
+#fl-picture p {
+  margin: 0;
+}
+#fl-docs:focus {
+  outline: 0;
+}
+#fl-paste:empty,
+#fl-note:empty,
+#fl-saved:empty,
+#fl-form .report-wrong:empty {
+  display: none;
+}
+#fl-paste .dataset-ask {
+  margin: 0;
+}
+.fl-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.fl-values > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.fl-values > .fl-short {
+  grid-column: span 1;
+}
+#fl-form .report-wrong,
+#fl-picture .report-wrong,
+#fl-note.report-wrong {
+  color: var(--err);
+  font-size: 12px;
+}
+.fl-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+  margin: 14px 0 0;
+  padding: 12px 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 -6px 18px -14px var(--shadow);
+}
+/* What is reached by the keyboard does not stop behind the bar, or behind the header. */
+#page-fills :is(input, select, textarea, button, .dataset-ask) {
+  scroll-margin: 76px 0 96px;
+}
+.fl-bar .page-actions {
+  margin: 0;
+}
+#fl-note {
+  flex: 1 1 200px;
+  margin: 0;
+}
+#fl-form [aria-invalid="true"] {
+  border-color: var(--err);
+}
+.fl-made {
+  display: block;
+  padding: 7px 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.fl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.fl-table :is(th, td) {
+  padding: 4px;
+  text-align: left;
+  vertical-align: middle;
+}
+.fl-table th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.fl-table th small {
+  color: var(--faint);
+  font-weight: 400;
+}
+.fl-table .fl-number {
+  text-align: right;
+}
+.fl-table .fl-number input {
+  text-align: right;
+}
+.fl-table .fl-no {
+  width: 1%;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.fl-table td:last-child {
+  width: 1%;
+}
+.fl-table :is(input, select) {
+  width: 100%;
+  min-width: 84px;
+}
+.fl-table .fl-text input {
+  min-width: 140px;
+}
+.fl-table .fl-date input {
+  min-width: 132px;
+}
+.fl-table tfoot td {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.fl-table .fl-row-wrong td {
+  width: auto;
+  padding-top: 0;
+}
+.fl-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px 14px;
+  margin: 12px 0;
+}
+.fl-map:empty {
+  display: none;
+}
+.fl-map .report-check {
+  grid-column: 1 / -1;
+}
+.fl-map .help {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#fl-picture {
+  position: sticky;
+  top: 12px;
+  align-self: start;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
+}
+#fl-image {
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+#fl-picture.fl-old #fl-image {
+  opacity: 0.55;
+}
+.fl-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.fl-past {
+  padding-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  gap: 6px 18px;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.fl-past dt {
+  color: var(--muted);
+}
+.fl-past dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#fl-saved {
+  align-self: center;
+}
+@media (max-width: 1080px) {
+  .fl-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #fl-picture {
+    position: static;
+  }
+}
+@media (max-width: 560px) {
+  .fl-values > .fl-short {
+    grid-column: 1 / -1;
+  }
+  #fills-templates :is(th, td):nth-child(2),
+  #fills-templates :is(th, td):nth-child(3),
+  #fills-records :is(th, td):nth-child(3),
+  #fills-records :is(th, td):nth-child(4) {
+    display: none;
+  }
 }

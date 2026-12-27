@@ -1061,7 +1061,7 @@ test('S31-F: a table is pasted, confirmed by a second person, made a dataset, re
     c.press('manual-save');
     await until(() => /别人刚保存了更新的一版/.test(c.notice()), 'refused');
     assert.equal(c.$('manual-text').value, JANUARY);
-    assert.equal(c.$('manual-versions').children.length, 3);
+    await until(() => c.$('manual-versions').children.length === 3, 'the version of the other person');
 
     // The rows of a version that should not have been given are removed; asked first.
     const third = () => c.$('manual-versions').querySelector('[data-version="3"]');

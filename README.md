@@ -14,7 +14,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 
 服务端在 `/console/` 提供控制台，不需要前端构建（docs/CONSOLE.md）。左边是导航，按人要做的事分组（ADR 0037）：
 
-- **使用**：报表（首页：按名字打开一张已发布的报表，填条件，运行，看汇总与明细，下载，打印单据与标签，设为定时；ADR 0031）、自助查询（选数据集、公司与日期，查询，导出，存为报表；ADR 0015、ADR 0023）、看板、出具单据（选单据，勾选要出具的，得到带正式编号的 PDF；作废；ADR 0014 决定 12、ADR 0025）、标签（填内容，选打印机，由 PHI 打印；在同一页设计与发布；ADR 0035、ADR 0038）、定时报表、任务与下载。
+- **使用**：报表（首页：按名字打开一张已发布的报表，填条件，运行，看汇总与明细，下载，打印单据与标签，设为定时；ADR 0031）、自助查询（选数据集、公司与日期，查询，导出，存为报表；ADR 0015、ADR 0023）、看板、出具单据（选单据，勾选要出具的，得到带正式编号的 PDF；作废；ADR 0014 决定 12、ADR 0025）、填写单据（没有数据源也能做：按自己设计的模板填好内容，下载 PDF 或打印，不编号；ADR 0041）、标签（填内容，选打印机，由 PHI 打印；在同一页设计与发布；ADR 0035、ADR 0038）、定时报表、任务与下载。
 - **制作**：单据模板（自己的、团队的与 37 个只读样例，以及它们的设计器）、数据集（ADR 0032）。
 - **管理与帮助**：操作记录、连接与权限（管理员）、系统状态、用户手册（随服务提供，`/console/manual/`）。
 
@@ -39,6 +39,7 @@ IDP 产品的独立报表平台：一个 Go 服务端和它自带的网页控制
 | `doctemplates/`、`issuance/`、`privatedocs/` | 文档模板与样例包、出具的渲染、私有版本目录 |
 | `labels/` | 标签模板、它的版本与发布，到 PHI 的转换和与 PHI 的连接，打印（ADR 0035、ADR 0038，docs/L1_SCOPE.md 至 docs/L4_SCOPE.md） |
 | `layouts/`、`dashboards/` | 报表列布局、看板 |
+| `fills/` | 人在填写式模板里填过的内容（ADR 0041，docs/FILL_SCOPE.md）；模板本身在 `doctemplates/` |
 | `reports/` | 报表：问什么、读者选什么、怎样呈现（ADR 0031，S28） |
 | `embedding/` | 谁可以在框架里显示平台的页面（ADR 0006） |
 | `console/` | 控制台与嵌入页的静态文件，DOM 测试 |
@@ -98,7 +99,7 @@ npm run format:check                                           # Prettier（ADR 
 | 产品定义：给谁用、场景的优先级、不做什么 | docs/PRODUCT.md |
 | 路线图与进度 | docs/ROADMAP.md |
 | 架构基线与接口合同 | docs/s00/ARCHITECTURE.md、docs/s00/INTERFACES.md |
-| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0040_THE_TOKENS_OF_ORY_HYDRA.md（0013、0021 为提案；0012 仅决定 6 与数据的保存已接受）；docs/ADR_0035_LABELS_AND_PHI.md（标签在这里设计、由 PHI 打印），docs/ADR_0038_PRINT_FROM_HERE.md（每次打印把标签交给 PHI） |
+| 设计决定 | docs/ADR_0001_PDF_ENGINE.md … docs/ADR_0041_FILL_IN_TEMPLATES.md（0013、0021 为提案；0012 仅决定 6 与数据的保存已接受）；docs/ADR_0035_LABELS_AND_PHI.md（标签在这里设计、由 PHI 打印），docs/ADR_0038_PRINT_FROM_HERE.md（每次打印把标签交给 PHI） |
 | API | docs/API.md |
 | 控制台与设计器 | docs/CONSOLE.md、docs/STUDIO.md，用户手册 docs/manual/ |
 | 嵌入 | docs/EMBEDDING.md |

@@ -19,6 +19,6 @@ func openIdentity(*os.File) (fileID, error)                              { retur
 func checkHost(Config) error                                             { return errPlatform }
 func (w *Writer) run(context.Context, string, ...string) ([]byte, error) { return nil, errPlatform }
 
-func (w *Writer) render(context.Context, string, time.Time) ([]byte, error) {
+func (w *Writer) render(context.Context, string, time.Time, int) ([]byte, error) {
 	return nil, errPlatform
 }

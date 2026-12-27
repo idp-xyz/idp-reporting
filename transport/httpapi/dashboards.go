@@ -116,7 +116,7 @@ func WithDashboards(fallback http.Handler, service *r.Service, authenticate Auth
 // mountDashboards mounts one space's dashboards. bound asks the product whether the caller may read the dataset, held only the platform
 // whether the product is the caller's.
 func mountDashboards(mux *http.ServeMux, base string, space docSpace, authenticate Authenticate, store *dashboards.Store, authorize, accept, bound func(*http.Request, r.Principal, dashboards.Document) error, held func(r.Principal, dashboards.Document) error) {
-	mountSpacedDocuments(mux, base, space, authenticate, store, authorize, accept, bound, func(d dashboards.Document) any { return d.Binding }, func(d dashboards.Document) map[string]any {
+	mountSpacedDocuments(mux, base, space, authenticate, store, nil, authorize, accept, bound, func(d dashboards.Document) any { return d.Binding }, func(d dashboards.Document) map[string]any {
 		// What the list of dashboards shows: the name, when it has one. The published version comes with it.
 		if d.Name == "" {
 			return nil

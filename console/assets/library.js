@@ -6,7 +6,8 @@
 // ports (app.js): call(path, options, label, messages) -> Promise (a refusal is told to the user and rethrown; a superseded call throws {stale}),
 // pdf(path, label, name) -> Promise, notify(text, type), open(page), previews(), studio() -> documents.js's bridge, prepare(binding, opening) ->
 // Promise<boolean>, the data of a template's dataset on the canvas (ADR 0037: nobody is sent to choose it first), datasets() -> Promise of the
-// datasets one may use, current() -> the binding of the data on show or null.
+// datasets one may use, current() -> the binding of the data on show or null, fill(id, space) -> the page where a published template that people
+// fill in is filled in (ADR 0041).
 window.createReportingLibrary = function (ports) {
   const root = document.getElementById('page-library');
   const NS = 'http://www.w3.org/2000/svg';
@@ -123,6 +124,9 @@ window.createReportingLibrary = function (ports) {
   const collator = new Intl.Collator('zh-CN');
   const say = (text, type) => ports.notify(text, type);
   const studio = () => ports.studio();
+  // A template either shows a dataset's columns or asks people for its values (ADR 0041).
+  const model = window.reportingFillModel;
+  const FILL = model.BINDING;
 
   // ---- data ----
   function normalize(v) {
@@ -145,6 +149,7 @@ window.createReportingLibrary = function (ports) {
       schema: text(v.schema_version),
       preset: text(v.preset) || 'a4',
       published: Number.isSafeInteger(v.published_version) ? v.published_version : 0,
+      filled: model.isFill(v.binding),
       catalog: {
         domain: text(c.domain),
         flow: text(c.flow),
@@ -164,6 +169,9 @@ window.createReportingLibrary = function (ports) {
     const team = window.reportingTemplateSpace.get() === 'team';
     ui.spaceOwn.setAttribute('aria-pressed', String(!team));
     ui.spaceTeam.setAttribute('aria-pressed', String(team));
+    // The cards of the other space do not stand here while this one is read: their buttons would look for them in this one.
+    state.own = [];
+    state.loaded = false;
     renderTop();
     refresh();
   }
@@ -291,7 +299,15 @@ window.createReportingLibrary = function (ports) {
       if (state.collection && !c.collections.includes(state.collection)) return false;
       if (state.status === 'draft' && t.published > 0) return false;
       if (state.status === 'published' && !(t.published > 0)) return false;
-      const hay = [fallbackName(t), c.domain, c.flow, ...c.collections, t.id, presetText(t.preset)]
+      const hay = [
+        fallbackName(t),
+        c.domain,
+        c.flow,
+        ...c.collections,
+        t.id,
+        presetText(t.preset),
+        t.filled ? '自己填写' : '',
+      ]
         .join(' ')
         .toLowerCase();
       return tokens.every(s => hay.includes(s));
@@ -537,6 +553,26 @@ window.createReportingLibrary = function (ports) {
               },
               icon('archive')
             ),
+            t.filled
+              ? btn('接数据源', () => bindDialog(t), 'small needs-designer', null, {
+                  'aria-label': '给 ' + name + ' 接数据源',
+                  title: '版式不变，内容改从数据集里取',
+                  'data-focus': 'bind' + t.id,
+                })
+              : null,
+            t.filled && window.reportingTemplateSpace.get() !== 'team'
+              ? btn('共享给公司', () => share(t), 'small needs-designer', null, {
+                  'aria-label': '把 ' + name + ' 共享给公司',
+                  title: '另存一份到“团队模板”；发布以后，公司里的人都能填',
+                  'data-focus': 'share' + t.id,
+                })
+              : null,
+            t.filled && t.published > 0
+              ? btn('填写', () => ports.fill(t.id, window.reportingTemplateSpace.get()), 'small', null, {
+                  'aria-label': '填写 ' + name,
+                  'data-focus': 'fill' + t.id,
+                })
+              : null,
             btn('编辑', edit, 'small primary', null, {
               'aria-label': '编辑 ' + name,
               title: '打开最新版本',
@@ -562,10 +598,11 @@ window.createReportingLibrary = function (ports) {
         {class: 'catalog-card-main'},
         nameButton,
         sub,
-        c.collections.length
+        c.collections.length || t.filled
           ? h(
               'div',
               {class: 'catalog-tags'},
+              t.filled ? pill('自己填写，不用数据源', 'neutral') : null,
               c.collections.map(x => pill('集合：' + x, 'blue'))
             )
           : null
@@ -632,17 +669,17 @@ window.createReportingLibrary = function (ports) {
     const shown = list.slice(state.page * state.pageSize, (state.page + 1) * state.pageSize);
     ui.view.list.setAttribute('aria-pressed', state.view === 'list' ? 'true' : 'false');
     ui.view.grid.setAttribute('aria-pressed', state.view === 'grid' ? 'true' : 'false');
-    ui.count.textContent =
-      state.loading && !state.loaded
-        ? '正在读取…'
-        : list.length +
-          ' 个结果' +
-          (list.length
-            ? ' · 显示 ' +
-              (state.page * state.pageSize + 1) +
-              '–' +
-              Math.min(list.length, (state.page + 1) * state.pageSize)
-            : '');
+    const reading = state.loading && !state.loaded;
+    ui.count.textContent = reading
+      ? '正在读取…'
+      : list.length +
+        ' 个结果' +
+        (list.length
+          ? ' · 显示 ' +
+            (state.page * state.pageSize + 1) +
+            '–' +
+            Math.min(list.length, (state.page + 1) * state.pageSize)
+          : '');
     ui.reset.hidden = !filtered();
     ui.chips.replaceChildren(...(state.collection ? [pill('集合：' + state.collection, 'blue')] : []));
     const empty = h(
@@ -652,22 +689,26 @@ window.createReportingLibrary = function (ports) {
       h('h3', {
         text: state.failed
           ? state.failed
-          : filtered()
-            ? '没有匹配的模板'
-            : state.quick === 'all'
-              ? '还没有自己的模板'
-              : '这里还没有模板',
+          : reading
+            ? '正在读取…'
+            : filtered()
+              ? '没有匹配的模板'
+              : state.quick === 'all'
+                ? '还没有自己的模板'
+                : '这里还没有模板',
       }),
       h('p', {
         text: state.failed
           ? '请稍后刷新。'
-          : filtered()
-            ? '清空筛选或调整关键字。'
-            : state.quick === 'all'
-              ? '从下面的示例复制一份，或新建一张。'
-              : '收藏、使用或归档模板后会出现在这里。',
+          : reading
+            ? ''
+            : filtered()
+              ? '清空筛选或调整关键字。'
+              : state.quick === 'all'
+                ? '从下面的示例复制一份，或新建一张。'
+                : '收藏、使用或归档模板后会出现在这里。',
       }),
-      filtered() ? btn('清空筛选', clearFilters, 'primary') : null
+      filtered() && !reading ? btn('清空筛选', clearFilters, 'primary') : null
     );
     ui.items.className = 'catalog-items ' + (state.view === 'grid' ? 'is-grid' : 'is-list');
     ui.items.replaceChildren(
@@ -943,7 +984,8 @@ window.createReportingLibrary = function (ports) {
       .toLowerCase()
       .replace(/[\s_.\-/]+/g, '');
   // Pre-fill: a column whose label or id matches the slot's (of a type that fits), else the first unused column of the same type, else a literal.
-  function suggest(slots, columns) {
+  // named: by the names alone. Of a template with fields of one's own nobody has said that the types mean anything ("送货方式" is no "账龄区间").
+  function suggest(slots, columns, named) {
     const choices = {},
       used = new Set();
     for (const slot of slots) {
@@ -952,7 +994,9 @@ window.createReportingLibrary = function (ports) {
         byID = ok.find(
           c => norm(c.id) === norm(slot.id) || (norm(c.id).endsWith(norm(slot.id)) && norm(slot.id).length >= 3)
         );
-      const same = ok.find(c => kind(c.type) === kind(slot.type));
+      const same = named
+        ? ok.find(c => norm(c.label).includes(norm(slot.label)) || norm(slot.label).includes(norm(c.label)))
+        : ok.find(c => kind(c.type) === kind(slot.type));
       const pick = byLabel || byID || same;
       if (pick) {
         used.add(pick.id);
@@ -961,7 +1005,7 @@ window.createReportingLibrary = function (ports) {
     }
     return choices;
   }
-  function mappingTable(slots, columns, choices) {
+  function mappingTable(slots, columns, choices, own) {
     const body = h('tbody');
     for (const slot of slots) {
       const ch = choices[slot.id];
@@ -991,7 +1035,7 @@ window.createReportingLibrary = function (ports) {
         h(
           'tr',
           null,
-          h('th', {scope: 'row'}, slot.label, h('small', {text: slot.id})),
+          h('th', {scope: 'row'}, slot.label, own ? null : h('small', {text: slot.id})),
           h('td', {text: slot.scope === 'row' ? '明细' : '单据'}),
           h('td', {text: {text: '文字', integer: '整数', decimal: '小数', date: '日期'}[slot.type] || slot.type}),
           h('td', {class: 'map-to'}, h('div', {class: 'map-pair'}, sel, lit))
@@ -1004,14 +1048,14 @@ window.createReportingLibrary = function (ports) {
       h(
         'table',
         {class: 'data-table'},
-        h('caption', {class: 'sr-only', text: '示例字段与数据集字段的对应'}),
+        h('caption', {class: 'sr-only', text: own ? '要填的内容与数据集字段的对应' : '示例字段与数据集字段的对应'}),
         h(
           'thead',
           null,
           h(
             'tr',
             null,
-            ['示例字段', '范围', '类型', '对应到'].map(x => h('th', {scope: 'col', text: x}))
+            [own ? '要填的内容' : '示例字段', '范围', '类型', '对应到'].map(x => h('th', {scope: 'col', text: x}))
           )
         ),
         body
@@ -1022,6 +1066,55 @@ window.createReportingLibrary = function (ports) {
     Object.fromEntries(
       slots.map(s => [s.id, choices[s.id].column ? {column: choices[s.id].column} : {literal: choices[s.id].literal}])
     );
+  // Two choices beside each other, each with what it means.
+  function pairField(name, legend, choices, value, then) {
+    const cards = h('div', {class: 'radio-cards'}),
+      inputs = {};
+    for (const [v, title, small] of choices) {
+      const input = h('input', {type: 'radio', name, value: v, checked: v === value ? true : null});
+      input.addEventListener('change', () => then(v));
+      inputs[v] = input;
+      cards.append(
+        h('label', {class: 'radio-card'}, input, h('span', null, h('strong', {text: title}), h('small', {text: small})))
+      );
+    }
+    return {box: h('fieldset', {class: 'pair-group'}, h('legend', {text: legend}), cards), inputs};
+  }
+  // Where a new template gets its values: from a dataset, or from whoever fills it in. then(true) for the second, which is chosen at once where
+  // there is no dataset.
+  function sourceField(name, filled, then) {
+    const {box, inputs} = pairField(
+      name,
+      '内容从哪里来',
+      [
+        ['data', '从数据集取', '业务系统里已经有的数据，出单时自动带出'],
+        ['fill', '不用数据源，使用时自己填写', '自己定义要填的内容；发布以后，填好就能下载 PDF 或打印'],
+      ],
+      filled ? 'fill' : 'data',
+      v => then(v === 'fill')
+    );
+    ports
+      .datasets()
+      .then(list => {
+        if (list.length || !box.isConnected || inputs.fill.checked) return;
+        inputs.fill.checked = true;
+        then(true);
+      })
+      .catch(() => {});
+    return box;
+  }
+  // Who fills it in: a template of the team's space is for everybody in the company, one of one's own space for oneself.
+  const whoField = name =>
+    pairField(
+      name,
+      '谁来填',
+      [
+        ['team', '公司里的人都能填', '放在“团队模板”里；发布要由另一位有发布权限的同事确认'],
+        ['', '只有我自己', '放在“我的模板”里，自己就能发布；以后也能共享给公司'],
+      ],
+      window.reportingTemplateSpace.get(),
+      space => setSpace(space)
+    ).box;
   // The choice of a dataset, by name; `then` is told the chosen one, and at once the one that is on show elsewhere in the console, or the first.
   function datasetField(then, chosen) {
     const select = h('select', {'aria-label': '数据集', disabled: true}, h('option', {value: '', text: '正在读取…'}));
@@ -1071,9 +1164,12 @@ window.createReportingLibrary = function (ports) {
       {
         method: 'POST',
         body: {
-          dataset: {integration_id: b.integration_id, id: b.dataset.id, version: b.dataset.version},
           name,
-          mapping,
+          ...(model.isFill(b)
+            ? {filled_in: true}
+            : {dataset: {integration_id: b.integration_id, id: b.dataset.id, version: b.dataset.version}, mapping}),
+          // The copy stands beside the templates that are on show.
+          ...(window.reportingTemplateSpace.get() === 'team' ? {space: 'team'} : {}),
         },
       },
       '复制示例',
@@ -1087,6 +1183,16 @@ window.createReportingLibrary = function (ports) {
     await openInStudio(v.id, v.version || 1, binding);
     say(text, 'success');
   }
+  // What a sample becomes when it is filled in by hand.
+  const filledNote = detail =>
+    h(
+      'div',
+      {class: 'callout'},
+      h('p', {
+        text: '示例的 ' + detail.slots.length + ' 个字段会变成要填的内容，打开以后可以改名、增减、设成必填或下拉选项。',
+      }),
+      h('p', {class: 'muted', text: detail.slots.map(s => s.label).join('、')})
+    );
   async function startCopy(sample) {
     let detail;
     try {
@@ -1096,7 +1202,8 @@ window.createReportingLibrary = function (ports) {
       return;
     }
     let dataset = null,
-      choices = null;
+      choices = null,
+      filled = false;
     const d = dialog(
       'copy',
       '复制到我的模板 · ' + sample.name,
@@ -1123,9 +1230,9 @@ window.createReportingLibrary = function (ports) {
         }
         go.disabled = true;
         showError(err, '');
-        const binding = bindingOf(dataset);
+        const binding = filled ? FILL : bindingOf(dataset);
         try {
-          const made = await copySample(sample, v, payload(detail.slots, choices), binding);
+          const made = await copySample(sample, v, filled ? null : payload(detail.slots, choices), binding);
           d.close();
           openCreated(made, '已复制示例「' + sample.name + '」为「' + v + '」。', binding);
         } catch (e) {
@@ -1138,21 +1245,38 @@ window.createReportingLibrary = function (ports) {
       'check'
     );
     go.disabled = true;
-    d.body.append(
-      field('模板名称 *', name),
-      h('p', {id: 'lib-copy-name-help', class: 'help', text: '1–80 个字符，单行，前后不留空白。'}),
+    const data = h(
+      'div',
+      null,
       datasetField(chosen => {
         dataset = chosen;
         choices = suggest(detail.slots, chosen.columns);
         mapping.replaceChildren(mappingTable(detail.slots, chosen.columns, choices));
-        go.disabled = false;
+        if (!filled) go.disabled = false;
       }),
       h('h3', {class: 'section-title', text: '字段对应'}),
       h('p', {
         class: 'help',
         text: '已按名称与类型预先对应；选“固定文字”则在模板里写入该文字。表格里没有对应字段的列会被去掉。',
       }),
-      mapping,
+      mapping
+    );
+    const typed = filledNote(detail);
+    typed.hidden = true;
+    const who = whoField('lib-copy-who');
+    who.hidden = true;
+    d.body.append(
+      field('模板名称 *', name),
+      h('p', {id: 'lib-copy-name-help', class: 'help', text: '1–80 个字符，单行，前后不留空白。'}),
+      sourceField('lib-copy-source', filled, to => {
+        filled = to;
+        data.hidden = to;
+        typed.hidden = who.hidden = !to;
+        go.disabled = !to && !dataset;
+      }),
+      data,
+      typed,
+      who,
       err
     );
     d.foot.append(
@@ -1265,6 +1389,131 @@ window.createReportingLibrary = function (ports) {
     d.focusFirst();
   }
 
+  // ---- from filling in to a dataset: the layout stays, its fields become columns (ADR 0041) ----
+  async function bindDialog(t) {
+    let fields = null;
+    try {
+      const v = await ports.call(
+        window.reportingTemplateSpace.path('/document-templates/') + t.id + '?version=' + t.versions,
+        undefined,
+        '接数据源'
+      );
+      if (v && v.id === t.id && v.config && Array.isArray(v.config.fields)) fields = v.config.fields;
+    } catch (e) {
+      return;
+    }
+    if (!fields || model.wrongFields(fields)) return say('无法验证模板。', 'error');
+    const slots = fields.map(f => ({
+      id: f.id,
+      label: f.label,
+      type: f.type === 'choice' ? 'text' : f.type,
+      scope: f.scope,
+    }));
+    const suffix = '（接数据）',
+      from = window.reportingTemplateSpace.path('/document-templates/') + t.id + '/copy';
+    let dataset = null,
+      choices = null;
+    const d = dialog(
+      'bind',
+      '接数据源 · ' + fallbackName(t),
+      '版式不变，要填的内容改从数据集里取。会另存成您自己的一个新模板，原来的照常能填。',
+      'wide'
+    );
+    const name = h('input', {
+      type: 'text',
+      maxlength: '80',
+      value: [...fallbackName(t)].slice(0, 80 - [...suffix].length).join('') + suffix,
+      autocomplete: 'off',
+    });
+    const err = errorLine(),
+      mapping = h('div');
+    const go = btn(
+      '另存并打开',
+      async () => {
+        const v = name.value;
+        if (!studio().nameOk(v)) {
+          showError(err, '模板名称须为 1–80 个字符，单行，前后不留空白。');
+          name.focus();
+          return;
+        }
+        const lines = slots.filter(f => f.scope === 'row');
+        if (lines.length && !lines.some(f => choices[f.id].column)) {
+          showError(err, '明细里至少要有一项对应到字段，不然明细表是空的。');
+          mapping.querySelectorAll('select')[slots.indexOf(lines[0])]?.focus();
+          return;
+        }
+        go.disabled = true;
+        showError(err, '');
+        const binding = bindingOf(dataset);
+        try {
+          const made = await ports.call(
+            from,
+            {method: 'POST', body: {version: t.versions, binding, name: v, mapping: payload(slots, choices)}},
+            '接数据源',
+            {...COPY_MESSAGES, 404: '没有找到这个模板。', 422: '这样对应排不出单据：合计要对应到可以相加的指标。'}
+          );
+          if (!made || !validID(made.id)) throw Error('无法验证保存结果。');
+          d.close();
+          // The new one is the caller's own, whichever space the first one is in.
+          if (window.reportingTemplateSpace.get()) setSpace('');
+          openCreated(made, '已另存为「' + v + '」。', binding);
+        } catch (e) {
+          go.disabled = false;
+          if (e && e.stale) d.close();
+          else if (e && !e.status) showError(err, e.message || '没有完成。');
+        }
+      },
+      'primary',
+      'database'
+    );
+    go.disabled = true;
+    d.body.append(
+      field('模板名称 *', name),
+      datasetField(chosen => {
+        dataset = chosen;
+        choices = suggest(slots, chosen.columns, true);
+        const open = slots.filter(f => !choices[f.id].column).length;
+        mapping.replaceChildren(
+          ...(open ? [h('p', {class: 'help', text: '有 ' + open + ' 项没有同名的字段，请选择对应到哪个字段。'})] : []),
+          mappingTable(slots, chosen.columns, choices, true)
+        );
+        go.disabled = false;
+      }),
+      h('h3', {class: 'section-title', text: '字段对应'}),
+      h('p', {
+        class: 'help',
+        text: '名称相同的已经对应好；选“固定文字”则在模板里写入该文字。表格里没有对应字段的列会被去掉。',
+      }),
+      mapping,
+      err
+    );
+    d.foot.append(
+      btn('取消', () => d.close()),
+      go
+    );
+    d.focusFirst();
+  }
+
+  // One's own template that people fill in, for everybody in the company: a copy in the team's space, its pictures with it (the server takes them
+  // along). Publishing it there is another publisher's approval, as of every template of that space.
+  async function share(t) {
+    try {
+      const v = await ports.call('/document-templates/' + t.id + '?version=' + t.versions, undefined, '共享给公司');
+      if (!v || v.id !== t.id || !v.config || !model.isFill(v.config.binding)) throw Error('无法验证模板。');
+      const made = await ports.call(
+        '/team/document-templates',
+        {method: 'POST', body: {id: '', expected_version: 0, config: v.config}},
+        '共享给公司',
+        {413: '团队模板已经有 64 个，或公司共享的图片已满。', 403: '您没有设计团队模板的权限。'}
+      );
+      if (!made || !validID(made.id)) throw Error('无法验证保存结果。');
+      setSpace('team');
+      say('已放到“团队模板”。由另一位有发布权限的同事发布以后，公司里的人都能填。', 'success');
+    } catch (e) {
+      if (e && !e.stale && !e.status) say('没有共享成功。', 'error');
+    }
+  }
+
   // ---- own templates: open, duplicate ----
   function openTemplate(t) {
     if (t.binding && t.binding.dataset) openInStudio(t.id, t.versions, t.binding);
@@ -1324,8 +1573,9 @@ window.createReportingLibrary = function (ports) {
 
   // ---- the new-template wizard: 业务流程, 版式, 数据, 名称 ----
   const STEPS = ['业务流程', '版式', '数据', '名称'];
-  function wizard() {
+  function wizard(filled) {
     const w = {
+      filled: filled === true,
       step: 0,
       domain: '',
       flow: '',
@@ -1471,10 +1721,46 @@ window.createReportingLibrary = function (ports) {
           body.append(h('div', {class: 'callout', text: '这个流程还没有示例版式，可以从空白模板开始。'}));
       }
       if (w.step === 2) {
-        const holder = h('div');
+        const holder = h('div'),
+          typed = h('div');
         next.disabled = true;
-        body.append(
-          h('h3', {class: 'section-title', text: '用哪个数据集的数据'}),
+        const data = h('div', null);
+        const turn = to => {
+          w.filled = to;
+          data.hidden = to;
+          typed.hidden = !to;
+          next.disabled = !to && !w.ready;
+          if (!to) return;
+          if (w.layout === 'blank') {
+            typed.replaceChildren(
+              h('div', {
+                class: 'callout',
+                text: '先放好客户、日期和一张明细表（品名、数量、单价、金额）做样子；打开以后，在左边的“字段”里增减要填的内容。',
+              })
+            );
+            return;
+          }
+          next.disabled = true;
+          typed.replaceChildren(h('p', {class: 'help', text: '正在读取示例字段…'}));
+          sampleDetail(w.layout)
+            .then(detail => {
+              if (!typed.isConnected || !w.filled) return;
+              typed.replaceChildren(filledNote(detail));
+              next.disabled = false;
+            })
+            .catch(() => {
+              if (typed.isConnected)
+                typed.replaceChildren(h('div', {class: 'callout warn', text: '无法读取示例字段。'}));
+            });
+        };
+        const ready = yes => {
+          w.ready = yes;
+          if (!w.filled) next.disabled = !yes;
+        };
+        ready(false);
+        body.append(sourceField('lib-source', w.filled, turn), data, typed);
+        queueMicrotask(() => turn(w.filled));
+        data.append(
           datasetField(chosen => {
             // The list is read anew each time the step is shown: the same dataset is one of the same name and version, not the same object.
             const again = !w.dataset || JSON.stringify(bindingOf(w.dataset)) !== JSON.stringify(bindingOf(chosen));
@@ -1483,10 +1769,10 @@ window.createReportingLibrary = function (ports) {
               holder.replaceChildren(
                 h('div', {class: 'callout', text: '明细表先放数据集的前几个字段；打开后可以增减。'})
               );
-              next.disabled = false;
+              ready(true);
               return;
             }
-            next.disabled = true;
+            ready(false);
             holder.replaceChildren(h('p', {class: 'help', text: '正在读取示例字段…'}));
             sampleDetail(w.layout)
               .then(detail => {
@@ -1499,7 +1785,7 @@ window.createReportingLibrary = function (ports) {
                   h('p', {class: 'help', text: '已按名称与类型预先对应；选“固定文字”则在模板里写入该文字。'}),
                   mappingTable(detail.slots, chosen.columns, w.choices)
                 );
-                next.disabled = false;
+                ready(true);
                 w.detail = detail;
               })
               .catch(() => {
@@ -1527,22 +1813,25 @@ window.createReportingLibrary = function (ports) {
         const rows = [
           ['业务流程', w.blank ? '空白（不属于任何流程）' : w.domain + ' / ' + w.flow],
           ['版式', sample ? sample.name + ' · ' + presetText(sample.preset) : '空白模板 · ' + presetText(w.preset)],
-          ['数据集', w.dataset.title],
+          w.filled ? ['内容', '使用时自己填写，不用数据源'] : ['数据集', w.dataset.title],
         ];
         body.append(
           field('模板名称 *', name),
+          w.filled ? whoField('lib-who') : '',
           h(
             'dl',
             {class: 'summary'},
             rows.flatMap(([k, v]) => [h('dt', {text: k}), h('dd', {text: v})])
           ),
-          h('div', {
-            class: 'callout',
-            text:
-              window.reportingTemplateSpace.get() === 'team'
-                ? '创建后是团队模板（版本 1）：团队成员都能看到与修改；发布须由另一位发布者完成。'
-                : '创建后是您自己的普通模板（版本 1），可在设计器里修改与发布。',
-          })
+          w.filled
+            ? ''
+            : h('div', {
+                class: 'callout',
+                text:
+                  window.reportingTemplateSpace.get() === 'team'
+                    ? '创建后是团队模板（版本 1）：团队成员都能看到与修改；发布须由另一位发布者完成。'
+                    : '创建后是您自己的普通模板（版本 1），可在设计器里修改与发布。',
+              })
         );
       }
       d.body.replaceChildren(strip, body);
@@ -1564,11 +1853,13 @@ window.createReportingLibrary = function (ports) {
         return;
       }
       next.disabled = true;
+      const binding = w.filled ? FILL : bindingOf(w.dataset);
       try {
         let made;
         if (w.layout === 'blank') {
           // The blank template takes its first columns from the data, so the data comes first.
-          if (!(await ports.prepare(bindingOf(w.dataset), 'template'))) throw Error('没有取到数据，请重试。');
+          if (!(await ports.prepare(binding, 'template')))
+            throw Error(w.filled ? '没有打开设计器，请重试。' : '没有取到数据，请重试。');
           const config = studio().blank(w.name, w.preset);
           made = await ports.call(
             window.reportingTemplateSpace.path('/document-templates'),
@@ -1596,10 +1887,15 @@ window.createReportingLibrary = function (ports) {
               );
             } catch (e) {}
         } else {
-          made = await copySample({kind: w.layout}, w.name, payload(w.detail.slots, w.choices), bindingOf(w.dataset));
+          made = await copySample(
+            {kind: w.layout},
+            w.name,
+            w.filled ? null : payload(w.detail.slots, w.choices),
+            binding
+          );
         }
         d.close();
-        openCreated(made, '已创建「' + w.name + '」。', bindingOf(w.dataset));
+        openCreated(made, '已创建「' + w.name + '」。', binding);
       } catch (e) {
         next.disabled = false;
         if (e && e.stale) d.close();
@@ -1610,7 +1906,7 @@ window.createReportingLibrary = function (ports) {
     return d;
   }
   function newTemplate() {
-    wizard();
+    wizard(false);
   }
 
   // ---- import ----
@@ -1660,7 +1956,10 @@ window.createReportingLibrary = function (ports) {
         if (!d.overlay.isConnected) return;
         const r = ready
           ? studio().importJSON(text.value)
-          : {ok: false, message: '没有取到它的数据集的数据，不能打开。'};
+          : {
+              ok: false,
+              message: model.isFill(binding) ? '没有打开设计器，请重试。' : '没有取到它的数据集的数据，不能打开。',
+            };
         if (!r.ok) {
           showError(err, r.message);
           return;
@@ -1871,11 +2170,13 @@ window.createReportingLibrary = function (ports) {
   build();
   const api = {
     // The page is shown: (re)read the identity's templates (their last-opened times and revisions move) and, once, the sample pack.
-    show() {
+    // filled: at once with the questions about a new template that people fill in.
+    show(filled) {
       alive = 1;
       refresh();
       if (!state.samplesLoaded) loadSamples();
       ui.title.focus();
+      if (filled) wizard(true);
     },
     clear() {
       // S12-C: a new session starts in its own space.

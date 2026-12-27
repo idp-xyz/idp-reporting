@@ -54,22 +54,22 @@ func catalogOf(req *http.Request, s *r.Service, p r.Principal, integration strin
 }
 
 // checkDocumentAssets is the verdict of resolveDocumentBackground and resolveDocumentImages on a template, for an authorization, which
-// needs no bytes. Inside a listing the references are checked against one index of the caller's assets (doctemplates.AssetIndex: the
+// needs no bytes. Inside a listing the references are checked against one index of the owner's assets (doctemplates.AssetIndex: the
 // same verdicts, each store read once); elsewhere they are resolved as before.
-func checkDocumentAssets(req *http.Request, p r.Principal, d doctemplates.Document, assets *doctemplates.Assets) error {
+func checkDocumentAssets(req *http.Request, owner r.Identity, d doctemplates.Document, assets *doctemplates.Assets) error {
 	share := shareOf(req)
 	if share == nil {
-		if _, e := resolveDocumentBackground(p, d, assets); e != nil {
+		if _, e := resolveDocumentBackground(owner, d, assets); e != nil {
 			return e
 		}
-		_, e := resolveDocumentImages(p, d, assets)
+		_, e := resolveDocumentImages(owner, d, assets)
 		return e
 	}
 	index := func() *doctemplates.AssetIndex {
-		if share.indexes[p.Identity] == nil {
-			share.indexes[p.Identity] = assets.Index(p.Identity)
+		if share.indexes[owner] == nil {
+			share.indexes[owner] = assets.Index(owner)
 		}
-		return share.indexes[p.Identity]
+		return share.indexes[owner]
 	}
 	if ref := d.BackgroundRefOf(); ref != nil {
 		if assets == nil {
