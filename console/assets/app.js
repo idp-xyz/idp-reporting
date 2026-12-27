@@ -356,6 +356,7 @@
         dashboard,
         named: dataset => datasetName(dataset),
         open: page => openPage(page),
+        can: role => Array.isArray(state.roles) && state.roles.includes(role),
         ...(embedded ? {} : {data: from => drawer.open(from)}),
       })
     : null;
@@ -379,7 +380,11 @@
           current: () => (state.query && state.query.dataset ? layoutBinding() : null),
           dashboard,
           editing: on => board.editing(on),
-          designer: () => !document.body.classList.contains('no-designer'),
+          can: role => Array.isArray(state.roles) && state.roles.includes(role),
+          // The dashboard that was open is gone: its place in the navigation goes with it.
+          closed: () => {
+            $('nav-dashboard').hidden = true;
+          },
           notify,
           quiet: () => {
             $('notice').hidden = true;
@@ -1202,8 +1207,7 @@
     if (error.status === 401) return '登录已失效，请重新登录。';
     // S12-A (ADR 0018): the binding's roles do not allow the action; the operator grants roles in the bindings.
     // S12-C: a version of the team's space is published by another publisher than the one who saved it.
-    if (error.code === 'APPROVAL_REQUIRED')
-      return '团队模板需要另一位发布者审批：保存这一版本的人不能发布它，请同事发布。';
+    if (error.code === 'APPROVAL_REQUIRED') return '这一版由您保存，要另一位有发布权限的同事来发布。';
     if (error.status === 403 && error.code === 'AUTH_ROLE_DENIED')
       return '您没有执行此操作的角色，请联系平台运营方在账号权限中授予。';
     if (error.status === 403)
@@ -1876,6 +1880,7 @@
         ['template', '/document-templates'],
         ['template', '/team/document-templates'],
         ['dashboard', '/dashboards'],
+        ['dashboard', '/team/dashboards'],
         ['layout', '/layouts'],
         ['report', '/reports'],
         ['report', '/team/reports'],
@@ -3058,15 +3063,26 @@
       return;
     }
     const route = wanted.kind === 'dashboard' ? '/dashboards' : '/document-templates';
-    let version = wanted.version;
+    let version = wanted.version,
+      team = false;
     if (!version) {
       const list = await request(route);
       const known = Array.isArray(list) ? list.find(v => v && v.id === wanted.id) : null;
-      if (!known || !Number.isSafeInteger(known.version) || known.version < 1 || known.version > 20) throw missing();
-      version = known.version;
+      // A dashboard that is not one's own is the team's (ADR 0039), as it is published.
+      team = !known && wanted.kind === 'dashboard';
+      if (!team) {
+        if (!known || !Number.isSafeInteger(known.version) || known.version < 1 || known.version > 20) throw missing();
+        version = known.version;
+      }
     }
-    const entry = await request(route + '/' + wanted.id + '?version=' + version),
+    // One that is not there, not published or not this person's to read is the same refusal to the page around this one.
+    const entry = await request(
+        team ? '/team/dashboards/' + wanted.id + '/published' : route + '/' + wanted.id + '?version=' + version
+      ).catch(error => {
+        throw team && (error.status === 403 || error.status === 404) ? missing() : error;
+      }),
       binding = entry && entry.config && entry.config.binding;
+    if (team && entry && Number.isSafeInteger(entry.version)) version = entry.version;
     if (
       !entry ||
       entry.id !== wanted.id ||
@@ -3079,13 +3095,20 @@
     )
       throw missing();
     const d = only(binding.dataset.id, binding.dataset.version);
-    state.resource = {kind: wanted.kind, id: wanted.id, version};
+    state.resource = {kind: wanted.kind, id: wanted.id, version, ...(team ? {team} : {})};
     selectDataset(d);
   }
   function openResource() {
     const wanted = state.resource;
     if (!embedded || !wanted || state.opened || !state.lastResult) return;
     state.opened = true;
+    if (wanted.team) {
+      // It is there to be read; who works on it does so in the console.
+      board.editing(false);
+      $('bd-edit').hidden = true;
+      dashboard.openServer(wanted.id, wanted.version, {space: 'team', published: true});
+      return;
+    }
     (wanted.kind === 'dashboard' ? dashboard : documents).openServer(wanted.id, wanted.version);
   }
   function startEmbed() {

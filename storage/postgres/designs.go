@@ -108,6 +108,9 @@ func (t *designTxn) Store(data []byte) error {
 	if len(data) > privatedocs.MaxDocument {
 		return r.ErrBudget
 	}
+	if data == nil {
+		data = []byte{} // none: the row as designEnsureSQL makes it, for the application role deletes nothing
+	}
 	_, e := t.tx.Exec(t.ctx, designStoreSQL, t.b.args(t.owner, data)...)
 	return e
 }

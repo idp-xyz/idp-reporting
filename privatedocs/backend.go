@@ -26,8 +26,9 @@ type Backend interface {
 	Close() error
 }
 
-// Txn is one change of an owner's document. Load answers what Begin found (nil for none); Store replaces it in the transaction; Commit
-// makes it the document; Rollback (also after Commit, where it does nothing) leaves the document as it was.
+// Txn is one change of an owner's document. Load answers what Begin found (nil for none); Store replaces it in the transaction, and with
+// nothing in it leaves the owner without one, as before the first was written; Commit makes it the document; Rollback (also after Commit,
+// where it does nothing) leaves the document as it was.
 type Txn interface {
 	Load() ([]byte, error)
 	Store(data []byte) error
@@ -114,6 +115,7 @@ type fileTxn struct {
 	owner   r.Identity
 	data    []byte
 	pending []byte
+	stored  bool
 	done    bool
 }
 
@@ -125,7 +127,7 @@ func (t *fileTxn) Store(data []byte) error {
 	if len(data) > maxFile {
 		return r.ErrBudget
 	}
-	t.pending = bytes.Clone(data)
+	t.pending, t.stored = bytes.Clone(data), true
 	return nil
 }
 
@@ -134,10 +136,16 @@ func (t *fileTxn) Commit() error {
 		return r.ErrConflict
 	}
 	t.done = true
-	if t.pending == nil {
+	if !t.stored {
 		return nil
 	}
 	data := t.pending
+	if len(data) == 0 {
+		if e := os.Remove(t.b.path(t.owner)); e != nil && !os.IsNotExist(e) {
+			return e
+		}
+		return t.b.sync()
+	}
 	f, e := os.CreateTemp(t.b.dir, ".layout-")
 	if e != nil {
 		return e
@@ -157,7 +165,12 @@ func (t *fileTxn) Commit() error {
 	if e = os.Rename(f.Name(), t.b.path(t.owner)); e != nil {
 		return e
 	}
-	dir, e := os.Open(t.b.dir)
+	return t.b.sync()
+}
+
+// sync makes a rename or a removal in the directory outlast a crash of the host.
+func (b *fileBackend) sync() error {
+	dir, e := os.Open(b.dir)
 	if e != nil {
 		return e
 	}
@@ -217,7 +230,11 @@ func (t *memoryTxn) Commit() error {
 	}
 	if t.written {
 		t.b.mu.Lock()
-		t.b.docs[t.key] = t.data
+		if len(t.data) == 0 {
+			delete(t.b.docs, t.key)
+		} else {
+			t.b.docs[t.key] = t.data
+		}
 		t.b.mu.Unlock()
 	}
 	t.open = false

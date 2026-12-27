@@ -158,7 +158,8 @@
 - 做法：共享空间是保留主体 `~team` 的所有者，行级安全仍按租户与发行方隔离（与任何身份的行相同）；租户内谁能读、改、发布由服务端角色决定。每个版本记录保存者的摘要（`reporting.ActorDigest`），接口只回答 `saved_by_me`。
 - 代码：`transport/httpapi/private_documents.go`（`docSpace`、`mountSpacedDocuments`）、`privatedocs.PublishAs`、`issuance/issuer.go`（团队模板的发布核对）。
 - 测试：`TestTeamSpaceIsSharedWithinTheTenantAndPublicationIsAnApproval`、`TestPublicationOfASharedVersionIsAnotherPersonsApproval`、DOM S12-C。
-- 已知不覆盖：只覆盖单据模板；看板与报表布局的团队空间、团队成员分组在后续切片。
+- 报表（ADR 0031）与看板（ADR 0039）的团队空间是同样的做法，另有两条：没有发布的版本只有设计者和发布者读得到；一张看板只在来源此刻给这个人的目录里有它的数据集版本和它用到的每一列时才列出。测试：`TestTheTeamsDashboardsAreReadOncePublishedByAColleague`、DOM ADR 0039。
+- 已知不覆盖：表格样式没有团队空间；团队成员没有分组。
 ## 定时报表与投递（S16-A，ADR 0020）
 
 - 要成立的：定时运行以所有者当时生效的绑定提交与本人相同的快照/导出作业（同一准入、配额与来源产品授权）；绑定被移除、产品被移除、缺少 `viewer` 角色或来源拒绝时运行被拒绝；同一触发时刻在多台服务器上只运行一次；投递只含编号与结果，不含报表数据，用环境变量中的密钥做 HMAC-SHA256 签名，只投 https（测试可用回环 http），不跟随重定向；投递端点由部署配置，没有任何接口可以读写它；定时任务从不正式出具。
