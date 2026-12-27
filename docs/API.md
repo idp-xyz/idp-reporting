@@ -1125,55 +1125,62 @@ A table that is refused is 400 `{"error":"INVALID_REQUEST","file_problems":[{"ro
 no version of a file is in force, what is read from it is 409 `INTEGRITY_FAILURE`. The evidence of a result names the version it was made from: `source_watermark`
 `budget-2026@3`. Saves, removals and deletions are recorded in the audit as `design.change`, confirmations and suspensions as `design.release` before they run, of kind `file`.
 
-## Labels (L2, docs/L2_SCOPE.md; L3, docs/L3_SCOPE.md; ADR 0035)
+## Labels (L2, docs/L2_SCOPE.md; L3, docs/L3_SCOPE.md; L4, docs/L4_SCOPE.md; ADR 0035, ADR 0038)
 
-Labels are designed here and drawn and printed by PHI. They are the tenant's: everybody in it may look at them and have one drawn, a `designer` saves and
-deletes, a `publisher` publishes and withdraws, and one person may be both. The template is `LabelTemplate` of docs/openapi.json (docs/L1_SCOPE.md says what
+Labels are designed and kept here and drawn and printed by PHI, which is handed the label with every print. They are the tenant's: everybody in it may look at them, have one
+drawn and print what is published, a `designer` saves and deletes, a `publisher` publishes and withdraws, and one person may be both. The template is `LabelTemplate` of docs/openapi.json (docs/L1_SCOPE.md says what
 it means); it holds no data of a product.
 
 | Route | Meaning |
 |---|---|
-| GET /labels | `{phi, labels: [{id, name, latest_version, revision, saved_at, versions}]}`. `phi` false: the tenant has no PHI. Then a label can be looked at, withdrawn and deleted, and nothing else. |
+| GET /labels | `{phi, printing, labels: [{id, name, latest_version, revision, saved_at, versions}]}`. `phi` false: the tenant has no PHI. Then a label can be looked at, withdrawn and deleted, and nothing else. `printing` false: it has one, and no site there to print at. |
 | POST /labels | `{id, expected_version, template}`: adds the version after `expected_version`; an empty `id` with 0 makes a label. 201 with `{id, version, template, saved_at, saved_by_me}`. 409 `IDEMPOTENCY_CONFLICT` when somebody saved meanwhile. The template is held to its own rules, not to PHI's, so work can be kept while PHI is away. |
 | GET /labels/{id}`?version=` | One version, the latest without `version`. |
-| DELETE /labels/{id} | 409 while PHI has a version of it or one is on its way. |
+| DELETE /labels/{id} | 409 while a version of it is published. |
 | GET /labels/capabilities | What the tenant's PHI prints, as PHI says it: resolutions, bar codes, printer languages. |
 | POST /labels/previews | `{template, values?, output_format}`: PHI's picture (`image/png`) of a template that need not be saved, with these values or with the samples. The values are texts by field name. |
 | GET /labels/{id}/release | `{revision, versions, history}`: where the published versions stand and who did what (`by_me`). |
-| POST /labels/{id}/release | `{action: "publish"\|"withdraw", version, expected_revision}`; answers as the GET. Publishing has PHI draw the version first, with its samples and for every printer language it has; withdrawing asks PHI nothing. |
+| POST /labels/{id}/release | `{action: "publish"\|"withdraw", version, expected_revision}`; answers as the GET. Publishing has PHI draw the version first, with its samples and for every printer language it has; withdrawing asks PHI nothing, and nobody prints the version from then on. |
+| GET /labels/printers | `{printers: [{device, printer, name, site, online, language}]}`: the printers at the tenant's sites. `online` says that the computer answers, not that the printer is switched on; `language` is empty when PHI does not know what the printer speaks. |
+| POST /labels/{id}/prints | `{version, values, copies, printer: {device, printer}, output_format?}` with an `Idempotency-Key` of at most 128 characters: prints the version, 1 to 500 copies, with these values (texts by field name), and answers 202 with the print. `output_format` is for a printer without `language`. A version that is not published needs `designer` or `publisher` and prints one copy; one that was withdrawn prints no more. |
+| GET /labels/{id}/prints | `{prints: [{id, stage, hold?, copies, device, printer, at}]}`: the latest prints of the label, the newest first, whoever asked for them; never their values. |
 | GET /labels/images | `{images: [{id, sha256, format, width, height, saved_at}], limit}`: the pictures on the tenant's labels, the newest first; `width` and `height` in pixels. |
 | POST /labels/images | `{image}`, a PNG or JPEG in base64, at most 512 KiB and 2000 pixels a side: 201 with the image as it is listed. What a camera or a program put beside the picture is taken out, and a picture the tenant has already is answered and not kept twice. 413 `BUDGET_EXCEEDED` for one that is too large or beyond `limit`. Needs `designer`. |
 | GET /labels/images/{id}/content | The picture (`image/png` or `image/jpeg`). |
 | DELETE /labels/images/{id} | 409 while a version of a label shows it. Needs `designer`. |
 
-A version's `status`:
+A version's `status` is `published`, `withdrawn` (for good: the number is not used again) or `refused` (PHI did not take it when published labels were still sent there, before L4; it
+counts as never published). One that was never published is not among `versions`.
 
-| `status` | |
+**A print is sent once and kept nowhere here.** When PHI does not answer, nobody knows whether it has the print. The same request with the same `Idempotency-Key` is then the same print and
+comes out once; with a new key it is another one. PHI's `stage` of a print:
+
+| `stage` | |
 |---|---|
-| `waiting` | Published here; PHI has not said that it has it. **It cannot be printed yet.** |
-| `in_phi` | PHI said that it has this version with this checksum. It can be printed. |
-| `refused` | PHI does not take it. `code` and `reason` say why. It may be published again. |
-| `withdrawing` | Withdrawn here; PHI has not said so yet and may still print it. |
-| `withdrawn` | PHI prints it no more. The number is not used again. |
+| `WAITING`, `PRINTING` | Not at an end. A print for a computer that is off waits. |
+| `SENT` | The printer has taken it. **That is all most printers ever say; it is not a proof of paper.** |
+| `PRINTED` | It is known that it came out. |
+| `CHECK` | It is not known whether it came out. Somebody has to look before it is printed again. |
+| `STOPPED` | It was not started; `hold` is PHI's word for why. |
+| `NOT_PRINTED`, `CANCELED` | Nothing came out. |
 
-A `waiting` or `withdrawing` version that was tried has the `code` of the last attempt, and `attempts`. It is tried again until it succeeds. The codes, also of a
-preview or a publication that PHI did not serve (the member `phi: {code, reason?}` of the error):
+The codes of what PHI did not serve (the member `phi: {code, reason?}` of the error):
 
 | Code | Status of a request | Meaning |
 |---|---|---|
-| `PHI_UNAVAILABLE` | 503 `AUTHORITY_UNAVAILABLE` | PHI did not answer. Nothing was recorded. |
+| `PHI_UNAVAILABLE` | 503 `AUTHORITY_UNAVAILABLE` | PHI did not answer. Nothing was recorded here; a print may have arrived there. |
 | `PHI_DENIED` | 503 | PHI does not accept the key, the tenant or the role: the operator's to put right. |
 | `PHI_ANSWER` | 503 | What answered at the address does not answer as PHI does. |
 | `PHI_REFUSED` | 422 `UNSUPPORTED_COMBINATION` | PHI does not print this label. `reason` is PHI's own text, one line of at most 500 characters, and names the element. Show it as text. |
-| `PHI_CONFLICT` | 409 (as a state only) | PHI has another content under this number, or another label has the name. Nothing is overwritten. |
-| `PHI_NOT_CONFIGURED` | (as a state only) | The tenant's PHI was taken out of the configuration while something was waiting. |
+| `PHI_CONFLICT` | 409 `IDEMPOTENCY_CONFLICT` | This `Idempotency-Key` was used for another print. |
 
 An element's `x` and `y` are those of its box before `rotation` turns it about its middle, as in PHI, and may be below zero: a text of 36 × 12 mm that stands upright at the
 left edge has `x` -10. The turned box has to lie on the label (`OUTSIDE`). An `image` element names `{id, sha256}` of an image above; one that is not there, or not with
 that digest, is `IMAGE`.
 
-A template that is refused here is 422 with `detail: {reason, element? | field?}` (`LabelDetail`), names and never values; `reason` `NO_PHI` is the tenant without
-PHI. Bounds: 128 KiB a template, 500 labels a tenant, 50 versions a label, 200 publications a label (withdrawing is not counted), 256 MiB of published labels a
+A template that breaks its own rules is 400 `INVALID_REQUEST`, one that PHI does not print 422 `UNSUPPORTED_COMBINATION`, both with `detail: {reason, element? | field?}` (`LabelDetail`), names and never values; `reason` `NO_PHI` is the tenant without
+PHI. A print is refused in the same way: with 400 `VALUE` a value that is missing or that its field does not take, `UNKNOWN_FIELD` one nobody declared, and with 422 `PRINTER` a printer that is not at a site of the
+tenant's, `LANGUAGE` one of which `output_format` has to say what it speaks, `NO_SITES` a tenant that may print nowhere. Bounds: 128 KiB a template, 500 labels a tenant, 50 versions a label, 200 publications a label (withdrawing is not counted), 256 MiB of published labels a
 tenant: beyond them 413 `BUDGET_EXCEEDED`.
 
 ## The configuration in force (S18-B, docs/S18_SCOPE.md)

@@ -40,17 +40,9 @@ func publicationOf(n int) labels.Publication {
 	return labels.Publication{Source: fmt.Sprintf(`{"n":%d}`, n), Checksum: digests[n], CompilerVersion: "phi-node-ir/v1", Schema: []byte(`{"type":"object"}`)}
 }
 
-type labelStore interface {
-	labels.Store
-	labels.Outbox
-}
-
-// labelClock makes what waits due and ends every lease, as time does.
-type labelClock func(t *testing.T)
-
-// L2: the labels and the messages to PHI, the same on the memory and the PostgreSQL stores: versions that are never changed, one person who
-// saves and publishes, a message recorded with each release, and one sender at a time whose late answer settles nothing.
-func runLabelContract(t *testing.T, s labelStore, pass labelClock) {
+// L2, L4: the labels, the same on the memory and the PostgreSQL stores: versions that are never changed, one person who saves and publishes,
+// what was published answered byte for byte, and nothing of a version that is withdrawn.
+func runLabelContract(t *testing.T, s labels.Store) {
 	ctx := context.Background()
 	team, ada, bob := labelTeam("t"), person("ada"), person("bob")
 	fails := func(what string, e, want error) {
@@ -65,20 +57,19 @@ func runLabelContract(t *testing.T, s labelStore, pass labelClock) {
 			t.Errorf("%s: %v, want the reason %s", what, e, want)
 		}
 	}
-	claim := func() labels.Claim {
+	// printable is what a print of a version hands over; nil is none.
+	printable := func(what, id string, version int, want *labels.Publication) {
 		t.Helper()
-		got, e := s.ClaimLabels(ctx, time.Minute, 10)
-		if e != nil || len(got) != 1 {
-			t.Fatalf("%d claims %v, want one", len(got), e)
+		got, e := s.LabelPublication(ctx, team, id, version)
+		if want == nil {
+			fails(what, e, r.ErrUnpublished)
+			return
 		}
-		return got[0]
-	}
-	idle := func(what string) {
-		t.Helper()
-		if got, e := s.ClaimLabels(ctx, time.Minute, 10); e != nil || len(got) != 0 {
-			t.Errorf("%s: %d claims %v, want none", what, len(got), e)
+		if e != nil || got.Source != want.Source || got.Checksum != want.Checksum || got.CompilerVersion != want.CompilerVersion || string(got.Schema) != string(want.Schema) {
+			t.Errorf("%s: %+v %v", what, got, e)
 		}
 	}
+	one, two := publicationOf(1), publicationOf(2)
 
 	first, second := labelOf("箱唛", "一"), labelOf("箱唛", "二")
 	v, e := s.SaveLabel(ctx, team, ada, "", 0, first)
@@ -131,9 +122,9 @@ func runLabelContract(t *testing.T, s labelStore, pass labelClock) {
 	if list, e := s.Labels(ctx, other); e != nil || len(list) != 0 {
 		t.Errorf("another tenant lists %v %v", list, e)
 	}
-	idle("nothing was published")
+	printable("nothing was published", id, 1, nil)
 
-	// Published by who saved it, against the revision that was seen; the message is there at once.
+	// Published by who saved it, against the revision that was seen.
 	_, e = s.PublishLabel(ctx, team, "", id, 1, 0, publicationOf(1))
 	fails("published by nobody", e, r.ErrDenied)
 	_, e = s.PublishLabel(ctx, team, ada, id, 3, 0, publicationOf(1))
@@ -150,145 +141,59 @@ func runLabelContract(t *testing.T, s labelStore, pass labelClock) {
 	if e != nil || state.Revision != 1 || len(state.Standings) != 1 || len(state.History) != 1 || state.History[0].By != ada || state.History[0].At.IsZero() {
 		t.Fatalf("%+v %v", state, e)
 	}
-	if m := state.Standings[0]; m.Version != 1 || m.Action != "publish" || m.State != "waiting" || m.Checksum != publicationOf(1).Checksum || m.Name != "箱唛" || m.Attempts != 0 || m.Reached || !m.SettledAt.IsZero() {
+	if m := state.Standings[0]; m.Version != 1 || m.Status() != "published" || m.Checksum != one.Checksum || m.At.IsZero() {
 		t.Fatalf("%+v", m)
 	}
-	_, e = s.PublishLabel(ctx, team, ada, id, 1, 1, publicationOf(1))
+	printable("the version that was published", id, 1, &one)
+	printable("the one beside it", id, 2, nil)
+	printable("one that is not", id, 3, nil)
+	_, e = s.LabelPublication(ctx, other, id, 1)
+	fails("another tenant prints", e, r.ErrNotFound)
+	_, e = s.PublishLabel(ctx, team, ada, id, 1, 1, one)
 	fails("published twice", e, r.ErrConflict)
-	fails("deleted while it is on its way", s.DeleteLabel(ctx, team, id), r.ErrConflict)
-	_, e = s.SaveLabel(ctx, team, ada, id, 2, labelOf("another", "x"))
-	reason("renamed while it is on its way", e, labels.ReasonName)
+	fails("deleted while it is published", s.DeleteLabel(ctx, team, id), r.ErrConflict)
 
-	// PHI is away, then has it.
-	c := claim()
-	if c.Team != team || c.Label != id || c.Version != 1 || c.Action != "publish" || c.Attempt != 1 || c.Name != "箱唛" || c.Publication.Source != `{"n":1}` || c.Publication.Checksum != publicationOf(1).Checksum || string(c.Publication.Schema) != `{"type":"object"}` || c.Publication.CompilerVersion != "phi-node-ir/v1" {
-		t.Fatalf("%+v", c)
+	// The next version goes beside the first, by somebody else, and may have another name.
+	if v, e = s.SaveLabel(ctx, team, ada, id, 2, labelOf("外箱", "三")); e != nil || v.Version != 3 {
+		t.Fatalf("%+v %v", v, e)
 	}
-	idle("somebody holds it")
-	if e = s.SettleLabel(ctx, c, labels.Outcome{State: "waiting", Code: labels.CodeUnavailable, Again: time.Minute}); e != nil {
-		t.Fatal(e)
-	}
-	idle("it is left alone for a minute")
-	fails("settled twice", s.SettleLabel(ctx, c, labels.Outcome{State: "done"}), r.ErrLease)
-	if state, e = s.LabelRelease(ctx, team, id); e != nil || state.Standings[0].State != "waiting" || state.Standings[0].Code != "PHI_UNAVAILABLE" || state.Standings[0].Attempts != 1 {
+	if state, e = s.PublishLabel(ctx, team, bob, id, 3, 1, two); e != nil || len(state.Standings) != 2 || state.Standings[1].Version != 3 || state.History[1].By != bob {
 		t.Fatalf("%+v %v", state, e)
 	}
-	pass(t)
-	c = claim()
-	if c.Attempt != 2 || c.Publication.Source != `{"n":1}` {
-		t.Fatalf("%+v", c)
-	}
-	for what, o := range map[string]labels.Outcome{"no state": {}, "a refusal without a code": {State: "refused"}, "a wait without an end": {State: "waiting", Code: "x"}, "done with a code": {State: "done", Code: "x"}, "a long reason": {State: "refused", Code: "x", Reason: strings.Repeat("字", 501)}} {
-		fails(what, s.SettleLabel(ctx, c, o), r.ErrInvalid)
-	}
-	if e = s.SettleLabel(ctx, c, labels.Outcome{State: "done", Reached: true}); e != nil {
-		t.Fatal(e)
-	}
+	printable("the first version still", id, 1, &one)
+	printable("the third", id, 3, &two)
 	list, e := s.Labels(ctx, team)
-	if e != nil || len(list) != 1 || list[0].ID != id || list[0].Name != "箱唛" || list[0].Latest != 2 || list[0].Revision != 1 || len(list[0].Standings) != 1 {
+	if e != nil || len(list) != 1 || list[0].ID != id || list[0].Name != "外箱" || list[0].Latest != 3 || list[0].Revision != 2 || len(list[0].Standings) != 2 || list[0].Standings[0].Status() != "published" || list[0].Standings[1].Version != 3 {
 		t.Fatalf("%+v %v", list, e)
 	}
-	if m := list[0].Standings[0]; m.Version != 1 || m.State != "done" || !m.Reached || m.Code != "" || m.SettledAt.IsZero() || m.AskedAt.IsZero() {
-		t.Fatalf("%+v", m)
-	}
-	pass(t)
-	idle("it is there")
 
-	// PHI refuses the second version; what it said is kept; the version may be published again.
-	if state, e = s.PublishLabel(ctx, team, bob, id, 2, 1, publicationOf(2)); e != nil || len(state.Standings) != 2 || state.Standings[1].Version != 2 {
+	// Withdrawn for good, at once.
+	if state, e = s.WithdrawLabel(ctx, team, ada, id, 1, 2); e != nil || state.Revision != 3 || state.Standings[0].Status() != "withdrawn" || state.Standings[1].Status() != "published" {
 		t.Fatalf("%+v %v", state, e)
 	}
-	if e = s.SettleLabel(ctx, claim(), labels.Outcome{State: "refused", Code: labels.CodeRefused, Reason: strings.Repeat("字", 500)}); e != nil {
-		t.Fatal(e)
-	}
-	if state, e = s.LabelRelease(ctx, team, id); e != nil || state.Standings[1].State != "refused" || state.Standings[1].Code != "PHI_REFUSED" || state.Standings[1].Reason != strings.Repeat("字", 500) || state.Standings[1].Reached || state.Standings[0].State != "done" {
-		t.Fatalf("%+v %v", state, e)
-	}
-	if state, e = s.PublishLabel(ctx, team, bob, id, 2, 2, publicationOf(2)); e != nil || state.Standings[1].State != "waiting" || state.Standings[1].Reason != "" || state.Standings[1].Attempts != 0 {
-		t.Fatalf("%+v %v", state, e)
-	}
-
-	// Withdrawn while it is being sent: the answer to the publication settles nothing, and the withdrawal waits until the sender is done.
-	c = claim()
-	if state, e = s.WithdrawLabel(ctx, team, ada, id, 2, 3); e != nil || state.Standings[1].Action != "withdraw" || state.Standings[1].State != "waiting" || state.Revision != 4 {
-		t.Fatalf("%+v %v", state, e)
-	}
-	idle("the publication is still being sent")
-	fails("the answer to the publication", s.SettleLabel(ctx, c, labels.Outcome{State: "done", Reached: true}), r.ErrLease)
-	pass(t)
-	c = claim()
-	if c.Action != "withdraw" || c.Version != 2 || c.Attempt != 1 || c.Publication.Source != "" {
-		t.Fatalf("%+v", c)
-	}
-	fails("a withdrawal is not refused", s.SettleLabel(ctx, c, labels.Outcome{State: "refused", Code: "x"}), r.ErrInvalid)
-	if e = s.SettleLabel(ctx, c, labels.Outcome{State: "done"}); e != nil {
-		t.Fatal(e)
-	}
-	_, e = s.PublishLabel(ctx, team, ada, id, 2, 4, publicationOf(2))
+	printable("what was withdrawn", id, 1, nil)
+	_, e = s.PublishLabel(ctx, team, ada, id, 1, 3, one)
 	fails("published after it was withdrawn", e, r.ErrConflict)
-	_, e = s.WithdrawLabel(ctx, team, ada, id, 2, 4)
+	_, e = s.WithdrawLabel(ctx, team, ada, id, 1, 3)
 	fails("withdrawn twice", e, r.ErrConflict)
-
-	// PHI keeps the name the label came with, also after everything is withdrawn.
-	fails("deleted while PHI has it", s.DeleteLabel(ctx, team, id), r.ErrConflict)
-	if state, e = s.WithdrawLabel(ctx, team, bob, id, 1, 4); e != nil || state.Standings[0].State != "waiting" || !state.Standings[0].Reached {
-		t.Fatalf("%+v %v", state, e)
-	}
-	fails("deleted while it is withdrawn", s.DeleteLabel(ctx, team, id), r.ErrConflict)
-	c = claim()
-	pass(t)
-	fails("an answer after the lease", s.SettleLabel(ctx, c, labels.Outcome{State: "done", Reached: true}), r.ErrLease)
-	if e = s.SettleLabel(ctx, claim(), labels.Outcome{State: "done", Reached: true}); e != nil {
+	fails("deleted while a version is published", s.DeleteLabel(ctx, team, id), r.ErrConflict)
+	if _, e = s.WithdrawLabel(ctx, team, bob, id, 3, 3); e != nil {
 		t.Fatal(e)
 	}
-	_, e = s.SaveLabel(ctx, team, ada, id, 2, labelOf("another", "x"))
-	reason("renamed after PHI had it", e, labels.ReasonName)
 	if e = s.DeleteLabel(ctx, team, id); e != nil {
 		t.Fatal(e)
 	}
 	_, e = s.Label(ctx, team, id, 1)
 	fails("opened after it was deleted", e, r.ErrNotFound)
-
-	// What PHI was never sent, or refused, is withdrawn without a word to it, and may be renamed.
-	if v, e = s.SaveLabel(ctx, team, ada, "", 0, first); e != nil {
-		t.Fatal(e)
-	}
-	id = v.ID
-	if _, e = s.PublishLabel(ctx, team, ada, id, 1, 0, publicationOf(1)); e != nil {
-		t.Fatal(e)
-	}
-	if state, e = s.WithdrawLabel(ctx, team, ada, id, 1, 1); e != nil || state.Standings[0].State != "done" || state.Standings[0].Action != "withdraw" || state.Standings[0].SettledAt.IsZero() {
-		t.Fatalf("%+v %v", state, e)
-	}
-	idle("it was never sent")
-	if v, e = s.SaveLabel(ctx, team, ada, id, 1, labelOf("another", "x")); e != nil || v.Version != 2 {
-		t.Fatalf("%+v %v", v, e)
-	}
-	if _, e = s.PublishLabel(ctx, team, ada, id, 2, 2, publicationOf(2)); e != nil {
-		t.Fatal(e)
-	}
-	if e = s.SettleLabel(ctx, claim(), labels.Outcome{State: "refused", Code: labels.CodeConflict, Reason: "the name is taken"}); e != nil {
-		t.Fatal(e)
-	}
-	if state, e = s.WithdrawLabel(ctx, team, ada, id, 2, 3); e != nil || state.Standings[1].State != "done" || state.Standings[1].Reason != "" {
-		t.Fatalf("%+v %v", state, e)
-	}
-	pass(t)
-	idle("PHI refused it")
-	if e = s.DeleteLabel(ctx, team, id); e != nil {
-		t.Fatal(e)
-	}
+	_, e = s.LabelPublication(ctx, team, id, 1)
+	fails("printed after it was deleted", e, r.ErrNotFound)
 	if list, e = s.Labels(ctx, team); e != nil || len(list) != 0 {
 		t.Fatalf("%+v %v", list, e)
 	}
-	_, e = s.ClaimLabels(ctx, time.Minute, 0)
-	fails("a claim of nothing", e, r.ErrInvalid)
-	_, e = s.ClaimLabels(ctx, time.Millisecond, 1)
-	fails("a lease of no time", e, r.ErrInvalid)
 }
 
 // runLabelBounds: how many labels, versions, publications and bytes a tenant may have.
-func runLabelBounds(t *testing.T, s labelStore) {
+func runLabelBounds(t *testing.T, s labels.Store) {
 	ctx := context.Background()
 	team, ada := labelTeam("full"), person("ada")
 	var id string
@@ -310,31 +215,22 @@ func runLabelBounds(t *testing.T, s labelStore) {
 	if _, e := s.SaveLabel(ctx, team, ada, id, labels.MaxVersions, labelOf("l", "x")); !errors.Is(e, r.ErrBudget) {
 		t.Error("one version more:", e)
 	}
-	// A label that was published as often as it may be can still be withdrawn.
-	for n := range labels.MaxPublications {
-		if _, e := s.PublishLabel(ctx, team, ada, id, 1, n, publicationOf(1)); e != nil {
+	// Each version is published once and withdrawn once, which is the most a label can go through; the last withdrawal is always possible.
+	revision := 0
+	for n := 1; n <= labels.MaxVersions; n++ {
+		if _, e := s.PublishLabel(ctx, team, ada, id, n, revision, publicationOf(1)); e != nil {
 			t.Fatal(n, e)
 		}
-		c, e := s.ClaimLabels(ctx, time.Minute, 1)
-		if e != nil || len(c) != 1 {
-			t.Fatal(n, len(c), e)
-		}
-		if e = s.SettleLabel(ctx, c[0], labels.Outcome{State: "refused", Code: "x"}); e != nil {
+		if _, e := s.WithdrawLabel(ctx, team, ada, id, n, revision+1); e != nil {
 			t.Fatal(n, e)
 		}
-	}
-	if _, e := s.PublishLabel(ctx, team, ada, id, 2, labels.MaxPublications, publicationOf(1)); !errors.Is(e, r.ErrBudget) {
-		t.Error("one publication more:", e)
-	}
-	if _, e := s.WithdrawLabel(ctx, team, ada, id, 1, labels.MaxPublications); e != nil {
-		t.Error("a withdrawal after the last publication:", e)
+		revision += 2
 	}
 }
 
 func TestMemoryLabelContract(t *testing.T) {
-	now := time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC)
-	s := memory.New(func() time.Time { return now })
-	runLabelContract(t, s, func(*testing.T) { now = now.Add(time.Hour) })
+	s := memory.New(func() time.Time { return time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC) })
+	runLabelContract(t, s)
 	runLabelBounds(t, s)
 	runLabelImageContract(t, s)
 	runLabelImageBound(t, s)
@@ -345,16 +241,6 @@ const labelTables = "label_messages label_releases label_versions labels label_i
 func cleanLabels(p *pgxpool.Pool) {
 	for _, table := range strings.Fields(labelTables) {
 		_, _ = p.Exec(context.Background(), "DELETE FROM reporting_s01."+table)
-	}
-}
-
-// passLabelTime is the labelClock of a database.
-func passLabelTime(admin *pgxpool.Pool) labelClock {
-	return func(t *testing.T) {
-		t.Helper()
-		if _, e := admin.Exec(context.Background(), "UPDATE reporting_s01.label_messages SET check_at = clock_timestamp() - interval '1 second', lease_until = CASE WHEN lease_until IS NOT NULL THEN clock_timestamp() - interval '1 second' END"); e != nil {
-			t.Fatal(e)
-		}
 	}
 }
 
@@ -375,7 +261,7 @@ func TestPostgresLabelContract(t *testing.T) {
 	admin := fixtureAdmin(t)
 	cleanLabels(admin)
 	t.Cleanup(func() { cleanLabels(admin) })
-	t.Run("contract", func(t *testing.T) { runLabelContract(t, store, passLabelTime(admin)) })
+	t.Run("contract", func(t *testing.T) { runLabelContract(t, store) })
 	t.Run("bounds", func(t *testing.T) { runLabelBounds(t, store) })
 	t.Run("images", func(t *testing.T) { runLabelImageContract(t, store) })
 	t.Run("bound_of_images", func(t *testing.T) { runLabelImageBound(t, store) })
@@ -424,66 +310,10 @@ func TestPostgresLabelContract(t *testing.T) {
 			t.Errorf("%d first releases", n)
 		}
 	})
-	t.Run("senders_at_once_never_hold_the_same_message", func(t *testing.T) {
-		cleanLabels(admin)
-		const messages = 20
-		for range messages {
-			if _, e := store.PublishLabel(ctx, team, ada, save(t), 1, 0, publicationOf(1)); e != nil {
-				t.Fatal(e)
-			}
-		}
-		var mu sync.Mutex
-		held := map[string]int{}
-		all(t, nil, func(int) error {
-			for {
-				got, e := store.ClaimLabels(ctx, time.Minute, 3)
-				if e != nil || len(got) == 0 {
-					return e
-				}
-				mu.Lock()
-				for _, c := range got {
-					held[c.Label]++
-				}
-				mu.Unlock()
-			}
-		})
-		if len(held) != messages {
-			t.Errorf("%d of %d messages were claimed", len(held), messages)
-		}
-		for id, n := range held {
-			if n != 1 {
-				t.Errorf("%s was claimed %d times", id, n)
-			}
-		}
-	})
-	t.Run("a_withdrawal_and_a_claim_at_once_never_lose_what_was_sent", func(t *testing.T) {
-		// Either the sender had it first, and PHI is told of the withdrawal, or the withdrawal was first, and nothing is sent.
-		for range 30 {
-			cleanLabels(admin)
-			id := save(t)
-			if _, e := store.PublishLabel(ctx, team, ada, id, 1, 0, publicationOf(1)); e != nil {
-				t.Fatal(e)
-			}
-			var claims []labels.Claim
-			var state labels.Release
-			var claimed, withdrawn error
-			var wg sync.WaitGroup
-			wg.Go(func() { claims, claimed = store.ClaimLabels(ctx, time.Minute, 1) })
-			wg.Go(func() { state, withdrawn = store.WithdrawLabel(ctx, team, ada, id, 1, 1) })
-			wg.Wait()
-			if claimed != nil || withdrawn != nil {
-				t.Fatal(claimed, withdrawn)
-			}
-			sent := len(claims) == 1 && claims[0].Action == labels.Publish
-			if told := state.Standings[0].State == labels.StateWaiting; told != sent {
-				t.Fatalf("sent %v, and PHI is told of the withdrawal: %v", sent, told)
-			}
-		}
-	})
-	t.Run("a_release_and_its_message_are_one_step", func(t *testing.T) {
+	t.Run("a_release_and_what_it_published_are_one_step", func(t *testing.T) {
 		cleanLabels(admin)
 		id := save(t)
-		// The history cannot be written: the message that was written before it must not be there either.
+		// The history cannot be written: what was published before it must not be there either.
 		if _, e := admin.Exec(ctx, "ALTER TABLE reporting_s01.label_releases ADD CONSTRAINT closed CHECK (false) NOT VALID"); e != nil {
 			t.Fatal(e)
 		}
@@ -492,7 +322,46 @@ func TestPostgresLabelContract(t *testing.T) {
 			t.Fatal(e)
 		}
 		if n := count(t, admin, "SELECT count(*) FROM reporting_s01.label_messages"); failed == nil || n != 0 {
-			t.Fatalf("%v, and %d messages without a release", failed, n)
+			t.Fatalf("%v, and %d publications without a release", failed, n)
+		}
+	})
+	t.Run("what_was_released_before_L4_is_read", func(t *testing.T) {
+		// What stood in the table while publications were sent to PHI: one on its way and one that is there are printed from here now; one that
+		// PHI refused was never published and may be; a withdrawal is a withdrawal, whether or not PHI had heard of it.
+		for name, c := range map[string]struct {
+			set, status string
+			again       bool
+		}{
+			"on its way":        {"state='waiting', settled_at=NULL, code='PHI_UNAVAILABLE', attempts=3", "published", false},
+			"there":             {"state='done', reached=true, settled_at=now()", "published", false},
+			"refused":           {"state='refused', code='PHI_REFUSED', reason='x', source='', schema='', settled_at=now()", "refused", true},
+			"being withdrawn":   {"action='withdraw', state='waiting', reached=true, source='', schema='', settled_at=NULL", "withdrawn", false},
+			"withdrawn, and it": {"action='withdraw', state='done', reached=true, source='', schema='', settled_at=now()", "withdrawn", false},
+		} {
+			cleanLabels(admin)
+			id := save(t)
+			if _, e := store.PublishLabel(ctx, team, ada, id, 1, 0, publicationOf(1)); e != nil {
+				t.Fatal(e)
+			}
+			revision := 1
+			if c.status == "withdrawn" {
+				if _, e := store.WithdrawLabel(ctx, team, ada, id, 1, 1); e != nil {
+					t.Fatal(e)
+				}
+				revision = 2
+			}
+			if _, e := admin.Exec(ctx, "UPDATE reporting_s01.label_messages SET "+c.set); e != nil {
+				t.Fatal(name, e)
+			}
+			if state, e := store.LabelRelease(ctx, team, id); e != nil || state.Standings[0].Status() != c.status {
+				t.Errorf("%s: %+v %v", name, state, e)
+			}
+			if _, e := store.LabelPublication(ctx, team, id, 1); c.status == "published" && e != nil || c.status != "published" && !errors.Is(e, r.ErrUnpublished) {
+				t.Errorf("%s is printed: %v", name, e)
+			}
+			if state, e := store.PublishLabel(ctx, team, ada, id, 1, revision, publicationOf(1)); c.again != (e == nil) || c.again && state.Standings[0].Status() != "published" {
+				t.Errorf("%s is published again: %+v %v", name, state, e)
+			}
 		}
 	})
 	t.Run("what_was_changed_in_the_database_is_found", func(t *testing.T) {
@@ -507,13 +376,10 @@ func TestPostgresLabelContract(t *testing.T) {
 				t.Fatal(e)
 			}
 		}
-		// A source that is not what was published is not sent. The version is refused and says why.
+		// A source that is not what was published is not printed.
 		exec(`UPDATE reporting_s01.label_messages SET source = '{"n":9}'`)
-		if got, e := store.ClaimLabels(ctx, time.Minute, 5); e != nil || len(got) != 0 {
+		if got, e := store.LabelPublication(ctx, team, id, 1); !errors.Is(e, r.ErrIntegrity) || got.Source != "" {
 			t.Fatalf("%+v %v", got, e)
-		}
-		if state, e := store.LabelRelease(ctx, team, id); e != nil || state.Standings[0].State != "refused" || state.Standings[0].Code != "INTEGRITY_FAILURE" {
-			t.Fatalf("%+v %v", state, e)
 		}
 		exec(`UPDATE reporting_s01.labels SET revision = 2`)
 		if _, e := store.LabelRelease(ctx, team, id); !errors.Is(e, r.ErrIntegrity) {
@@ -536,7 +402,7 @@ func (w *rlsWorld) labels(t *testing.T) {
 	ctx := context.Background()
 	cleanLabels(w.admin)
 	t.Cleanup(func() { cleanLabels(w.admin) })
-	runLabelContract(t, w.store, passLabelTime(w.admin))
+	runLabelContract(t, w.store)
 	w.labelImages(t)
 	team := labelTeam("t")
 	for _, tenant := range []string{"t", "u"} {

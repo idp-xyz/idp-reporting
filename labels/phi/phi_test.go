@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -36,7 +37,7 @@ func serve(t *testing.T, h http.HandlerFunc) *phi.Client {
 	if e := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw}), 0o600); e != nil {
 		t.Fatal(e)
 	}
-	c, e := phi.New(phi.Config{URL: s.URL + "/print/", Key: key, CA: ca, Tenants: map[string]string{"own": "theirs"}})
+	c, e := phi.New(phi.Config{URL: s.URL + "/print/", Key: key, CA: ca, Tenants: map[string]phi.Tenant{"own": {Name: "theirs", Sites: []string{"site-a", "站点 B"}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -57,10 +58,19 @@ func refusal(code, message string) string {
 	return string(b)
 }
 
-func version(id string, n int, status, checksum string) string {
-	b, _ := json.Marshal(map[string]any{"template_id": id, "version": n, "status": status, "source_checksum": checksum, "body_html": "more than is read"})
+// accepted is PHI's answer to a print, with more in it than is read.
+func accepted(key, stage string) string {
+	b, _ := json.Marshal(jobOf(key, stage))
 	return string(b)
 }
+
+func jobOf(key, stage string) map[string]any {
+	return map[string]any{"id": "01JOB", "idempotency_key": key, "stage": stage, "copies": 2, "created_at": "2026-12-25T08:00:00.5+08:00", "tenant_id": "theirs",
+		"target": map[string]any{"site_id": "site-a", "device_id": "pc-1", "printer_id": "Zebra"}, "parameters": map[string]any{"sku": "A"}, "execution": map[string]any{"hold_reason": ""}}
+}
+
+// order is a print of one.
+var order = labels.Order{Key: "idp-reporting-label-l1-7", Reference: "箱唛 / 3", Publication: one, Values: map[string]string{"sku": "A"}, Copies: 2, Printer: labels.Printer{Device: "pc-1", Queue: "Zebra", Site: "site-a", Language: "zpl"}}
 
 // The requests are PHI's contract: the path, the headers and the whole of the body.
 func TestWhatIsSent(t *testing.T) {
@@ -77,7 +87,7 @@ func TestWhatIsSent(t *testing.T) {
 		if seen.Method != method || seen.URL.RequestURI() != path || body != want {
 			t.Errorf("%s: %s %s %s", what, seen.Method, seen.URL.RequestURI(), body)
 		}
-		for name, value := range map[string]string{"X-API-Key": key, "X-Tenant-ID": "theirs", "X-User-ID": "idp-reporting", "X-Phi-Roles": "designer", "User-Agent": "idp-reporting-labels/1"} {
+		for name, value := range map[string]string{"X-API-Key": key, "X-Tenant-ID": "theirs", "X-User-ID": "idp-reporting", "X-Phi-Roles": "", "User-Agent": "idp-reporting-labels/1"} {
 			if seen.Header.Get(name) != value {
 				t.Errorf("%s: %s is %q", what, name, seen.Header.Get(name))
 			}
@@ -87,18 +97,28 @@ func TestWhatIsSent(t *testing.T) {
 		t.Fatal(v, e)
 	}
 	check("capabilities", "GET", "/print/v1/label-capabilities", "")
-	const id = "0123456789abcdef0123456789abcdef"
-	answer = says(201, version(id, 3, "published", one.Checksum))
-	if e := c.Publish(t.Context(), "own", id, 3, "箱唛", one); e != nil {
+	answer = says(202, accepted(order.Key, "WAITING"))
+	if j, e := c.Print(t.Context(), "own", order); e != nil || j != (labels.Job{ID: "01JOB", Stage: "WAITING", Copies: 2, Device: "pc-1", Printer: "Zebra", At: time.Date(2026, 12, 25, 0, 0, 0, 5e8, time.UTC)}) {
+		t.Fatalf("%+v %v", j, e)
+	}
+	const whole = `{"business_ref":{"id":"箱唛 / 3","type":"label"},"copies":2,"idempotency_key":"idp-reporting-label-l1-7","job_type":"label",` +
+		`"label":{"compiler_version":"phi-node-ir/v1","schema_json":{"type":"object"},"source":"{\"n\":1}"},"parameters":{"sku":"A"},"target":{"device_id":"pc-1","printer_id":"Zebra","site_id":"site-a"}}`
+	check("print", "POST", "/print/v1/jobs", whole)
+	said := order
+	said.Language, said.Values = "tspl", nil
+	if _, e := c.Print(t.Context(), "own", said); e != nil {
 		t.Fatal(e)
 	}
-	check("publish", "PUT", "/print/v1/templates/"+id+"/versions/3",
-		`{"compiler_version":"phi-node-ir/v1","name":"箱唛","profile":"L","schema_json":{"type":"object"},"source":"{\"n\":1}","source_checksum":"`+one.Checksum+`","source_format":"phi-node-ir"}`)
-	answer = says(200, version(id, 3, "withdrawn", one.Checksum))
-	if had, e := c.Withdraw(t.Context(), "own", id, 3); e != nil || !had {
-		t.Fatal(had, e)
+	check("print in a language that is said, without values", "POST", "/print/v1/jobs", strings.Replace(whole, `"parameters":{"sku":"A"}`, `"options":{"output_format":"tspl"},"parameters":{}`, 1))
+	answer = says(200, `null`)
+	if list, e := c.Jobs(t.Context(), "own", "l1"); e != nil || list == nil || len(list) != 0 {
+		t.Fatalf("%v %v", list, e)
 	}
-	check("withdraw", "POST", "/print/v1/templates/"+id+"/versions/3/withdraw", "")
+	check("the prints of a label", "GET", "/print/v1/jobs?limit=20&q=idp-reporting-label-l1-", "")
+	if list, e := c.Printers(t.Context(), "own"); e != nil || list == nil || len(list) != 0 {
+		t.Fatalf("%v %v", list, e)
+	}
+	check("printers", "GET", "/print/v1/printers", "")
 	const png = "\x89PNG\r\n\x1a\nrest"
 	answer = func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
@@ -117,9 +137,8 @@ func TestWhatIsSent(t *testing.T) {
 
 // Whatever comes back is a success that names what was sent, a refusal in PHI's words, or an outage with a code. Nothing else is believed.
 func TestWhatAnAnswerMeans(t *testing.T) {
-	const id = "l1"
-	good := version(id, 1, "published", one.Checksum)
-	conflict := &labels.Refused{Code: "PHI_CONFLICT", Reason: "another checksum"}
+	good := accepted(order.Key, "WAITING")
+	conflict := &labels.Refused{Code: "PHI_CONFLICT", Reason: "another request"}
 	refused := &labels.Refused{Code: "PHI_REFUSED", Reason: "nodes[0]: x"}
 	away, denied, answer := &labels.Outage{Code: "PHI_UNAVAILABLE"}, &labels.Outage{Code: "PHI_DENIED"}, &labels.Outage{Code: "PHI_ANSWER"}
 	same := func(got, want error) bool {
@@ -138,16 +157,14 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 		body   string
 		want   error
 	}{
-		"new":                       {201, good, nil},
-		"the same again":            {200, good, nil},
-		"a page of a proxy":         {200, "<html>Welcome</html>", answer},
-		"nothing":                   {200, "", answer},
-		"accepted for later":        {202, good, answer},
-		"another version":           {200, version(id, 2, "published", one.Checksum), answer},
-		"another label":             {200, version("l2", 1, "published", one.Checksum), answer},
-		"another checksum":          {200, version(id, 1, "published", "sha256:00"), answer},
-		"withdrawn":                 {200, version(id, 1, "withdrawn", one.Checksum), answer},
-		"a conflict":                {409, refusal("RENDER.VERSION_CONFLICT", "another checksum"), conflict},
+		"taken":                     {202, good, nil},
+		"a stage nobody knows yet":  {202, accepted(order.Key, "RESTING_1"), nil},
+		"a page of a proxy":         {202, "<html>Welcome</html>", answer},
+		"nothing":                   {202, "", answer},
+		"another status":            {200, good, answer},
+		"another print":             {202, accepted("idp-reporting-label-l1-8", "WAITING"), answer},
+		"a stage that is a text":    {202, accepted(order.Key, "<b>done</b>"), answer},
+		"a conflict":                {409, refusal("JOB.IDEMPOTENCY_CONFLICT", "another request"), conflict},
 		"a conflict of a proxy":     {409, "conflict", answer},
 		"refused":                   {422, refusal("RENDER.SOURCE_INVALID", "nodes[0]: x"), refused},
 		"malformed":                 {400, refusal("REQUEST.INVALID", "nodes[0]: x"), refused},
@@ -156,37 +173,17 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 		"the key":                   {401, refusal("AUTH", "who are you"), denied},
 		"the role":                  {403, refusal("AUTH", "not you"), denied},
 		"no such address":           {404, "404 page not found", answer},
-		"not there":                 {404, refusal("RENDER.TEMPLATE_NOT_FOUND", "none"), answer},
+		"not there":                 {404, refusal("JOB.NOT_FOUND", "none"), answer},
 		"slow down":                 {429, refusal("RATE", "later"), away},
 		"it failed":                 {500, refusal("INTERNAL", "sorry"), away},
 		"the proxy's own":           {502, "Bad Gateway", away},
 		"an error without an end":   {422, strings.Repeat("x", 65<<10), answer},
-		"an answer without an end":  {200, `{"template_id":"` + strings.Repeat("x", 9<<20) + `"}`, answer},
+		"an answer without an end":  {202, `{"id":"` + strings.Repeat("x", 2<<20) + `"}`, answer},
 		"a refusal of control text": {422, refusal("X", "nodes[0]: \x07x"), &labels.Refused{Code: "PHI_REFUSED", Reason: labels.PlainReason("nodes[0]: \x07x")}},
 	} {
 		client := serve(t, says(c.status, c.body))
-		if e := client.Publish(t.Context(), "own", id, 1, "n", one); !same(e, c.want) {
-			t.Errorf("publish, %s: %#v, want %#v", name, e, c.want)
-		}
-	}
-	withdrawn := version(id, 1, "withdrawn", one.Checksum)
-	for name, c := range map[string]struct {
-		status int
-		body   string
-		had    bool
-		want   error
-	}{
-		"withdrawn":         {200, withdrawn, true, nil},
-		"never had it":      {404, refusal("RENDER.TEMPLATE_NOT_FOUND", "none"), false, nil},
-		"no such address":   {404, "404 page not found", false, answer},
-		"another not found": {404, refusal("ROUTE.NOT_FOUND", "none"), false, answer},
-		"still published":   {200, good, false, answer},
-		"a page":            {200, "<html></html>", false, answer},
-		"it failed":         {500, "", false, away},
-	} {
-		client := serve(t, says(c.status, c.body))
-		if had, e := client.Withdraw(t.Context(), "own", id, 1); had != c.had || !same(e, c.want) {
-			t.Errorf("withdraw, %s: %t %#v, want %t %#v", name, had, e, c.had, c.want)
+		if _, e := client.Print(t.Context(), "own", order); !same(e, c.want) {
+			t.Errorf("print, %s: %#v, want %#v", name, e, c.want)
 		}
 	}
 	for name, c := range map[string]struct {
@@ -211,11 +208,67 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 		if _, e := client.Capabilities(t.Context(), "own"); !same(e, answer) {
 			t.Errorf("capabilities, %s: %#v", name, e)
 		}
+		if _, e := client.Printers(t.Context(), "own"); !same(e, answer) {
+			t.Errorf("printers, %s: %#v", name, e)
+		}
+		if _, e := client.Jobs(t.Context(), "own", "l1"); !same(e, answer) {
+			t.Errorf("prints, %s: %#v", name, e)
+		}
 	}
 	// A PHI that speaks another version of the format is a refusal of its own, and not an outage.
 	client := serve(t, says(200, strings.Replace(list, "0.01mm", "inch", 1)))
 	if _, e := client.Capabilities(t.Context(), "own"); !errors.Is(e, r.ErrUnsupported) {
 		t.Errorf("another unit: %v", e)
+	}
+}
+
+// A tenant sees the printers of its sites and the prints of the label it asked for, whatever else PHI has.
+func TestWhatIsNotTheTenantsIsLeftOut(t *testing.T) {
+	printers := `[{"printer_id":"TSC","device_id":"pc-2","site_id":"站点 B","device_status":"offline","display_name":"","label_language":"tspl"},
+		{"printer_id":"Zebra","device_id":"pc-1","site_id":"site-a","device_status":"online","display_name":"Door\u0007 2","label_language":""},
+		{"printer_id":"Secret","device_id":"pc-9","site_id":"site-z","device_status":"online","display_name":"Secret","label_language":"zpl"},
+		{"printer_id":"Lost","device_id":"pc-8","site_id":"","device_status":"unknown","display_name":"Lost","label_language":"zpl"}]`
+	c := serve(t, says(200, printers))
+	got, e := c.Printers(t.Context(), "own")
+	want := []labels.Printer{{Device: "pc-1", Queue: "Zebra", Name: "Door 2", Site: "site-a", Online: true}, {Device: "pc-2", Queue: "TSC", Name: "TSC", Site: "站点 B", Language: "tspl"}}
+	if e != nil || !slices.Equal(got, want) {
+		t.Errorf("%+v %v", got, e)
+	}
+	other := jobOf("idp-reporting-label-l10-1", "SENT")
+	quoted := jobOf("wms-idp-reporting-label-l1-1", "SENT")
+	held := jobOf("idp-reporting-label-l1-1", "STOPPED")
+	held["execution"] = map[string]any{"hold_reason": "RENDER_FAILED"}
+	b, _ := json.Marshal([]any{other, quoted, held})
+	c = serve(t, says(200, string(b)))
+	if list, e := c.Jobs(t.Context(), "own", "l1"); e != nil || len(list) != 1 || list[0].Stage != "STOPPED" || list[0].Hold != "RENDER_FAILED" {
+		t.Errorf("%+v %v", list, e)
+	}
+	// Without a site nothing is asked and nothing printed; at another site neither.
+	asked := 0
+	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+	defer s.Close()
+	c, e = phi.New(phi.Config{URL: s.URL, Key: key, LoopbackHTTP: true, Tenants: map[string]phi.Tenant{"own": {Name: "theirs"}, "sited": {Name: "others", Sites: []string{"site-b"}}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !c.Serves("own") || c.Prints("own") || !c.Prints("sited") || c.Prints("stranger") {
+		t.Error("who prints is not who has a site")
+	}
+	for tenant, reason := range map[string]string{"own": "NO_SITES", "stranger": "NO_PHI"} {
+		_, e1 := c.Printers(t.Context(), tenant)
+		_, e2 := c.Jobs(t.Context(), tenant, "l1")
+		_, e3 := c.Print(t.Context(), tenant, order)
+		for _, e := range []error{e1, e2, e3} {
+			if d, ok := labels.DetailOf(e); !ok || d.Reason != reason {
+				t.Errorf("%s: %v, want %s", tenant, e, reason)
+			}
+		}
+	}
+	if _, e = c.Print(t.Context(), "sited", order); !errors.Is(e, r.ErrInvalid) {
+		t.Errorf("a printer at another site: %v", e)
+	}
+	if asked != 0 {
+		t.Errorf("PHI was asked %d times", asked)
 	}
 }
 
@@ -227,17 +280,17 @@ func TestTheKeyStaysAtTheAddress(t *testing.T) {
 	c := serve(t, func(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, other.URL, http.StatusTemporaryRedirect)
 	})
-	e := c.Publish(t.Context(), "own", "l1", 1, "n", one)
+	_, e := c.Print(t.Context(), "own", order)
 	var outage *labels.Outage
 	if !errors.As(e, &outage) || outage.Code != "PHI_ANSWER" || elsewhere.Load() != 0 {
 		t.Errorf("a redirect: %v, followed %d times", e, elsewhere.Load())
 	}
 	other.Close()
-	gone, e := phi.New(phi.Config{URL: other.URL, Key: key, LoopbackHTTP: true, Tenants: map[string]string{"own": "theirs"}})
+	gone, e := phi.New(phi.Config{URL: other.URL, Key: key, LoopbackHTTP: true, Tenants: map[string]phi.Tenant{"own": {Name: "theirs", Sites: []string{"site-a", "站点 B"}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = gone.Publish(t.Context(), "own", "l1", 1, "n", one); !errors.As(e, &outage) || outage.Code != "PHI_UNAVAILABLE" || e.Error() != "PHI_UNAVAILABLE" {
+	if _, e = gone.Print(t.Context(), "own", order); !errors.As(e, &outage) || outage.Code != "PHI_UNAVAILABLE" || e.Error() != "PHI_UNAVAILABLE" {
 		t.Errorf("no server: %v", e)
 	}
 	if _, e = gone.Capabilities(t.Context(), "stranger"); !errors.Is(e, r.ErrUnsupported) || gone.Serves("stranger") || !gone.Serves("own") {
@@ -247,7 +300,7 @@ func TestTheKeyStaysAtTheAddress(t *testing.T) {
 	s := httptest.NewTLSServer(says(200, list))
 	s.Config.ErrorLog = nil
 	defer s.Close()
-	strange, e := phi.New(phi.Config{URL: s.URL, Key: key, Tenants: map[string]string{"own": "theirs"}})
+	strange, e := phi.New(phi.Config{URL: s.URL, Key: key, Tenants: map[string]phi.Tenant{"own": {Name: "theirs", Sites: []string{"site-a", "站点 B"}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -257,7 +310,7 @@ func TestTheKeyStaysAtTheAddress(t *testing.T) {
 }
 
 func TestTheConfiguration(t *testing.T) {
-	good := phi.Config{URL: "https://phi.example", Key: key, Tenants: map[string]string{"own": "theirs"}}
+	good := phi.Config{URL: "https://phi.example", Key: key, Tenants: map[string]phi.Tenant{"own": {Name: "theirs", Sites: []string{"site-a", "站点 B"}}}}
 	if _, e := phi.New(good); e != nil {
 		t.Fatal(e)
 	}
@@ -277,7 +330,9 @@ func TestTheConfiguration(t *testing.T) {
 		"a key of lines":    func(c *phi.Config) { c.Key = "a\r\nX-Tenant-ID: other" },
 		"a long key":        func(c *phi.Config) { c.Key = strings.Repeat("k", 1025) },
 		"no tenant":         func(c *phi.Config) { c.Tenants = nil },
-		"a tenant of lines": func(c *phi.Config) { c.Tenants = map[string]string{"own": "a\nb"} },
+		"a tenant of lines": func(c *phi.Config) { c.Tenants = map[string]phi.Tenant{"own": {Name: "a\nb"}} },
+		"a site of lines":   func(c *phi.Config) { c.Tenants = map[string]phi.Tenant{"own": {Name: "a", Sites: []string{"a\nb"}}} },
+		"a site of nothing": func(c *phi.Config) { c.Tenants = map[string]phi.Tenant{"own": {Name: "a", Sites: []string{""}}} },
 		"too patient":       func(c *phi.Config) { c.Timeout = 31 * time.Second },
 		"no patience":       func(c *phi.Config) { c.Timeout = time.Millisecond },
 		"no authority":      func(c *phi.Config) { c.CA = text },
@@ -302,7 +357,7 @@ func TestNoProxyOfTheEnvironment(t *testing.T) {
 	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
 		t.Setenv(name, proxy.URL)
 	}
-	c, e := phi.New(phi.Config{URL: "https://phi.invalid", Key: "k", Timeout: 2 * time.Second, Tenants: map[string]string{"t": "p"}})
+	c, e := phi.New(phi.Config{URL: "https://phi.invalid", Key: "k", Timeout: 2 * time.Second, Tenants: map[string]phi.Tenant{"t": {Name: "p"}}})
 	if e != nil {
 		t.Fatal(e)
 	}

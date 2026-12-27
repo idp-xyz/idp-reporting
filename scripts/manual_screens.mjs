@@ -1,4 +1,4 @@
-// Takes the user manual's figures (docs/manual/img/01-signin.png … 55-label-published.png; the captions of docs/manual/index.html say what each
+// Takes the user manual's figures (docs/manual/img/01-signin.png … 56-label-print.png; the captions of docs/manual/index.html say what each
 // must show) from the running console by real mouse and keyboard input over the Chrome DevTools Protocol, so that the manual follows the
 // console (ADR 0014, S09-A/B: the type scale, the 56 px header, the studios' chrome) without anyone taking screenshots by hand.
 // The run is one session of an identity with nothing saved yet (a fresh memory-store demo, as the CI scripts assume): the sign-in card,
@@ -126,6 +126,7 @@ const FIGURES = {
   '53-label-canvas': DESKTOP,
   '54-label-no-room': DESKTOP,
   '55-label-published': DESKTOP,
+  '56-label-print': DESKTOP,
   '57-dashboards-team': DESKTOP,
 };
 const notes = []; // what a figure shows instead of the intended state, reported at the end
@@ -957,7 +958,7 @@ async function main() {
   // ---- 50/51 the summaries of a report and one of them turned by its reader; 52 the groups of a whole result on a dashboard (S30) -------------
   const setTo = (id, value) =>
     evalJs(
-      `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+      `(()=>{const s=document.getElementById(${JSON.stringify(id)});s.value=${JSON.stringify(value)};for(const t of ['input','change'])s.dispatchEvent(new Event(t,{bubbles:true}));})()`
     );
   await publishDemoReports(base, token, colleague, [summaryReport]);
   await nav('reports');
@@ -1022,7 +1023,7 @@ async function main() {
   await sleep(300);
   await shot('52-dashboard-groups');
 
-  // ---- 53 to 55 a label: on the canvas, with a code that has no room, and in PHI (L3) ------------------------------------------------------------
+  // ---- 53 to 56 a label: on the canvas, with a code that has no room, published and printed (L3, L4) ------------------------------------------------------------
   if (args.labels) {
     const drawnByPHI = `/^PHI 画的/.test(document.getElementById('le-state')?.textContent||'')`;
     // The sample without its image, which this demo does not have.
@@ -1061,9 +1062,8 @@ async function main() {
     await click('#label-publish');
     await click('#label-confirm');
     await waitFor(
-      `/PHI 可以打印/.test(document.getElementById('label-standings')?.textContent||'')`,
-      'PHI has it',
-      30000
+      `/大家可以打印这个版本/.test(document.getElementById('label-standings')?.textContent||'')`,
+      'the published label'
     );
     await sleep(300);
     await evalJs(
@@ -1071,6 +1071,23 @@ async function main() {
     );
     await sleep(200);
     await shot('55-label-published');
+    await click('#label-print');
+    await waitFor(`document.getElementById('lp-printer')?.options.length>1`, "PHI's printers", 30000);
+    for (const f of carton.fields) await setTo('lp-value-' + f.name, f.sample);
+    await evalJs(
+      `(()=>{const s=document.getElementById('lp-printer');s.value=s.options[1].value;s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+    await setTo('lp-copies', '2');
+    await waitFor(
+      `/^按你填的值画的/.test(document.getElementById('lp-state')?.textContent||'')`,
+      "PHI's picture of the values",
+      30000
+    );
+    await click('#lp-go');
+    await waitFor(`!!document.getElementById('lp-mine')?.textContent`, 'what became of the print', 30000);
+    await top();
+    await sleep(300);
+    await shot('56-label-print');
   }
 
   // ---- 10 a company the source refuses, last because it needs a session of its own: the demo lists its one company whole, so nothing else can

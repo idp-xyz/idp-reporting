@@ -17,6 +17,7 @@ import (
 	"idp.local/reporting/export/xlsx"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/issuance"
+	"idp.local/reporting/labels/phi"
 	"idp.local/reporting/layouts"
 	r "idp.local/reporting/reporting"
 	"idp.local/reporting/reports"
@@ -341,6 +342,7 @@ func run() error {
 	manualFiles := flag.Bool("files", false, "S31-F (ADR 0012): one more product, "+filesIntegration+", whose tables are what people paste into the platform; user_a and the colleague give and confirm them")
 	printing := flag.String("phi", "", "L2 (ADR 0035): the address of a local PHI Control that draws and prints labels, http:// on a loopback IP or https://; its key is read from "+phiKeyEnv)
 	printingTenant := flag.String("phi-tenant", "default", "with -phi: PHI's name of the demo's tenant")
+	printingSites := flag.String("phi-sites", "default", "with -phi (L4): PHI's names of the sites labels may be printed at, with commas between them")
 	layoutDir := flag.String("layout-directory", "", "optional private single-process layout directory (0700)")
 	dashboardDir := flag.String("dashboard-directory", "", "optional private single-process dashboard directory (0700)")
 	typst := flag.String("pdf-typst", "", "optional pinned Typst binary; with -pdf-typst-sha256 and -pdf-fonts enables PDF export")
@@ -634,9 +636,8 @@ func run() error {
 			return e
 		}
 	}
-	// L2: the labels, in the demo's store. Without -phi the page says that there is no PHI.
-	sender, handler, e := withLabels(handler, auth, repo, p.Tenant, *printing, *printingTenant)
-	if e != nil {
+	// L2, L4: the labels, in the demo's store. Without -phi the page says that there is no PHI.
+	if handler, e = withLabels(handler, auth, repo, p.Tenant, *printing, phi.Tenant{Name: *printingTenant, Sites: strings.Split(*printingSites, ",")}); e != nil {
 		return e
 	}
 	if len(embed.Integrations()) > 0 {
@@ -713,13 +714,6 @@ func run() error {
 		go func() {
 			defer workers.Done()
 			sweepLoop(ctx, s, *sweepInterval, log.Printf)
-		}()
-	}
-	if !*pauseWorkers && sender != nil {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			sender.run(ctx)
 		}()
 	}
 	if !*pauseWorkers && schedules != nil {

@@ -102,7 +102,7 @@ type Config struct {
 	SignIn *SignInConfig `json:"sign_in"`
 	// Schedules turns the scheduled reports on (S16-A): the routes under /schedules, and the scheduler in every server on the store.
 	Schedules *SchedulesConfig `json:"schedules"`
-	// PHI turns the labels on (L2, ADR 0035 decision 9): the printing product they are published to. Without it a deployment has no labels.
+	// PHI turns the labels on (L2, ADR 0035 decision 9): the printing product that draws and prints them. Without it a deployment has no labels.
 	PHI *PHIConfig `json:"phi"`
 }
 
@@ -117,17 +117,19 @@ type PHIConfig struct {
 	Tenants      []PHITenant `json:"tenants"`
 }
 
-// PHITenant says which tenant of PHI's the labels of a tenant here go to. A tenant that is not named has no labels.
+// PHITenant says which tenant of PHI's prints the labels of a tenant here, and at which of its sites. A tenant that is not named has no
+// labels; one without a site can design them and prints none from here.
 type PHITenant struct {
-	Tenant    string `json:"tenant"`
-	PHITenant string `json:"phi_tenant"`
+	Tenant    string   `json:"tenant"`
+	PHITenant string   `json:"phi_tenant"`
+	Sites     []string `json:"sites"`
 }
 
 // Client is the labels/phi configuration of the section, with the key given (from the environment).
 func (p *PHIConfig) Client(key string) phi.Config {
-	tenants := map[string]string{}
+	tenants := map[string]phi.Tenant{}
 	for _, t := range p.Tenants {
-		tenants[t.Tenant] = t.PHITenant
+		tenants[t.Tenant] = phi.Tenant{Name: t.PHITenant, Sites: t.Sites}
 	}
 	return phi.Config{URL: p.URL, Key: key, CA: p.CAFile, Timeout: seconds(p.Timeout), LoopbackHTTP: p.LoopbackHTTP, Tenants: tenants}
 }
@@ -166,6 +168,13 @@ func (c *Config) validatePHI() error {
 		// Two tenants in one of PHI's would see and print each other's labels there.
 		if !phi.ValidTenant(t.PHITenant) || theirs[t.PHITenant] {
 			return configProblem("phi.tenants[%d].phi_tenant must be 1 to 128 printable ASCII characters without a space, each once", n)
+		}
+		sites := map[string]bool{}
+		for _, site := range t.Sites {
+			if !phi.ValidSite(site) || sites[site] || len(t.Sites) > phi.MaxSites {
+				return configProblem("phi.tenants[%d].sites must be at most %d names of sites of PHI's, each 1 to 200 bytes without a control character, each once", n, phi.MaxSites)
+			}
+			sites[site] = true
 		}
 		own[t.Tenant], theirs[t.PHITenant] = true, true
 	}

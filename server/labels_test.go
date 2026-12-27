@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,14 +31,14 @@ func testLabel() map[string]any {
 		"elements": []any{map[string]any{"id": "e1", "type": "text", "x": 2, "y": 2, "width": 50, "height": 10, "field": "sku", "font_size": 10}}}
 }
 
-// fakePHI answers as PHI does, as far as this server asks it, and keeps the versions it is given.
+// fakePHI answers as PHI does, as far as this server asks it. It prints each key once.
 type fakePHI struct {
-	mu       sync.Mutex
-	away     bool // it draws, and takes no version
-	refuse   string
-	versions map[string]string // path -> status
-	calls    []string
-	strange  []string // requests without the key, the tenant or the role
+	mu      sync.Mutex
+	away    bool   // it takes a print and does not say so
+	refuse  string // its words for a print
+	jobs    []map[string]any
+	calls   []string
+	strange []string // requests without the key, the tenant or the role
 }
 
 func (p *fakePHI) set(away bool, refuse string) {
@@ -60,188 +61,120 @@ func (p *fakePHI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer p.mu.Unlock()
 	call := req.Method + " " + req.URL.Path
 	p.calls = append(p.calls, call)
-	if req.Header.Get("X-API-Key") != testPHIKey || req.Header.Get("X-Tenant-ID") != "phi-main" || req.Header.Get("X-Phi-Roles") != "designer" {
+	if req.Header.Get("X-API-Key") != testPHIKey || req.Header.Get("X-Tenant-ID") != "phi-main" || req.Header.Get("X-Phi-Roles") != "" {
 		p.strange = append(p.strange, call)
 	}
 	fail := func(status int, code, message string) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": message}})
 	}
-	switch path := strings.TrimPrefix(req.URL.Path, "/v1"); {
+	switch {
 	case call == "GET /v1/label-capabilities":
 		_, _ = io.WriteString(w, `{"source_format":"phi-node-ir","compiler_version":"phi-node-ir/v1","unit":"0.01mm","dpi":[203],"rotations":[0],"output_formats":["zpl","tspl"],"max_image_bytes":1024,`+
 			`"node_types":[{"type":"text","output_formats":["zpl","tspl"]},{"type":"group","output_formats":["zpl","tspl"]}],"symbologies":[]}`)
 	case call == "POST /v1/previews":
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = io.WriteString(w, "\x89PNG\r\n\x1a\n")
-	case p.away:
-		w.WriteHeader(503)
-	case p.refuse != "" && req.Method == "PUT":
+	case call == "GET /v1/printers":
+		_, _ = io.WriteString(w, `[{"printer_id":"Zebra","device_id":"pc-1","site_id":"dc-1","device_status":"online","display_name":"Door 2","label_language":"zpl"},`+
+			`{"printer_id":"Office","device_id":"pc-7","site_id":"head-office","device_status":"online","display_name":"Office","label_language":"zpl"}]`)
+	case p.refuse != "" && call == "POST /v1/jobs":
 		fail(422, "RENDER.SOURCE_INVALID", p.refuse)
-	case req.Method == "PUT":
-		var in struct {
-			Checksum string `json:"source_checksum"`
-		}
+	case call == "POST /v1/jobs":
+		var in map[string]any
 		_ = json.Unmarshal(body, &in)
-		p.versions[path] = in.Checksum
-		p.answer(w, 201, path, "published")
-	case p.versions[strings.TrimSuffix(path, "/withdraw")] != "":
-		p.answer(w, 200, strings.TrimSuffix(path, "/withdraw"), "withdrawn")
+		at := slices.IndexFunc(p.jobs, func(j map[string]any) bool { return j["idempotency_key"] == in["idempotency_key"] })
+		if at < 0 {
+			in["id"], in["stage"], in["created_at"], at = fmt.Sprintf("job-%d", len(p.jobs)+1), "SENT", "2026-12-25T08:00:00Z", len(p.jobs)
+			p.jobs = append(p.jobs, in)
+		}
+		if p.away {
+			w.WriteHeader(504)
+			return
+		}
+		w.WriteHeader(202)
+		_ = json.NewEncoder(w).Encode(p.jobs[at])
+	case call == "GET /v1/jobs":
+		_ = json.NewEncoder(w).Encode(p.jobs)
 	default:
-		fail(404, "RENDER.TEMPLATE_NOT_FOUND", "no such template")
+		fail(404, "ROUTE.NOT_FOUND", "no such route")
 	}
-}
-
-func (p *fakePHI) answer(w http.ResponseWriter, status int, path, state string) {
-	parts := strings.Split(path, "/") // "", templates, id, versions, n
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"template_id": parts[2], "version": json.Number(parts[4]), "status": state, "source_checksum": p.versions[path]})
 }
 
 func labelWorld(t *testing.T) (*world, *fakePHI) {
 	t.Helper()
-	w, p := newWorld(t), &fakePHI{versions: map[string]string{}}
+	w, p := newWorld(t), &fakePHI{}
 	s := httptest.NewServer(p)
 	t.Cleanup(s.Close)
-	w.cfg.PHI = &PHIConfig{URL: s.URL, AuthEnv: testPHIKeyEnv, LoopbackHTTP: true, Tenants: []PHITenant{{Tenant: testTenant, PHITenant: "phi-main"}}}
+	w.cfg.PHI = &PHIConfig{URL: s.URL, AuthEnv: testPHIKeyEnv, LoopbackHTTP: true, Tenants: []PHITenant{{Tenant: testTenant, PHITenant: "phi-main", Sites: []string{"dc-1"}}}}
 	w.env = map[string]string{testPHIKeyEnv: testPHIKey}
 	return w, p
 }
 
-// L2 in the production server: a person saves and publishes; PHI is away, so the version waits and is sent again until PHI has it; another
-// version is refused in PHI's words; the first is withdrawn there too. The log says each attempt, and nothing of the label, PHI or its key.
-func TestTheServerTellsPHIWhatIsPublished(t *testing.T) {
+// L4 in the production server: a person saves, publishes and prints. PHI hears of the label when it is printed and not before; a print whose
+// answer was lost is sent again and printed once. The log says nothing of the label, its values, PHI or its key.
+func TestALabelIsPrintedThroughPHI(t *testing.T) {
 	w, phi := labelWorld(t)
-	var offset atomic.Int64
-	now := func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
-	w.sim.SetClock(now)
-	ticks, hooks := make(chan time.Time), &Hooks{Labelled: make(chan struct{}, 1)}
-	s := startWith(t, w, WithStoreForTests(NewMemoryStoreForTests(now)), WithHooksForTests(hooks), WithLabelTickerForTests(func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }))
+	s := startWith(t, w, WithStoreForTests(NewMemoryStoreForTests(time.Now)))
 	if start := s.log.events(t, "start")[0]; start["phi"] != true {
 		t.Fatalf("%v", start)
 	}
 	token := mint(t, w.keys[0], claims{})
-	passed := func() {
-		t.Helper()
-		select {
-		case <-hooks.Labelled:
-		case <-time.After(10 * time.Second):
-			t.Fatal("no pass of the labels' sender")
-		}
+	var saved struct{ ID string }
+	if code, _, body := s.do(t, "POST", labelsAPI, token, map[string]any{"id": "", "expected_version": 0, "template": testLabel()}); code != 201 || json.Unmarshal(body, &saved) != nil {
+		t.Fatal(code, string(body))
 	}
-	status := func(id string, version int) string {
+	if code, _, body := s.do(t, "POST", labelsAPI+"/"+saved.ID+"/release", token, map[string]any{"action": "publish", "version": 1, "expected_revision": 0}); code != 200 || !strings.Contains(string(body), `"status":"published"`) {
+		t.Fatal(code, string(body))
+	}
+	if calls, _ := phi.seen(); strings.Join(calls, ",") != "GET /v1/label-capabilities,POST /v1/previews,POST /v1/previews" {
+		t.Fatalf("a publication asks PHI for %q", calls)
+	}
+	printed := func(key string, want int) string {
 		t.Helper()
-		var v struct {
-			Versions []struct {
-				Version int
-				Status  string
-				Code    string
-				Reason  string
-			}
-		}
-		if code, _, body := s.do(t, "GET", labelsAPI+"/"+id+"/release", token, nil); code != 200 || json.Unmarshal(body, &v) != nil {
+		code, _, body := s.do(t, "POST", labelsAPI+"/"+saved.ID+"/prints", token, map[string]any{"version": 1, "values": map[string]string{"sku": "the-value"}, "copies": 2, "printer": map[string]string{"device": "pc-1", "printer": "Zebra"}}, "Idempotency-Key", key)
+		if code != want {
 			t.Fatal(code, string(body))
 		}
-		for _, x := range v.Versions {
-			if x.Version == version {
-				return strings.TrimSpace(x.Status + " " + x.Code + " " + x.Reason)
-			}
-		}
-		return "nothing"
+		return string(body)
 	}
-	save := func(id string, expected int) string {
-		t.Helper()
-		var v struct{ ID string }
-		if code, _, body := s.do(t, "POST", labelsAPI, token, map[string]any{"id": id, "expected_version": expected, "template": testLabel()}); code != 201 || json.Unmarshal(body, &v) != nil {
-			t.Fatal(code, string(body))
-		}
-		return v.ID
-	}
-	release := func(id, action string, version, expected int) {
-		t.Helper()
-		if code, _, body := s.do(t, "POST", labelsAPI+"/"+id+"/release", token, map[string]any{"action": action, "version": version, "expected_revision": expected}); code != 200 {
-			t.Fatal(code, string(body))
-		}
-	}
-	id := save("", 0)
 	phi.set(true, "")
-	release(id, "publish", 1, 0)
-	passed() // the release itself woke the sender
-	if got := status(id, 1); got != "waiting PHI_UNAVAILABLE" {
-		t.Fatal(got)
-	}
-	// It is not sent again before its time.
-	phi.seen()
-	ticks <- time.Now()
-	passed()
-	if calls, _ := phi.seen(); len(calls) != 0 {
-		t.Fatalf("PHI is asked again at once: %q", calls)
+	if body := printed("one", 503); !strings.Contains(body, `"code":"PHI_UNAVAILABLE"`) {
+		t.Fatal(body)
 	}
 	phi.set(false, "")
-	offset.Store(int64(11 * time.Second))
-	ticks <- time.Now()
-	passed()
-	if got := status(id, 1); got != "in_phi" {
-		t.Fatal(got)
+	if body := printed("one", 202); !strings.Contains(body, `"id":"job-1"`) || len(phi.jobs) != 1 {
+		t.Fatalf("%s, and PHI has %d jobs", body, len(phi.jobs))
 	}
-	path := "/v1/templates/" + id + "/versions/"
-	if calls, _ := phi.seen(); strings.Join(calls, ",") != "PUT "+path+"1" {
-		t.Fatalf("%q", calls)
+	if body := printed("two", 202); !strings.Contains(body, `"id":"job-2"`) {
+		t.Fatal(body)
 	}
-	save(id, 1)
 	phi.set(false, "nodes[0]: the words of PHI")
-	release(id, "publish", 2, 1)
-	passed()
-	if got := status(id, 2); got != "refused PHI_REFUSED nodes[0]: the words of PHI" {
-		t.Fatal(got)
+	if body := printed("three", 422); !strings.Contains(body, "the words of PHI") {
+		t.Fatal(body)
 	}
-	release(id, "withdraw", 1, 2)
-	passed()
-	if got := status(id, 1); got != "withdrawn" {
-		t.Fatal(got)
+	if code, _, body := s.do(t, "GET", labelsAPI+"/"+saved.ID+"/prints", token, nil); code != 200 || strings.Count(string(body), `"stage":"SENT"`) != 2 || strings.Contains(string(body), "the-value") {
+		t.Fatal(code, string(body))
 	}
-	if calls, strange := phi.seen(); calls[len(calls)-1] != "POST "+path+"1/withdraw" || len(strange) != 0 {
-		t.Fatalf("%q, without its headers %q", calls, strange)
+	if code, _, body := s.do(t, "GET", labelsAPI+"/printers", token, nil); code != 200 || !strings.Contains(string(body), "Door 2") || strings.Contains(string(body), "Office") {
+		t.Fatalf("the printers of another site: %d %s", code, body)
 	}
-	lines := s.log.events(t, "label_message")
-	want := []map[string]any{
-		{"version": 1.0, "action": "publish", "attempt": 1.0, "state": "waiting", "code": "PHI_UNAVAILABLE", "level": "warn"},
-		{"version": 1.0, "action": "publish", "attempt": 2.0, "state": "done", "level": "info"},
-		{"version": 2.0, "action": "publish", "attempt": 1.0, "state": "refused", "code": "PHI_REFUSED", "level": "warn"},
-		{"version": 1.0, "action": "withdraw", "attempt": 1.0, "state": "done", "level": "info"},
+	if _, strange := phi.seen(); len(strange) != 0 {
+		t.Fatalf("without its headers: %q", strange)
 	}
-	if len(lines) != len(want) {
-		t.Fatalf("%v", lines)
-	}
-	for i, l := range lines {
-		for k, v := range want[i] {
-			if l[k] != v {
-				t.Errorf("line %d: %s is %v, want %v", i, k, l[k], v)
-			}
-		}
-		if l["label_id"] != id {
-			t.Errorf("line %d: %v", i, l)
-		}
-	}
-	if text := s.log.String(); strings.Contains(text, testPHIKey) || strings.Contains(text, w.cfg.PHI.URL) || strings.Contains(text, testLabelName) || strings.Contains(text, "words of PHI") {
-		t.Errorf("the log carries the key, the address, the label or PHI's words: %s", text)
-	}
-	out := string(s.metrics.write(gauges{}, "test"))
-	for _, line := range []string{`reporting_label_messages_total{outcome="PHI_REFUSED"} 1`, `reporting_label_messages_total{outcome="PHI_UNAVAILABLE"} 1`, `reporting_label_messages_total{outcome="done"} 2`} {
-		if !strings.Contains(out, line+"\n") {
-			t.Errorf("no %s in the metrics", line)
-		}
+	if text := s.log.String(); strings.Contains(text, testPHIKey) || strings.Contains(text, w.cfg.PHI.URL) || strings.Contains(text, testLabelName) || strings.Contains(text, "words of PHI") || strings.Contains(text, "the-value") {
+		t.Errorf("the log carries the key, the address, the label, a value or PHI's words: %s", text)
 	}
 }
 
-// Without the section there is no sender, and the API says that this deployment has no labels.
+// Without the section the API says that this deployment has no labels.
 func TestADeploymentWithoutPHIStarts(t *testing.T) {
 	w := newWorld(t)
 	s := startWith(t, w, WithStoreForTests(NewMemoryStoreForTests(time.Now)))
-	if start := s.log.events(t, "start")[0]; start["phi"] != false || s.labels != nil {
+	if start := s.log.events(t, "start")[0]; start["phi"] != false {
 		t.Fatalf("%v", start)
 	}
-	if code, _, body := s.do(t, "GET", labelsAPI, mint(t, w.keys[0], claims{}), nil); code != 200 || strings.TrimSpace(string(body)) != `{"labels":[],"phi":false}` {
+	if code, _, body := s.do(t, "GET", labelsAPI, mint(t, w.keys[0], claims{}), nil); code != 200 || strings.TrimSpace(string(body)) != `{"labels":[],"phi":false,"printing":false}` {
 		t.Fatal(code, string(body))
 	}
 }
@@ -267,9 +200,15 @@ func TestThePHISection(t *testing.T) {
 		"a wait of less":          {func(p *PHIConfig) { p.Timeout = -1 }, "phi.timeout"},
 		"an authority for http":   {func(p *PHIConfig) { p.CAFile = "/hidden.pem" }, "phi.ca_file"},
 		"nobody":                  {func(p *PHIConfig) { p.Tenants = nil }, "phi.tenants"},
-		"a tenant of no source":   {func(p *PHIConfig) { p.Tenants = []PHITenant{{"hidden", "a"}} }, "phi.tenants[0].tenant"},
-		"a tenant twice":          {func(p *PHIConfig) { p.Tenants = []PHITenant{{testTenant, "a"}, {testTenant, "b"}} }, "phi.tenants[1].tenant"},
-		"no tenant there":         {func(p *PHIConfig) { p.Tenants = []PHITenant{{testTenant, ""}} }, "phi.tenants[0].phi_tenant"},
+		"a tenant of no source":   {func(p *PHIConfig) { p.Tenants = []PHITenant{{Tenant: "hidden", PHITenant: "a"}} }, "phi.tenants[0].tenant"},
+		"a tenant twice": {func(p *PHIConfig) {
+			p.Tenants = []PHITenant{{Tenant: testTenant, PHITenant: "a"}, {Tenant: testTenant, PHITenant: "b"}}
+		}, "phi.tenants[1].tenant"},
+		"no tenant there":     {func(p *PHIConfig) { p.Tenants = []PHITenant{{Tenant: testTenant}} }, "phi.tenants[0].phi_tenant"},
+		"a site twice":        {func(p *PHIConfig) { p.Tenants[0].Sites = []string{"hidden", "hidden"} }, "phi.tenants[0].sites"},
+		"a site of nothing":   {func(p *PHIConfig) { p.Tenants[0].Sites = []string{""} }, "phi.tenants[0].sites"},
+		"a site of two lines": {func(p *PHIConfig) { p.Tenants[0].Sites = []string{"hidden\n"} }, "phi.tenants[0].sites"},
+		"too many sites":      {func(p *PHIConfig) { p.Tenants[0].Sites = make([]string, 101) }, "phi.tenants[0].sites"},
 	} {
 		w, _ := labelWorld(t)
 		c.change(w.cfg.PHI)
@@ -282,7 +221,7 @@ func TestThePHISection(t *testing.T) {
 	other := w.cfg.Connections[0]
 	other.Tenant = "second"
 	w.cfg.Connections = append(w.cfg.Connections, other)
-	w.cfg.PHI.Tenants = []PHITenant{{testTenant, "a"}, {"second", "a"}}
+	w.cfg.PHI.Tenants = []PHITenant{{Tenant: testTenant, PHITenant: "a"}, {Tenant: "second", PHITenant: "a"}}
 	if err := w.cfg.Validate(); err == nil || !strings.Contains(err.Error(), "phi.tenants[1].phi_tenant") {
 		t.Errorf("one tenant of PHI's for two: %v", err)
 	}
@@ -313,7 +252,11 @@ func TestTheChecksOfPHI(t *testing.T) {
 	if calls, _ := phi.seen(); code != 0 || len(calls) != 0 || !strings.Contains(text, "phi: labels of 1 tenants") || !strings.Contains(text, "PHI's key set") {
 		t.Errorf("%d %s, asked %q", code, text, calls)
 	}
-	if code, text = run("check-connections"); code != 0 || !strings.Contains(text, "phi: tenant "+testTenant+": answers") {
+	if code, text = run("check-connections"); code != 0 || !strings.Contains(text, "phi: tenant "+testTenant+": answers, and prints 0 kinds of bar code; 1 printers at its sites") {
+		t.Errorf("%d %s", code, text)
+	}
+	w.cfg.PHI.Tenants[0].Sites = nil
+	if code, text = run("check-connections"); code != 0 || !strings.Contains(text, "names no site") {
 		t.Errorf("%d %s", code, text)
 	}
 	w.env[testPHIKeyEnv] = ""
@@ -339,7 +282,7 @@ func TestTheAdministratorSeesPHI(t *testing.T) {
 	s := startWith(t, w, WithStoreForTests(NewMemoryStoreForTests(time.Now)))
 	host := strings.TrimSuffix(strings.TrimPrefix(w.cfg.PHI.URL, "http://"), "/hidden-path")
 	v, err := s.adminView(t.Context(), testTenant)
-	if err != nil || !v.PHI.Enabled || v.PHI.Host != host || v.PHI.Tenant != "phi-main" {
+	if err != nil || !v.PHI.Enabled || v.PHI.Host != host || v.PHI.Tenant != "phi-main" || !slices.Equal(v.PHI.Sites, []string{"dc-1"}) {
 		t.Fatalf("%+v %v", v.PHI, err)
 	}
 	if other, err := s.adminView(t.Context(), "another"); err != nil || other.PHI.Enabled || other.PHI.Host != "" {

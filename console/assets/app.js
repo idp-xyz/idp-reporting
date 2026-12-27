@@ -1766,6 +1766,7 @@
     'issue.cancel': '作废正式出具',
     'export.submit': '提交导出',
     'report.print': '打印单据',
+    'label.print': '打印标签',
     'artifact.download': '下载文件',
     'role.refused': '被角色拒绝',
     'schedule.change': '更改定时报表',

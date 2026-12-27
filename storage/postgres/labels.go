@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -16,18 +15,22 @@ import (
 	r "idp.local/reporting/reporting"
 )
 
-// The labels, their images and what PHI is to be told of them (L2, migration 025, docs/L2_SCOPE.md; L3, migration 026). A person's call runs in the context of the tenant's
-// shared space and carries its predicate; a sender's runs in the worker scope. A creation and a publication take the space's advisory lock, so
-// that two of them count one after the other; a change locks the label's row and then its messages, so that a sender does not claim one while
-// it is being withdrawn. Every time is the database's clock.
+// The labels and their images (L2, migration 025, docs/L2_SCOPE.md; L3, migration 026; L4, docs/L4_SCOPE.md). A person's call runs in the
+// context of the tenant's shared space and carries its predicate. A creation and a publication take the space's advisory lock, so that two of
+// them count one after the other; a change locks the label's row and then what was published of it. Every time is the database's clock.
+//
+// label_messages holds what was published of each version. Until L4 it was also the list of what PHI was still to be told, and a server of
+// that time may run beside this one while an upgrade rolls: a row is therefore written as one that is done, so that such a server leaves it
+// alone, and a withdrawal moves its generation on, so that the answer to what is being sent just then changes nothing. The columns that only
+// the sending needed (code, reason, attempts, reached, check_at, lease_until) are not read any more.
 
 // labelSpace is the predicate of a space ($1..$3).
 const labelSpace = "p.tenant=$1 AND p.issuer=$2 AND p.subject=$3"
 
 // labelStanding are the columns a standing is read by.
-const labelStanding = "m.version,m.name,m.action,m.state,m.code,m.reason,m.checksum,m.attempts,m.reached,m.asked_at,m.settled_at"
+const labelStanding = "m.version,m.action,m.checksum,m.asked_at,m.state='refused'"
 
-// labelMessageKey names one message ($1..$5).
+// labelMessageKey names what was published of one version ($1..$5).
 const labelMessageKey = "tenant=$1 AND issuer=$2 AND subject=$3 AND label_id=$4 AND version=$5"
 
 var (
@@ -40,8 +43,8 @@ VALUES($1,$2,$3,$4,$5,$6,$7,` + fmt.Sprintf(digestOf, "$7") + `,$8) RETURNING sa
 	labelEntrySQL = `SELECT v.version,v.name,v.data::text,v.data_sha256,v.saved_by,v.saved_at
 FROM reporting_s01.labels p JOIN reporting_s01.label_versions v ON v.tenant=p.tenant AND v.issuer=p.issuer AND v.subject=p.subject AND v.label_id=p.id
 WHERE ` + labelSpace + " AND p.id=$4 AND p.state='active' AND v.version=CASE $5::int WHEN 0 THEN p.latest ELSE $5::int END"
-	// One statement, so that a listing never shows a label and its messages of two moments.
-	labelListingSQL = `SELECT p.id,v.name,p.latest,p.revision,v.saved_at,m.version IS NOT NULL,coalesce(m.version,0),coalesce(m.name,''),coalesce(m.action,''),coalesce(m.state,''),coalesce(m.code,''),coalesce(m.reason,''),coalesce(m.checksum,''),coalesce(m.attempts,0),coalesce(m.reached,false),coalesce(m.asked_at,v.saved_at),m.settled_at
+	// One statement, so that a listing never shows a label and its publications of two moments.
+	labelListingSQL = `SELECT p.id,v.name,p.latest,p.revision,v.saved_at,m.version IS NOT NULL,coalesce(m.version,0),coalesce(m.action,''),coalesce(m.checksum,''),coalesce(m.asked_at,v.saved_at),coalesce(m.state,'')='refused'
 FROM reporting_s01.labels p
 JOIN reporting_s01.label_versions v ON v.tenant=p.tenant AND v.issuer=p.issuer AND v.subject=p.subject AND v.label_id=p.id AND v.version=p.latest
 LEFT JOIN reporting_s01.label_messages m ON m.tenant=p.tenant AND m.issuer=p.issuer AND m.subject=p.subject AND m.label_id=p.id
@@ -52,15 +55,14 @@ WHERE ` + labelSpace + ` AND p.state='active' ORDER BY p.id COLLATE "C",m.versio
 	labelHeldSQL      = "SELECT coalesce(sum(octet_length(p.source)),0) FROM reporting_s01.label_messages p WHERE " + labelSpace + " AND NOT (p.label_id=$4 AND p.version=$5)"
 	labelReleaseSQL   = "INSERT INTO reporting_s01.label_releases(tenant,issuer,subject,label_id,revision,action,version,released_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)"
 	labelReleasedSQL  = "UPDATE reporting_s01.labels p SET revision=$5,updated_at=clock_timestamp() WHERE " + labelSpace + " AND p.id=$4"
-	// The message of a publication: a new one, or that of a version PHI refused.
-	labelPublishSQL = `INSERT INTO reporting_s01.label_messages(tenant,issuer,subject,label_id,version,name,action,state,source,schema,compiler_version,checksum)
-VALUES($1,$2,$3,$4,$5,$6,'publish','waiting',$7,$8,$9,$10)
-ON CONFLICT (tenant,issuer,subject,label_id,version) DO UPDATE SET name=excluded.name,action='publish',state='waiting',source=excluded.source,schema=excluded.schema,
-compiler_version=excluded.compiler_version,checksum=excluded.checksum,code='',reason='',attempts=0,check_at=clock_timestamp(),generation=label_messages.generation+1,asked_at=clock_timestamp(),settled_at=NULL`
-	// The lease stays: whoever is sending the publication right now has finished before the withdrawal goes out, and what they find out no
-	// longer counts, because the generation moved on.
-	labelWithdrawSQL = "UPDATE reporting_s01.label_messages SET action='withdraw',state=$6,source='',schema='',code='',reason='',attempts=0,check_at=clock_timestamp(),generation=generation+1,asked_at=clock_timestamp(),settled_at=CASE $6 WHEN 'done' THEN clock_timestamp() END WHERE " + labelMessageKey
-	labelDeleteSQL   = "UPDATE reporting_s01.labels p SET state='deleted',updated_at=clock_timestamp() WHERE " + labelSpace + " AND p.id=$4"
+	// What is published: a new row, or that of a version PHI refused before L4.
+	labelPublishSQL = `INSERT INTO reporting_s01.label_messages(tenant,issuer,subject,label_id,version,name,action,state,source,schema,compiler_version,checksum,settled_at)
+VALUES($1,$2,$3,$4,$5,$6,'publish','done',$7,$8,$9,$10,clock_timestamp())
+ON CONFLICT (tenant,issuer,subject,label_id,version) DO UPDATE SET name=excluded.name,action='publish',state='done',source=excluded.source,schema=excluded.schema,
+compiler_version=excluded.compiler_version,checksum=excluded.checksum,code='',reason='',generation=label_messages.generation+1,asked_at=clock_timestamp(),settled_at=clock_timestamp()`
+	labelWithdrawSQL    = "UPDATE reporting_s01.label_messages SET action='withdraw',state='done',source='',schema='',code='',reason='',generation=generation+1,asked_at=clock_timestamp(),settled_at=clock_timestamp() WHERE " + labelMessageKey
+	labelPublicationSQL = "SELECT source,schema,compiler_version,checksum FROM reporting_s01.label_messages WHERE " + labelMessageKey + " AND action='publish' AND state<>'refused'"
+	labelDeleteSQL      = "UPDATE reporting_s01.labels p SET state='deleted',updated_at=clock_timestamp() WHERE " + labelSpace + " AND p.id=$4"
 
 	labelImageHoldSQL  = "SELECT 1 FROM reporting_s01.label_images p WHERE " + labelSpace + " AND p.id=$4 AND p.sha256=$5 AND p.state='active' FOR SHARE"
 	labelImagesSQL     = "SELECT p.id,p.sha256,p.format,p.width,p.height,p.saved_at FROM reporting_s01.label_images p WHERE " + labelSpace + " AND p.state='active'"
@@ -72,22 +74,9 @@ compiler_version=excluded.compiler_version,checksum=excluded.checksum,code='',re
 	labelImageUsedSQL = `SELECT EXISTS(SELECT 1 FROM reporting_s01.labels p
 JOIN reporting_s01.label_versions v ON v.tenant=p.tenant AND v.issuer=p.issuer AND v.subject=p.subject AND v.label_id=p.id
 WHERE ` + labelSpace + ` AND p.state='active' AND v.data->'elements' @> $4::jsonb)`
-
-	claimLabelsSQL = `UPDATE reporting_s01.label_messages m SET generation=m.generation+1,attempts=m.attempts+1,lease_until=clock_timestamp()+$1*interval '1 microsecond'
-FROM (SELECT tenant,issuer,subject,label_id,version FROM reporting_s01.label_messages
- WHERE state='waiting' AND check_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<=clock_timestamp())
- ORDER BY check_at,label_id,version LIMIT $2 FOR UPDATE SKIP LOCKED) d
-WHERE m.tenant=d.tenant AND m.issuer=d.issuer AND m.subject=d.subject AND m.label_id=d.label_id AND m.version=d.version
-RETURNING m.tenant,m.issuer,m.subject,m.label_id,m.version,m.name,m.action,m.attempts,m.generation,m.source,m.schema,m.compiler_version,m.checksum`
-	settleLabelSQL = `UPDATE reporting_s01.label_messages SET state=$7,code=$8,reason=$9,reached=reached OR $10,check_at=clock_timestamp()+$11*interval '1 microsecond',lease_until=NULL,
-settled_at=CASE $7 WHEN 'waiting' THEN NULL ELSE clock_timestamp() END,source=CASE $7 WHEN 'refused' THEN '' ELSE source END,schema=CASE $7 WHEN 'refused' THEN '' ELSE schema END
-WHERE ` + labelMessageKey + ` AND generation=$6 AND state='waiting' AND lease_until>clock_timestamp()`
 )
 
-var (
-	_ labels.Store  = (*Store)(nil)
-	_ labels.Outbox = (*Store)(nil)
-)
+var _ labels.Store = (*Store)(nil)
 
 // inTeam runs fn in a transaction of the space; at are the first arguments of its statements, args after them.
 func (s *Store) inTeam(ctx context.Context, team r.Identity, fn func(tx pgx.Tx, at func(...any) []any) error) error {
@@ -114,15 +103,8 @@ func labelRow(ctx context.Context, tx pgx.Tx, args []any, lock string) (latest, 
 }
 
 // standingInto are the places a standing's columns are read into.
-func standingInto(v *labels.Standing, settled **time.Time) []any {
-	return []any{&v.Version, &v.Name, &v.Action, &v.State, &v.Code, &v.Reason, &v.Checksum, &v.Attempts, &v.Reached, &v.AskedAt, settled}
-}
-
-func standingTimes(v *labels.Standing, settled *time.Time) {
-	v.AskedAt = v.AskedAt.UTC()
-	if settled != nil {
-		v.SettledAt = settled.UTC()
-	}
+func standingInto(v *labels.Standing) []any {
+	return []any{&v.Version, &v.Action, &v.Checksum, &v.At, &v.Refused}
 }
 
 func labelStandings(ctx context.Context, tx pgx.Tx, args []any, lock string) ([]labels.Standing, error) {
@@ -134,11 +116,10 @@ func labelStandings(ctx context.Context, tx pgx.Tx, args []any, lock string) ([]
 	out := []labels.Standing{}
 	for rows.Next() {
 		var v labels.Standing
-		var settled *time.Time
-		if e = rows.Scan(standingInto(&v, &settled)...); e != nil {
+		if e = rows.Scan(standingInto(&v)...); e != nil {
 			return nil, e
 		}
-		standingTimes(&v, settled)
+		v.At = v.At.UTC()
 		out = append(out, v)
 	}
 	return out, rows.Err()
@@ -185,13 +166,6 @@ func (s *Store) SaveLabel(ctx context.Context, team r.Identity, saver, id string
 			}
 			if latest >= labels.MaxVersions {
 				return r.ErrBudget
-			}
-			standings, err := labelStandings(ctx, tx, at(id), "")
-			if err != nil {
-				return err
-			}
-			if err = labels.CheckName(t.Name, standings); err != nil {
-				return err
 			}
 			if _, err = tx.Exec(ctx, labelLatestSQL, at(id, entry.Version)...); err != nil {
 				return err
@@ -259,8 +233,7 @@ func (s *Store) Labels(ctx context.Context, team r.Identity) ([]labels.Summary, 
 			v := labels.Summary{Standings: []labels.Standing{}}
 			var there bool
 			var m labels.Standing
-			var settled *time.Time
-			if err = rows.Scan(append([]any{&v.ID, &v.Name, &v.Latest, &v.Revision, &v.SavedAt, &there}, standingInto(&m, &settled)...)...); err != nil {
+			if err = rows.Scan(append([]any{&v.ID, &v.Name, &v.Latest, &v.Revision, &v.SavedAt, &there}, standingInto(&m)...)...); err != nil {
 				return err
 			}
 			if n := len(out); n == 0 || out[n-1].ID != v.ID {
@@ -268,7 +241,7 @@ func (s *Store) Labels(ctx context.Context, team r.Identity) ([]labels.Summary, 
 				out = append(out, v)
 			}
 			if there {
-				standingTimes(&m, settled)
+				m.At = m.At.UTC()
 				last := &out[len(out)-1]
 				last.Standings = append(last.Standings, m)
 			}
@@ -354,14 +327,11 @@ func (s *Store) PublishLabel(ctx context.Context, team r.Identity, by, id string
 		if err != nil {
 			return err
 		}
-		if _, err = labels.CheckRelease(by, labels.Publish, version, expected, revision, latest, standings); err != nil {
+		if err = labels.CheckRelease(by, labels.Publish, version, expected, revision, latest, standings); err != nil {
 			return err
 		}
 		var name string
 		if err = tx.QueryRow(ctx, labelNameSQL, at(id, version)...).Scan(&name); err != nil {
-			return err
-		}
-		if err = labels.CheckName(name, standings); err != nil {
 			return err
 		}
 		var held int64
@@ -395,11 +365,10 @@ func (s *Store) WithdrawLabel(ctx context.Context, team r.Identity, by, id strin
 		if err != nil {
 			return err
 		}
-		state, err := labels.CheckRelease(by, labels.Withdraw, version, expected, revision, latest, standings)
-		if err != nil {
+		if err = labels.CheckRelease(by, labels.Withdraw, version, expected, revision, latest, standings); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, labelWithdrawSQL, at(id, version, state)...); err != nil {
+		if _, err = tx.Exec(ctx, labelWithdrawSQL, at(id, version)...); err != nil {
 			return err
 		}
 		out, err = released(ctx, tx, at, by, id, labels.Withdraw, version, expected+1)
@@ -409,6 +378,30 @@ func (s *Store) WithdrawLabel(ctx context.Context, team r.Identity, by, id strin
 		return labels.Release{}, e
 	}
 	return out, nil
+}
+
+// LabelPublication implements labels.Store.
+func (s *Store) LabelPublication(ctx context.Context, team r.Identity, id string, version int) (labels.Publication, error) {
+	var p labels.Publication
+	e := s.inTeam(ctx, team, func(tx pgx.Tx, at func(...any) []any) error {
+		if _, _, err := labelRow(ctx, tx, at(id), ""); err != nil {
+			return err
+		}
+		var schema string
+		err := tx.QueryRow(ctx, labelPublicationSQL, at(id, version)...).Scan(&p.Source, &schema, &p.CompilerVersion, &p.Checksum)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return r.ErrUnpublished
+		}
+		if err != nil {
+			return err
+		}
+		p.Schema = []byte(schema)
+		return labels.CheckPublication(p)
+	})
+	if e != nil {
+		return labels.Publication{}, e
+	}
+	return p, nil
 }
 
 // DeleteLabel implements labels.Store.
@@ -535,67 +528,4 @@ func (s *Store) DeleteLabelImage(ctx context.Context, team r.Identity, id string
 		_, err = tx.Exec(ctx, labelImageEmptySQL, at(id)...)
 		return err
 	})
-}
-
-// ClaimLabels implements labels.Outbox.
-func (s *Store) ClaimLabels(ctx context.Context, lease time.Duration, limit int) ([]labels.Claim, error) {
-	if e := labels.CheckClaim(lease, limit); e != nil {
-		return nil, e
-	}
-	out := []labels.Claim{}
-	e := asWorker(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, claimLabelsSQL, lease.Microseconds(), limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		var unreadable []labels.Claim
-		for rows.Next() {
-			var c labels.Claim
-			var schema string
-			p := &c.Publication
-			if err = rows.Scan(&c.Team.Tenant, &c.Team.Issuer, &c.Team.Subject, &c.Label, &c.Version, &c.Name, &c.Action, &c.Attempt, &c.Generation, &p.Source, &schema, &p.CompilerVersion, &p.Checksum); err != nil {
-				return err
-			}
-			if c.Action == labels.Withdraw {
-				c.Publication = labels.Publication{}
-			} else if p.Schema = []byte(schema); labels.CheckPublication(*p) != nil {
-				unreadable = append(unreadable, c)
-				continue
-			}
-			out = append(out, c)
-		}
-		if err = rows.Err(); err != nil {
-			return err
-		}
-		for _, c := range unreadable {
-			if err = settleLabel(ctx, tx, c, labels.Outcome{State: labels.StateRefused, Code: labels.CodeIntegrity}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if e != nil {
-		return nil, e
-	}
-	return out, nil
-}
-
-func settleLabel(ctx context.Context, tx pgx.Tx, c labels.Claim, o labels.Outcome) error {
-	tag, e := tx.Exec(ctx, settleLabelSQL, c.Team.Tenant, c.Team.Issuer, c.Team.Subject, c.Label, c.Version, c.Generation, o.State, o.Code, o.Reason, o.Reached, o.Again.Microseconds())
-	if e != nil {
-		return e
-	}
-	if tag.RowsAffected() != 1 {
-		return r.ErrLease
-	}
-	return nil
-}
-
-// SettleLabel implements labels.Outbox.
-func (s *Store) SettleLabel(ctx context.Context, c labels.Claim, o labels.Outcome) error {
-	if e := labels.CheckOutcome(c, o); e != nil {
-		return e
-	}
-	return asWorker(ctx, s.pool, func(tx pgx.Tx) error { return settleLabel(ctx, tx, c, o) })
 }
