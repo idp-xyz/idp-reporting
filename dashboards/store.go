@@ -7,6 +7,7 @@ import (
 	"idp.local/reporting/privatedocs"
 	r "idp.local/reporting/reporting"
 	"slices"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -37,9 +38,13 @@ type Groups struct {
 	By  string `json:"by,omitempty"`
 	Top int    `json:"top,omitempty"`
 }
+
+// Document is a dashboard. Name is what its owner calls it: absent in a dashboard saved before it had one, and by the rules of a
+// widget's title when it is there.
 type Document struct {
 	Schema  string   `json:"schema_version"`
 	Kind    string   `json:"kind"`
+	Name    string   `json:"name,omitempty"`
 	Binding Binding  `json:"binding"`
 	Widgets []Widget `json:"widgets"`
 }
@@ -64,6 +69,9 @@ func Validate(d Document) error {
 		return r.ErrBudget
 	}
 	if d.Schema != "1.0" || d.Kind != "dashboard" || d.Binding.Integration == "" || len(d.Binding.Integration) > 128 || d.Binding.Dataset.ID == "" || len(d.Binding.Dataset.ID) > 128 || d.Binding.Dataset.Version == "" || len(d.Binding.Dataset.Version) > 128 || d.Widgets == nil || len(d.Widgets) > 12 {
+		return r.ErrInvalid
+	}
+	if d.Name != "" && (!ValidTitle(d.Name) || strings.TrimSpace(d.Name) != d.Name) {
 		return r.ErrInvalid
 	}
 	for _, w := range d.Widgets {

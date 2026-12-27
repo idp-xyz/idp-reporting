@@ -204,7 +204,7 @@ test('L2: a label from its file to a published version and back: looked at, save
     assert.equal(a.$('label-publish').disabled, true, 'published only after PHI has drawn it');
     await a.drawn();
     phi.look = 0;
-    assert.match(a.text(), /版本 1，共 1 个.*由你保存.*还没有发布过/);
+    assert.match(a.text(), /版本 1，共 1 个.*由您保存.*还没有发布过/);
 
     await a.release('publish', 1);
     await until(() => a.state(1) === '版本 1 · 已发布', 'published');
@@ -238,7 +238,7 @@ test('L2: a label from its file to a published version and back: looked at, save
     assert.equal(a.$('label-publish'), null);
     assert.deepEqual(
       [...a.page.querySelectorAll('.dataset-history li')].map(li => li.textContent.replace(/^.*?· /, '')),
-      ['撤回版本 1 · 由你', '发布版本 1 · 由你']
+      ['撤回版本 1 · 由您', '发布版本 1 · 由您']
     );
 
     // The file that comes back is the one that was given.
@@ -347,6 +347,8 @@ test('L2: a reader looks at a label and is not offered to change it', async () =
     await a.drawn();
     assert.equal(a.w.document.body.classList.contains('no-designer'), true);
     assert.equal(a.w.document.body.classList.contains('no-publisher'), true);
+    // Printing is everybody's (ADR 0038), so the way to the page does not stand among what only a designer sees.
+    assert.equal(a.w.document.querySelector('[data-page="labels"]').closest('[class*="needs-"]'), null);
     for (const id of ['label-next', 'label-delete']) assert.ok(a.$(id).classList.contains('needs-designer'), id);
     assert.ok(a.$('label-publish').classList.contains('needs-publisher'));
     assert.match(a.text(), /由同事保存/);

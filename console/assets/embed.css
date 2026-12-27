@@ -22,10 +22,6 @@
 .embed [data-open] {
   display: none;
 }
-/* The steps of a first sign-in (S07-H) name the console's data chip; the embed page's view is chosen by the product page. */
-.embed .start-steps {
-  display: none;
-}
 .embed .page-heading {
   margin-bottom: 14px;
 }

@@ -284,7 +284,7 @@ window.createReportingCanvas = function (ports) {
   function remove(d, keys) {
     if (banded(d)) {
       const gone = keys.filter(k => k !== tableKey(d));
-      if (!gone.length) throw Error('明细表不能删除：2.0 的明细带必须有一个明细表。');
+      if (!gone.length) throw Error('明细表不能删除：新版模板的明细带必须有一个明细表。');
       for (const n of FIXED)
         if (d.bands[n]) d.bands[n].elements = d.bands[n].elements.filter(e => !gone.includes(e.id));
       return d;
@@ -808,7 +808,7 @@ window.createReportingCanvas = function (ports) {
       : e.source === 'issue_number'
         ? '出具编号'
         : '字段 ' + (lab[e.field] || e.field);
-  const idle = '先查询当前授权数据，画布随模板显示。',
+  const idle = '先查询数据，画布随模板显示。',
     blank = '画布显示版面，不显示底稿与数据，PDF 预览为准。';
   const status = text => {
     if (statusLine) statusLine.textContent = text;
@@ -1582,7 +1582,7 @@ window.createReportingCanvas = function (ports) {
       modeLine.textContent = two
         ? d.schema_version +
           ' 分带模板：各带自上而下叠放在安全区内，明细带随页面伸展，元素位置相对于所在带 · ' +
-          (d.group ? '分组 ' + d.group.fields.join('、') : '无分组（整个快照一份文档）') +
+          (d.group ? '分组 ' + d.group.fields.join('、') : '不分组（全部数据一份单据）') +
           ' · 画布显示版面，不显示数据，PDF 预览为准'
         : (print.mode === 'variables'
             ? '变量层：只打印行字段、合计与明细表，固定文字灰显且不打印'
@@ -2022,10 +2022,10 @@ window.createReportingCanvas = function (ports) {
   const commands = [
     ['添加固定文字', 'doc-add-text', 'add literal text 固定文字 文本'],
     ['添加行字段', 'doc-add-row', 'add row field 行字段 字段'],
-    ['添加原范围合计', 'doc-add-total', 'add total 合计'],
+    ['添加合计', 'doc-add-total', 'add total 合计'],
     ['添加或替换明细表', 'doc-table-add', 'add table detail 明细表'],
     ['移除明细表', 'doc-table-remove', 'remove table 明细表'],
-    ['转换为 2.0 分带模板', 'doc-convert', 'convert schema 2.0 转换 分带'],
+    ['升级为新版模板', 'doc-convert', 'convert schema 2.0 转换 分带'],
     ['在所选带加固定文字', 'doc2-add-literal', 'band add literal text 固定文字 文本 带'],
     ['添加条码到所选带', 'doc2-add-barcode', 'band add barcode code 128 条码 带'],
     ['添加二维码到所选带', 'doc2-add-qrcode', 'band add qr code 二维码 带'],
@@ -2049,7 +2049,7 @@ window.createReportingCanvas = function (ports) {
     ['删除所选项目', 'doc-del', 'delete remove'],
     ['撤销', 'doc-undo', 'undo'],
     ['重做', 'doc-redo', 'redo'],
-    ['生成PDF预览', 'doc-pdf', 'pdf preview 预览'],
+    ['生成预览', 'doc-pdf', 'pdf preview 预览'],
     ['检查样本', 'doc-check', 'check samples boundary 边界 样本'],
     ['保存', 'doc-server-save', 'save version 保存 版本'],
     ['发布', 'st-publish', 'publish 发布'],

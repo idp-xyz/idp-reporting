@@ -23,6 +23,7 @@ const libraryScript = await readFile(join(root, 'console/assets/library.js'), 'u
 const issueScript = await readFile(join(root, 'console/assets/issue.js'), 'utf8');
 const issueBatchScript = await readFile(join(root, 'console/assets/issue-batch.js'), 'utf8');
 const boardScript = await readFile(join(root, 'console/assets/board.js'), 'utf8');
+const boardHomeScript = await readFile(join(root, 'console/assets/board-home.js'), 'utf8');
 const companiesScript = await readFile(join(root, 'console/assets/companies.js'), 'utf8');
 const filtersScript = await readFile(join(root, 'console/assets/filters.js'), 'utf8');
 const summariesScript = await readFile(join(root, 'console/assets/summaries.js'), 'utf8');
@@ -153,7 +154,7 @@ after(async () => {
 // app(intercept, options): the console in jsdom against the real server. The server and its identity are shared by every test of this
 // file, so the server's job listing (S07-C, GET /jobs) would show each test the jobs of the tests before it: by default the harness answers
 // it with an empty list and a test sees its own jobs only, as it did when the list was the session's; options.listing=true lets it through.
-// The company directory (S09-D, GET /companies) is answered by default as a product without the capability, so that the 公司范围 field is
+// The company directory (S09-D, GET /companies) is answered by default as a product without the capability, so that the 公司 field is
 // the text field of ids every test before S09-D typed into; options.companies=true lets the server's directory through (the picker).
 const noDirectory = () => json({supported: false, partial: false, companies: []});
 function app(intercept, options) {
@@ -187,6 +188,8 @@ function app(intercept, options) {
     return id;
   };
   w.URL.revokeObjectURL = id => blobs.delete(id);
+  // A preview opens in a tab of its own (ADR 0037); here none may open, so it is a file, unless a test looks at the tab (options.tab).
+  w.open = options?.tab || (() => null);
   w.HTMLAnchorElement.prototype.click = function () {
     if (this.download) {
       const blob = blobs.get(this.href);
@@ -214,6 +217,7 @@ function app(intercept, options) {
   w.eval(issueBatchScript);
   w.eval(issueScript);
   w.eval(boardScript);
+  w.eval(boardHomeScript);
   w.eval(documentsScript);
   w.eval(companiesScript);
   w.eval(filtersScript);
@@ -258,16 +262,16 @@ test('real Go console workflow preserves precision, frozen pages, export and log
     a.configure();
     a.click('preview');
     await until(() => !a.$('result-table-wrap').hidden, 'preview table');
-    assert.equal(a.$('result-table').tBodies[0].rows[2].cells[2].textContent, '9007199254740893.00');
-    assert.equal(a.$('result-summary').querySelector('strong').textContent, '9007199254740993.01');
+    assert.equal(a.$('result-table').tBodies[0].rows[2].cells[2].textContent, '9,007,199,254,740,893.00');
+    assert.equal(a.$('result-summary').querySelector('strong').textContent, '9,007,199,254,740,993.01');
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot complete');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot complete');
     a.$('page-size').value = '2';
     a.$('page-size').dispatchEvent(new a.w.Event('change', {bubbles: true}));
     await until(() => a.$('result-table').tBodies[0].rows.length === 2, 'two-row frozen page');
     a.click('next-page');
     await until(() => a.$('page-info').textContent.includes('第 2 页'), 'second frozen page');
-    assert.equal(a.$('result-table').tBodies[0].rows[0].cells[2].textContent, '9007199254740893.00');
+    assert.equal(a.$('result-table').tBodies[0].rows[0].cells[2].textContent, '9,007,199,254,740,893.00');
     a.click('export');
     await until(() => a.downloads.length === 1, 'verified workbook download');
     const bytes = Buffer.from(await a.downloads[0].blob.arrayBuffer());
@@ -492,24 +496,24 @@ test('S15-A: a return that this tab did not start, a replay, a refusal and an ou
   await back(
     '?error=access_denied&error_description=%3Cimg%20src%3Dx%3E%20Provider%20says&state=' + saved.state,
     {[signInKey]: entry},
-    '身份提供方未完成登录（已取消或被拒绝），请重新登录。'
+    '企业账号系统未完成登录（已取消或被拒绝），请重新登录。'
   );
   assert.equal(exchanged.length, 0);
   // The server's fixed codes.
   for (const [status, code, message] of [
     [409, 'SIGN_IN_REPLAYED', '此登录结果已使用过，请重新登录。'],
-    [400, 'SIGN_IN_REFUSED', '身份提供方拒绝了此次登录结果，请重新登录。'],
-    [403, 'SIGN_IN_TOKEN_REFUSED', '身份提供方签发的令牌不被本平台接受，请联系平台运营方。'],
-    [502, 'SIGN_IN_UNAVAILABLE', '身份提供方暂时不可用，请稍后重试。'],
-    [503, 'SIGN_IN_BUSY', '身份提供方暂时不可用，请稍后重试。'],
-    [500, 'PROVIDER SAID <b>no</b>', '身份提供方暂时不可用，请稍后重试。'],
+    [400, 'SIGN_IN_REFUSED', '企业账号系统拒绝了此次登录结果，请重新登录。'],
+    [403, 'SIGN_IN_TOKEN_REFUSED', '企业账号系统签发的令牌不被本平台接受，请联系平台运营方。'],
+    [502, 'SIGN_IN_UNAVAILABLE', '企业账号系统暂时不可用，请稍后重试。'],
+    [503, 'SIGN_IN_BUSY', '企业账号系统暂时不可用，请稍后重试。'],
+    [500, 'PROVIDER SAID <b>no</b>', '企业账号系统暂时不可用，请稍后重试。'],
   ]) {
     answer = () => problem(status, code);
     await back('?code=c2&state=' + saved.state, {[signInKey]: entry}, message);
   }
   // An answer that is not a token.
   answer = () => json({access_token: 'two words'});
-  await back('?code=c3&state=' + saved.state, {[signInKey]: entry}, '身份提供方暂时不可用，请稍后重试。');
+  await back('?code=c3&state=' + saved.state, {[signInKey]: entry}, '企业账号系统暂时不可用，请稍后重试。');
   assert.equal(exchanged.length, 7);
 });
 
@@ -723,7 +727,7 @@ test('unconfirmed snapshot submission reuses its idempotency key', async () => {
     a.click('snapshot');
     await until(() => !a.$('notice').hidden && !a.$('snapshot').disabled, 'uncertain submission');
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照', 'retried snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数', 'retried snapshot');
     const requests = a.trace.filter(x => x.path.endsWith('/snapshot-jobs'));
     assert.equal(requests.length, 2);
     assert.equal(requests[0].key, requests[1].key);
@@ -751,7 +755,7 @@ test('late preview cannot replace a changed query', async () => {
     release();
     await until(() => !a.$('preview').disabled, 'old request settled');
     assert.equal(a.$('result-table').tBodies[0].rows.length, 0);
-    assert.equal(a.$('result-kind').textContent, '尚未查询');
+    assert.equal(a.$('result-tools').hidden, true);
   } finally {
     release();
     a.close();
@@ -868,7 +872,7 @@ test('a mismatched workbook digest never starts a file download', async () => {
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'ready snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'ready snapshot');
     a.click('export');
     await until(() => a.$('notice').textContent.includes('完整性'), 'digest failure');
     assert.equal(a.downloads.length, 0);
@@ -892,7 +896,7 @@ test('overlapping next-page actions consume a frozen cursor only once', async ()
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
     a.$('page-size').value = '2';
     a.$('page-size').dispatchEvent(new a.w.Event('change', {bubbles: true}));
     await until(
@@ -928,7 +932,7 @@ test('page size stays consistent while a frozen cursor request is pending', asyn
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
     a.$('page-size').value = '2';
     a.$('page-size').dispatchEvent(new a.w.Event('change', {bubbles: true}));
     await until(
@@ -1043,13 +1047,22 @@ test('an old product catalog failure cannot clear a newer product preview', asyn
   }
 });
 
+// The answer of a job that has not ended yet, in the place of the server's.
+const stillRunning = async path => {
+  const view = await (await fetch(url + path, authorized)).json();
+  for (const k of ['result_expires_at', 'snapshot_id', 'artifact_id']) delete view[k];
+  return json({...view, state: 'running'});
+};
 test('an old task refresh error cannot clear a changed-query preview', async () => {
   let holding = false,
+    running = false,
     entered = false,
     release;
   const blocked = new Promise(resolve => (release = resolve));
   const a = app(async path => {
-    if (holding && /\/jobs\/[a-f0-9]{32}$/.test(path)) {
+    if (!/\/jobs\/[a-f0-9]{32}$/.test(path)) return;
+    if (running) return stillRunning(path);
+    if (holding) {
       entered = true;
       await blocked;
       return problem(403, 'ACCESS_DENIED');
@@ -1059,14 +1072,19 @@ test('an old task refresh error cannot clear a changed-query preview', async () 
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
+    // A task that is on its way can be asked again by itself, without holding the page.
+    running = true;
+    a.click('refresh-tasks');
+    await until(() => /执行中/.test(a.$('tasks-body').textContent) && !a.$('preview').disabled, 'on its way');
+    running = false;
     holding = true;
-    a.$('tasks-body').querySelector('button').click();
+    [...a.$('tasks-body').querySelectorAll('button')].find(b => b.textContent === '刷新').click();
     await until(() => entered, 'task refresh pending');
     a.input('query-date', '2026-10-25');
     a.click('preview');
     await until(
-      () => a.$('result-kind').textContent === '查询预览' && !a.$('preview').disabled,
+      () => a.$('result-kind').textContent === '快速预览' && !a.$('preview').disabled,
       'changed-query preview'
     );
     const notice = a.$('notice').textContent;
@@ -1083,11 +1101,14 @@ test('an old task refresh error cannot clear a changed-query preview', async () 
 
 test('a task denial affects its snapshot rather than an unrelated current preview', async () => {
   let holding = false,
+    running = false,
     entered = false,
     release;
   const blocked = new Promise(resolve => (release = resolve));
   const a = app(async path => {
-    if (holding && /\/jobs\/[a-f0-9]{32}$/.test(path)) {
+    if (!/\/jobs\/[a-f0-9]{32}$/.test(path)) return;
+    if (running) return stillRunning(path);
+    if (holding) {
       entered = true;
       await blocked;
       return problem(403, 'ACCESS_DENIED');
@@ -1097,13 +1118,18 @@ test('a task denial affects its snapshot rather than an unrelated current previe
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
+    // A task that is on its way can be asked again by itself, without holding the page.
+    running = true;
+    a.click('refresh-tasks');
+    await until(() => /执行中/.test(a.$('tasks-body').textContent) && !a.$('preview').disabled, 'on its way');
+    running = false;
     holding = true;
-    a.$('tasks-body').querySelector('button').click();
+    [...a.$('tasks-body').querySelectorAll('button')].find(b => b.textContent === '刷新').click();
     await until(() => entered, 'task refresh pending');
     a.click('preview');
     await until(
-      () => a.$('result-kind').textContent === '查询预览' && !a.$('preview').disabled,
+      () => a.$('result-kind').textContent === '快速预览' && !a.$('preview').disabled,
       'same-query new preview'
     );
     release();
@@ -1125,9 +1151,9 @@ test('a current task denial clears the corresponding visible snapshot', async ()
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'visible snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'visible snapshot');
     denied = true;
-    a.$('tasks-body').querySelector('button').click();
+    a.click('refresh-tasks');
     await until(() => a.$('notice').textContent.startsWith('任务刷新：'), 'current task denial');
     assert.equal(a.$('result-table').tBodies[0].rows.length, 0);
     assert.equal(a.$('export').disabled, true);
@@ -1163,9 +1189,9 @@ test('an old task cancellation error cannot replace a changed-query result', asy
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
     phase = 'running';
-    a.$('tasks-body').querySelector('button').click();
+    a.click('refresh-tasks');
     const cancel = () => Array.from(a.$('tasks-body').querySelectorAll('button')).find(b => b.textContent === '取消');
     await until(() => !!cancel(), 'cancel control for in-progress task');
     phase = 'cancel';
@@ -1174,7 +1200,7 @@ test('an old task cancellation error cannot replace a changed-query result', asy
     a.input('query-date', '2026-10-25');
     a.click('preview');
     await until(
-      () => a.$('result-kind').textContent === '查询预览' && !a.$('preview').disabled,
+      () => a.$('result-kind').textContent === '快速预览' && !a.$('preview').disabled,
       'new preview after cancel request'
     );
     const notice = a.$('notice').textContent;
@@ -1197,7 +1223,7 @@ test('bulk task refresh keeps an unrelated product preview after a task denial',
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'original snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'original snapshot');
     const original = a.$('query-dataset').value;
     a.$('query-product').value = a.$('query-product').options[1].value;
     a.$('query-product').dispatchEvent(new a.w.Event('change', {bubbles: true}));
@@ -1250,11 +1276,11 @@ test('task file download denial preserves an unrelated current preview', async (
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
     a.click('export');
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'real export complete');
     a.click('preview');
-    await until(() => a.$('result-kind').textContent === '查询预览' && !a.$('preview').disabled, 'unrelated preview');
+    await until(() => a.$('result-kind').textContent === '快速预览' && !a.$('preview').disabled, 'unrelated preview');
     denied = true;
     Array.from(a.$('tasks-body').querySelectorAll('button'))
       .find(b => b.textContent === '下载')
@@ -1282,11 +1308,11 @@ test('task file download with the file store unavailable says so, saves nothing,
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
     a.click('export');
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'real export complete');
     a.click('preview');
-    await until(() => a.$('result-kind').textContent === '查询预览' && !a.$('preview').disabled, 'unrelated preview');
+    await until(() => a.$('result-kind').textContent === '快速预览' && !a.$('preview').disabled, 'unrelated preview');
     down = true;
     Array.from(a.$('tasks-body').querySelectorAll('button'))
       .find(b => b.textContent === '下载')
@@ -1315,9 +1341,9 @@ test('task snapshot viewing denial preserves the previous unrelated preview', as
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
     a.click('preview');
-    await until(() => a.$('result-kind').textContent === '查询预览' && !a.$('preview').disabled, 'unrelated preview');
+    await until(() => a.$('result-kind').textContent === '快速预览' && !a.$('preview').disabled, 'unrelated preview');
     denied = true;
     Array.from(a.$('tasks-body').querySelectorAll('button'))
       .find(b => b.textContent === '查看结果')
@@ -1350,7 +1376,7 @@ test('report layout reorders and hides columns without changing exact values or 
     a.$('layout-json').value = JSON.stringify(saved);
     a.click('layout-open');
     assert.equal(a.$('result-table').tHead.rows[0].cells.length, 2);
-    assert.equal(a.$('result-table').tBodies[0].rows[2].cells[0].textContent, '9007199254740893.00');
+    assert.equal(a.$('result-table').tBodies[0].rows[2].cells[0].textContent, '9,007,199,254,740,893.00');
     const count = a.trace.filter(t => t.path.endsWith('/queries')).length;
     a.click('layout-reset');
     assert.equal(a.$('result-table').tHead.rows[0].cells.length, 3);
@@ -1553,11 +1579,11 @@ test('dashboard composes exact server totals and current-page tables with metada
     a.click('board-add-metric');
     a.click('board-add-table');
     assert.equal(a.$('board-widgets').children.length, 2);
-    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9007199254740993.01');
+    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9,007,199,254,740,993.01');
     assert.equal(a.$('board-widgets').querySelector('tbody').rows.length, 3);
-    assert.equal(a.$('board-widgets').querySelector('tbody').rows[2].cells[2].textContent, '9007199254740893.00');
+    assert.equal(a.$('board-widgets').querySelector('tbody').rows[2].cells[2].textContent, '9,007,199,254,740,893.00');
     a.$('board-widgets').children[0].querySelectorAll('button')[1].click();
-    assert.equal(a.$('board-widgets').children[0].querySelector('h3').textContent, '明细表 · 当前结果页');
+    assert.equal(a.$('board-widgets').children[0].querySelector('h3').textContent, '明细');
     a.click('board-save');
     const config = JSON.parse(a.$('board-json').value);
     assert.deepEqual(Object.keys(config).sort(), ['binding', 'kind', 'schema_version', 'widgets']);
@@ -1571,7 +1597,7 @@ test('dashboard composes exact server totals and current-page tables with metada
       integration_id: config.binding.integration_id,
     };
     a.click('board-reset');
-    assert.equal(a.$('board-widgets').children.length, 0);
+    assert.equal(a.$('board-widgets').querySelectorAll('article').length, 0);
     a.$('board-json').value = JSON.stringify(config);
     a.click('board-open');
     assert.equal(a.$('board-widgets').children.length, 2);
@@ -1654,7 +1680,7 @@ test('dashboard clears visible data on query changes, denial and logout', async 
     a.configure();
     a.click('preview');
     await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'new session');
-    assert.equal(a.$('board-widgets').children.length, 0, 'logout discards dashboard config');
+    assert.equal(a.$('board-widgets').querySelectorAll('.board-widget').length, 0, 'logout discards dashboard config');
   } finally {
     a.close();
   }
@@ -1686,14 +1712,14 @@ test('server dashboard versions reopen exact metadata and reject stale updates',
       () => a.$('board-server-status').textContent.includes('版本 1') && !a.$('preview').disabled,
       'dashboard v1'
     );
-    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9007199254740993.01');
+    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9,007,199,254,740,993.01');
     a.click('board-reset');
     a.click('board-server-save');
     await until(
       () => a.$('board-server-status').textContent.includes('版本 2') && !a.$('preview').disabled,
       'dashboard v2'
     );
-    assert.equal(a.$('board-widgets').children.length, 0);
+    assert.equal(a.$('board-widgets').querySelectorAll('article').length, 0);
     a.click('board-server-list');
     await until(() => a.$('board-server-listing').options.length === 1 && !a.$('preview').disabled, 'dashboard list');
     a.$('board-server-version').value = '1';
@@ -1703,7 +1729,7 @@ test('server dashboard versions reopen exact metadata and reject stale updates',
       'open historical board'
     );
     assert.equal(a.$('board-widgets').children.length, 1);
-    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9007199254740993.01');
+    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9,007,199,254,740,993.01');
     a.click('board-server-save');
     await until(() => a.$('notice').textContent.includes('冲突') && !a.$('preview').disabled, 'dashboard conflict');
     assert.equal(a.$('board-widgets').children.length, 1);
@@ -1797,7 +1823,7 @@ test('dashboard publication fixes a saved version, rejects dirty publish, suppor
     await until(() => !a.$('bd-d-publish').hidden && !a.$('bd-publish-confirm').disabled, 'rollback confirmation');
     a.$('bd-publish-confirm').click();
     await until(() => a.$('bd-state').textContent === '已发布 v1' && !a.$('preview').disabled, 'rollback');
-    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9007199254740993.01');
+    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9,007,199,254,740,993.01');
     // 打开 in 历史 brings a version's content into the editor as an unsaved change; 撤回发布 is its own act.
     a.click('board-reset');
     await openHistory(a, 'bd', 2);
@@ -1807,7 +1833,7 @@ test('dashboard publication fixes a saved version, rejects dirty publish, suppor
       () => a.$('board-status').textContent.startsWith('已打开 v1') && !a.$('preview').disabled,
       'published open'
     );
-    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9007199254740993.01');
+    assert.equal(a.$('board-widgets').querySelector('strong').textContent, '9,007,199,254,740,993.01');
     await openHistory(a, 'bd', 2);
     a.click('board-release-withdraw');
     await until(() => a.$('bd-state').textContent === '已保存 v1' && !a.$('preview').disabled, 'withdraw');
@@ -1916,7 +1942,7 @@ test('dashboard release conflicts require refresh and delayed history cannot sur
     unblock();
     await until(() => !a.$('preview').disabled, 'stale history settled');
     assert.notEqual(a.$('bd-version-note').textContent, '当前发布：v1', 'the late release state was dropped');
-    assert.equal(a.$('bd-state').textContent, '未查询');
+    assert.equal(a.$('bd-state').textContent, '还没有数据');
     assert.equal(a.$('board-widgets').children.length, 0);
   } finally {
     if (unblock) unblock();
@@ -1934,7 +1960,7 @@ test('bar chart preserves exact current-page values through save publish and reo
     a.click('board-add-bar');
     const chart = a.$('board-widgets').querySelector('.board-chart');
     assert.equal(chart.querySelectorAll('.board-chart-row').length, 3);
-    assert.equal(chart.querySelectorAll('strong')[2].textContent, '9007199254740893.00');
+    assert.equal(chart.querySelectorAll('strong')[2].textContent, '9,007,199,254,740,893.00', 'as the tables show it');
     assert.equal(chart.querySelectorAll('.board-chart-bar')[2].style.width, '50%');
     assert.match(chart.textContent, /小于绘图分辨率/);
     a.click('board-save');
@@ -2030,7 +2056,7 @@ test('bar chart bounds plotted rows and handles empty zero extreme and invalid n
     assert.ok(Array.from(a.$('board-widgets').querySelectorAll('.board-chart-bar')).every(b => b.style.width === '0%'));
     const huge = '9'.repeat(500);
     await refresh([huge, '-0.00000000000000000001']);
-    assert.equal(a.$('board-widgets').querySelector('strong').textContent, huge);
+    assert.equal(a.$('board-widgets').querySelector('strong').textContent, BigInt(huge).toLocaleString('en-US'));
     assert.match(a.$('board-widgets').textContent, /小于绘图分辨率/);
     await refresh(Array(51).fill('1'));
     assert.equal(a.$('board-widgets').querySelectorAll('.board-chart-row').length, 50);
@@ -2094,7 +2120,7 @@ async function snapshotReady(a) {
   await a.login();
   a.configure();
   a.click('snapshot');
-  await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+  await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
 }
 
 test('PDF export is offered only when the server lists the format', async () => {
@@ -2112,7 +2138,7 @@ test('PDF export is offered only when the server lists the format', async () => 
   try {
     await snapshotReady(a);
     assert.equal(a.$('export-pdf').hidden, true);
-    assert.match(a.$('capability-details').textContent, /导出格式xlsx(?!、pdf)/);
+    assert.match(a.$('capability-details').textContent, /导出格式Excel(?!、PDF)/);
     assert.equal(a.$('doc-pdf').hidden, true);
     assert.equal(a.$('doc-saved-pdf').hidden, true);
   } finally {
@@ -2143,8 +2169,8 @@ test('a PDF export names its format, verifies the file and labels the task', asy
     assert.deepEqual(Buffer.from(await a.downloads[0].blob.arrayBuffer()), content);
     assert.deepEqual(Object.keys(bodies[0]).sort(), ['format', 'snapshot_id']);
     assert.equal(bodies[0].format, 'pdf');
-    assert.ok(a.$('notice').textContent.includes('PDF 已通过摘要校验'));
-    assert.equal(a.$('tasks-body').rows[0].cells[0].textContent, 'PDF 导出');
+    assert.ok(a.$('notice').textContent.includes('PDF 已开始下载'));
+    assert.equal(a.$('tasks-body').rows[0].cells[0].querySelector('b').textContent, 'PDF 导出');
     // The task list downloads the PDF again with the same checks.
     const again = [...a.$('tasks-body').rows[0].cells[3].querySelectorAll('button')].find(
       b => b.textContent === '下载'
@@ -2159,7 +2185,7 @@ test('a PDF export names its format, verifies the file and labels the task', asy
     await until(() => a.downloads.length === 3, 'workbook download');
     assert.deepEqual(Object.keys(bodies[1]), ['snapshot_id']);
     assert.equal(a.downloads[2].name.endsWith('.xlsx'), true);
-    assert.equal(a.$('tasks-body').rows[0].cells[0].textContent, 'Excel 导出');
+    assert.equal(a.$('tasks-body').rows[0].cells[0].querySelector('b').textContent, 'Excel 导出');
     assert.equal(a.errors.length, 0);
   } finally {
     a.close();
@@ -2224,7 +2250,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.$('doc-field').value = 'ar.open_balance';
       a.click('doc-add-row');
       const png = await readFile(join(root, 'doctemplates/testdata/a4-background.png'));
@@ -2301,7 +2327,7 @@ test(
       assert.deepEqual(JSON.parse(a.$('doc-json').value).background, config.background);
       a.input('query-companies', 'company_other');
       assert.equal(a.$('doc-background-listing').options.length, 0);
-      assert.match(a.$('doc-background-status').textContent, /尚无当前/);
+      assert.match(a.$('doc-background-status').textContent, /尚无打开/);
       a.click('logout');
       a.click('doc-json-save');
       assert.equal(a.$('doc-json').value, '');
@@ -2351,7 +2377,7 @@ test('background file read is session guarded and invalid references apply atomi
       change(bad);
       a.$('doc-json').value = JSON.stringify(bad);
       a.click('doc-json-open');
-      assert.notEqual(a.$('doc-status').textContent, '模板已更新；配置不含业务数据。');
+      assert.notEqual(a.$('doc-status').textContent, '模板已更新。');
     }
     a.click('doc-json-save');
     assert.deepEqual(JSON.parse(a.$('doc-json').value), original);
@@ -2376,7 +2402,7 @@ test('background file read is session guarded and invalid references apply atomi
     finish(new ArrayBuffer(100));
     await sleep(80);
     assert.equal(a.trace.filter(t => t.path.endsWith('/document-backgrounds')).length, before);
-    assert.match(a.$('doc-background-status').textContent, /尚无当前/);
+    assert.match(a.$('doc-background-status').textContent, /尚无打开/);
     assert.equal(a.errors.length, 0);
   } finally {
     a.close();
@@ -2392,7 +2418,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.w.document.querySelector('[data-page="documents"]').click();
       assert.equal(a.$('page-documents').hidden, false);
       assert.equal(a.$('doc-pdf').hidden, false);
@@ -2450,7 +2476,7 @@ test('document table designer builds a schema 1.3 template with columns that add
     assert.equal(config.background, undefined);
     assert.match(a.$('doc-table-status').textContent, /2 列/);
     a.click('doc-json-open');
-    assert.equal(a.$('doc-status').textContent, '模板已更新；配置不含业务数据。');
+    assert.equal(a.$('doc-status').textContent, '模板已更新。');
     for (const change of [
       d => (d.table.columns[0].width = 50),
       d => d.table.columns.push({field: 'ghost', width: 0}),
@@ -2467,7 +2493,7 @@ test('document table designer builds a schema 1.3 template with columns that add
       change(d);
       a.$('doc-json').value = JSON.stringify(d);
       a.click('doc-json-open');
-      assert.notEqual(a.$('doc-status').textContent, '模板已更新；配置不含业务数据。');
+      assert.notEqual(a.$('doc-status').textContent, '模板已更新。');
     }
     a.$('doc-json').value = JSON.stringify(config);
     a.click('doc-json-open');
@@ -2505,7 +2531,7 @@ test('document table designer rejects each invalid table rule and splits widths 
     for (const c of config.table.columns)
       assert.ok(units(c.width) >= 80 && units(c.width * 10) === units(c.width) * 10);
     assert.equal(config.table.columns[0].width, Math.max(31.4, Math.floor(1900 / options.length) / 10));
-    const ok = '模板已更新；配置不含业务数据。';
+    const ok = '模板已更新。';
     const reload = d => {
       a.$('doc-json').value = JSON.stringify(d);
       a.click('doc-json-open');
@@ -2622,7 +2648,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.w.document.querySelector('[data-page="documents"]').click();
       for (const o of a.$('doc-table-columns').options) o.selected = true;
       a.click('doc-table-add');
@@ -2651,7 +2677,7 @@ test(
       };
       a.$('doc-json').value = JSON.stringify(config);
       a.click('doc-json-open');
-      assert.equal(a.$('doc-status').textContent, '模板已更新；配置不含业务数据。');
+      assert.equal(a.$('doc-status').textContent, '模板已更新。');
       a.click('doc-pdf');
       await until(
         () => a.$('notice').textContent.includes('模板无法排版') && !a.$('preview').disabled,
@@ -2692,6 +2718,45 @@ test('a document preview whose body is not a PDF never downloads', async () => {
   }
 });
 
+test('ADR 0037: a preview opens in a tab of its own and is not a file; where the browser opens none, it is one', async () => {
+  const body = Buffer.from('%PDF-1.7 a preview'),
+    tabs = [];
+  let blocked = false;
+  const a = app(
+    async (path, options) => {
+      if (path.endsWith('/capabilities')) {
+        const caps = await (await fetch(url + path, options)).json();
+        return json({...caps, formats: [...new Set([...caps.formats, 'pdf'])]});
+      }
+      if (path.endsWith('/document-previews'))
+        return new Response(body, {
+          headers: {
+            'Content-Type': 'application/pdf',
+            'X-Content-SHA256': createHash('sha256').update(body).digest('hex'),
+          },
+        });
+    },
+    {tab: (address, name) => (blocked ? null : tabs.push([address, name]) && {})}
+  );
+  try {
+    await snapshotReady(a);
+    a.w.document.querySelector('[data-page="documents"]').click();
+    a.click('doc-pdf');
+    await until(() => a.$('notice').textContent === '预览已在新标签页打开。' && !a.$('preview').disabled, 'the tab');
+    assert.equal(tabs.length, 1);
+    assert.match(tabs[0][0], /^blob:/);
+    assert.equal(tabs[0][1], '_blank');
+    assert.equal(a.downloads.length, 0);
+    blocked = true;
+    a.click('doc-pdf');
+    await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'the file');
+    assert.equal(a.$('notice').textContent, 'PDF 预览已开始下载。');
+    assert.equal(tabs.length, 1);
+  } finally {
+    a.close();
+  }
+});
+
 test(
   'document template rejects scope changes overlap and forged values and checks PDF digest',
   {skip: !pdfConfigured && 'needs the pinned Typst renderer'},
@@ -2710,7 +2775,7 @@ test(
       a.click('preview');
       await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
       a.click('doc-pdf');
-      assert.match(a.$('doc-status').textContent, /冻结快照/);
+      assert.match(a.$('doc-status').textContent, /请先查询数据/);
       a.click('doc-json-save');
       const original = JSON.parse(a.$('doc-json').value);
       for (const change of [
@@ -2724,11 +2789,11 @@ test(
         change(d);
         a.$('doc-json').value = JSON.stringify(d);
         a.click('doc-json-open');
-        assert.notEqual(a.$('doc-status').textContent, '模板已更新；配置不含业务数据。');
+        assert.notEqual(a.$('doc-status').textContent, '模板已更新。');
         assert.equal(a.$('doc-elements').children.length, 1);
       }
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.click('doc-pdf');
       await until(() => a.$('notice').textContent.includes('完整性') && !a.$('preview').disabled, 'bad digest', 15000);
       assert.equal(a.downloads.length, 0);
@@ -2750,7 +2815,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.click('doc-pdf');
       await until(() => a.$('notice').textContent.includes('无权访问') && !a.$('preview').disabled, 'PDF denial');
       assert.equal(a.$('result-table').tBodies[0].rows.length, 0);
@@ -2782,7 +2847,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.click('doc-pdf');
       await until(() => started, 'PDF in flight');
       a.input('query-companies', 'company_other');
@@ -2815,7 +2880,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.click('doc-pdf');
       await until(() => started, 'PDF in flight');
       a.input('query-companies', 'company_demo');
@@ -2847,7 +2912,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.click('doc-json-save');
       const original = JSON.parse(a.$('doc-json').value);
       a.$('doc-json').value = JSON.stringify({
@@ -3043,7 +3108,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.$('doc-field').value = 'ar.open_balance';
       a.click('doc-add-row');
       a.click('doc-json-save');
@@ -3147,7 +3212,7 @@ test('print settings reject off-grid unsafe and empty variable profiles atomical
       change(value);
       a.$('doc-json').value = JSON.stringify(value);
       a.click('doc-json-open');
-      assert.notEqual(a.$('doc-status').textContent, '模板已更新；配置不含业务数据。');
+      assert.notEqual(a.$('doc-status').textContent, '模板已更新。');
       assert.equal(a.$('doc-elements').children.length, 2);
     }
   } finally {
@@ -3166,7 +3231,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       assert.equal(a.$('doc-issue').hidden, false);
       a.$('doc-field').value = 'ar.open_balance';
       a.click('doc-add-row');
@@ -3223,8 +3288,8 @@ test(
       const submitted = a.trace.filter(v => v.path.endsWith('/issues') && v.method === 'POST');
       assert.equal(submitted.length, 1);
       assert.ok(submitted[0].key);
-      assert.equal(a.$('tasks-body').rows[0].cells[0].textContent, '正式出具 No. AR-000001');
-      assert.ok(a.$('notice').textContent.includes('AR-000001') && a.$('notice').textContent.includes('下载已发起'));
+      assert.equal(a.$('tasks-body').rows[0].cells[0].querySelector('b').textContent, '正式出具 No. AR-000001');
+      assert.ok(a.$('notice').textContent.includes('AR-000001') && a.$('notice').textContent.includes('已开始下载'));
       a.click('doc-issues-refresh');
       await until(() => !a.$('doc-issues-wrap').hidden && !a.$('preview').disabled, 'records');
       // The record is the product's: a string number, the references of its reservation and confirmation, and the confirmation time.
@@ -3238,14 +3303,21 @@ test(
       const row = a.$('doc-issues-body').rows[0];
       assert.equal(row.cells[0].textContent, 'No. AR-000001');
       assert.equal(row.cells[1].textContent, '已出具');
-      assert.match(row.cells[2].textContent, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-      assert.equal(row.cells[3].textContent, id + ' · 版本 1');
-      assert.ok(row.cells[4].textContent.endsWith('· 第 3 行'));
+      assert.equal(row.cells[2].textContent, new Date(raw.issued_at).toLocaleString('zh-CN', {hour12: false}));
+      assert.match(row.cells[3].textContent, / · v1$/);
+      assert.equal(row.cells[4].textContent, '第 3 行');
+      assert.equal(row.cells[5].textContent, '1 页');
       const digest = createHash('sha256').update(bytes).digest('hex');
-      assert.equal(row.cells[5].textContent, digest + ' · 1 页');
-      assert.equal(row.cells[6].textContent, raw.confirmation_ref + ' · ' + raw.confirmed_at);
+      assert.deepEqual(issueFacts(row), {
+        '记录 ID': raw.issue_id,
+        '模板 ID': id,
+        '数据 ID': raw.snapshot_id,
+        'PDF 摘要': digest,
+        来源确认: raw.confirmation_ref + ' · ' + raw.confirmed_at,
+        '出具时间（UTC）': raw.issued_at,
+      });
       // The record downloads the same bytes again under the same name.
-      row.cells[7].querySelector('button').click();
+      row.cells[6].querySelector('button').click();
       await until(() => a.downloads.length === 2 && !a.$('preview').disabled, 'record download');
       assert.equal(a.downloads[1].name, 'issued-AR-000001.pdf');
       assert.deepEqual(Buffer.from(await a.downloads[1].blob.arrayBuffer()), bytes);
@@ -3440,7 +3512,15 @@ async function publishedOpen(a) {
   return id;
 }
 // The task list row of the issue job; the snapshot task it was made from is listed too.
-const issueRow = a => [...a.$('tasks-body').rows].find(r => r.cells[0].textContent.startsWith('正式出具'));
+// The number of a task: under its name, the whole of it in the title.
+const taskID = row => row.cells[0].querySelector('.task-id').title;
+// What an auditor compares of a record: 核对信息 under its actions.
+const issueFacts = row =>
+  Object.fromEntries(
+    [...row.querySelectorAll('.issue-facts dt')].map(dt => [dt.textContent, dt.nextElementSibling.textContent])
+  );
+const issueRow = a =>
+  [...a.$('tasks-body').rows].find(r => r.cells[0].querySelector('b').textContent.startsWith('正式出具'));
 // A number is the source product's string: 1..32 of A-Za-z0-9._-, starting with a letter or a digit.
 const goodNumbers = ['AR-000012', 'SH-000001', 'A', 'z', '0', '000012', 'a.b_c-d', 'A-', 'A..', '9'.repeat(32)];
 const badNumbers = [
@@ -3500,14 +3580,17 @@ test('the issue button follows the issuance capability and the server refusal is
     b.click('doc-issue');
     await until(() => b.$('notice').textContent.includes('已发布的模板版本') && !b.$('preview').disabled, 'refused');
     // The refusal concerns the template, not the snapshot: the frozen result stays on screen.
-    assert.equal(b.$('result-kind').textContent, '冻结快照');
+    assert.equal(b.$('result-kind').textContent, '已取数');
     assert.equal(b.$('result-table').tBodies[0].rows.length, 3);
     assert.equal(b.$('doc-issue').hidden, false);
     assert.equal(bodies.length, 1);
     assert.deepEqual(bodies[0], {template_id: id, version: 1, snapshot_id: bodies[0].snapshot_id, row_index: 1});
     assert.ok(/^[a-f0-9]{32}$/.test(bodies[0].snapshot_id));
     assert.equal(b.downloads.length, 0);
-    assert.equal([...b.$('tasks-body').rows].filter(r => r.cells[0].textContent.startsWith('正式出具')).length, 0);
+    assert.equal(
+      [...b.$('tasks-body').rows].filter(r => r.cells[0].querySelector('b').textContent.startsWith('正式出具')).length,
+      0
+    );
   } finally {
     b.close();
   }
@@ -3530,7 +3613,8 @@ test('an issue job view must be the job that was asked for, and carry no number 
       await until(() => a.$('notice').textContent.includes('无法验证的响应') && !a.$('preview').disabled, label);
       assert.equal(a.downloads.length, 0, label);
       assert.equal(
-        [...a.$('tasks-body').rows].filter(r => r.cells[0].textContent.startsWith('正式出具')).length,
+        [...a.$('tasks-body').rows].filter(r => r.cells[0].querySelector('b').textContent.startsWith('正式出具'))
+          .length,
         0,
         label
       );
@@ -3555,7 +3639,7 @@ test('an issue job view must be the job that was asked for, and carry no number 
       a.click('doc-issue');
       await until(() => a.$('notice').textContent.includes('无法验证的响应') && !a.$('preview').disabled, label);
       assert.equal(a.downloads.length, 0, label);
-      assert.equal(issueRow(a).cells[0].textContent, '正式出具（编号待来源产品确认）', label);
+      assert.equal(issueRow(a).cells[0].querySelector('b').textContent, '正式出具（编号待业务系统确认）', label);
       assert.equal(issueRow(a).cells[2].textContent, '排队中', label);
       assert.equal(a.errors.length, 0, label);
     } finally {
@@ -3587,8 +3671,8 @@ test('an issue job view has the product number as a string, and only once it suc
       assert.equal(a.$('tasks-body').rows.length, 0, String(number));
     }
     for (const number of goodNumbers) {
-      assert.match(await restore(issueJob(asked, 'succeeded', {number})), /已恢复/, number);
-      assert.equal(row().cells[0].textContent, '正式出具 No. ' + number, number);
+      assert.match(await restore(issueJob(asked, 'succeeded', {number})), /已打开这次任务/, number);
+      assert.equal(row().cells[0].querySelector('b').textContent, '正式出具 No. ' + number, number);
     }
     // A job that has not succeeded has no number: one that carries a number is refused and what was remembered stays as it was.
     const last = goodNumbers.at(-1);
@@ -3600,22 +3684,22 @@ test('an issue job view has the product number as a string, and only once it suc
         /无法验证的响应/,
         state
       );
-      assert.equal(row().cells[0].textContent, '正式出具 No. ' + last, state);
+      assert.equal(row().cells[0].querySelector('b').textContent, '正式出具 No. ' + last, state);
       assert.equal(row().cells[2].textContent, '已完成', state);
     }
     // Without a number a task is waiting for the product while it is queued or running, and was never issued once it failed or was cancelled.
     for (const [state, title, status] of [
-      ['queued', '正式出具（编号待来源产品确认）', '排队中'],
-      ['running', '正式出具（编号待来源产品确认）', '执行中'],
-      ['failed', '正式出具（未出具）', '失败 · INTEGRITY_FAILURE'],
+      ['queued', '正式出具（编号待业务系统确认）', '排队中'],
+      ['running', '正式出具（编号待业务系统确认）', '执行中'],
+      ['failed', '正式出具（未出具）', '失败 · 数据核对不一致，请重试'],
       ['cancelled', '正式出具（未出具）', '已取消'],
     ]) {
       assert.match(
         await restore(issueJob(asked, state, {code: state === 'failed' ? 'INTEGRITY_FAILURE' : undefined})),
-        /已恢复/,
+        /已打开这次任务/,
         state
       );
-      assert.equal(row().cells[0].textContent, title, state);
+      assert.equal(row().cells[0].querySelector('b').textContent, title, state);
       assert.equal(row().cells[2].textContent, status, state);
     }
     // A failed task of any kind shows its code in the status cell, from the view alone: that is how the reason survives a refresh or a restore.
@@ -3630,14 +3714,14 @@ test('an issue job view has the product number as a string, and only once it suc
             ...(kind === 'export' ? {format: 'pdf'} : {}),
             error_code: code,
           };
-    for (const [kind, code] of [
-      ['issue', 'ISSUE_UNRECONCILED'],
-      ['issue', 'AUTH_SCOPE_DENIED'],
-      ['export', 'BUDGET_EXCEEDED'],
-      ['snapshot', 'AUTHORITY_UNAVAILABLE'],
+    for (const [kind, code, said] of [
+      ['issue', 'ISSUE_UNRECONCILED', '未能通知业务系统作废预留，请联系管理员'],
+      ['issue', 'AUTH_SCOPE_DENIED', '没有权限，或数据已经变化'],
+      ['export', 'BUDGET_EXCEEDED', '结果太大，请缩小范围'],
+      ['snapshot', 'AUTHORITY_UNAVAILABLE', '业务系统没有应答'],
     ]) {
-      assert.match(await restore(failed(kind, code)), /已恢复/, kind + ' ' + code);
-      assert.equal(row().cells[2].textContent, '失败 · ' + code, kind + ' ' + code);
+      assert.match(await restore(failed(kind, code)), /已打开这次任务/, kind + ' ' + code);
+      assert.equal(row().cells[2].textContent, '失败 · ' + said, kind + ' ' + code);
     }
     // A code that is none, or one on a task that did not fail, is not believed, and what was remembered stays as it was.
     for (const [label, job] of [
@@ -3662,7 +3746,7 @@ test('an issue job view has the product number as a string, and only once it suc
       ],
     ]) {
       assert.match(await restore(job), /无法验证的响应/, label);
-      assert.equal(row().cells[2].textContent, '失败 · AUTHORITY_UNAVAILABLE', label);
+      assert.equal(row().cells[2].textContent, '失败 · 业务系统没有应答', label);
     }
     assert.equal(a.errors.length, 0);
   } finally {
@@ -3690,17 +3774,17 @@ test('an issue job waits for the source product to confirm, then downloads under
     const row = () => issueRow(a);
     await until(() => row(), 'listed');
     // Nothing is numbered yet: the console says what the job waits for and the task has no number to show.
-    assert.equal(row().cells[0].textContent, '正式出具（编号待来源产品确认）');
-    assert.match(a.$('notice').textContent, /等待来源产品确认编号/);
+    assert.equal(row().cells[0].querySelector('b').textContent, '正式出具（编号待业务系统确认）');
+    assert.match(a.$('notice').textContent, /等待业务系统确认编号/);
     await until(() => row().cells[2].textContent === '执行中', 'running');
-    assert.equal(row().cells[0].textContent, '正式出具（编号待来源产品确认）');
+    assert.equal(row().cells[0].querySelector('b').textContent, '正式出具（编号待业务系统确认）');
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'issued');
     assert.equal(a.downloads[0].name, 'issued-AR-000012.pdf');
     assert.equal(a.downloads[0].blob.type, 'application/pdf');
-    assert.equal(row().cells[0].textContent, '正式出具 No. AR-000012');
+    assert.equal(row().cells[0].querySelector('b').textContent, '正式出具 No. AR-000012');
     assert.equal(row().cells[2].textContent, '已完成');
     assert.match(a.$('notice').textContent, /AR-000012/);
-    assert.match(a.$('notice').textContent, /下载已发起/);
+    assert.match(a.$('notice').textContent, /已开始下载/);
     assert.ok(a.$('notice').className.includes('success'));
     // The task list downloads it again under the same name.
     [...row().cells[3].querySelectorAll('button')].find(v => v.textContent === '下载').click();
@@ -3736,7 +3820,7 @@ test('only a queued issue job can be cancelled; a cancel that comes after it sta
       buttons().map(v => v.textContent),
       ['刷新', '取消']
     );
-    assert.equal(row().cells[0].textContent, '正式出具（编号待来源产品确认）');
+    assert.equal(row().cells[0].querySelector('b').textContent, '正式出具（编号待业务系统确认）');
     buttons()
       .find(v => v.textContent === '取消')
       .click();
@@ -3750,14 +3834,14 @@ test('only a queued issue job can be cancelled; a cancel that comes after it sta
     assert.equal(a.trace.filter(v => v.path.endsWith('/jobs/' + pdfJob + '/cancel') && v.method === 'POST').length, 1);
     assert.deepEqual(
       buttons().map(v => v.textContent),
-      ['刷新']
+      []
     );
-    assert.equal(row().cells[0].textContent, '正式出具（未出具）');
+    assert.equal(row().cells[0].querySelector('b').textContent, '正式出具（未出具）');
     assert.equal(a.downloads.length, 0);
     assert.equal(a.errors.length, 0);
     // The cancel answer itself was believed: an answer that cannot be would have been reported as an error and cleared the result.
     assert.equal(a.$('notice').className.includes('error'), false);
-    assert.equal(a.$('result-kind').textContent, '冻结快照');
+    assert.equal(a.$('result-kind').textContent, '已取数');
   } finally {
     a.close();
   }
@@ -3795,11 +3879,11 @@ test('only a queued issue job can be cancelled; a cancel that comes after it sta
       buttons().map(v => v.textContent),
       ['刷新']
     );
-    assert.equal(row().cells[0].textContent, '正式出具（编号待来源产品确认）');
+    assert.equal(row().cells[0].querySelector('b').textContent, '正式出具（编号待业务系统确认）');
     progress = 'succeeded';
     await until(() => b.downloads.length === 1 && !b.$('preview').disabled, 'issued');
     assert.equal(b.downloads[0].name, 'issued-AR-000012.pdf');
-    assert.equal(row().cells[0].textContent, '正式出具 No. AR-000012');
+    assert.equal(row().cells[0].querySelector('b').textContent, '正式出具 No. AR-000012');
     assert.equal(b.errors.length, 0);
   } finally {
     b.close();
@@ -3859,8 +3943,8 @@ test(
       );
       assert.equal(a.$('tasks-body').rows.length >= 1, true);
       const row = issueRow(a);
-      assert.equal(row.cells[0].textContent, '正式出具 No. ' + number);
-      assert.equal(row.cells[1].textContent, lost.job_id);
+      assert.equal(row.cells[0].querySelector('b').textContent, '正式出具 No. ' + number);
+      assert.equal(taskID(row), lost.job_id);
       assert.equal(row.cells[2].textContent, '已完成');
       assert.equal(a.errors.length, 0);
     } finally {
@@ -3893,12 +3977,12 @@ test(
       await until(() => issueRow(a), 'listed');
       const row = () => issueRow(a),
         buttons = () => [...row().cells[3].querySelectorAll('button')];
-      const id = row().cells[1].textContent;
+      const id = taskID(row());
       assert.deepEqual(
         buttons().map(v => v.textContent),
         ['刷新', '取消']
       );
-      assert.equal(row().cells[0].textContent, '正式出具（编号待来源产品确认）');
+      assert.equal(row().cells[0].querySelector('b').textContent, '正式出具（编号待业务系统确认）');
       await untilRealJob(id, 'succeeded');
       buttons()
         .find(v => v.textContent === '取消')
@@ -3913,7 +3997,7 @@ test(
       const number = (await realJob(id)).issue.number;
       assert.match(number, /^AR-\d{6}$/);
       assert.equal(a.trace.filter(v => v.path.endsWith('/jobs/' + id + '/cancel') && v.method === 'POST').length, 1);
-      assert.equal(row().cells[0].textContent, '正式出具 No. ' + number);
+      assert.equal(row().cells[0].querySelector('b').textContent, '正式出具 No. ' + number);
       assert.equal(row().cells[2].textContent, '已完成');
       // The poll that was waiting then reads the real job and the issued file is downloaded.
       await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'downloaded', 20000);
@@ -3926,10 +4010,18 @@ test(
 );
 
 test('a failed issue job says why: the source product refused, or could not be told to void its reservation', async () => {
-  for (const [code, expected] of [
-    ['AUTH_SCOPE_DENIED', /AUTH_SCOPE_DENIED.*来源产品拒绝出具.*无出具权限.*未获批准.*来源数据已变化/],
-    ['ISSUE_UNRECONCILED', new RegExp('ISSUE_UNRECONCILED.*未能通知来源产品作废.*联系管理员.*任务 ID ' + pdfJob)],
-    ['INTEGRITY_FAILURE', /出具任务失败（INTEGRITY_FAILURE）/],
+  for (const [code, expected, said] of [
+    [
+      'AUTH_SCOPE_DENIED',
+      /AUTH_SCOPE_DENIED.*业务系统拒绝出具.*没有出具权限.*还没有批准.*数据已经变化/,
+      '没有权限，或数据已经变化',
+    ],
+    [
+      'ISSUE_UNRECONCILED',
+      new RegExp('ISSUE_UNRECONCILED.*未能通知业务系统作废.*联系管理员.*任务 ID ' + pdfJob),
+      '未能通知业务系统作废预留，请联系管理员',
+    ],
+    ['INTEGRITY_FAILURE', /出具任务失败（INTEGRITY_FAILURE）/, '数据核对不一致，请重试'],
   ]) {
     const a = app(
       offeringIssuance({
@@ -3947,17 +4039,17 @@ test('a failed issue job says why: the source product refused, or could not be t
       // The platform does not number documents, so it has no number of its own to void.
       assert.doesNotMatch(a.$('notice').textContent, /编号作废|作废，不再使用|No\. /, code);
       const row = issueRow(a);
-      assert.equal(row.cells[0].textContent, '正式出具（未出具）', code);
-      assert.equal(row.cells[2].textContent, '失败 · ' + code, code);
+      assert.equal(row.cells[0].querySelector('b').textContent, '正式出具（未出具）', code);
+      assert.equal(row.cells[2].textContent, '失败 · ' + said, code);
       assert.deepEqual(
         [...row.cells[3].querySelectorAll('button')].map(v => v.textContent),
-        ['刷新'],
+        [],
         code
       );
       // The reason is in the task list, not only in the notice, and it is still there after the task is refreshed.
       a.click('refresh-tasks');
       await until(() => !a.$('preview').disabled && a.$('notice').textContent.includes('已刷新'), 'refreshed ' + code);
-      assert.equal(issueRow(a).cells[2].textContent, '失败 · ' + code, code);
+      assert.equal(issueRow(a).cells[2].textContent, '失败 · ' + said, code);
       assert.equal(a.errors.length, 0, code);
     } finally {
       a.close();
@@ -3973,12 +4065,12 @@ test('an issue that the source product or the deployment cannot do is refused wi
     a.click('doc-issue');
     await until(() => a.$('notice').className.includes('error') && !a.$('preview').disabled, 'refused');
     // Not the generic 422 text, which is about the query shape of a dataset.
-    assert.match(a.$('notice').textContent, /^正式出具：该数据集的来源产品不支持正式出具，或服务端未启用出具/);
+    assert.match(a.$('notice').textContent, /^正式出具：这张单据现在不能正式出具。可能的原因：业务系统没有开放出具/);
     assert.doesNotMatch(a.$('notice').textContent, /不支持此查询组合/);
     // The same code at admission also means a row value that cannot be printed or a template background the deployment lacks, and says so.
-    assert.match(a.$('notice').textContent, /无法打印的值.*底稿/);
+    assert.match(a.$('notice').textContent, /印不出来的值.*底稿/);
     // The refusal concerns this issue, not the snapshot: the frozen result and the issue button stay and no task was made.
-    assert.equal(a.$('result-kind').textContent, '冻结快照');
+    assert.equal(a.$('result-kind').textContent, '已取数');
     assert.equal(a.$('doc-issue').hidden, false);
     assert.equal(issueRow(a), undefined);
     assert.equal(a.downloads.length, 0);
@@ -4050,7 +4142,7 @@ test('issue records are checked against the product-numbered shapes before any i
   };
   try {
     await snapshotReady(a);
-    assert.match(await refresh([]), /尚无出具记录/);
+    assert.match(await refresh([]), /还没有出具记录/);
     assert.equal(a.$('doc-issues-wrap').hidden, true);
     // One record that cannot be believed refuses the whole list: nothing of it is shown.
     for (const [label, records, expected] of [
@@ -4113,12 +4205,13 @@ test('issue records are checked against the product-numbered shapes before any i
     }
     // The page counts the contract allows pass, at both ends.
     for (const pages of [1, 100]) {
-      assert.match(await refresh([rec({pages})]), /共 1 条/, 'pages ' + pages);
-      assert.equal(a.$('doc-issues-body').rows[0].cells[5].textContent, fixtureDigest + ' · ' + pages + ' 页');
+      assert.match(await refresh([rec({pages})]), /共有 1 条/, 'pages ' + pages);
+      assert.equal(a.$('doc-issues-body').rows[0].cells[5].textContent, pages + ' 页');
+      assert.equal(issueFacts(a.$('doc-issues-body').rows[0])['PDF 摘要'], fixtureDigest);
     }
     // The numbers a product may choose pass; the ones it may not never do, here as in the job views.
     for (const number of goodNumbers) {
-      assert.match(await refresh([withNumber(number)]), /共 1 条/, number);
+      assert.match(await refresh([withNumber(number)]), /共有 1 条/, number);
       assert.equal(a.$('doc-issues-body').rows[0].cells[0].textContent, 'No. ' + number, number);
     }
     for (const number of [...badNumbers, undefined]) {
@@ -4143,47 +4236,55 @@ test('issue records are checked against the product-numbered shapes before any i
         open({issue_id: '7'.repeat(32)}),
         open({issue_id: '8'.repeat(32), state: 'cancelled'}),
       ];
-    assert.match(await refresh(list), /共 9 条/);
-    const rows = [...a.$('doc-issues-body').rows].map(r => [...r.cells].map(c => c.textContent));
+    assert.match(await refresh(list), /共有 9 条/);
+    const rows = [...a.$('doc-issues-body').rows].map(r => [
+      ...[...r.cells].slice(0, 6).map(c => c.textContent),
+      [...r.querySelectorAll('button')].map(b => b.textContent).join(),
+    ]);
+    const facts = [...a.$('doc-issues-body').rows].map(issueFacts);
     assert.deepEqual(rows[0], [
       'No. AR-000003',
       '已出具',
-      issued,
-      'd'.repeat(32) + ' · 版本 2',
-      'c'.repeat(32) + ' · 第 5 行',
-      fixtureDigest + ' · 2 页',
-      'CNF-3 · ' + confirmed,
+      new Date(issued).toLocaleString('zh-CN', {hour12: false}),
+      '模板 dddddddd · v2',
+      '第 5 行',
+      '2 页',
       '下载',
     ]);
+    assert.equal(facts[0]['模板 ID'], 'd'.repeat(32));
+    assert.equal(facts[0]['数据 ID'], 'c'.repeat(32));
+    assert.equal(facts[0]['PDF 摘要'], fixtureDigest);
+    assert.equal(facts[0]['来源确认'], 'CNF-3 · ' + confirmed);
+    assert.equal(facts[0]['出具时间（UTC）'], issued);
     assert.equal(rows[1][0], 'No. SH-000002');
-    assert.equal(rows[1][6], 'CNF-3 · ' + issued); // confirmed in the second it was issued: not before it
+    assert.equal(facts[1]['来源确认'], 'CNF-3 · ' + issued); // confirmed in the second it was issued: not before it
     assert.deepEqual(rows[2], [
       '—',
-      '失败 · AUTH_SCOPE_DENIED（来源产品拒绝出具）',
+      '失败 · AUTH_SCOPE_DENIED（业务系统拒绝出具）',
       '—',
-      'd'.repeat(32) + ' · 版本 2',
-      'c'.repeat(32) + ' · 第 5 行',
-      '—',
+      '模板 dddddddd · v2',
+      '第 5 行',
       '—',
       '',
     ]);
-    assert.equal(rows[3][1], '失败 · ISSUE_UNRECONCILED（未能通知来源产品作废预留，请联系管理员）');
+    assert.equal(rows[3][1], '失败 · ISSUE_UNRECONCILED（未能通知业务系统作废预留，请联系管理员）');
     assert.equal(rows[4][1], '失败 · TEMPLATE_NOT_PUBLISHED');
     assert.equal(rows[5][1], '失败');
     assert.deepEqual(
       rows.slice(6).map(r => r[1]),
       ['执行中', '排队中', '已取消']
     );
-    assert.ok(rows.slice(2).every(r => r[0] === '—' && r[5] === '—' && r[6] === '—' && r[7] === ''));
-    assert.ok(a.$('doc-issues-body').rows[2].cells[7].querySelector('button') === null);
+    assert.ok(rows.slice(2).every(r => r[0] === '—' && r[5] === '—' && r[6] === ''));
+    assert.ok(facts.slice(2).every(f => !f['来源确认'] && !f['PDF 摘要']));
+    assert.ok(a.$('doc-issues-body').rows[2].cells[6].querySelector('button') === null);
     // The record downloads under its number after its digest matched the file...
-    a.$('doc-issues-body').rows[0].cells[7].querySelector('button').click();
+    a.$('doc-issues-body').rows[0].cells[6].querySelector('button').click();
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'record download');
     assert.equal(a.downloads[0].name, 'issued-AR-000003.pdf');
     assert.deepEqual(Buffer.from(await a.downloads[0].blob.arrayBuffer()), Buffer.from('%PDF-1.7 fixture'));
     // ...and a file that is not the one the record names never downloads.
     await refresh([rec({sha256: 'b'.repeat(64)})]);
-    a.$('doc-issues-body').rows[0].cells[7].querySelector('button').click();
+    a.$('doc-issues-body').rows[0].cells[6].querySelector('button').click();
     await until(() => a.$('notice').textContent.includes('完整性') && !a.$('preview').disabled, 'digest refused');
     assert.equal(a.downloads.length, 1);
     assert.equal(a.errors.length, 0);
@@ -4197,7 +4298,7 @@ test('issue records are checked against the product-numbered shapes before any i
 // 3 px per mm at 100 % zoom (times zoom / 100), the page's top-left corner 24 px from the SVG's. Drags use pointer deltas only.
 const SCALE = 3,
   ORIGIN = 24,
-  READY = '模板已更新；配置不含业务数据。';
+  READY = '模板已更新。';
 async function designer(intercept) {
   const a = app(intercept);
   await a.login();
@@ -4450,7 +4551,7 @@ test("the canvas follows the session: the first template is the designer's defau
     assert.equal(a.$('doc-canvas-host').querySelectorAll('[data-key]').length, 0);
     assert.equal(a.$('doc-undo').disabled, true);
     assert.equal(a.$('doc-del').disabled, true);
-    assert.match(cv.status(a), /先查询当前授权数据/);
+    assert.match(cv.status(a), /先查询数据/);
     a.input('query-companies', 'company_demo');
     a.w.document.querySelector('[data-page="workspace"]').click();
     a.click('preview');
@@ -5448,7 +5549,7 @@ test('paging through the pages of one frozen snapshot keeps the history, a new s
     a.click('snapshot');
     await until(
       () =>
-        a.$('result-kind').textContent === '冻结快照' &&
+        a.$('result-kind').textContent === '已取数' &&
         !a.$('export').disabled &&
         a.$('page-info').textContent.includes('第 1 页'),
       'new snapshot'
@@ -5616,7 +5717,7 @@ test("the command palette lists the designer's buttons that are present, visible
     for (const label of [
       '添加固定文字',
       '添加行字段',
-      '添加原范围合计',
+      '添加合计',
       '添加或替换明细表',
       '复制所选文本框',
       '删除所选项目',
@@ -5629,16 +5730,16 @@ test("the command palette lists the designer's buttons that are present, visible
       assert.ok(!listed.includes(label), label + ' is not: disabled');
     // The PDF, check and issue buttons are listed exactly when they are shown: the server offers them only with the Typst renderer.
     for (const [label, id] of [
-      ['生成PDF预览', 'doc-pdf'],
+      ['生成预览', 'doc-pdf'],
       ['检查样本', 'doc-check'],
       ['正式出具', 'doc-issue'],
     ])
       assert.equal(listed.includes(label), !a.$(id).hidden, label);
     // Filtering by typing: Chinese labels and English words.
     typeInto(a, '添加');
-    assert.deepEqual(options(a), ['添加固定文字', '添加行字段', '添加原范围合计', '添加或替换明细表']);
+    assert.deepEqual(options(a), ['添加固定文字', '添加行字段', '添加合计', '添加或替换明细表']);
     typeInto(a, 'ADD total');
-    assert.deepEqual(options(a), ['添加原范围合计']);
+    assert.deepEqual(options(a), ['添加合计']);
     typeInto(a, 'zzzz');
     assert.deepEqual(options(a), []);
     assert.match(a.w.document.querySelector('.cv-empty').textContent, /没有匹配/);
@@ -5741,12 +5842,12 @@ test('the command palette is a modal dialog: Tab stays inside, Esc closes and re
     a.$('doc-issue').hidden = true;
     a.$('doc-pdf').hidden = true;
     cv.key(a, cv.item(a, 'n1'), 'k', {ctrlKey: true});
-    assert.ok(!options(a).includes('正式出具') && !options(a).includes('生成PDF预览'), 'hidden buttons are not listed');
+    assert.ok(!options(a).includes('正式出具') && !options(a).includes('生成预览'), 'hidden buttons are not listed');
     press(a, 'Escape');
     a.$('doc-add-total').hidden = true;
     a.$('doc-add-row').disabled = true;
     cv.key(a, cv.item(a, 'n1'), 'k', {ctrlKey: true});
-    assert.ok(!options(a).includes('添加原范围合计'), 'hidden');
+    assert.ok(!options(a).includes('添加合计'), 'hidden');
     assert.ok(!options(a).includes('添加行字段'), 'disabled');
     press(a, 'Escape');
     a.$('doc-add-total').hidden = false;
@@ -5778,14 +5879,14 @@ test('the palette lists the check and the PDF actions when the server offers the
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
     a.w.document.querySelector('[data-page="documents"]').click();
     assert.equal(a.$('doc-pdf').hidden, false);
     assert.equal(a.$('doc-check').hidden, false);
     assert.equal(a.$('doc-issue').hidden, false);
     cv.key(a, cv.item(a, 'n1'), 'k', {ctrlKey: true});
     const listed = options(a);
-    for (const label of ['生成PDF预览', '检查样本', '正式出具']) assert.ok(listed.includes(label), label);
+    for (const label of ['生成预览', '检查样本', '正式出具']) assert.ok(listed.includes(label), label);
     for (const [text, id] of [['保存', 'doc-server-save']]) {
       let clicked = 0;
       a.$(id).addEventListener('click', () => clicked++);
@@ -5976,7 +6077,7 @@ const checkReady = async a => {
   await a.login();
   a.configure();
   a.click('snapshot');
-  await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot ready');
+  await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot ready');
   a.w.document.querySelector('[data-page="documents"]').click();
 };
 
@@ -6010,7 +6111,7 @@ test('check samples sends the template and the frozen snapshot, shows each row w
       ],
     ]);
     assert.equal(a.$('doc-check-wrap').hidden, false);
-    assert.match(a.$('doc-check-status').textContent, /已检查 2 行：通过 1 行，不通过 1 行。.*不渲染 PDF/);
+    assert.match(a.$('doc-check-status').textContent, /已检查 2 行：通过 1 行，不通过 1 行。.*以 PDF 预览为准/);
     assert.equal(a.$('doc-check-status').getAttribute('role'), 'status');
     // One click loads a row into the preview row number (1-based, as the preview takes it).
     a.$('doc-check-body').rows[1].cells[3].querySelector('button').click();
@@ -6047,7 +6148,7 @@ test('check samples needs a frozen snapshot, shows nothing it cannot verify, and
     await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
     a.w.document.querySelector('[data-page="documents"]').click();
     a.click('doc-check');
-    assert.match(a.$('doc-status').textContent, /请先生成\/打开冻结快照/);
+    assert.match(a.$('doc-status').textContent, /请先查询数据/);
     assert.equal(a.trace.filter(v => v.path.endsWith('/document-checks')).length, 0);
   } finally {
     a.close();
@@ -6117,10 +6218,10 @@ test('check samples needs a frozen snapshot, shows nothing it cannot verify, and
     await checkReady(g);
     g.click('doc-check');
     await until(
-      () => g.$('notice').textContent.includes('服务端未启用样本检查') && !g.$('preview').disabled,
+      () => g.$('notice').textContent.includes('这个系统没有开启样本检查') && !g.$('preview').disabled,
       'no route'
     );
-    assert.equal(g.$('result-kind').textContent, '冻结快照');
+    assert.equal(g.$('result-kind').textContent, '已取数');
     assert.equal(g.$('doc-check-body').rows.length, 0);
   } finally {
     g.close();
@@ -6130,8 +6231,11 @@ test('check samples needs a frozen snapshot, shows nothing it cannot verify, and
   try {
     await checkReady(h);
     h.click('doc-check');
-    await until(() => h.$('notice').textContent.includes('样本检查被拒绝') && !h.$('preview').disabled, '422');
-    assert.equal(h.$('result-kind').textContent, '冻结快照');
+    await until(
+      () => h.$('notice').textContent.includes('不能检查：模板用到的底稿') && !h.$('preview').disabled,
+      '422'
+    );
+    assert.equal(h.$('result-kind').textContent, '已取数');
   } finally {
     h.close();
   }
@@ -6152,7 +6256,7 @@ test('check samples needs a frozen snapshot, shows nothing it cannot verify, and
     await j.login();
     j.configure();
     j.click('snapshot');
-    await until(() => j.$('result-kind').textContent === '冻结快照' && !j.$('export').disabled, 'snapshot');
+    await until(() => j.$('result-kind').textContent === '已取数' && !j.$('export').disabled, 'snapshot');
     j.w.document.querySelector('[data-page="documents"]').click();
     assert.equal(j.$('doc-check').hidden, !pdfConfigured, 'offered with the PDF format only');
   } finally {
@@ -6415,7 +6519,7 @@ test('a 2.0 template is drawn by the canvas and edited by the panels (S03-L): th
     ]) {
       a.$('doc-status').textContent = '';
       a.click(id);
-      assert.match(a.$('doc-status').textContent, /2\.0 分带模板请在画布与“2\.0 分带模板”面板编辑/, id);
+      assert.match(a.$('doc-status').textContent, /新版模板请在画布与“新版模板”面板编辑/, id);
       assert.deepEqual(cv.tpl(a), before, id + ' left the template as it was');
     }
     // JSON edits: a band 0.5 mm taller, applied and read back; an invalid edit is refused and leaves it.
@@ -6504,7 +6608,7 @@ test('a 2.0 template previews the group of the row and is checked by group: what
     assert.equal(rows[1][0], '第 3 行');
     assert.match(
       rows[1][1],
-      /^不通过 · UNSUPPORTED_COMBINATION（.*） · 同一分组内该字段的取值不一致 · 单据头带 · 元素 e5 · 快照第 2 行 · 列 账龄区间（aging\.bucket）$/
+      /^不通过 · UNSUPPORTED_COMBINATION（.*） · 同一分组内该字段的取值不一致 · 单据头带 · 元素 e5 · 第 2 行 · 列 账龄区间（aging\.bucket）$/
     );
     assert.equal(rows[1][2], '末行、e5 最长、列 账龄区间 最长的单元格、行数最少的分组');
     // A refusal that names an element can be shown on the 2.0 canvas too (S03-L): the locate button is there.
@@ -6583,7 +6687,7 @@ test('a refusal says where: the notice names the reason and the place, check row
       () => a.$('notice').textContent.includes('（ar.open_balance）') && !a.$('preview').disabled,
       'column refusal'
     );
-    assert.match(a.$('notice').textContent, /快照第 3 行 · 列 .*（ar\.open_balance）/);
+    assert.match(a.$('notice').textContent, /第 3 行 · 列 .*（ar\.open_balance）/);
     assert.deepEqual(columns(), ['ar.open_balance']);
     assert.deepEqual(outlined(), []);
     const rect = a.$('doc-canvas-host').querySelector('.cv-refused-col'),
@@ -6623,7 +6727,7 @@ test('a refusal says where: the notice names the reason and the place, check row
     const rows = checkRows(a);
     assert.equal(rows[0][1], '通过');
     assert.match(rows[1][1], /不通过 · UNSUPPORTED_COMBINATION（.*） · 无法按原样打印.* · 元素 n1$/);
-    assert.match(rows[2][1], /放不下.* · 快照第 3 行 · 列 .*（ar\.open_balance）$/);
+    assert.match(rows[2][1], /放不下.* · 第 3 行 · 列 .*（ar\.open_balance）$/);
     const locate = r => a.$('doc-check-body').rows[r].cells[3].querySelectorAll('button');
     assert.equal(locate(0).length, 1);
     assert.equal(locate(1).length, 2);
@@ -6700,7 +6804,7 @@ test('a 2.0 template is saved, opened, published and read back like any template
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
     a.w.document.querySelector('[data-page="documents"]').click();
     a.$('doc-json').value = JSON.stringify(banded());
     a.click('doc-json-open');
@@ -6794,7 +6898,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.w.document.querySelector('[data-page="documents"]').click();
       // Grouped by customer, each of the demo's three rows is its own document; ungrouped, the customers differ and the preview is refused with the place.
       a.$('doc-json').value = JSON.stringify(banded());
@@ -6821,7 +6925,7 @@ test(
       );
       assert.match(
         a.$('notice').textContent,
-        /位置：同一分组内该字段的取值不一致 · 单据头带 · 元素 e4 · 快照第 2 行 · 列 .*（customer\.id）。/
+        /位置：同一分组内该字段的取值不一致 · 单据头带 · 元素 e4 · 第 2 行 · 列 .*（customer\.id）。/
       );
       assert.equal(a.downloads.length, 1);
       // The sample check agrees with the preview without rendering: the refused group carries the same place.
@@ -6872,7 +6976,7 @@ async function bandedPublishedOpen(a) {
 }
 // A job view of a group issue: the summary names the group, never a row.
 const groupView = {fields: ['customer.id'], key: ['customer_c'], row_count: 1, rows_sha256: 'd'.repeat(64)};
-const groupText = 'customer.id = customer_c（1 行）';
+const groupText = 'customer_c（1 行）';
 function groupJob(body, state, {number, code, group = groupView, issue} = {}) {
   return {
     job_id: pdfJob,
@@ -6928,30 +7032,30 @@ test('a published 2.0 template is issued for the group of the preview row: the r
     a.input('doc-row', '3');
     a.click('doc-issue');
     // What is said before the server answers: the row, and that the server finds its group; no key value is known yet.
-    assert.match(a.$('doc-issue-status').textContent, /第 3 行所在分组/);
+    assert.match(a.$('doc-issue-status').textContent, /第 3 行所在的那一组/);
     await until(() => issueRow(a), 'listed');
     // The request is the published version, the snapshot and the preview row, exactly as for a 1.x template: no group, no key.
     assert.equal(bodies.length, 1);
     assert.deepEqual(bodies[0], {template_id: id, version: 1, snapshot_id: bodies[0].snapshot_id, row_index: 2});
     assert.ok(/^[a-f0-9]{32}$/.test(bodies[0].snapshot_id));
     // The confirmation and the task name the group by its key values, not by a row, and no number before the product confirmed.
-    assert.match(a.$('notice').textContent, /正式出具任务已提交（分组 customer\.id = customer_c（1 行））/);
-    assert.equal(issueRow(a).cells[0].textContent, '正式出具（编号待来源产品确认） · 分组 ' + groupText);
+    assert.match(a.$('notice').textContent, /正式出具任务已提交（分组 customer_c（1 行））/);
+    assert.equal(
+      issueRow(a).cells[0].querySelector('b').textContent,
+      '正式出具（编号待业务系统确认） · 分组 ' + groupText
+    );
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'issued');
     assert.equal(a.downloads[0].name, 'issued-AR-000012.pdf');
-    assert.equal(issueRow(a).cells[0].textContent, '正式出具 No. AR-000012 · 分组 ' + groupText);
+    assert.equal(issueRow(a).cells[0].querySelector('b').textContent, '正式出具 No. AR-000012 · 分组 ' + groupText);
     assert.equal(issueRow(a).cells[2].textContent, '已完成');
-    assert.match(
-      a.$('notice').textContent,
-      /来源产品已确认编号 No\. AR-000012（分组 customer\.id = customer_c（1 行））；/
-    );
+    assert.match(a.$('notice').textContent, /业务系统已确认编号 No\. AR-000012（分组 customer_c（1 行））；/);
     assert.ok(a.$('notice').className.includes('success'));
     // The record shows the group in the place of the row.
     a.click('doc-issues-refresh');
     await until(() => !a.$('doc-issues-wrap').hidden && !a.$('preview').disabled, 'records');
     const row = a.$('doc-issues-body').rows[0];
     assert.equal(row.cells[0].textContent, 'No. AR-000012');
-    assert.equal(row.cells[4].textContent, 'c'.repeat(32) + ' · 分组 ' + groupText);
+    assert.equal(row.cells[4].textContent, groupText);
     assert.equal(row.cells[4].textContent.includes('第 '), false);
     assert.equal(a.errors.length, 0);
   } finally {
@@ -6976,7 +7080,10 @@ test('a published 2.0 template is issued for the group of the preview row: the r
     await bandedPublishedOpen(b);
     b.click('doc-issue');
     await until(() => issueRow(b), 'listed');
-    assert.equal(issueRow(b).cells[0].textContent, '正式出具（编号待来源产品确认） · 分组 整个快照（3 行）');
+    assert.equal(
+      issueRow(b).cells[0].querySelector('b').textContent,
+      '正式出具（编号待业务系统确认） · 分组 全部数据（3 行）'
+    );
   } finally {
     b.close();
   }
@@ -6992,8 +7099,8 @@ test('a published 2.0 template is issued for the group of the preview row: the r
     c.click('doc-issue');
     await until(() => issueRow(c), 'listed');
     assert.equal(
-      issueRow(c).cells[0].textContent,
-      '正式出具（编号待来源产品确认） · 分组 customer.id = ' + '客'.repeat(40) + '…、aging.bucket = x（2 行）'
+      issueRow(c).cells[0].querySelector('b').textContent,
+      '正式出具（编号待业务系统确认） · 分组 ' + '客'.repeat(40) + '… · x（2 行）'
     );
   } finally {
     c.close();
@@ -7077,7 +7184,8 @@ test('a view of a group issue must be a group of the template that was asked for
       await until(() => a.$('notice').textContent.includes('无法验证的响应') && !a.$('preview').disabled, label);
       assert.equal(a.downloads.length, 0, label);
       assert.equal(
-        [...a.$('tasks-body').rows].filter(r => r.cells[0].textContent.startsWith('正式出具')).length,
+        [...a.$('tasks-body').rows].filter(r => r.cells[0].querySelector('b').textContent.startsWith('正式出具'))
+          .length,
         0,
         label
       );
@@ -7097,7 +7205,10 @@ test('a view of a group issue must be a group of the template that was asked for
       () => a.$('notice').textContent.includes('无法验证的响应') && !a.$('preview').disabled,
       'a group for a row template'
     );
-    assert.equal([...a.$('tasks-body').rows].filter(r => r.cells[0].textContent.startsWith('正式出具')).length, 0);
+    assert.equal(
+      [...a.$('tasks-body').rows].filter(r => r.cells[0].querySelector('b').textContent.startsWith('正式出具')).length,
+      0
+    );
     assert.equal(a.errors.length, 0);
   } finally {
     a.close();
@@ -7117,15 +7228,21 @@ test('a view of a group issue must be a group of the template that was asked for
   };
   try {
     await b.login();
-    assert.match(await restore(groupJob(asked, 'succeeded', {number: 'AR-000012'})), /已恢复/);
-    assert.equal(b.$('tasks-body').rows[0].cells[0].textContent, '正式出具 No. AR-000012 · 分组 ' + groupText);
-    assert.match(await restore(groupJob(asked, 'failed', {code: 'AUTH_SCOPE_DENIED'})), /已恢复/);
-    assert.equal(b.$('tasks-body').rows[0].cells[0].textContent, '正式出具（未出具） · 分组 ' + groupText);
+    assert.match(await restore(groupJob(asked, 'succeeded', {number: 'AR-000012'})), /已打开这次任务/);
+    assert.equal(
+      b.$('tasks-body').rows[0].cells[0].querySelector('b').textContent,
+      '正式出具 No. AR-000012 · 分组 ' + groupText
+    );
+    assert.match(await restore(groupJob(asked, 'failed', {code: 'AUTH_SCOPE_DENIED'})), /已打开这次任务/);
+    assert.equal(
+      b.$('tasks-body').rows[0].cells[0].querySelector('b').textContent,
+      '正式出具（未出具） · 分组 ' + groupText
+    );
     assert.match(
       await restore(groupJob(asked, 'succeeded', {number: 'AR-000012', group: {...groupView, key: []}})),
       /无法验证的响应/
     );
-    assert.equal(b.$('tasks-body').rows[0].cells[2].textContent, '失败 · AUTH_SCOPE_DENIED');
+    assert.equal(b.$('tasks-body').rows[0].cells[2].textContent, '失败 · 没有权限，或数据已经变化');
     assert.equal(b.errors.length, 0);
   } finally {
     b.close();
@@ -7197,7 +7314,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       const id = await bandedPublishedOpen(a);
       // The demo's rows are three customers: the third row's group is customer_c alone.
       a.input('doc-row', '3');
@@ -7213,10 +7330,10 @@ test(
       assert.ok(submitted[0].key);
       // The task and the notice name the group the server found, by the key it holds for the row.
       assert.equal(
-        issueRow(a).cells[0].textContent,
-        '正式出具 No. ' + number + ' · 分组 customer.id = customer_c（1 行）'
+        issueRow(a).cells[0].querySelector('b').textContent,
+        '正式出具 No. ' + number + ' · 分组 customer_c（1 行）'
       );
-      assert.match(a.$('notice').textContent, new RegExp(number + '（分组 customer\\.id = customer_c（1 行））'));
+      assert.match(a.$('notice').textContent, new RegExp(number + '（分组 customer_c（1 行））'));
       // The record the product's number is kept in names the group and has no row.
       const raw = (
         await (
@@ -7235,12 +7352,16 @@ test(
       const row = a.$('doc-issues-body').rows[0];
       assert.equal(row.cells[0].textContent, 'No. ' + number);
       assert.equal(row.cells[1].textContent, '已出具');
-      assert.equal(row.cells[3].textContent, id + ' · 版本 1');
-      assert.equal(row.cells[4].textContent, raw.snapshot_id + ' · 分组 customer.id = customer_c（1 行）');
+      assert.match(row.cells[3].textContent, / · v1$/);
+      assert.equal(row.cells[4].textContent, 'customer_c（1 行）');
+      const facts = issueFacts(row);
+      assert.equal(facts['模板 ID'], id);
+      assert.equal(facts['数据 ID'], raw.snapshot_id);
       const digest = createHash('sha256').update(bytes).digest('hex');
-      assert.equal(row.cells[5].textContent, digest + ' · ' + raw.pages + ' 页');
+      assert.equal(row.cells[5].textContent, raw.pages + ' 页');
+      assert.equal(facts['PDF 摘要'], digest);
       // The record downloads the same bytes again under the same name.
-      row.cells[7].querySelector('button').click();
+      row.cells[6].querySelector('button').click();
       await until(() => a.downloads.length === 2 && !a.$('preview').disabled, 'record download');
       assert.equal(a.downloads[1].name, name);
       assert.deepEqual(Buffer.from(await a.downloads[1].blob.arrayBuffer()), bytes);
@@ -7478,7 +7599,7 @@ test('S03-L L1: a 2.0 template is drawn as its page: the bands stacked from the 
       [...host.querySelectorAll('.cv-bk[data-band]')].map(e => e.getAttribute('data-band')),
       ['page_header', 'document_header', 'document_footer', 'page_footer']
     );
-    assert.match(a.$('doc-canvas-mode').textContent, /2\.0 分带模板.*分组 customer\.id/);
+    assert.match(a.$('doc-canvas-mode').textContent, /分带模板.*分组 customer\.id/);
     // The note of S03-J is gone: the canvas shows the page, and the status line says so.
     assert.equal(a.$('doc-canvas-note'), null);
     assert.equal(a.$('doc-canvas-scroll').hidden, false);
@@ -8125,7 +8246,7 @@ test('S03-L L3: the group fields are one to three dimension fields in order, or 
     assert.equal(a.$('doc2-group-1').value, '', 'and the inputs go back to the template');
     for (const n of [0, 1, 2]) chg(a, 'doc2-group-' + n, '');
     assert.equal('group' in cv.tpl(a), false, 'no group: the key is gone');
-    assert.match(a.$('doc2-group-status').textContent, /^无分组：整个快照一份文档/);
+    assert.match(a.$('doc2-group-status').textContent, /^不分组：全部数据一份单据/);
     assert.equal(undoAll(a), 4, 'four applied changes, four undo steps; the refused one is none');
     assert.deepEqual(cv.tpl(a), banded());
     assert.equal(a.errors.length, 0);
@@ -8639,7 +8760,7 @@ const text2 = (id, source, text, field, x, y, width, height, font_size, align) =
   bold: false,
 });
 
-test('S03-L L4: "转换为 2.0" turns a 1.x template into the 2.0 form: boxes above the table become the document header, the table the detail band, boxes below it the document footer', async () => {
+test('S03-L L4: "升级为新版" turns a 1.x template into the 2.0 form: boxes above the table become the document header, the table the detail band, boxes below it the document footer', async () => {
   const a = await designer();
   try {
     const one = invoice1x(a);
@@ -8648,9 +8769,9 @@ test('S03-L L4: "转换为 2.0" turns a 1.x template into the 2.0 form: boxes ab
     one.elements[3].align = 'right';
     cv.load(a, one);
     assert.equal(a.$('doc-convert').hidden, false);
-    assert.match(a.$('doc-convert-status').textContent, /^当前是 1\.x 模板/);
+    assert.match(a.$('doc-convert-status').textContent, /^这是旧版模板/);
     a.click('doc-convert');
-    assert.match(a.$('doc-status').textContent, /^已转换为 2\.0（未保存）：请先生成预览核对，再保存为新版本。$/);
+    assert.match(a.$('doc-status').textContent, /^已升级为新版（未保存）：请先生成预览核对，再保存为新版本。$/);
     const t = cv.tpl(a);
     // The mapping, element by element: ids e1.. top to bottom (header, table, footer); x relative to the band (10 mm), y relative to the top of the safe region (25 mm) in the header and to the table region's bottom (180 mm) in the footer.
     assert.deepEqual(t, {
@@ -8706,12 +8827,12 @@ test('S03-L L4: "转换为 2.0" turns a 1.x template into the 2.0 form: boxes ab
     assert.equal(n.length, 4);
     assert.match(
       n[0],
-      /^表格下方的 2 个文本框已移到单据尾带：2\.0 把单据尾带放在明细表最后一行（含合计）之后，不再停在原来的页面位置/
+      /^表格下方的 2 个文本框已移到单据尾带：新版把单据尾带放在明细表最后一行（含合计）之后，不再停在原来的页面位置/
     );
     assert.match(n[1], /^1 个行字段文本框已改为分组字段文本。.*请在“分组字段”中选择维度字段。$/);
     assert.match(n[2], /^1 个合计文本框已改为分组合计/);
-    assert.match(n[3], /^明细表的“高”不属于 2\.0/);
-    assert.match(a.$('doc-convert-status').textContent, /^本模板由 1\.x 转换而来，尚未保存/);
+    assert.match(n[3], /^明细表的“高”不属于新版模板/);
+    assert.match(a.$('doc-convert-status').textContent, /^本模板由旧版升级而来，尚未保存/);
     a.click('doc-undo');
     assert.equal(cv.tpl(a).schema_version, '1.3');
     assert.deepEqual(cv.tpl(a), one, 'the 1.x template is exactly as it was');
@@ -8724,7 +8845,7 @@ test('S03-L L4: "转换为 2.0" turns a 1.x template into the 2.0 form: boxes ab
     // Opening something else forgets them.
     cv.load(a, banded());
     assert.deepEqual(notes(a), []);
-    assert.match(a.$('doc-convert-status').textContent, /^当前是 2\.0 分带模板。$/);
+    assert.match(a.$('doc-convert-status').textContent, /^这是新版模板。$/);
     assert.equal(a.errors.length, 0);
   } finally {
     a.close();
@@ -8751,7 +8872,7 @@ test("S03-L L4: a template that is not 1.x cannot be converted; a box that overl
     a.click('doc-convert');
     assert.match(
       a.$('doc-status').textContent,
-      /^文本框 n3 与明细表的纵向范围重叠（y 70–80 毫米，表 60–160 毫米），无法转换为 2\.0：请先把它移到表的上方或下方。$/
+      /^文本框 n3 与明细表的纵向范围重叠（y 70–80 毫米，表 60–160 毫米），无法升级为新版：请先把它移到表的上方或下方。$/
     );
     assert.deepEqual(cv.tpl(a), beside);
     assert.equal(a.$('doc-undo').disabled, true);
@@ -8823,11 +8944,13 @@ test('S03-L L4: a template with a print offset, the variables mode or a backgrou
     assert.match(a.$('doc-status').textContent, /有被丢弃的设置/);
     let n = notes(a);
     assert.ok(
-      n.some(x => /^警告：变量层模式不属于 2\.0，已丢弃；2\.0 打印全部文本（含固定文字）。$/.test(x)),
+      n.some(x => /^警告：变量层模式不属于新版模板，已丢弃；新版打印全部文本（含固定文字）。$/.test(x)),
       n.join('|')
     );
-    assert.ok(n.some(x => /^警告：整体偏移 1\.5 \/ -2 毫米不属于 2\.0，已丢弃；文本位置按偏移前的位置转换。$/.test(x)));
-    assert.ok(n.some(x => /^警告：底稿引用不属于 2\.0，已丢弃；2\.0 预览不叠加底稿。$/.test(x)));
+    assert.ok(
+      n.some(x => /^警告：整体偏移 1\.5 \/ -2 毫米不属于新版模板，已丢弃；文本位置按偏移前的位置转换。$/.test(x))
+    );
+    assert.ok(n.some(x => /^警告：底稿引用不属于新版模板，已丢弃；新版预览不叠加底稿。$/.test(x)));
     let t = cv.tpl(a);
     assert.equal('print' in t, false);
     assert.equal('background' in t, false);
@@ -8918,7 +9041,7 @@ test('S03-L L4: a template with a print offset, the variables mode or a backgrou
     n = notes(a);
     assert.match(
       n[0],
-      /^1\.x 模板没有明细表，而 2\.0 的明细带必须有一个明细表：已加入默认明细表（结果的前 3 个字段，10 点，全宽），请按需要调整列。$/
+      /^旧版模板没有明细表，而新版的明细带必须有一个明细表：已加入默认明细表（结果的前 3 个字段，10 点，全宽），请按需要调整列。$/
     );
     assert.ok(n.some(x => /^警告：底稿引用/.test(x)));
     assert.equal(lastStatus.includes('丢弃'), true);
@@ -8930,7 +9053,7 @@ test('S03-L L4: a template with a print offset, the variables mode or a backgrou
     a.click('doc-convert');
     assert.match(
       a.$('doc-status').textContent,
-      /^这个 1\.x 模板没有明细表，而 2\.0 必须有明细带：文本框最低处（y 270 毫米）没有给默认明细表留下至少 \d+(\.\d+)? 毫米的空间/
+      /^这个旧版模板没有明细表，而新版必须有明细带：文本框最低处（y 270 毫米）没有给默认明细表留下至少 \d+(\.\d+)? 毫米的空间/
     );
     assert.equal(cv.tpl(a).schema_version, '1.2');
     // Only boxes below the table: there is no header; the table moves to the top of the safe region, which the notes say. A table too low for 2.0's minimum is refused by the validator.
@@ -8951,7 +9074,7 @@ test('S03-L L4: a template with a print offset, the variables mode or a backgrou
     assert.deepEqual(cv.rel(a, 'e2'), [0, 0, 100, 10]);
     assert.match(
       notes(a)[0],
-      /^明细表原在第一页 y 100 毫米；2\.0 的明细表紧接在上方各带之后，现在位于安全区顶部（y 25 毫米）/
+      /^明细表原在第一页 y 100 毫米；新版模板的明细表紧接在上方各带之后，现在位于安全区顶部（y 25 毫米）/
     );
     const lowTable = cv.table(
       a,
@@ -9017,7 +9140,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       a.w.document.querySelector('[data-page="documents"]').click();
       const one = invoice1x(a);
       one.elements[0].font_size = 18;
@@ -9037,7 +9160,7 @@ test(
       );
       assert.match(
         a.$('notice').textContent,
-        /位置：同一分组内该字段的取值不一致 · 单据头带 · 元素 e2 · 快照第 \d+ 行 · 列 .*（customer\.id）。/
+        /位置：同一分组内该字段的取值不一致 · 单据头带 · 元素 e2 · 第 \d+ 行 · 列 .*（customer\.id）。/
       );
       assert.deepEqual(
         [...a.$('doc-canvas-host').querySelectorAll('.cv-refused')].map(e => e.getAttribute('data-key')),
@@ -9082,7 +9205,7 @@ test('S03-L L4: a converted template is saved only when the user saves it, as th
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
     a.w.document.querySelector('[data-page="documents"]').click();
     const one = invoice1x(a);
     cv.load(a, one);
@@ -9165,7 +9288,7 @@ test('S03-L L5: a refusal names a band, an element or a column of a 2.0 template
     await until(() => a.$('notice').textContent.includes('模板无法排版') && !a.$('preview').disabled, 'refusal');
     assert.match(
       a.$('notice').textContent,
-      /位置：放不下：值比所在的框、列或页更宽或更高 · 单据头带 · 元素 e5 · 快照第 2 行。/
+      /位置：放不下：值比所在的框、列或页更宽或更高 · 单据头带 · 元素 e5 · 第 2 行。/
     );
     assert.deepEqual([outlined(), bands(), columns()], [['e5'], ['document_header'], []]);
     assert.match(cv.item(a, 'e5').getAttribute('aria-label'), /预览或检查指出此处/);
@@ -9216,7 +9339,7 @@ test('S03-L L5: a refusal names a band, an element or a column of a 2.0 template
     await until(() => a.$('doc-check-body').rows.length === 3 && !a.$('preview').disabled, 'checked');
     const rows = checkRows(a);
     assert.match(rows[1][1], /不通过 · UNSUPPORTED_COMBINATION（.*） · 带放不下.* · 单据尾带$/);
-    assert.match(rows[2][1], /放不下.* · 明细带 · 元素 e6 · 快照第 3 行 · 列 .*（ar\.open_balance）$/);
+    assert.match(rows[2][1], /放不下.* · 明细带 · 元素 e6 · 第 3 行 · 列 .*（ar\.open_balance）$/);
     const locate = r => a.$('doc-check-body').rows[r].cells[3].querySelectorAll('button');
     assert.equal(locate(0).length, 1);
     assert.equal(locate(1).length, 2, 'a band is a place');
@@ -9247,10 +9370,10 @@ test('S03-L: the palette lists the 2.0 actions for a 2.0 template and the conver
     item.focus();
     cv.key(a, item, 'k', {ctrlKey: true});
     let listed = options(a);
-    assert.ok(listed.includes('转换为 2.0 分带模板'));
+    assert.ok(listed.includes('升级为新版模板'));
     for (const label of ['在所选带加线', '添加明细表列']) assert.ok(!listed.includes(label), label + ' belongs to 2.0');
     typeInto(a, '转换');
-    assert.deepEqual(options(a), ['转换为 2.0 分带模板']);
+    assert.deepEqual(options(a), ['升级为新版模板']);
     press(a, 'Enter');
     assert.equal(cv.tpl(a).schema_version, '2.0');
     assert.equal(a.w.document.querySelector('.cv-palette').parentElement.hidden, true);
@@ -9271,14 +9394,7 @@ test('S03-L: the palette lists the 2.0 actions for a 2.0 template and the conver
       '删除所选项目',
     ])
       assert.ok(listed.includes(label), label + ' is listed: ' + listed);
-    for (const label of [
-      '添加固定文字',
-      '添加行字段',
-      '添加原范围合计',
-      '添加或替换明细表',
-      '移除明细表',
-      '转换为 2.0 分带模板',
-    ])
+    for (const label of ['添加固定文字', '添加行字段', '添加合计', '添加或替换明细表', '移除明细表', '升级为新版模板'])
       assert.ok(!listed.includes(label), label + ' is a 1.x command or done');
     typeInto(a, '在所选带');
     assert.deepEqual(options(a), [
@@ -9869,7 +9985,7 @@ test('S03-M M4/M5: images are uploaded through the real server, listed, drawn on
     assert.equal(a.$('doc2-image-listing').options.length, 0);
     a.click('logout');
     assert.equal(a.$('doc2-image-listing').options.length, 0);
-    assert.match(a.$('doc-image-status').textContent, /尚无当前授权模板/);
+    assert.match(a.$('doc-image-status').textContent, /尚无打开的模板/);
     assert.equal(a.errors.length, 0);
   } finally {
     a.close();
@@ -10041,7 +10157,7 @@ test('S03-M M5: a 2.1 template is saved, opened, published and read back like an
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && ready(a), 'frozen');
+    await until(() => a.$('result-kind').textContent === '已取数' && ready(a), 'frozen');
     a.w.document.querySelector('[data-page="documents"]').click();
     cv.load(a, banded());
     const image = await uploadedImage(a);
@@ -10081,7 +10197,7 @@ test(
       await a.login();
       a.configure();
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && ready(a), 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && ready(a), 'frozen');
       a.w.document.querySelector('[data-page="documents"]').click();
       cv.load(a, banded());
       const image = await uploadedImage(a);
@@ -10242,7 +10358,7 @@ test('an expired job shows 已过期并清除 where it showed a result or a down
     assert.equal(rows().length, 2);
     // Before: a snapshot with its result to view, an export with its file to download, and no label.
     for (const row of rows()) {
-      assert.ok(buttons(row).includes('刷新'));
+      assert.equal(buttons(row).includes('刷新'), false, 'what is done has nothing to ask again');
       assert.equal(row.querySelector('.expired'), null);
       assert.equal(row.cells[2].textContent, '已完成');
     }
@@ -10253,7 +10369,7 @@ test('an expired job shows 已过期并清除 where it showed a result or a down
       await fetch(url + '/api/reporting/v1/jobs?limit=100', {headers: {Authorization: 'Bearer ' + token}})
     ).json();
     for (const row of rows()) {
-      const job = jobs.find(j => j.job_id === row.cells[1].textContent);
+      const job = jobs.find(j => j.job_id === taskID(row));
       assert.match(job.result_expires_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
       assert.equal(
         row.querySelector('.served-until').textContent,
@@ -10264,24 +10380,26 @@ test('an expired job shows 已过期并清除 where it showed a result or a down
     // A flag that is not `true`, or a text, is not a view the console believes: the notice says so and the rows are as they were.
     for (const m of ['false', 'text', ...Object.keys(untils)]) {
       mode = m;
-      // One refresh at a time, each with its own notice: what is refused is this answer, not the one before it.
-      for (let n = 0; n < rows().length; n++) {
-        a.$('notice').textContent = '';
-        rows()[n].querySelector('button').click();
-        await until(() => /无法验证的响应/.test(a.$('notice').textContent), 'the flag ' + m + ' is refused');
-      }
+      a.$('notice').textContent = '';
+      a.click('refresh-tasks');
+      await until(
+        () => /无法验证的响应/.test(a.$('notice').textContent) && !a.$('preview').disabled,
+        'the flag ' + m + ' is refused'
+      );
       for (const row of rows()) assert.equal(row.querySelector('.expired'), null);
       assert.ok(rows().some(row => buttons(row).includes('下载')));
     }
     // The source refuses the person: nothing is offered of the result, and no time of it stays on show.
     mode = 'refused';
-    rows()[0].querySelector('button').click();
-    await until(() => !buttons(rows()[0]).some(b => b === '查看结果' || b === '下载'), 'refused');
-    assert.equal(rows()[0].querySelector('.served-until'), null);
-    assert.ok(rows()[1].querySelector('.served-until'));
-    // After: the label replaces the result and the download; the refresh stays, and so do the state and the ids.
+    a.click('refresh-tasks');
+    await until(
+      () => !a.$('preview').disabled && !rows().some(row => buttons(row).some(b => b === '查看结果' || b === '下载')),
+      'refused'
+    );
+    for (const row of rows()) assert.equal(row.querySelector('.served-until'), null);
+    // After: the label replaces the result and the download; the state and the ids stay.
     mode = 'expired';
-    for (const row of rows()) row.querySelector('button').click();
+    a.click('refresh-tasks');
     await until(
       () => rows().length === 2 && rows().every(row => row.querySelector('.expired')),
       'both rows say expired'
@@ -10289,9 +10407,9 @@ test('an expired job shows 已过期并清除 where it showed a result or a down
     for (const row of rows()) {
       assert.equal(row.querySelector('.expired').textContent, '已过期并清除');
       assert.equal(row.querySelector('.served-until'), null);
-      assert.deepEqual(buttons(row), ['刷新']);
+      assert.deepEqual(buttons(row), []);
       assert.equal(row.cells[2].textContent, '已完成');
-      assert.match(row.cells[1].textContent, /^[a-f0-9]{32}$/);
+      assert.match(taskID(row), /^[a-f0-9]{32}$/);
     }
     // The workbook downloaded before the expiry is the user's own; nothing was fetched again for the label.
     assert.equal(a.downloads.length, 1);
@@ -10353,7 +10471,7 @@ test('the issue list shows 已过期并清除 for an issue whose file expired, k
       stamp: 'ISSUED No. AR-000004 - ' + issued + ' - ' + '1'.repeat(32),
       expired: true,
     });
-    assert.match(await refresh([rec({result_expires_at: '2036-10-26T06:12:03Z'}), second]), /共 2 条/);
+    assert.match(await refresh([rec({result_expires_at: '2036-10-26T06:12:03Z'}), second]), /共有 2 条/);
     const rows = [...a.$('doc-issues-body').rows];
     assert.equal(rows.length, 2);
     assert.deepEqual(
@@ -10373,8 +10491,8 @@ test('the issue list shows 已过期并清除 for an issue whose file expired, k
     assert.equal(rows[1].querySelector('.expired').textContent, '已过期并清除');
     assert.equal(rows[1].cells[0].textContent, 'No. AR-000004');
     assert.equal(rows[1].cells[1].textContent, '已出具');
-    assert.equal(rows[1].cells[5].textContent, '1'.repeat(64) + ' · 2 页');
-    assert.equal(rows[1].cells[6].textContent, 'CNF-3 · ' + confirmed);
+    assert.equal(rows[1].cells[5].textContent, '2 页');
+    assert.equal(issueFacts(rows[1])['来源确认'], 'CNF-3 · ' + confirmed);
     // The label belongs to an issue that succeeded and is `true` or absent, nothing else.
     for (const [label, record] of [
       ['expired false', rec({expired: false})],
@@ -10438,7 +10556,7 @@ test('a quota refusal names the quota with the number of the capabilities and le
       assert.ok(a.$('notice').textContent.includes(QUOTA_TEXT[quota]), quota + ': ' + a.$('notice').textContent);
       assert.equal(a.$('result-table-wrap').hidden, false, 'the preview stays');
       assert.equal(a.$('result-table').tBodies[0].rows.length, rows);
-      assert.equal(a.$('result-kind').textContent !== '冻结快照', true);
+      assert.equal(a.$('result-kind').textContent !== '已取数', true);
       assert.equal(a.$('connection-overlay').hidden, true, 'still connected');
       assert.equal(a.errors.length, 0, a.errors.join('|'));
     } finally {
@@ -10601,7 +10719,7 @@ test('a quota refusal of an export keeps the frozen snapshot on show and starts 
     refuse = true;
     a.click('export');
     await until(() => a.$('notice').textContent.includes(QUOTA_TEXT.admissions_per_hour), 'quota notice');
-    assert.equal(a.$('result-kind').textContent, '冻结快照');
+    assert.equal(a.$('result-kind').textContent, '已取数');
     assert.equal(a.$('result-table').tBodies[0].rows.length, rows);
     assert.equal(a.downloads.length, 0);
     assert.equal(a.errors.length, 0, a.errors.join('|'));
@@ -10615,7 +10733,7 @@ test('a quota refusal of an export keeps the frozen snapshot on show and starts 
 test('an OVERLOADED 503 says the service is busy, the authorization 503 still says the source is unavailable, and the page stays', async () => {
   const answers = {
     overloaded: [() => json({error: 'OVERLOADED'}, 503), '服务繁忙，请稍后再试', false],
-    source: [() => json({error: 'AUTHORITY_UNAVAILABLE'}, 503), '当前授权来源不可用，请稍后重试。', true],
+    source: [() => json({error: 'AUTHORITY_UNAVAILABLE'}, 503), '业务系统暂时不可用，请稍后重试。', true],
     'overloaded with an extra key': [
       () => json({error: 'OVERLOADED', quota: 'x'}, 503),
       '服务返回了无法验证的响应。',
@@ -10692,8 +10810,8 @@ test("S06-A A1: the studio is the documents page: its regions, labels and tabs a
     assert.equal(d.body.classList.contains('studio-on'), false, 'the console keeps its shell on its other pages');
     d.querySelector('[data-page="documents"]').click();
     assert.equal(d.body.classList.contains('studio-on'), true);
-    assert.match(text('#page-documents .wordmark'), /^IDP REPORTING\s*文档工作室$/);
-    assert.equal(text('#st-crumb'), '模板中心');
+    assert.match(text('#page-documents .wordmark'), /^IDP REPORTING\s*模板设计器$/);
+    assert.equal(text('#st-crumb'), '单据模板');
     assert.deepEqual(
       ['#titleButton', '#st-help', '#doc-server-save', '#previewButton', '#st-publish', '#st-versions'].map(
         s => q(a, s).getAttribute('aria-label') || text(s)
@@ -10747,7 +10865,7 @@ test("S06-A A1: the studio is the documents page: its regions, labels and tabs a
     assert.deepEqual(names('data'), [
       ['数据集与映射', '数据预览', '导入样本'],
       ['参数与筛选', '排序与分组', '计算指标'],
-      ['字段校验', '刷新示例'],
+      ['检查字段', '刷新示例'],
     ]);
     assert.deepEqual(names('page'), [['纸张与页边距', '区段设置'], ['底稿与套打', '插入页码'], ['阅读模式']]);
     assert.deepEqual(names('check'), [
@@ -10785,7 +10903,7 @@ test("S06-A A1: the studio is the documents page: its regions, labels and tabs a
     assert.equal(rail[0].parentElement.getAttribute('aria-orientation'), 'vertical');
     assert.deepEqual(
       [q(a, '#st-rail-library'), q(a, '#st-rail-help')].map(b => b.getAttribute('aria-label')),
-      ['模板中心', '设计说明']
+      ['单据模板', '设计说明']
     );
     railTab(a, 'structure');
     assert.deepEqual(
@@ -10799,9 +10917,9 @@ test("S06-A A1: the studio is the documents page: its regions, labels and tabs a
     assert.equal(text('#recordBadge'), '3 条示例');
     assert.equal(text('#pageCount'), '1 / 1');
     assert.equal(text('.canvas-hint'), '拖拽定位 · Shift 多选 · Space 平移');
-    assert.equal(text('#positionStatus'), '毫米定位 / 0.1 mm');
+    assert.equal(text('#positionStatus'), '精确到 0.1 毫米');
     assert.equal(text('#st-validation-text'), '版式检查通过');
-    assert.match(text('#st-source'), /^查询预览（未冻结） · receivables\.aging$/);
+    assert.match(text('#st-source'), /^快速预览 · 应收余额$/);
     assert.equal(a.$('doc-canvas-live').getAttribute('aria-live'), 'polite');
     assert.equal(a.$('doc-canvas-live').closest('.statusbar') !== null, true);
     assert.equal(q(a, '[data-act="parameters"]').textContent.includes('参数与筛选'), true);
@@ -10817,10 +10935,10 @@ test('S06-A A1: every ribbon tool, rail control and library card either reaches 
   try {
     cv.load(a, cv.four(a));
     const reasons = {
-      组合: '版式 schema 没有分组对象；多选可一起移动',
-      解组: '版式 schema 没有分组对象；多选可一起移动',
-      导入样本: '数据来自来源产品的冻结快照；平台不导入 CSV 或 JSON 样本',
-      刷新示例: '快照已冻结，不重新查询；要换数据请在“参数与筛选”中重新冻结快照',
+      组合: '模板不能把项目绑成一组；同时选中就可以一起移动',
+      解组: '模板不能把项目绑成一组；同时选中就可以一起移动',
+      导入样本: '数据来自业务系统，不能导入 CSV 或 JSON 样本',
+      刷新示例: '数据已经取来，这里不会重新查询；要换数据请在“参数与筛选”里查询',
     };
     const before = JSON.stringify(cv.tpl(a));
     for (const b of qa(a, '.ribbon-tools button, .toolrail button, .sidebar [data-insert]')) {
@@ -10833,20 +10951,24 @@ test('S06-A A1: every ribbon tool, rail control and library card either reaches 
         if (reasons[name]) assert.equal(why, reasons[name], name);
         a.$('doc-status').textContent = '';
         b.click();
-        assert.equal(a.$('doc-status').textContent, why, name + ' says why it does nothing');
+        // ADR 0037: a component an older template has no room for offers the upgrade itself; the others say why they do nothing.
+        if (b.dataset.insert) {
+          assert.equal(isOpen(a, 'bands'), true, name + ' offers the upgrade');
+          a.$('st-d-bands').querySelector('[data-act="close"]').click();
+        } else assert.equal(a.$('doc-status').textContent, why, name + ' says why it does nothing');
       }
     }
     assert.equal(JSON.stringify(cv.tpl(a)), before, 'a disabled control changes nothing');
     // A 1.x template: the components it has not are disabled with the way out; 2.0 turns them on.
     for (const k of ['line', 'rect', 'image', 'barcode', 'qr', 'pageNumber', 'signature'])
       assert.equal(card(a, k).getAttribute('aria-disabled'), 'true', k + ' in 1.x');
-    assert.match(card(a, 'line').title, /先转换为 2\.0/);
+    assert.match(card(a, 'line').title, /先升级模板/);
     for (const k of ['text', 'field', 'table', 'aggregate', 'summary'])
       assert.equal(card(a, k).getAttribute('aria-disabled'), null, k + ' in 1.x');
     // ADR 0014 decision 4: a watermark has no function in the schema, so there is no card for it (it was a greyed one).
     assert.equal(card(a, 'watermark'), null, 'no watermark card');
     assert.equal(q(a, '[data-act="insert-watermark"], #st-data-center'), null, 'no watermark or 数据中心 tool');
-    assert.equal(card(a, 'aggregate').title, '仅支持“分组合计”：服务端对分组内各行精确求和（group_sum）');
+    assert.equal(card(a, 'aggregate').title, '只有“分组合计”：把分组内各行精确相加');
     assert.equal(card(a, 'summary').title, card(a, 'aggregate').title);
     a.click('doc-convert');
     for (const k of [
@@ -10864,7 +10986,7 @@ test('S06-A A1: every ribbon tool, rail control and library card either reaches 
       'summary',
     ])
       assert.equal(card(a, k).getAttribute('aria-disabled'), null, k + ' in 2.0');
-    assert.equal(card(a, 'signature').title, '签章与签名属于后续阶段');
+    assert.equal(card(a, 'signature').title, '一个框和里面的文字，留出签字或盖章的位置');
     // The old buttons are the ribbon's own: undo, redo, align, distribute, delete and the palette are the same elements.
     for (const id of [
       'doc-undo',
@@ -11060,11 +11182,7 @@ test("S06-A A1: copy, cut and paste work on elements of the template; the copy g
     cv.load(a, cv.four(a));
     a.$('doc-status').textContent = '';
     a.click('st-paste');
-    assert.match(
-      a.$('doc-status').textContent,
-      /不能粘贴到 1\.x 模板/,
-      'a 2.0 element does not go into a 1.x template'
-    );
+    assert.match(a.$('doc-status').textContent, /不能粘贴到旧版模板/, 'a 2.0 element does not go into a 1.x template');
     cv.load(a, cv.four(a));
     cv.click(a, 'n1');
     a.click('st-copy');
@@ -11318,17 +11436,15 @@ test('S06-A A2: the panels are built from the real snapshot and template: the da
         ['条形码', '二维码', '页码信息'],
       ]
     );
-    assert.equal(a.$('st-comp-dataset').textContent, 'receivables.aging');
-    assert.match(a.$('st-comp-rows').textContent, /^3 条示例 · 3 个字段 · receivables\.aging@/);
-    assert.equal(a.$('st-edit-rows').textContent.trim(), '编辑单据数据');
-    assert.equal(a.$('st-comp-preview').textContent.trim(), '输出预览');
+    assert.equal(a.$('st-comp-dataset').textContent, '应收余额');
+    assert.equal(a.$('st-comp-rows').textContent, '3 条示例 · 3 个字段');
     // Data and fields: the snapshot's columns; the group fields of a 2.0 template, or 未分组 with the hint.
     railTab(a, 'data');
-    assert.equal(a.$('st-data-name').textContent, 'receivables.aging');
+    assert.equal(a.$('st-data-name').textContent, '应收余额');
     assert.equal(a.$('st-data-count').textContent, '3 条 / 3 字段');
     const rows = () => qa(a, '#st-field-list .data-field').map(r => r.querySelector('.field-code').textContent);
     assert.deepEqual(rows().sort(), ['aging.bucket', 'ar.open_balance', 'customer.id']);
-    assert.match(a.$('st-field-list').textContent, /单据级字段未分组：整个快照一份文档/);
+    assert.match(a.$('st-field-list').textContent, /单据级字段不分组：全部数据一份单据/);
     assert.match(a.$('st-field-list').textContent, /明细级字段/);
     a.input('st-field-search', 'balance');
     assert.deepEqual(rows(), ['ar.open_balance']);
@@ -11439,18 +11555,18 @@ test("S06-A A4: the inspector is the page's or the element's, in the prototype's
       ]
     );
     assert.equal(q(a, '#page-documents [data-prop-tab]').parentElement.getAttribute('role'), 'tablist');
-    assert.equal(a.$('st-page-dataset').textContent, 'receivables.aging@1.0.0');
+    assert.equal(a.$('st-page-dataset').textContent, '应收余额 v1.0.0');
     assert.equal(a.$('st-page-meta').textContent, 'A4 · 自动分页 · 重复表头');
     assert.deepEqual(
-      ['st-page-rows', 'st-page-json', 'st-page-preview'].map(id => a.$(id).textContent.trim()),
-      ['编辑业务样本', '导出JSON样本', '输出预览']
+      ['st-page-rows', 'st-page-json'].map(id => a.$(id).textContent.trim()),
+      ['查看数据', '下载示例数据']
     );
     assert.match(q(a, '#st-insp-page .info-box').textContent, /页面尺寸\s*210 × 297 mm/);
     assert.deepEqual(
       ['st-page-paper', 'st-page-bands'].map(id => a.$(id).textContent.trim()),
       ['纸张与页边距', '区段设置']
     );
-    assert.match(a.$('st-page-info').textContent, /未命名模板.*receivables\.aging@1\.0\.0.*3 条当前示例/);
+    assert.match(a.$('st-page-info').textContent, /未命名模板.*应收余额 v1\.0\.0.*3 条当前示例/);
     // An element: its kind in the title, the groups of the prototype.
     const groups = id => {
       cv.click2(a, id);
@@ -11503,7 +11619,7 @@ test("S06-A A4: the inspector is the page's or the element's, in the prototype's
         rules.some(r => /至多 128 个元素/.test(r)) &&
         rules.some(r => /不能重叠/.test(r)) &&
         rules.some(r => /明细带必有一个明细表/.test(r)) &&
-        rules.some(r => /无分组：整个快照一份文档/.test(r)),
+        rules.some(r => /不分组：全部数据一份单据/.test(r)),
       rules.join('|')
     );
     assert.equal(a.$('st-mark-refusal').disabled, true);
@@ -11513,7 +11629,7 @@ test("S06-A A4: the inspector is the page's or the element's, in the prototype's
     assert.equal(a.$('st-ipanel-check').hidden, false);
     assert.equal(a.$('doc-check-wrap').closest('#st-ipanel-check') !== null, true);
     assert.equal(a.$('st-recheck').textContent.trim(), '重新检查');
-    assert.match(a.$('st-issues').textContent, /当前版式与绑定检查通过/);
+    assert.match(a.$('st-issues').textContent, /版式检查通过/);
     q(a, '[data-prop-tab="properties"]').click();
     q(a, '[data-prop-tab="rules"]').dispatchEvent(
       new a.w.KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true})
@@ -11603,9 +11719,9 @@ test('S06-A A5: every dialog is a labelled modal dialog: focus goes in, Tab stay
       ['issue', '#st-tool-issue', '正式出具与出具记录'],
       ['versions', '#st-versions', '历史'],
       ['publish', '#st-publish', '发布前确认'],
-      ['chooser', '#st-crumb', '模板中心'],
+      ['chooser', '#st-crumb', '单据模板'],
       ['query', '#st-ctx-params', '参数与筛选'],
-      ['rows', '#st-ctx-data', '数据预览与字段契约'],
+      ['rows', '#st-ctx-data', '查看数据'],
     ];
     const tabKey = shift => {
       const ev = new a.w.KeyboardEvent('keydown', {key: 'Tab', shiftKey: shift, bubbles: true, cancelable: true});
@@ -11713,8 +11829,8 @@ test('S06-A A3: 参数与筛选 shows the query form in a right drawer and 查�
     // Submitting the form re-freezes a snapshot and the studio re-binds (the existing workbench flow).
     q(a, '#st-ctx-params').click();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('snapshot').disabled, 'frozen');
-    assert.match(a.$('st-source').textContent, /^冻结快照 [a-f0-9]{8} · receivables\.aging$/);
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('snapshot').disabled, 'frozen');
+    assert.match(a.$('st-source').textContent, /^画布用的数据：应收余额 · \d{4}-\d\d-\d\d$/);
     assert.equal(a.$('recordBadge').textContent, '3 条示例');
     // The sample download: the first rows of the snapshot as JSON, from the rows the console already has.
     a.w.document.querySelector('#st-d-query [data-act="close"]').click();
@@ -11841,7 +11957,7 @@ test("S06-A A1/A5: the template's name is editable in place and validated like t
       !pdfConfigured,
       "the preview of a version needs the server's PDF rendering"
     );
-    if (!pdfConfigured) assert.equal(a.$('st-ver-preview').title, '服务端未启用 PDF 渲染');
+    if (!pdfConfigured) assert.equal(a.$('st-ver-preview').title, '这里没有启用 PDF');
     qa(a, '#st-version-list .version-card')[1].click();
     await until(() => /个组件/.test(a.$('st-vd-elements').textContent) && !a.$('preview').disabled, 'v1 read');
     assert.equal(a.$('st-vd-elements').textContent, '1 个组件');
@@ -11872,12 +11988,12 @@ test("S06-A A1/A5: the template's name is editable in place and validated like t
     q(a, '#st-publish').click();
     await until(() => !a.$('st-pub-confirm').disabled, 'release read');
     assert.equal(a.$('st-pub-name').textContent, '客户往来对账单');
-    assert.equal(a.$('st-pub-dataset').textContent, 'receivables.aging@1.0.0');
+    assert.equal(a.$('st-pub-dataset').textContent, '应收余额 v1.0.0');
     assert.equal(a.$('st-pub-elements').textContent, '2 个组件');
     assert.match(a.$('st-pub-schema').textContent, /schema 1\./);
     assert.match(a.$('st-pub-pointer').textContent, /当前发布 无 → v2/);
     assert.match(a.$('st-pub-saved').textContent, /发布的是一个保存过的版本/);
-    assert.match(a.$('st-pub-valid').textContent, /版式与数据绑定检查通过/);
+    assert.match(a.$('st-pub-valid').textContent, /检查通过，没有问题/);
     a.$('st-pub-confirm').click();
     assert.equal(isOpen(a, 'publish'), false);
     await until(() => a.$('st-state').textContent === '已发布 v2' && !a.$('preview').disabled, 'published v2');
@@ -11958,7 +12074,7 @@ test("S06-A A1/A5: the template's name is editable in place and validated like t
     assert.ok(row);
     assert.deepEqual(
       [row.cells[0].textContent, row.cells[2].textContent, row.cells[3].textContent, row.cells[4].textContent],
-      ['客户往来对账单 当前', '2', '—', 'receivables.aging@1.0.0']
+      ['客户往来对账单 当前', '2', '—', '应收余额 v1.0.0']
     );
     assert.deepEqual(
       [...row.cells[5].querySelectorAll('button')].map(
@@ -12126,7 +12242,7 @@ test(
       assert.equal(a.$('doc-row').closest('#st-d-preview') !== null, true);
       q(a, '#previewButton').click();
       assert.equal(a.$('st-pv-pages').textContent, '尚未预览');
-      assert.match(a.$('st-pv-source').textContent, /^[a-f0-9]{8} · receivables\.aging$/);
+      assert.match(a.$('st-pv-source').textContent, /^应收余额 · \d{4}-\d\d-\d\d$/);
       a.click('doc-pdf');
       await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'preview downloaded', 20000);
       const bytes = Buffer.from(await a.downloads[0].blob.arrayBuffer()),
@@ -12408,7 +12524,7 @@ test('S06-B: a form (no detail band) is drawn and validated without a detail reg
 });
 
 // ======================================================================================================================================
-// S06-B part 3: the template centre, the new-template wizard and the mapping dialog (console/assets/library.js, docs/STUDIO.md "模板中心").
+// S06-B part 3: the template centre, the new-template wizard and the mapping dialog (console/assets/library.js, docs/STUDIO.md "单据模板").
 // The identity of every test in this file is the same, so each test seeds templates with its own tag and compares with the server's listing.
 // ======================================================================================================================================
 const REST = '/api/reporting/v1';
@@ -12586,22 +12702,20 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       const w2 = await seedTemplate(binding, '', {domain: '国际贸易', flow: '贸易单证'});
       await seedTemplate(binding, '归档的-' + tag, {domain: '通用业务', flow: '财务', archived: true});
       // The navigation entry and the page.
-      assert.equal(q(a, '[data-page="library"]').getAttribute('aria-label'), '模板中心');
+      assert.equal(q(a, '[data-page="library"]').getAttribute('aria-label'), '单据模板');
       await centre(a);
       const d = a.w.document;
       assert.equal(d.body.classList.contains('library-on'), true);
       assert.equal(d.body.classList.contains('studio-on'), false);
       const text = s => libq(a, s).textContent.replace(/\s+/g, ' ').trim();
-      assert.match(text('.wordmark'), /^IDP REPORTING\s*模板中心$/);
+      // ADR 0037: no header of its own; the actions stand beside the title, as on every page.
+      assert.equal(libq(a, '.library-header'), null);
       assert.deepEqual(
-        libqa(a, '.library-header > .btn:not(#lib-data)').map(b => b.textContent.trim()),
-        ['返回设计器', '数据中心', '新建模板']
+        libqa(a, '.catalog-top button').map(b => b.textContent.trim()),
+        ['我的模板', '团队模板', '导入模板', '新建模板']
       );
-      assert.equal(a.$('lib-datacenter').title, '打开数据面板：数据集、字段与币种，以及查询');
-      assert.equal(libqa(a, '.library-header > .btn')[0].id, 'lib-data', 'the data chip leads the header (S07-A)');
-      assert.equal(libq(a, '.library-eyebrow'), null, 'S09-C: no English eyebrow over the title');
-      assert.equal(text('h1'), '模板中心');
-      assert.equal(text('.catalog-top p'), '从业务流程找到模板，再选择版式、数据和版本。');
+      assert.equal(text('h1'), '单据模板');
+      assert.equal(text('.catalog-top p'), '单据和标签的版式。打开就能改，发布以后可以用来出具。');
       assert.deepEqual(
         libqa(a, '.catalog-caption').map(c => c.textContent.trim()),
         ['快速访问', '业务域全部', '自定义集合']
@@ -12617,11 +12731,6 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
           .slice(4, 8)
           .map(b => b.querySelector('span').textContent),
         ['仓储 WMS', '运输 / 货代', '国际贸易', '通用业务']
-      );
-      assert.match(text('.catalog-footnote'), /业务域 → 流程用于稳定分类。/);
-      assert.deepEqual(
-        libqa(a, '.catalog-stats span').map(s => s.textContent),
-        ['可用模板', '业务域']
       );
       assert.equal(libq(a, 'input[type=search]').getAttribute('placeholder'), '搜索名称、业务流程、集合或编码…');
       assert.equal(libq(a, '#lib-import').textContent.trim(), '导入模板');
@@ -12657,7 +12766,6 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
           dom
         );
       assert.equal(navCount(a, '仓储 WMS') >= 24 + 1, true);
-      assert.equal(libq(a, '.catalog-stats strong').textContent, String(act.length));
       assert.equal(a.$('lib-count').textContent, act.length + ' 个结果 · 显示 1–' + Math.min(24, act.length));
       // A card: the name (or "模板 <id 前八位>"), domain / flow / preset, the badge, the saved versions, the star, 分类, 复制, 归档, 编辑.
       const c1 = ownCard(a, 'WMS出库-' + tag);
@@ -12814,7 +12922,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       assert.equal((await rest('/document-templates/' + ids.a + '?version=1')).status, 200);
       await new Promise(r => setTimeout(r, 5));
       assert.equal((await rest('/document-templates/' + ids.b + '?version=1')).status, 200);
-      libq(a, '.library-header > .btn:not(#lib-data)').click(); // 返回设计器, then back
+      q(a, '[data-page="documents"]').click(); // the open template, then back
       assert.equal(a.$('page-library').hidden, true);
       q(a, '[data-page="library"]').click();
       await until(
@@ -13016,13 +13124,15 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
     }
   });
 
-  test('S06-B C4: 编辑 opens the latest version in the studio, and without a snapshot or on another dataset the card says why', async () => {
-    let rewrite = false;
+  test('S06-B C4: 编辑 opens the latest version in the studio, taking its data by itself, and a dataset that is not there is told', async () => {
+    let rewrite = false,
+      rewritten = 0;
     const a = app(async (path, options) => {
       if (rewrite && path === REST + '/document-templates' && (options?.method || 'GET') === 'GET') {
         const r = await fetch(url + path, options);
         const v = await r.json();
         for (const t of v) t.binding.dataset.id = 'other.dataset';
+        rewritten++;
         return new Response(JSON.stringify(v), {headers: {'Content-Type': 'application/json'}});
       }
     });
@@ -13033,37 +13143,18 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       const [dsID, dsVersion] = a.$('query-dataset').value.split('@'),
         binding = {integration_id: a.$('query-product').value, dataset: {id: dsID, version: dsVersion}};
       const id = await seedTemplate(binding, '编辑-' + tag, {domain: '通用业务', flow: '财务'});
-      // No result yet: the centre lists and classifies, but nothing opens, and the page says why.
+      // ADR 0037: nothing was queried yet, and 编辑 opens all the same: the console takes the template's data by itself.
       q(a, '[data-page="library"]').click();
       await until(() => ownCard(a, '编辑-' + tag), 'listed without a snapshot', 10000);
       const edit = cardButton(ownCard(a, '编辑-' + tag), '编辑');
-      assert.equal(edit.getAttribute('aria-disabled'), 'true');
-      assert.match(edit.title, /冻结快照/);
-      assert.match(libq(a, '.catalog-notice-line').textContent, /冻结快照/);
+      assert.equal(edit.hasAttribute('aria-disabled'), false);
       edit.click();
-      assert.match(a.$('notice').textContent, /冻结快照/);
-      assert.equal(a.$('page-documents').hidden, true);
-      assert.equal(a.$('page-library').hidden, false);
-      // 新建模板 can be opened (the samples can be read) but step 3 needs the data set.
-      // With a result: 编辑 opens the latest version in the studio.
-      libqa(a, '.library-header > .btn')
-        .find(b => b.textContent.trim() === '数据中心')
-        .click();
-      assert.equal(a.$('sh-d-data').hidden, false, 'S07-H: 数据中心 is the data drawer');
-      assert.equal(a.$('page-library').hidden, false);
-      a.input('query-companies', 'company_demo');
-      a.click('preview');
-      await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
-      await until(() => !a.$('preview').disabled && a.$('sh-d-data').hidden, 'the preview from the drawer closes it');
-      await until(
-        () => ownCard(a, '编辑-' + tag) && !libq(a, '.catalog-notice-line').textContent,
-        'with a result, still in the centre'
-      );
-      cardButton(ownCard(a, '编辑-' + tag), '编辑').click();
       await until(
         () => !a.$('page-documents').hidden && a.$('doc-server-status').textContent.includes('正在编辑模板 ' + id),
-        'opened in the studio'
+        'opened in the studio',
+        20000
       );
+      assert.equal(a.$('result-kind').textContent, '已取数', 'its data was taken');
       assert.equal(a.w.document.body.classList.contains('studio-on'), true);
       assert.equal(a.$('st-name').textContent, '编辑-' + tag);
       assert.equal(a.$('page-library').hidden, true);
@@ -13072,7 +13163,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
         q(a, sel).click();
         assert.equal(a.$('page-library').hidden, false, sel);
         assert.equal(a.$('page-documents').hidden, true);
-        libqa(a, '.library-header > .btn:not(#lib-data)')[0].click();
+        q(a, '.app-rail [data-page="documents"]').click();
         assert.equal(a.$('page-documents').hidden, false);
         assert.equal(a.$('st-name').textContent, '编辑-' + tag);
       }
@@ -13080,21 +13171,20 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       q(a, '#st-crumb').click();
       navButton(a, '最近使用').click();
       await until(() => ownCard(a, '编辑-' + tag), 'the opened template is in 最近使用');
-      // Another data set: the card's reason differs.
+      // A template whose dataset is not there (any more) stays where it is and says so.
       rewrite = true;
-      libq(a, '.library-header > .btn').click();
+      q(a, '.app-rail [data-page="documents"]').click();
       q(a, '[data-page="library"]').click();
+      await until(() => rewritten, 'listed again');
+      await sleep(30);
+      navButton(a, '全部模板').click();
+      cardButton(ownCard(a, '编辑-' + tag), '编辑').click();
       await until(
-        () =>
-          ownCards(a).length && ownCards(a).every(c => cardButton(c, '编辑').getAttribute('aria-disabled') === 'true'),
-        'every card is on another data set ' +
-          libq(a, '.catalog-results').textContent +
-          '|' +
-          libq(a, '.catalog-items').textContent.slice(0, 200) +
-          '|' +
-          a.$('notice').textContent
+        () => /已停用|无权使用/.test(a.$('notice').textContent),
+        'the dataset is not there: ' + a.$('notice').textContent
       );
-      assert.match(cardButton(ownCards(a)[0], '编辑').title, /绑定的数据集与当前快照的数据集不同/);
+      assert.equal(a.$('page-library').hidden, false);
+      assert.equal(a.$('page-documents').hidden, true);
       assert.equal(a.errors.length, 0, a.errors.join('|'));
     } finally {
       a.close();
@@ -13133,7 +13223,9 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       assert.equal(a.w.document.activeElement.closest('[role=dialog]'), d);
       // The dataset of the current snapshot is shown, the name defaults to the sample's, every slot is a row of the table.
       const b = cv.tpl(a).binding;
-      assert.ok(d.textContent.includes(b.dataset.id + '@' + b.dataset.version));
+      const datasets = d.querySelector('select[aria-label="数据集"]');
+      await until(() => !datasets.disabled, 'the datasets');
+      assert.match(datasets.selectedOptions[0].text, /^应收余额（3 个字段）$/, 'the dataset on show is chosen already');
       const name = d.querySelector('input[type=text]');
       assert.equal(name.value, detail.name);
       assert.equal(name.maxLength, 80);
@@ -13150,7 +13242,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       const sels = rows.map(r => r.querySelector('select')),
         lits = rows.map(r => r.querySelector('input'));
       assert.ok(sels.every(s => s.getAttribute('aria-label').startsWith('「')));
-      assert.equal([...sels[0].options][0].text, '字面文字');
+      assert.equal([...sels[0].options][0].text, '固定文字');
       // Pre-filled: at least one slot is on a column; no column is used twice; an unmapped slot shows its literal "[label]".
       const chosen = sels.map(s => s.value).filter(Boolean);
       assert.ok(chosen.length >= 1, 'some slot is pre-filled by name or type');
@@ -13170,11 +13262,11 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       typeIn(a, lits[k], '固定-' + tag);
       // A bad name is refused where it is typed, before any request.
       name.value = ' 坏名';
-      dButton(a, '复制并进入设计器').click();
+      dButton(a, '复制并打开').click();
       assert.equal(d.querySelector('[role=alert]').hidden, false);
       assert.equal(bodies.length, 0);
       name.value = '订单-' + tag;
-      dButton(a, '复制并进入设计器').click();
+      dButton(a, '复制并打开').click();
       await until(
         () => !a.$('page-documents').hidden && a.$('doc-server-status').textContent.includes('正在编辑模板 '),
         'opened in the studio',
@@ -13237,11 +13329,11 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
         a.__refuse = status;
         libqa(a, '.sample-card .btn.primary')[0].click();
         await until(() => dlg(a), 'dialog');
-        dButton(a, '复制并进入设计器').click();
+        dButton(a, '复制并打开').click();
         await until(() => a.$('notice').textContent.match(expected), 'refusal told ' + status);
         assert.equal(a.$('page-documents').hidden, true);
         assert.ok(dlg(a), 'the dialog stays open for another try');
-        assert.equal(dButton(a, '复制并进入设计器').disabled, false);
+        assert.equal(dButton(a, '复制并打开').disabled, false);
         pressKey(a, dlg(a), 'Escape');
         assert.equal(dlg(a), null);
       }
@@ -13254,7 +13346,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
         s.value = '';
         s.dispatchEvent(new a.w.Event('change', {bubbles: true}));
       }
-      dButton(a, '复制并进入设计器').click();
+      dButton(a, '复制并打开').click();
       await until(() => /名称或映射不被接受/.test(a.$('notice').textContent), '400 told');
       assert.ok(dlg(a));
       assert.equal(a.$('page-documents').hidden, true);
@@ -13291,7 +13383,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       let d = dlg(a);
       assert.ok(d);
       assert.equal(d.getAttribute('aria-modal'), 'true');
-      assert.equal(a.w.document.getElementById(d.getAttribute('aria-labelledby')).textContent, '创建一份新的业务模板');
+      assert.equal(a.w.document.getElementById(d.getAttribute('aria-labelledby')).textContent, '新建模板');
       assert.deepEqual(stepNames(a), ['1业务流程', '2版式', '3数据', '4名称']);
       assert.equal(d.querySelector('.step.current').textContent, '1业务流程');
       // Step 1: the four domains with their flows, and 空白模板. Nothing chosen: refused in words.
@@ -13341,8 +13433,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       await until(() => d.querySelector('tbody tr'), 'mapping table');
       const detail = await (await rest('/document-templates/samples/' + pickSample.kind)).json();
       assert.equal(d.querySelectorAll('tbody tr').length, detail.field_slots.length);
-      const b = cv.tpl(a).binding;
-      assert.ok(d.textContent.includes(b.dataset.id + '@' + b.dataset.version));
+      assert.match(d.querySelector('select[aria-label="数据集"]').selectedOptions[0].text, /^应收余额（3 个字段）$/);
       const sels = [...d.querySelectorAll('tbody select')];
       const touched = sels.findIndex(s => !s.value);
       if (touched >= 0) {
@@ -13370,11 +13461,11 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       assert.ok(d.querySelector('dl').textContent.includes(pickSample.name));
       name.value = ' 坏';
       name.dispatchEvent(new a.w.Event('input', {bubbles: true}));
-      dButton(a, '创建并进入设计器').click();
+      dButton(a, '创建并打开').click();
       assert.equal(d.querySelector('[role=alert]').hidden, false);
       assert.equal(posts.length, 0);
       typeIn(a, name, '向导-' + tag);
-      dButton(a, '创建并进入设计器').click();
+      dButton(a, '创建并打开').click();
       await until(
         () => !a.$('page-documents').hidden && a.$('doc-server-status').textContent.includes('正在编辑模板 '),
         'opened in the studio',
@@ -13409,10 +13500,10 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       preset.value = 'label_100x100';
       preset.dispatchEvent(new a.w.Event('change', {bubbles: true}));
       dButton(a, '下一步').click();
-      assert.match(d.textContent, /空白模板绑定当前数据集/);
+      await until(() => /明细表先放数据集的前几个字段/.test(d.textContent), 'the dataset of the blank template');
       dButton(a, '下一步').click();
       typeIn(a, d.querySelector('#lib-wizard-name'), '空白-' + tag);
-      dButton(a, '创建并进入设计器').click();
+      dButton(a, '创建并打开').click();
       await until(
         () => a.$('st-name').textContent === '空白-' + tag && !a.$('page-documents').hidden,
         'blank opened',
@@ -13446,9 +13537,10 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       );
       assert.match(d.textContent, /这个流程还没有示例版式/);
       dButton(a, '下一步').click();
+      await until(() => !dButton(a, '下一步').disabled, 'the dataset of the second blank template');
       dButton(a, '下一步').click();
       typeIn(a, d.querySelector('#lib-wizard-name'), '其他-' + tag);
-      dButton(a, '创建并进入设计器').click();
+      dButton(a, '创建并打开').click();
       await until(() => a.$('st-name').textContent === '其他-' + tag, 'blank 2 opened', 10000);
       assert.equal(Object.hasOwn(posts[2].body.config, 'page'), false);
       mine = (await listing()).find(t => t.name === '其他-' + tag);
@@ -13459,9 +13551,10 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
     }
   });
 
-  test('S06-B C6b: without a snapshot the wizard reaches the data step and says what is missing instead of going on', async () => {
+  test('S06-B C6b: without a query the wizard and a copied sample take a dataset by themselves (ADR 0037)', async () => {
     const a = app();
     try {
+      const tag = tagOf();
       await a.login();
       q(a, '[data-page="library"]').click();
       await until(() => libqa(a, '.sample-card').length === 37, 'samples');
@@ -13471,20 +13564,24 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       dButton(a, '下一步').click();
       const d = dlg(a);
       assert.equal(d.querySelector('.step.current').textContent, '3数据');
-      assert.match(d.querySelector('.callout.warn').textContent, /冻结快照/);
-      assert.equal(dButton(a, '下一步').disabled, true);
+      assert.equal(d.querySelector('.callout.warn'), null);
+      await until(() => d.querySelector('tbody tr') && !dButton(a, '下一步').disabled, 'the mapping of a dataset');
+      assert.ok(d.querySelector('select[aria-label="数据集"]').options.length >= 1);
       pressKey(a, d, 'Escape');
-      // The same for a sample's 复制到我的模板 and for 导入模板: refused in words, nothing is requested.
-      const before = a.trace.length;
       libqa(a, '.sample-card .btn.primary')[0].click();
-      assert.match(a.$('notice').textContent, /冻结快照/);
-      assert.equal(dlg(a), null);
-      assert.equal(a.trace.length, before);
-      a.$('lib-import').click();
-      const text = dlg(a).querySelector('textarea');
-      text.value = '{}';
-      dButton(a, '导入到设计器').click();
-      assert.match(dlg(a).querySelector('[role=alert]').textContent, /冻结快照/);
+      await until(() => dlg(a)?.querySelector('tbody tr') && !dButton(a, '复制并打开').disabled, 'the copy');
+      typeIn(a, dlg(a).querySelector('input[type=text]'), '未查询-' + tag);
+      dButton(a, '复制并打开').click();
+      // This product does not list its companies: the one thing the console cannot know is asked in the data drawer, and the copy opens after it.
+      await until(() => !a.$('sh-d-data').hidden, 'the company is asked');
+      assert.match(a.$('notice').textContent, /请先选择公司/);
+      a.input('query-companies', 'company_demo');
+      a.click('snapshot');
+      await until(
+        () => !a.$('page-documents').hidden && a.$('st-name').textContent === '未查询-' + tag,
+        'the copy is open',
+        20000
+      );
       assert.equal(a.errors.length, 0, a.errors.join('|'));
     } finally {
       a.close();
@@ -13524,7 +13621,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
             .toString(),
           '%PDF-'
         );
-        assert.match(a.$('notice').textContent, /摘要校验/);
+        assert.match(a.$('notice').textContent, /PDF 预览已开始下载/);
         assert.equal(a.trace.filter(t => t.path.endsWith('/previews') && t.method === 'POST').length, 1);
         assert.ok(
           a.trace.every(t => !/\/snapshots|\/queries/.test(t.path)),
@@ -13576,28 +13673,29 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       const text = d.querySelector('textarea');
       assert.equal(d.querySelector('input[type=file]').getAttribute('accept'), 'application/json,.json');
       text.value = '{';
-      dButton(a, '导入到设计器').click();
-      assert.match(d.querySelector('[role=alert]').textContent, /不是有效的 JSON/);
+      dButton(a, '导入并打开').click();
+      assert.match(d.querySelector('[role=alert]').textContent, /不是模板文件/);
       assert.equal(a.$('page-documents').hidden, true);
       text.value = JSON.stringify({...base, name: ' 坏名'});
-      dButton(a, '导入到设计器').click();
-      assert.match(d.querySelector('[role=alert]').textContent, /模板名称须为/);
+      dButton(a, '导入并打开').click();
+      await until(() => /模板名称须为/.test(d.querySelector('[role=alert]').textContent), 'the name is refused', 20000);
       text.value = JSON.stringify({
         ...base,
         binding: {integration_id: 'foreign', dataset: base.binding.dataset},
         name: '外来-' + tag,
       });
-      dButton(a, '导入到设计器').click();
-      assert.equal(d.querySelector('[role=alert]').hidden, false);
+      dButton(a, '导入并打开').click();
+      await until(() => /不能打开/.test(d.querySelector('[role=alert]').textContent), 'a dataset that is not there');
       assert.equal(a.$('page-documents').hidden, true);
-      const posts = a.trace.filter(t => t.method === 'POST').length;
+      const saves = () => a.trace.filter(t => t.method === 'POST' && t.path.includes('/document-templates')).length,
+        posts = saves();
       text.value = JSON.stringify({...base, name: '导入-' + tag});
-      dButton(a, '导入到设计器').click();
+      dButton(a, '导入并打开').click();
+      await until(() => !a.$('page-documents').hidden, 'opened', 20000);
       assert.equal(dlg(a), null);
-      assert.equal(a.$('page-documents').hidden, false);
       assert.equal(a.$('st-name').textContent, '导入-' + tag);
       assert.equal(cv.tpl(a).name, '导入-' + tag);
-      assert.equal(a.trace.filter(t => t.method === 'POST').length, posts, 'nothing is saved by importing');
+      assert.equal(saves(), posts, 'nothing is saved by importing');
       assert.match(a.$('st-state').textContent, /草稿|未保存/);
       assert.equal(a.errors.length, 0, a.errors.join('|'));
     } finally {
@@ -13689,7 +13787,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       await centre(a);
       assert.ok(ownCards(a).length > 0);
       held = true;
-      libq(a, '.library-header > .btn').click();
+      q(a, '[data-page="documents"]').click();
       q(a, '[data-page="library"]').click();
       await sleep(30);
       a.click('logout');
@@ -13707,7 +13805,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
   });
 });
 
-// ---- S06-C: the console shell, the sign-in card and the dashboard studio (docs/S06C_SCOPE.md, docs/STUDIO.md "控制台外壳" and "看板工作室") ----
+// ---- S06-C: the console shell, the sign-in card and the dashboard studio (docs/S06C_SCOPE.md, docs/STUDIO.md "控制台外壳" and "看板") ----
 test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation column on every page that is not a studio; the sign-in card; the label, the title and the active row follow the page; S28-C: the reports are the home, S07-H: the data centre is the drawer's field list", async () => {
   const a = app();
   try {
@@ -13715,19 +13813,19 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
     // Before sign-in: the card has the wordmark, the title, the token field and the button; the shell behind is inert.
     assert.equal(a.$('connection-overlay').hidden, false);
     assert.equal(d.querySelector('.shell').inert, true);
-    assert.equal(d.querySelector('.connection-card h1').textContent, '进入报表工作区');
+    assert.equal(d.querySelector('.connection-card h1').textContent, '登录');
     assert.match(
       d.querySelector('.connection-card .wordmark').textContent.replace(/\s+/g, ' ').trim(),
       /^IDP REPORTING\s*DOCUMENT PLATFORM$/
     );
     assert.equal(a.$('access-token').type, 'password');
-    assert.equal(a.$('connect-button').textContent.trim(), '连接工作区');
+    assert.equal(a.$('connect-button').textContent.trim(), '登录');
     await a.login();
     assert.equal(d.querySelector('.shell').inert, false);
-    // The header: the wordmark with the page's label, the environment tag, the identity, 退出工作区.
+    // The header: the wordmark with the page's label, the environment tag, the identity, 退出.
     const header = d.querySelector('.console-header');
     assert.ok(header);
-    assert.equal(header.querySelector('.wordmark b').textContent, 'REPORTING');
+    assert.equal(d.querySelector('.rail-brand b').textContent, 'REPORTING');
     assert.equal(
       a.$('shell-label').textContent,
       '报表',
@@ -13735,12 +13833,11 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
     );
     assert.equal(a.$('page-reports').hidden, false);
     assert.equal(d.title, 'IDP Reporting · 报表');
-    assert.equal(header.querySelector('.wordmark').getAttribute('href'), '#reports');
     assert.equal(d.querySelector('.rail-brand').getAttribute('href'), '#reports');
-    assert.equal(header.querySelector('.environment').textContent, '合同模拟器');
+    assert.equal(header.querySelector('.environment').textContent, '演示数据');
     assert.equal(a.$('actor-label').textContent, 'user_a');
     assert.equal(a.$('logout').disabled, false);
-    assert.equal(a.$('logout').textContent.trim(), '退出工作区');
+    assert.equal(a.$('logout').textContent.trim(), '退出');
     // The navigation (S07-A: the application rail; S07-H: six destinations): named buttons in a nav, one aria-current, the task count.
     const nav = d.querySelector('nav.app-rail[aria-label="主导航"]');
     assert.ok(nav);
@@ -13752,29 +13849,33 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
       ]),
       [
         ['BUTTON', 'reports', '报表'],
-        ['BUTTON', 'workspace', '报表工作台'],
-        ['BUTTON', 'dashboard', '看板工作室'],
-        ['BUTTON', 'library', '模板中心'],
-        ['BUTTON', 'documents', '文档工作室'],
+        ['BUTTON', 'workspace', '自助查询'],
+        ['BUTTON', 'boards', '看板'],
+        ['BUTTON', 'dashboard', '打开的看板'],
+        ['BUTTON', 'issue', '出具单据'],
         ['BUTTON', 'labels', '标签'],
-        ['BUTTON', 'issue', '正式出具'],
-        ['BUTTON', 'panel:tasks', '任务工作区'],
         ['BUTTON', 'schedules', '定时报表'],
+        ['BUTTON', 'panel:tasks', '任务与下载'],
+        ['BUTTON', 'library', '单据模板'],
+        ['BUTTON', 'documents', '正在编辑的模板'],
         ['BUTTON', 'datasets', '数据集'],
         ['BUTTON', 'audit', '操作记录'],
-        ['BUTTON', 'admin', '管理：数据源与绑定'],
-        ['BUTTON', 'system', '能力与环境'],
+        ['BUTTON', 'admin', '连接与权限'],
+        ['BUTTON', 'system', '系统状态'],
       ]
     );
-    assert.equal(a.$('nav-datasets'), null);
-    assert.equal(a.$('task-count').textContent, '0');
-    assert.equal(d.querySelector('.rail-status #connection-label').textContent, 'API 已连接');
+    // ADR 0037: a studio is in the navigation while something is open in it, and the count is of what is on its way.
+    assert.deepEqual(
+      ['nav-dashboard', 'nav-documents', 'task-count'].map(id => a.$(id).hidden),
+      [true, true, true]
+    );
+    assert.equal(a.$('connection-label').textContent, '已登录');
     assert.equal(a.$('tenant-label').textContent, 'platform_demo');
     // Every page that is not a studio: the title block (eyebrow, title, lead), the wordmark's label, document.title, the active row; no studio shell is on.
     // S09-C (ADR 0014 decision 7): the title block is the title and its lead, the header's label is the page's name; no English eyebrow.
     for (const [page, h1, title] of [
-      ['system', '能力与环境', '能力与环境'],
-      ['workspace', '报表工作台', '报表工作台'],
+      ['system', '系统状态', '系统状态'],
+      ['workspace', '自助查询', '自助查询'],
       ['reports', '报表', '报表'],
     ]) {
       d.querySelector('[data-page="' + page + '"]').click();
@@ -13801,13 +13902,13 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
       ['studio-on', 'library-on', 'board-on'].map(c => d.body.classList.contains(c)),
       [false, false, true]
     );
-    assert.equal(d.title, 'IDP Reporting · 看板工作室');
+    assert.equal(d.title, 'IDP Reporting · 看板');
     d.querySelector('[data-page="documents"]').click();
     assert.deepEqual(
       ['studio-on', 'library-on', 'board-on'].map(c => d.body.classList.contains(c)),
       [true, false, false]
     );
-    assert.equal(d.title, 'IDP Reporting · 文档工作室');
+    assert.equal(d.title, 'IDP Reporting · 模板设计器');
     d.querySelector('[data-page="library"]').click();
     assert.deepEqual(
       ['studio-on', 'library-on', 'board-on'].map(c => d.body.classList.contains(c)),
@@ -13828,7 +13929,7 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
     assert.equal(a.$('page-workspace').hidden, false);
     assert.equal(a.$('sh-d-data').hidden, false, '#catalog opens the data drawer');
     // The data centre's column table is the drawer's, for the dataset chosen above it; 刷新目录 is there too.
-    assert.equal(a.$('sh-fields').closest('#sh-d-data') !== null, true);
+    assert.equal(a.$('sh-fields').closest('#sh-d-data') !== null, true, 'with the query panel');
     assert.equal(a.$('refresh-catalog').closest('#sh-fields') !== null, true);
     assert.equal(a.$('refresh-catalog').textContent.trim(), '刷新目录');
     assert.equal(
@@ -13845,18 +13946,17 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
     );
     d.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
     assert.equal(a.$('sh-d-data').hidden, true);
-    // The workbench's empty state: the overview's three steps, gone with the first result and back when it is cleared.
-    assert.deepEqual(
-      [...a.$('start-steps').querySelectorAll('b')].map(e => e.textContent),
-      ['选择已发布数据集', '预览并创建快照', '生成 Excel 并下载']
-    );
-    assert.equal(a.$('start-steps').hidden, false);
+    // The workbench before a result: what to do, and nothing to do with a result that is not there.
+    assert.equal(a.$('sh-fields').closest('#page-workspace') !== null, true, 'the fields go back with the panel');
+    assert.equal(a.$('result-empty').hidden, false);
+    assert.equal(a.$('result-tools').hidden, true);
     a.configure();
     a.click('preview');
     await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
-    assert.equal(a.$('start-steps').hidden, true);
+    assert.equal(a.$('result-empty').hidden, true);
+    assert.equal(a.$('result-tools').hidden, false);
     a.input('query-companies', 'company_other');
-    assert.equal(a.$('start-steps').hidden, false);
+    assert.equal(a.$('result-tools').hidden, true);
     // The page has no inline style or handler; every <use> of the page points at a symbol the page holds.
     assert.equal(/\sstyle\s*=/i.test(html), false);
     assert.equal(/\son[a-z]+\s*=/i.test(html), false);
@@ -13867,10 +13967,10 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
     a.click('logout');
     assert.equal(a.$('connection-overlay').hidden, false);
     assert.equal(d.querySelector('.shell').inert, true);
-    assert.equal(a.$('sh-fields-meta').textContent, '连接工作区后加载当前授权目录。');
+    assert.equal(a.$('sh-fields-meta').textContent, '登录后显示可用的数据集。');
     assert.equal(a.$('sh-fields-list').hidden, true);
-    assert.equal(a.$('actor-label').textContent, '未连接');
-    assert.equal(a.$('connection-label').textContent, '尚未连接');
+    assert.equal(a.$('actor-label').textContent, '未登录');
+    assert.equal(a.$('connection-label').textContent, '未登录');
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
@@ -13891,9 +13991,9 @@ test("S06-C C6: the dashboard studio: the regions, every old control under its o
     );
     assert.match(
       s.querySelector('.topbar .wordmark').textContent.replace(/\s+/g, ' ').trim(),
-      /^IDP REPORTING\s*看板工作室$/
+      /^IDP REPORTING\s*看板$/
     );
-    assert.equal(a.$('bd-crumb').textContent.trim(), '报表工作台');
+    assert.equal(a.$('bd-crumb').textContent.trim(), '看板');
     assert.equal(a.$('bd-title').textContent, '看板');
     assert.deepEqual(
       ['bd-help', 'board-server-save', 'bd-publish', 'bd-versions'].map(
@@ -13901,10 +14001,14 @@ test("S06-C C6: the dashboard studio: the regions, every old control under its o
       ),
       ['看板说明与操作帮助', '保存', '发布', '历史']
     );
-    assert.equal(a.$('bd-state').textContent, '未查询');
+    assert.equal(a.$('bd-state').textContent, '还没有数据');
     assert.equal(a.$('bd-start').hidden, false);
     assert.equal(a.$('bd-desk').hidden, true);
-    assert.equal(a.$('bd-start-open').dataset.act, 'data');
+    assert.equal(
+      a.$('bd-start-open').dataset.open,
+      'boards',
+      'back to the list, where a dashboard is opened with its data'
+    );
     // Every old control is in the page once, in its region.
     const where = {
       'board-metric': '#bd-sidebar',
@@ -13977,24 +14081,25 @@ test("S06-C C6: the dashboard studio: the regions, every old control under its o
     a.$('bd-versions').click();
     await flush();
     assert.equal(a.$('bd-d-versions').hidden, true);
-    assert.equal(a.$('board-status').textContent, '请先选择数据：预览或冻结快照。');
+    assert.equal(a.$('board-status').textContent, '还没有数据，请先查询。');
     a.$('bd-publish').click();
     await flush();
-    assert.equal(a.$('board-status').textContent, '请先选择数据：预览或冻结快照。');
+    assert.equal(a.$('board-status').textContent, '还没有数据，请先查询。');
     assert.equal(a.$('bd-d-publish').hidden, true);
     // A result: the desk, 草稿, the context bar, the status bar and the panels name the binding.
     a.configure();
     a.click('preview');
     await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
     d.querySelector('[data-page="dashboard"]').click();
-    assert.equal(a.$('bd-state').textContent, '草稿');
+    assert.equal(a.$('bd-state').textContent, '还没有保存');
     assert.equal(a.$('bd-start').hidden, true);
     assert.equal(a.$('bd-desk').hidden, false);
-    assert.match(a.$('bd-ctx-source').textContent, /^receivables\.aging @ 1\.0\.0 · \d{4}-\d{2}-\d{2} · 当前查询预览$/);
+    assert.match(a.$('bd-ctx-source').textContent, /^应收余额 · \d{4}-\d{2}-\d{2} · 快速预览$/);
     assert.equal(a.$('bd-status-source').textContent, a.$('bd-ctx-source').textContent);
-    assert.equal(a.$('bd-side-dataset').textContent, 'receivables.aging@1.0.0');
-    assert.equal(a.$('bd-side-rows').textContent, '当前查询预览 · 3 行 · 3 个字段');
-    assert.equal(a.$('bd-insp-dataset').textContent, 'receivables.aging@1.0.0');
+    assert.equal(a.$('bd-side-dataset').textContent, '应收余额');
+    assert.equal(a.$('bd-side-rows').textContent, '前几行的预览 · 3 行 · 3 个字段');
+    assert.equal(a.$('bd-insp-dataset').textContent, '应收余额');
+    assert.equal(a.$('bd-insp-dataset').title, 'receivables.aging@1.0.0');
     a.$('bd-publish').click();
     await flush();
     assert.equal(a.$('bd-d-publish').hidden, false, 'S07-B: nothing saved yet is saved first');
@@ -14012,24 +14117,24 @@ test("S06-C C6: the dashboard studio: the regions, every old control under its o
     const rows = [...a.$('bd-layers').children];
     assert.deepEqual(
       rows.map(r => r.querySelector('span').textContent),
-      ['1 · 应收余额', '2 · 明细表 · 当前结果页', '3 · 应收余额 · 当前页柱状图']
+      ['1 · 应收余额', '2 · 明细', '3 · 应收余额 · 当前页柱状图']
     );
     assert.equal(a.$('bd-layers-empty').hidden, true);
     assert.deepEqual(
       rows.map(r => [...r.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))),
       [
         ['上移：应收余额', '下移：应收余额', '移除：应收余额'],
-        ['上移：明细表 · 当前结果页', '下移：明细表 · 当前结果页', '移除：明细表 · 当前结果页'],
+        ['上移：明细', '下移：明细', '移除：明细'],
         ['上移：应收余额 · 当前页柱状图', '下移：应收余额 · 当前页柱状图', '移除：应收余额 · 当前页柱状图'],
       ]
     );
     assert.equal(rows[0].querySelectorAll('button')[0].disabled, true, 'the first cannot move up');
     assert.equal(rows[2].querySelectorAll('button')[1].disabled, true, 'the last cannot move down');
     rows[0].querySelectorAll('button')[1].click();
-    assert.equal(a.$('board-widgets').children[0].querySelector('h3').textContent, '明细表 · 当前结果页');
+    assert.equal(a.$('board-widgets').children[0].querySelector('h3').textContent, '明细');
     assert.deepEqual(
       [...a.$('bd-layers').children].map(r => r.querySelector('span').textContent),
-      ['1 · 明细表 · 当前结果页', '2 · 应收余额', '3 · 应收余额 · 当前页柱状图']
+      ['1 · 明细', '2 · 应收余额', '3 · 应收余额 · 当前页柱状图']
     );
     a.$('bd-layers').children[0].querySelectorAll('button')[2].click();
     assert.equal(a.$('board-widgets').children.length, 2);
@@ -14038,7 +14143,7 @@ test("S06-C C6: the dashboard studio: the regions, every old control under its o
     a.click('board-server-save');
     await until(() => a.$('board-server-status').textContent.includes('版本 1') && !a.$('preview').disabled, 'saved');
     assert.equal(a.$('bd-state').textContent, '已保存 v1');
-    assert.match(a.$('bd-insp-meta').textContent, /^2 \/ 12 个组件 · 看板 [a-f0-9]{8} · 版本 1$/);
+    assert.match(a.$('bd-insp-meta').textContent, /^2 \/ 12 个组件 · 版本 1$/);
     a.click('board-add-metric');
     assert.equal(a.$('bd-state').textContent, '已保存 v1 · 有未保存修改');
     a.$('bd-publish').click();
@@ -14067,9 +14172,9 @@ test("S06-C C6: the dashboard studio: the regions, every old control under its o
         dt.nextElementSibling.textContent,
       ])
     );
-    assert.match(summary['看板'], /^[a-f0-9]{32}$/);
+    assert.doesNotMatch(summary['看板'], /[a-f0-9]{32}/, 'ADR 0037: by its name, never by its number');
     assert.equal(summary['将发布的版本'], '版本 2');
-    assert.equal(summary['数据集'], 'receivables.aging@1.0.0');
+    assert.equal(summary['数据集'], '应收余额');
     assert.equal(summary['组件'], '3 个');
     assert.equal(summary['当前发布'], '未发布');
     assert.equal(summary['发布修订'], undefined, 'S09-F: the revision is a title, not a row');
@@ -14135,7 +14240,7 @@ test("S06-C C6: the dashboard studio: the regions, every old control under its o
     );
     // Sign out clears the studio: 未查询, the start card, the components view, the properties tab.
     a.click('logout');
-    assert.equal(a.$('bd-state').textContent, '未查询');
+    assert.equal(a.$('bd-state').textContent, '还没有数据');
     assert.equal(a.$('bd-start').hidden, false);
     assert.equal(a.$('bd-layers').children.length, 0);
     assert.equal(a.$('bd-ipanel-properties').hidden, false);
@@ -14163,22 +14268,22 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
       ]),
       [
         ['reports', '报表', '报表'],
-        ['workspace', '报表工作台', '工作台'],
-        ['dashboard', '看板工作室', '看板'],
-        ['library', '模板中心', '模板'],
-        ['documents', '文档工作室', '文档'],
+        ['workspace', '自助查询', '自助查询'],
+        ['boards', '看板', '看板'],
+        ['dashboard', '打开的看板', '打开的看板'],
+        ['issue', '出具单据', '出具单据'],
         ['labels', '标签', '标签'],
-        ['issue', '正式出具', '出具'],
-        ['panel:tasks', '任务工作区', '任务'],
-        ['schedules', '定时报表', '定时'],
+        ['schedules', '定时报表', '定时报表'],
+        ['panel:tasks', '任务与下载', '任务与下载'],
+        ['library', '单据模板', '单据模板'],
+        ['documents', '正在编辑的模板', '正在编辑的模板'],
         ['datasets', '数据集', '数据集'],
-        ['audit', '操作记录', '记录'],
-        ['admin', '管理：数据源与绑定', '管理'],
-        ['system', '能力与环境', '能力'],
+        ['audit', '操作记录', '操作记录'],
+        ['admin', '连接与权限', '连接与权限'],
+        ['system', '系统状态', '系统状态'],
       ]
     );
     assert.equal(a.$('nav-datasets'), null);
-    assert.equal(rail.querySelector('.rail-status #connection-label').textContent, 'API 已连接');
     for (const page of ['documents', 'library', 'dashboard', 'system']) {
       d.querySelector('[data-page="' + page + '"]').click();
       assert.equal(rail.querySelector('[aria-current="page"]').dataset.page, page);
@@ -14189,32 +14294,16 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
     assert.equal(a.$('sh-data-text').textContent, '未选择数据');
     assert.equal(a.$('sh-data-kind').hidden, true);
     assert.equal(chip.getAttribute('aria-haspopup'), 'dialog');
-    // Before any data the centre refuses with the drawer offered, never with the workbench; its chip is empty too.
+    // The templates need no data first (ADR 0037): nothing is refused, nothing offered instead.
     d.querySelector('[data-page="library"]').click();
-    await until(
-      () =>
-        !a.$('page-library').hidden &&
-        /个结果/.test(a.$('lib-count').textContent) &&
-        !d.querySelector('#page-library .catalog-notice-line').hidden,
-      'the centre listed with its refusal line',
-      30000
-    );
-    const line = d.querySelector('#page-library .catalog-notice-line');
-    assert.match(line.textContent, /先选择数据集并预览或冻结快照/);
-    assert.equal(line.textContent.includes('工作台'), false);
-    assert.equal(a.$('lib-data').textContent.trim(), '未选择数据');
-    assert.equal(a.$('lib-data').classList.contains('is-empty'), true);
-    line.querySelector('button').click();
-    assert.equal(a.$('sh-d-data').hidden, false);
-    d.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
-    assert.equal(a.$('sh-d-data').hidden, true);
-    assert.equal(d.activeElement, line.querySelector('button'));
-    // The dashboard's start card opens the drawer: the query panel moves in, the focus goes to the company field, the shell is inert.
+    await until(() => /个结果|没有/.test(a.$('lib-count').textContent), 'the centre listed', 30000);
+    assert.equal(chip.hidden, true, "the chip is the studios', where data is on show");
+    // The dashboard's context bar opens the drawer: the query panel moves in, the focus goes to the company field, the shell is inert.
     d.querySelector('[data-page="dashboard"]').click();
     assert.equal(a.$('bd-start').hidden, false);
-    assert.equal(a.$('bd-start-open').textContent.trim(), '选择数据…');
-    assert.equal(a.$('bd-start').querySelector('[data-open]'), null, 'no way out to another page');
-    a.$('bd-start-open').click();
+    assert.equal(a.$('bd-start-open').textContent.trim(), '打开看板列表');
+    assert.equal(chip.hidden, false);
+    chip.click();
     assert.equal(a.$('sh-d-data').hidden, false);
     assert.equal(a.$('sh-query-slot').contains(d.querySelector('.query-panel')), true);
     assert.equal(d.activeElement, a.$('query-companies'));
@@ -14227,7 +14316,7 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
       a.$('page-workspace').querySelector('.page-heading').nextElementSibling.classList.contains('query-panel'),
       true
     );
-    assert.equal(d.activeElement, a.$('bd-start-open'));
+    assert.equal(d.activeElement, chip);
     assert.equal(d.querySelector('.shell').inert, false);
     // A preview run inside the drawer: the drawer closes, the panel is back, the chip names the context, the start card gives way; the page did not change.
     a.$('bd-ctx-data').click();
@@ -14239,25 +14328,21 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
     assert.equal(a.$('page-workspace').contains(d.querySelector('.query-panel')), true);
     assert.equal(a.$('page-dashboard').hidden, false, 'still in the dashboard studio');
     assert.equal(a.$('bd-start').hidden, true);
-    assert.equal(a.$('bd-state').textContent, '草稿');
+    assert.equal(a.$('bd-state').textContent, '还没有保存');
     assert.equal(chip.classList.contains('is-empty'), false);
     // S09-C: the chip names the dataset in the user's words; the technical id and version are in its title.
     assert.match(a.$('sh-data-text').textContent, /^应收余额 · company_demo · \d{4}-\d{2}-\d{2}$/);
     assert.match(a.$('sh-data-chip').title, /数据集 receivables\.aging@1\.0\.0/);
-    assert.equal(a.$('sh-data-kind').textContent, '查询预览');
+    assert.equal(a.$('sh-data-kind').textContent, '快速预览');
     // The snapshot from the header's chip: the company is known, so the focus goes to the action; the chip then says 冻结快照 and the centre's chip agrees.
     chip.click();
     assert.equal(a.$('sh-d-data').hidden, false);
     assert.equal(d.activeElement, a.$('preview'));
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
     assert.equal(a.$('sh-d-data').hidden, true);
-    assert.equal(a.$('sh-data-kind').textContent, '冻结快照');
+    assert.equal(a.$('sh-data-kind').hidden, true, 'all of the data is the normal case');
     assert.equal(d.activeElement, chip);
-    d.querySelector('[data-page="library"]').click();
-    await until(() => !a.$('page-library').hidden && !!a.$('lib-data'), 'centre');
-    assert.equal(a.$('lib-data').textContent.trim().endsWith('· 冻结快照'), true);
-    assert.equal(a.$('lib-data').classList.contains('is-empty'), false);
     // Sign out empties the chip and closes the drawer.
     chip.click();
     assert.equal(a.$('sh-d-data').hidden, false);
@@ -14293,12 +14378,12 @@ test("S07-B B1/B2: the tasks panel opens over any shell with the tasks page's ro
     assert.equal(tasks.dataset.page, undefined);
     // A snapshot through the data drawer from the dashboard studio (a job for the panel to show).
     d.querySelector('[data-page="dashboard"]').click();
-    a.$('bd-start-open').click();
+    a.$('sh-data-chip').click();
     a.input('query-companies', 'company_demo');
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
     assert.equal(a.$('page-dashboard').hidden, false);
-    assert.equal(a.$('task-count').textContent, '1');
+    assert.equal(a.$('task-count').hidden, true, 'nothing is on its way (ADR 0037)');
     // The panel over the dashboard studio: the page's restore row, list and refresh button are in it; the rail's button says so.
     tasks.click();
     assert.equal(a.$('sh-d-tasks').hidden, false);
@@ -14321,7 +14406,7 @@ test("S07-B B1/B2: the tasks panel opens over any shell with the tasks page's ro
     tasks.click();
     [...a.$('tasks-body').querySelectorAll('button')].find(b => b.textContent === '查看结果').click();
     await until(
-      () => !a.$('page-workspace').hidden && a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled,
+      () => !a.$('page-workspace').hidden && a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled,
       'the result'
     );
     assert.equal(a.$('sh-d-tasks').hidden, true);
@@ -14336,7 +14421,7 @@ test("S07-B B1/B2: the tasks panel opens over any shell with the tasks page's ro
     // The dashboard studio: 发布 with nothing saved opens 保存并发布; confirming saves version 1 and publishes it.
     d.querySelector('[data-page="dashboard"]').click();
     a.click('board-add-metric');
-    assert.equal(a.$('bd-state').textContent, '草稿');
+    assert.equal(a.$('bd-state').textContent, '还没有保存');
     a.$('bd-publish').click();
     await flush();
     assert.equal(a.$('bd-d-publish').hidden, false);
@@ -14411,7 +14496,7 @@ test("S07-C: the task list is the identity's jobs on the server, newest first; t
   try {
     const d = a.w.document;
     const listed = async () => (await fetch(url + '/api/reporting/v1/jobs?limit=50', authorized)).json();
-    const ids = () => [...a.$('tasks-body').rows].map(r => r.cells[1].textContent);
+    const ids = () => [...a.$('tasks-body').rows].map(taskID);
     // Signed in: the list is the server's, in its order, and the counts say so (the tests before this one left jobs on the shared server).
     await a.login();
     let server = await listed();
@@ -14426,17 +14511,18 @@ test("S07-C: the task list is the identity's jobs on the server, newest first; t
       ids(),
       server.map(j => j.job_id)
     );
-    assert.equal(a.$('task-count').textContent, String(server.length));
+    // The badge is of what is on its way (ADR 0037), never of what is done.
+    const going = list => list.filter(j => ['queued', 'running'].includes(j.state)).length;
+    assert.equal(a.$('task-count').textContent, String(going(server)));
     assert.equal(a.$('tasks-note').textContent, server.length + ' 项');
     assert.equal(a.trace.filter(v => v.path.endsWith('/jobs?limit=50')).length, 1);
     // A snapshot from the console goes first, and the count rises by one: the session's jobs join the listed ones (the server's window is 50; what this session knows beyond it stays, up to 100).
     const before = server.length;
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
     assert.equal(ids().length, before + 1);
-    assert.equal(a.$('task-count').textContent, String(before + 1));
-    assert.equal(a.$('tasks-body').rows[0].cells[0].textContent, '报表快照');
+    assert.equal(a.$('tasks-body').rows[0].cells[0].querySelector('b').textContent, '查询');
     // A job made elsewhere (another session, the API) is not known until the list is read again: opening the panel reads it, quietly.
     const catalog = await (
       await fetch(
@@ -14499,7 +14585,7 @@ test("S07-C: the task list is the identity's jobs on the server, newest first; t
     const count = ids().length;
     a.input('restore-id', second);
     a.click('restore-job');
-    await until(() => a.$('notice').textContent.includes('已恢复'), 'restored');
+    await until(() => a.$('notice').textContent.includes('已打开这次任务'), 'restored');
     assert.equal(ids().length, count);
     assert.equal(ids().filter(id => id === second).length, 1);
     assert.ok([...a.$('tasks-body').rows[0].querySelectorAll('button')].some(b => b.textContent === '查看结果'));
@@ -14610,7 +14696,7 @@ test('S07-E: the kind and state filters ask the server for that page and show on
     // A snapshot of its own, so that the test does not depend on the tests before it.
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
     // The two filters are in the panel's list, with every kind and state the server knows.
     assert.deepEqual(
       [...a.$('tasks-kind').options].map(o => o.value),
@@ -14624,13 +14710,14 @@ test('S07-E: the kind and state filters ask the server for that page and show on
     change('tasks-kind', 'snapshot');
     await until(() => asked.includes('limit=50&kind=snapshot') && !a.$('preview').disabled, 'the snapshots');
     await until(() => rows().length > 0, 'the snapshots');
-    assert.ok(rows().every(r => r.cells[0].textContent === '报表快照'));
+    assert.ok(rows().every(r => r.cells[0].querySelector('b').textContent === '查询'));
     assert.equal(a.$('tasks-note').textContent, rows().length + ' 项');
-    assert.ok(Number(a.$('task-count').textContent) >= rows().length);
     // A kind and a state together.
     change('tasks-state', 'succeeded');
     await until(() => asked.includes('limit=50&kind=snapshot&state=succeeded'), 'the succeeded snapshots');
-    assert.ok(rows().every(r => r.cells[0].textContent === '报表快照' && r.cells[2].textContent === '已完成'));
+    assert.ok(
+      rows().every(r => r.cells[0].querySelector('b').textContent === '查询' && r.cells[2].textContent === '已完成')
+    );
     // A filter nothing passes says so.
     change('tasks-kind', 'export');
     change('tasks-state', 'cancelled');
@@ -14642,18 +14729,15 @@ test('S07-E: the kind and state filters ask the server for that page and show on
     fake = true;
     const tasks = d.querySelector('nav.app-rail [data-panel="tasks"]');
     tasks.click();
-    await until(() => rows().some(r => r.cells[1].textContent === id(951)), 'the full fake page');
+    await until(() => rows().some(r => taskID(r) === id(951)), 'the full fake page');
     assert.equal(a.$('tasks-more').hidden, false);
     assert.equal(a.$('tasks-more-button').hidden, false);
     assert.equal(a.$('sh-tasks-slot').contains(a.$('tasks-more-button')), true, 'the button is in the panel');
     a.$('tasks-more-button').click();
-    await until(
-      () => rows().some(r => r.cells[1].textContent === id(948)) && !a.$('preview').disabled,
-      'the next page'
-    );
+    await until(() => rows().some(r => taskID(r) === id(948)) && !a.$('preview').disabled, 'the next page');
     assert.ok(asked.includes('limit=50&before=' + id(951)));
     // The older page comes after everything shown (the fake pages leave out the real jobs the console knew, which stay where they were).
-    const order = rows().map(r => r.cells[1].textContent);
+    const order = rows().map(taskID);
     assert.deepEqual(order.slice(-3), [id(950), id(949), id(948)], 'the older page is last');
     assert.ok(order.indexOf(id(951)) < order.indexOf(id(950)));
     assert.equal(a.$('notice').textContent, '已加载更早的 3 项任务。');
@@ -14679,20 +14763,20 @@ test('S07-F: the console header is the header of every page: the studios and the
     const d = a.w.document;
     await a.login();
     for (const [page, label, title] of [
-      ['dashboard', '看板工作室', '看板工作室'],
-      ['library', '模板中心', '模板中心'],
-      ['documents', '文档工作室', '文档工作室'],
-      ['workspace', '报表工作台', '报表工作台'],
+      ['dashboard', '看板', '看板'],
+      ['library', '单据模板', '单据模板'],
+      ['documents', '模板设计器', '模板设计器'],
+      ['workspace', '自助查询', '自助查询'],
     ]) {
       d.querySelector('.app-rail [data-page="' + page + '"]').click();
       assert.equal(a.$('page-' + page).hidden, false, page);
       assert.equal(a.$('shell-label').textContent, label, page);
       assert.equal(d.title, 'IDP Reporting · ' + title, page);
-      // The header's controls are the same on every page: the data chip, the environment, the identity, sign-out.
+      // The header's controls are the same on every page: the data chip (shown in the studios), the environment, the identity, sign-out.
       for (const id of ['sh-data-chip', 'actor-label', 'logout'])
         assert.ok(d.querySelector('.console-header #' + id), page + ' ' + id);
     }
-    // The stylesheets show the header on every shell and hide only the studios' own wordmarks and the centre's second chip (checked in a real browser by scripts/browser_console_s06c.mjs).
+    // The stylesheets show the header on every shell and hide only the studios' own wordmarks (checked in a real browser by scripts/browser_console_s06c.mjs).
     const css = (
       await Promise.all(
         ['styles.css', 'studio.css', 'library.css'].map(f => readFile(join(root, 'console/assets', f), 'utf8'))
@@ -14701,7 +14785,6 @@ test('S07-F: the console header is the header of every page: the studios and the
     for (const on of ['studio-on', 'library-on', 'board-on'])
       assert.equal(css.includes('body.' + on + ' .console-header'), false, on + ' no longer hides the console header');
     assert.match(css, /body:not\(\.embed\) #page-documents \.topbar\s*>\s*\.wordmark/);
-    assert.match(css, /body:not\(\.embed\) #lib-data/);
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
@@ -14724,12 +14807,10 @@ test(
       assert.equal(d.querySelector('[data-page="issue"]').classList.contains('needs-issuer'), true);
       d.querySelector('[data-page="issue"]').click();
       assert.equal(a.$('page-issue').hidden, false);
-      assert.equal(a.$('shell-label').textContent, '正式出具');
-      assert.equal(a.$('issue-state').textContent, '未选择数据');
-      assert.equal(a.$('issue-go').disabled, true);
-      assert.equal(a.$('issue-note').textContent, '服务端未启用正式出具（需要 PDF 渲染与来源产品的出具能力）。');
-      assert.equal(a.$('issue-go').title, a.$('issue-note').textContent, 'the disabled action says why');
-      assert.equal(a.$('issue-templates-note').textContent, '先选择数据并冻结快照：出具按冻结快照的行进行。');
+      assert.equal(a.$('shell-label').textContent, '出具单据');
+      assert.equal(a.$('issue-batch').hidden, true);
+      assert.equal(a.$('issue-data-text').closest('.issue-context').hidden, true);
+      assert.equal(a.$('issue-note').textContent, '这里没有启用正式出具（需要 PDF 和业务系统的支持）。');
       assert.equal(a.errors.length, 0, a.errors.join('|'));
     } finally {
       a.close();
@@ -14769,25 +14850,32 @@ test(
           version: 1,
           config: {schema_version: '1.0', kind: 'document', name: team.name, binding: teamQuery, elements: [element]},
         });
+      if (p === '/team/issue-plans' && options?.method === 'POST')
+        return json({
+          issue_until: new Date(Date.now() + 600000).toISOString().replace(/\.\d+Z$/, 'Z'),
+          items: [{row_index: 0}, {row_index: 1}, {row_index: 2}],
+          total: 3,
+        });
       if (p === '/team/issues' && options?.method === 'POST') return problem(409, 'TEMPLATE_NOT_PUBLISHED');
       return undefined;
     });
     try {
       const d = a.w.document;
       await a.login();
-      // The rail: 出具 after 文档, before 任务, an issuer's (needs-issuer); the page is labelled like the others.
+      // The rail: 出具单据 among what a person does with data (ADR 0037), an issuer's (needs-issuer); the page is labelled like the others.
       assert.deepEqual(
         [...d.querySelectorAll('.app-rail .nav-item')].map(b => b.dataset.page || 'panel:' + b.dataset.panel),
         [
           'reports',
           'workspace',
+          'boards',
           'dashboard',
+          'issue',
+          'labels',
+          'schedules',
+          'panel:tasks',
           'library',
           'documents',
-          'labels',
-          'issue',
-          'panel:tasks',
-          'schedules',
           'datasets',
           'audit',
           'admin',
@@ -14798,29 +14886,14 @@ test(
       assert.equal(d.body.classList.contains('no-issuer'), false, 'the default roles issue');
       d.querySelector('[data-page="issue"]').click();
       assert.equal(a.$('page-issue').hidden, false);
-      assert.equal(a.$('shell-label').textContent, '正式出具');
-      assert.equal(d.title, 'IDP Reporting · 正式出具');
-      assert.equal(d.querySelector('#page-issue h1').textContent, '正式出具');
-      // Without data the page says what it needs and offers the data drawer; nothing can be issued.
-      assert.equal(a.$('issue-state').textContent, '未选择数据');
-      assert.equal(a.$('issue-go').disabled, true);
-      assert.equal(a.$('issue-go').classList.contains('needs-issuer'), true);
-      assert.equal(a.$('issue-note').textContent, '出具需要冻结快照：先在“选择数据…”里创建快照。');
-      assert.equal(a.$('issue-templates-note').textContent, '先选择数据并冻结快照：出具按冻结快照的行进行。');
-      assert.equal(
-        a.$('issue-go').title,
-        a.$('issue-note').textContent,
-        'the disabled action says why (ADR 0014 decision 6)'
-      );
-      a.$('issue-data-open').click();
-      assert.equal(a.$('sh-d-data').hidden, false, 'the data drawer opens from the page');
-      assert.ok(a.$('sh-query-slot').contains(d.querySelector('.query-panel')));
-      a.input('query-companies', 'company_demo');
-      a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
-      assert.equal(a.$('sh-d-data').hidden, true, 'the drawer closes with the result');
-      assert.equal(a.$('page-issue').hidden, false, 'the page stays');
-      assert.equal(a.$('issue-state').textContent, '冻结快照');
+      assert.equal(a.$('shell-label').textContent, '出具单据');
+      assert.equal(d.title, 'IDP Reporting · 出具单据');
+      assert.equal(d.querySelector('#page-issue h1').textContent, '出具单据');
+      // ADR 0037: two steps, the document first; the data comes with it. Before one is picked there is nothing to issue and nothing in the way.
+      assert.equal(a.$('issue-note').textContent, '先在上面选一张单据。');
+      assert.equal(a.$('issue-data-text').closest('.issue-context').hidden, true);
+      assert.equal(a.$('issue-batch').hidden, true);
+      assert.equal(a.$('issue-batch-go').classList.contains('needs-issuer'), true);
       // A published template of the dataset and an unpublished one that must not be listed: made through the API as a designer would have.
       const q = {
         integration_id: a.$('query-product').value,
@@ -14852,7 +14925,7 @@ test(
       teamQuery = q;
       // The server and its identity are shared by every test of this file, so other published templates of the dataset are listed too;
       // the unpublished one is not. Both spaces are read, each card says which. (The listing the snapshot started settles first.)
-      await until(() => a.$('issue-templates-note').textContent !== '正在读取已发布模板…', 'the first listing settled');
+      await until(() => a.$('issue-templates-note').textContent !== '正在读取…', 'the first listing settled');
       a.click('issue-templates-refresh');
       const radios = () => [...a.$('issue-templates').querySelectorAll('input[type=radio]')];
       await until(
@@ -14877,30 +14950,47 @@ test(
         .find(r => r.value === own.id)
         .closest('label');
       assert.equal(label.querySelector('b').textContent, '出具页模板', 'the template by its name');
-      assert.equal(label.querySelector('code').textContent, own.id, 'the id is secondary text');
+      assert.equal(label.querySelector('small').textContent, '应收余额', 'the dataset by its name');
+      assert.equal(label.title, '已发布 v1');
       assert.equal(label.querySelector('.pill').textContent, '我的', 'the own space');
       const teamLabel = radios()
         .find(r => r.value === team.id)
         .closest('label');
       assert.equal(teamLabel.querySelector('b').textContent, '团队出具模板');
       assert.equal(teamLabel.querySelector('.pill').textContent, '团队', 'the team space');
-      assert.match(a.$('issue-templates-note').textContent, /^\d+ 个已发布模板；只有已发布版本可以出具。$/);
+      assert.equal(a.$('issue-templates-note').textContent, '');
       if (!label.querySelector('input').checked) label.querySelector('input').click();
-      // Picking reads the published version (through the space's route): the card then says how it issues, and 正式出具 is enabled.
-      await until(() => !a.$('issue-go').disabled, 'the published version read');
+      // Picking takes the data. This product does not list its companies, so the one thing the console cannot know is asked, and what was
+      // begun goes on after it: the documents of the data are listed by name.
+      await until(() => !a.$('sh-d-data').hidden, 'the company is asked');
+      assert.ok(a.$('sh-query-slot').contains(d.querySelector('.query-panel')));
+      a.input('query-companies', 'company_demo');
+      a.click('snapshot');
+      await until(() => a.$('issue-batch-list').children.length === 3, 'the documents of the data', 20000);
+      assert.equal(a.$('sh-d-data').hidden, true, 'the drawer closes with the result');
+      assert.equal(a.$('page-issue').hidden, false, 'the page stays');
+      assert.match(a.$('issue-data-text').textContent, /^应收余额 · company_demo · \d{4}-\d{2}-\d{2}$/);
+      await until(() => a.$('issue-note').textContent === '', 'at rest');
       label = radios()
         .find(r => r.value === own.id)
         .closest('label');
       assert.equal(label.querySelector('input').checked, true, 'the template is picked');
-      assert.equal(label.querySelector('small').textContent, '已发布 v1 · 单页模板 · 按行出具');
       assert.ok(
         a.trace.some(
           t => t.path.endsWith('/document-templates/' + own.id + '/published') && !t.path.includes('/team/')
         ),
         "the own template's published version from the own route"
       );
-      // 出具前确认 names the template, its space, the data, the snapshot, the row and who gives the number; the issue runs the studio's request path.
-      a.click('issue-go');
+      // An official number cannot be taken back: nothing is ticked for the person, and nothing can be issued until something is.
+      assert.deepEqual(
+        batchItems(a).map(i => i.tick.checked),
+        [false, false, false]
+      );
+      assert.equal(a.$('issue-batch-go').disabled, true);
+      batchItems(a)[0].tick.click();
+      assert.equal(a.$('issue-batch-go').disabled, false);
+      // The confirmation names the document, the data and the one that is issued.
+      a.click('issue-batch-go');
       assert.equal(a.$('sh-d-issue').hidden, false);
       assert.equal(d.activeElement, a.$('issue-confirm'), 'the focus is on the confirmation');
       const summary = () =>
@@ -14910,19 +15000,19 @@ test(
             dt.nextElementSibling.textContent,
           ])
         );
-      let rows = summary();
-      assert.equal(rows['模板'], '出具页模板 · 已发布 v1');
-      assert.equal(rows['空间'], '我的模板');
+      const rows = summary();
+      assert.equal(rows['单据'], '出具页模板');
       assert.match(rows['数据'], /^应收余额 · company_demo · \d{4}-\d{2}-\d{2}$/);
-      assert.equal(rows['行'], '第 1 行');
-      assert.equal(rows['编号'], '由来源产品分配并确认；任务成功后才有编号和文件');
+      assert.match(rows['出具'], /^第 1 行 · customer_a/);
+      assert.match(a.$('issue-confirm-lead').textContent, /只能作废，不能撤回/);
+      assert.equal(a.$('issue-confirm').textContent, '确认出具');
       a.click('issue-confirm');
       assert.equal(a.$('sh-d-issue').hidden, true);
       await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'issued and downloaded', 30000);
       assert.match(a.downloads[0].name, /^issued-[A-Za-z0-9][A-Za-z0-9._-]*\.pdf$/);
       assert.match(
-        a.$('notice').textContent,
-        /^来源产品已确认编号 No\. [A-Za-z0-9][A-Za-z0-9._-]*；PDF 已通过摘要校验，下载已发起。$/
+        a.$('issue-batch-note').textContent,
+        /^已出具，编号 No\. [A-Za-z0-9][A-Za-z0-9._-]*，文件正在下载。$/
       );
       const issues = () => a.trace.filter(t => /\/(team\/)?issues$/.test(t.path) && t.method === 'POST');
       assert.equal(issues().length, 1, 'one POST /issues with its key');
@@ -14930,14 +15020,11 @@ test(
       assert.ok(issues()[0].key);
       // The register follows: the record with its number, state and download (other tests' records of this identity may be there too).
       const newest = () => a.$('issue-records-body').rows[0];
-      await until(
-        () => newest() && newest().cells[3].textContent === own.id + ' · 版本 1',
-        'the register with this issue'
-      );
+      await until(() => newest() && issueFacts(newest())['模板 ID'] === own.id, 'the register with this issue');
       const record = newest();
       assert.match(record.cells[0].textContent, /^No\. /);
       assert.equal(record.cells[1].textContent, '已出具');
-      assert.equal(record.cells[7].querySelector('button').textContent, '下载');
+      assert.equal(record.cells[6].querySelector('button').textContent, '下载');
       assert.match(a.$('issue-records-note').textContent, /^\d+ 条$/);
       assert.equal(a.$('issue-records-wrap').hidden, false);
       // A team template is issued through the team's route (S12-C), its published version read there, and the dialog says the space; the
@@ -14945,19 +15032,22 @@ test(
       radios()
         .find(r => r.value === team.id)
         .click();
-      await until(() => !a.$('issue-go').disabled, "the team template's published version read");
+      await until(() => a.$('issue-batch-list').children.length && !a.$('issue-batch').hidden, 'its documents', 20000);
+      await until(() => batchItems(a).every(i => !i.tick.disabled), 'of the team template');
       assert.ok(
         a.trace.some(t => t.path.endsWith('/team/document-templates/' + team.id + '/published')),
         "the team template's published version from the team route"
       );
-      a.click('issue-go');
-      rows = summary();
-      assert.equal(rows['模板'], '团队出具模板 · 已发布 v1');
-      assert.equal(rows['空间'], '团队模板（租户共享空间）');
+      batchItems(a)[0].tick.click();
+      a.click('issue-batch-go');
+      assert.equal(summary()['单据'], '团队出具模板');
       a.click('issue-confirm');
-      await until(() => issues().length === 2 && !a.$('preview').disabled, 'the team issue answered');
+      await until(
+        () => issues().length === 2 && !/^$/.test(a.$('issue-batch-note').textContent),
+        'the team issue answered'
+      );
       assert.ok(issues()[1].path.endsWith('/v1/team/issues'), 'the team route');
-      assert.match(a.$('notice').textContent, /只能正式出具当前已发布的模板版本/);
+      assert.match(a.$('issue-batch-note').textContent, /只能正式出具当前已发布的模板版本/);
       assert.equal(a.downloads.length, 1, 'nothing downloaded for the refusal');
       // From the studio: the ribbon's 正式出具 leads here with the open template preselected, and says so.
       d.querySelector('[data-page="library"]').click();
@@ -14976,7 +15066,7 @@ test(
         () => !a.$('page-documents').hidden && a.$('doc-server-status').textContent.includes('正在编辑模板 ' + own.id),
         'the studio'
       );
-      assert.equal(a.$('st-tool-issue').title, '在“出具”页用这个模板的已发布版本出具；出具记录也在那里');
+      assert.equal(a.$('st-tool-issue').title, '在“出具单据”页用这个模板的已发布版本出具；出具记录也在那里');
       a.$('st-tab-check').click();
       a.$('st-tool-issue').click();
       assert.equal(a.$('page-issue').hidden, false, 'the issue page');
@@ -15016,10 +15106,9 @@ test(
       await until(() => !viewer.$('page-issue').hidden, 'the page by its address');
       assert.equal(
         viewer.$('issue-note').textContent,
-        '当前角色不能出具：正式出具需要“正式出具”角色，请联系平台运营方在身份绑定中授予；出具记录仍可查看。'
+        '您还没有出具单据的权限，请联系平台运营方开通；出具记录仍可查看。'
       );
-      assert.equal(viewer.$('issue-go').disabled, true);
-      assert.equal(viewer.$('issue-go').title, viewer.$('issue-note').textContent);
+      assert.equal(viewer.$('issue-batch').hidden, true);
       await until(() => /^\d+ 条$/.test(viewer.$('issue-records-note').textContent), 'the register is read');
       assert.equal(viewer.errors.length, 0, viewer.errors.join('|'));
     } finally {
@@ -15052,7 +15141,7 @@ test('S07-G G1: the layout designer: 保存 · 发布 · 历史 in its bar (the 
     a.$('layout-publish').click();
     await flush();
     assert.equal(a.$('ly-d-publish').hidden, true);
-    assert.equal(a.$('layout-status').textContent, '请先查询当前授权数据，再设计布局。');
+    assert.equal(a.$('layout-status').textContent, '请先查询数据，再调整表格。');
     a.configure();
     a.click('preview');
     await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
@@ -15074,7 +15163,7 @@ test('S07-G G1: the layout designer: 保存 · 发布 · 历史 in its bar (the 
     await flush();
     assert.equal(a.$('ly-d-publish').hidden, false, 'nothing saved yet is saved first');
     assert.equal(a.$('ly-publish-confirm').textContent, '保存并发布');
-    assert.equal(dl()['布局'], '新布局');
+    assert.equal(dl()['表格样式'], undefined, 'a style has no name: the dataset tells it');
     assert.equal(dl()['将发布的版本'], '先保存为版本 1，再发布它');
     assert.equal(dl()['列'], '3 列');
     assert.match(a.$('ly-publish-note').textContent, /先保存为版本 1/);
@@ -15130,7 +15219,7 @@ test('S07-G G1: the layout designer: 保存 · 发布 · 历史 in its bar (the 
     assert.equal(a.$('ly-ver-restore').disabled, true, 'the editor already shows v2');
     assert.equal(a.$('ly-version-note').textContent, '当前发布：v2');
     a.$('ly-version-list').children[1].click();
-    assert.equal(a.$('ly-vd-title').textContent, '布局 · v1');
+    assert.equal(a.$('ly-vd-title').textContent, '表格样式 · v1');
     assert.equal(a.$('ly-ver-restore').disabled, false);
     assert.equal(d.activeElement, a.$('ly-version-list').children[1], 'the focus stays on the picked version');
     a.$('ly-ver-restore').click();
@@ -15331,7 +15420,7 @@ test("S07-G G2: the dashboard studio's 历史 is the version dialog: the list an
 });
 
 // ---- S10-B: the products of the session and their state (docs/ADR_0016_PRODUCT_CONNECTIONS.md) ----
-test('S10-B: 能力与环境 lists each product with the state its catalog answered, the product select marks one that is not available, 重新检查 asks again; an identity without a product signs in and is told so', async () => {
+test('S10-B: 系统状态 lists each product with the state its catalog answered, the product select marks one that is not available, 重新检查 asks again; an identity without a product signs in and is told so', async () => {
   let down = '';
   const a = app(async path => {
     if (down && path.includes('/catalog?integration_id=' + encodeURIComponent(down)))
@@ -15401,9 +15490,9 @@ test('S10-B: 能力与环境 lists each product with the state its catalog answe
     c.$('connect-form').dispatchEvent(new c.w.Event('submit', {bubbles: true, cancelable: true}));
     await until(() => c.$('connection-overlay').hidden, 'signed in');
     await until(() => !c.$('notice').hidden, 'the notice');
-    assert.match(c.$('notice').textContent, /没有可用的产品连接.*平台运营方/);
+    assert.match(c.$('notice').textContent, /没有可用的数据来源.*平台运营方/);
     assert.equal(c.$('sh-no-products').hidden, false);
-    assert.match(c.$('connection-list').textContent, /没有可用的产品连接/);
+    assert.match(c.$('connection-list').textContent, /没有可用的数据来源/);
     assert.equal(c.$('query-product').options.length, 0);
     assert.equal(c.trace.filter(t => t.path.includes('/catalog?')).length, 0);
     assert.equal(c.errors.length, 0, c.errors.join('|'));
@@ -15421,7 +15510,7 @@ test('S12-A: an action the identity has no role for is refused with a notice tha
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
     a.w.document.querySelector('[data-page="dashboard"]').click();
     a.click('board-add-metric');
     a.click('board-server-save');
@@ -15434,7 +15523,7 @@ test('S12-A: an action the identity has no role for is refused with a notice tha
 });
 
 // ---- S12-A2: the console offers what the roles allow (docs/ADR_0018_ROLES_APPROVAL_AUDIT.md) ----
-test('S12-A2: the session roles hide what they do not allow, 能力与环境 names them, an unknown role is not believed, sign-out clears', async () => {
+test('S12-A2: the session roles hide what they do not allow, 系统状态 names them, an unknown role is not believed, sign-out clears', async () => {
   const withRoles = roles =>
     app(async (path, options) => {
       if (path.endsWith('/session')) {
@@ -15446,7 +15535,7 @@ test('S12-A2: the session roles hide what they do not allow, 能力与环境 nam
     ['no-designer', 'no-publisher', 'no-issuer'].filter(c => a.w.document.body.classList.contains(c));
   const rolesRow = a =>
     [...a.$('identity-details').querySelectorAll('div')]
-      .find(d => d.querySelector('dt').textContent === '角色')
+      .find(d => d.querySelector('dt').textContent === '可以做')
       ?.querySelector('dd').textContent;
   const viewer = withRoles(['viewer']);
   try {
@@ -15493,7 +15582,7 @@ test('S12-B: 操作记录 lists the identity own actions from the server, newest
     await a.login();
     a.configure();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
     a.click('export');
     await until(() => a.downloads.length === 1, 'the export downloaded');
     a.w.document.querySelector('[data-page="audit"]').click();
@@ -15545,7 +15634,7 @@ test('S12-B: 操作记录 lists the identity own actions from the server, newest
     assert.deepEqual([...admin.$('audit-body').rows[0].cells].map(c => c.textContent).slice(1), [
       'colleague',
       '发布或撤回',
-      '单据模板 bbbbbbbb',
+      '单据模板 编号 bbbbbbbb',
       '成功',
     ]);
     assert.equal(admin.$('audit-title').textContent, '全租户操作');
@@ -15614,7 +15703,7 @@ test('S12-C: the template centre switches between 我的模板 and 团队模板;
     d.getElementById('lib-space-own').click();
     await until(() => asked.filter(p => p === '/document-templates').length >= 2, 'the own listing again');
     assert.equal(a.w.reportingTemplateSpace.get(), '');
-    assert.equal(d.querySelector('#page-library h1').textContent, '模板中心');
+    assert.equal(d.querySelector('#page-library h1').textContent, '单据模板');
     d.getElementById('lib-space-team').click();
     await until(() => a.w.reportingTemplateSpace.get() === 'team' && !a.$('preview').disabled, 'team again');
     a.click('logout');
@@ -15638,7 +15727,7 @@ test('S18-A: 设为定时 makes a schedule of the current query; the page lists 
     a.configure();
     a.click('preview');
     await until(
-      () => a.$('result-kind').textContent === '查询预览' && !a.$('schedule-from-result').disabled,
+      () => a.$('result-kind').textContent === '快速预览' && !a.$('schedule-from-result').disabled,
       'a preview'
     );
     a.click('schedule-from-result');
@@ -15686,7 +15775,7 @@ test('S18-A: 设为定时 makes a schedule of the current query; the page lists 
     await until(() => a.$('schedule-runs-body').rows.length === 1, 'a run');
     assert.deepEqual([...a.$('schedule-runs-body').rows[0].cells].map(c => c.textContent).slice(1, 4), [
       '2026-11-08',
-      '被拒绝 AUTH_SCOPE_DENIED',
+      '被拒绝没有权限，或数据已经变化',
       '推送失败',
     ]);
     // S25-C: a run that succeeded says until when what it left is served; once that is over it says so and offers nothing.
@@ -15813,19 +15902,23 @@ test('S18-B: 管理 is offered to an administrator alone and shows the configura
     const cells = (id, n) => [...admin.$(id).rows[n].cells].map(c => c.textContent);
     assert.deepEqual(cells('admin-bindings', 0), [
       'user_a',
-      'console',
+      '查看、审计管理',
       'brant-contract-demo',
       'warehouse-direct-demo：SH01、SH02；stock-direct-demo：全部',
-      '查看、审计管理',
+      'console',
     ]);
-    assert.deepEqual(cells('admin-bindings', 1).slice(3), ['由来源产品决定', '默认（查看、设计、发布、出具）']);
-    assert.deepEqual(cells('admin-connections', 1).slice(3), ['读取过期后仍保留', '未检查（不在您的绑定中）']);
-    assert.equal(cells('admin-connections', 0)[3], '随读取一起过期');
+    assert.deepEqual(cells('admin-bindings', 1).slice(1, 4), [
+      '默认（查看、设计、发布、出具）',
+      'brant-contract-demo',
+      '由业务系统决定',
+    ]);
+    assert.deepEqual(cells('admin-connections', 1).slice(1, 3), ['没有检查（您没有权限）', '读取过期后仍保留']);
+    assert.equal(cells('admin-connections', 0)[2], '随读取一起过期');
     assert.match(admin.$('admin-summary').textContent, /aaaaaaaaaaaa/);
     assert.match(admin.$('admin-delivery').textContent, /已配置 · 接收方 hooks\.example\.com/);
     assert.doesNotMatch(admin.$('page-admin').textContent, /secret/i);
     admin.click('admin-check');
-    await until(() => cells('admin-connections', 0)[4].startsWith('可用'), 'the own product checked');
+    await until(() => cells('admin-connections', 0)[1].startsWith('可用'), 'the own product checked');
     // S16-C: the page says when the endpoint is the tenant's own, and that there is none when there is none.
     view.schedules = {enabled: true, webhook: true, webhook_host: 'acme.example.com', webhook_own: true};
     admin.click('admin-refresh');
@@ -15851,13 +15944,13 @@ test('S21-A: a line and a pie are added from the sidebar and drawn from the real
     a.click('preview');
     await until(() => !a.$('preview').disabled && !a.$('result-table-wrap').hidden, 'query');
     const cells = [...a.$('result-table').tBodies[0].rows].map(r => r.cells[2].textContent);
-    assert.deepEqual(cells, ['100.25', '-0.24', '9007199254740893.00']);
+    assert.deepEqual(cells, ['100.25', '-0.24', '9,007,199,254,740,893.00']);
     a.w.document.querySelector('[data-page="dashboard"]').click();
     const sidebar = a.$('bd-sidebar');
     // The two tools, after the bar's, with their own selects filled like the bar's; 添加指标卡 stays where the baseline finds it.
     assert.deepEqual(
       [...sidebar.querySelectorAll('.component-tool .btn')].map(b => b.textContent.trim()),
-      ['添加指标卡', '添加明细表', '添加当前页柱状图', '添加折线图', '添加饼图']
+      ['添加指标卡', '添加明细表', '添加柱状图', '添加折线图', '添加饼图']
     );
     for (const id of ['board-line-category', 'board-pie-category'])
       assert.deepEqual(
@@ -15903,14 +15996,18 @@ test('S21-A: a line and a pie are added from the sidebar and drawn from the real
     );
     assert.deepEqual(
       circles.map(c => c.querySelector('title').textContent),
-      ['第 1 行 · customer_a · 100.25', '第 2 行 · customer_b · -0.24', '第 3 行 · customer_c · 9007199254740893.00']
+      [
+        '第 1 行 · customer_a · 100.25',
+        '第 2 行 · customer_b · -0.24',
+        '第 3 行 · customer_c · 9,007,199,254,740,893.00',
+      ]
     );
     assert.equal(circles[2].getAttribute('cy'), '10.00', 'the maximum is at the top');
     assert.equal(circles[1].getAttribute('cy'), '140.00', 'the minimum (-0.24) is at the bottom');
     assert.equal(picture.querySelector('.board-zero').getAttribute('y1'), '139.99', 'zero sits just above it');
     assert.match(
       line.querySelector('figcaption > p').textContent,
-      /^线性标尺含零线；最小值 -0\.24，最大值 9007199254740893\.00。/
+      /^线性标尺含零线；最小值 -0\.24，最大值 9,007,199,254,740,893\.00。/
     );
     assert.deepEqual(
       [...line.querySelectorAll('.board-legend li')].map(li => li.querySelector('strong').textContent),
@@ -15921,7 +16018,7 @@ test('S21-A: a line and a pie are added from the sidebar and drawn from the real
       ['第 1 行 · customer_a', '第 2 行 · customer_b', '第 3 行 · customer_c']
     );
     assert.equal(line.querySelector('[style]'), null, 'no style attribute: the CSP');
-    assert.equal(line.textContent.includes('9007199254740893.00'), true);
+    assert.equal(line.textContent.includes('9,007,199,254,740,893.00'), true);
     // The pie: a slice a row for the positive rows, the negative row listed and not drawn, the colours as classes, the legend's
     // swatches the same classes, the literal values the cells.
     const pie = cards[1].querySelector('.board-pie');
@@ -15939,7 +16036,7 @@ test('S21-A: a line and a pie are added from the sidebar and drawn from the real
     );
     assert.deepEqual(
       slices.map(s => s.querySelector('title').textContent),
-      ['第 1 行 · customer_a · 100.25', '第 3 行 · customer_c · 9007199254740893.00']
+      ['第 1 行 · customer_a · 100.25', '第 3 行 · customer_c · 9,007,199,254,740,893.00']
     );
     // 100.25 of 9007199254740993.25 is below a millionth: its slice is a zero-width wedge; the other is the whole disc, as two arcs.
     assert.equal(slices[0].getAttribute('d'), 'M100,100 L100.00,10.00 A90,90 0 0,1 100.00,10.00 Z');
@@ -16000,7 +16097,6 @@ test('S21-A: a line and a pie are added from the sidebar and drawn from the real
     assert.equal(a.$('board-widgets').children[0].classList.contains('board-wide'), true);
     assert.equal(a.$('board-widgets').children[1].classList.contains('board-wide'), false);
     assert.equal(widthOf(a.$('board-widgets').children[0]).value, 'full');
-    assert.equal(a.$('board-status').textContent, '看板已更新；数据仍来自当前授权查询。');
     // The file: the widgets as plain JSON, the title and width only where set, no value of the data.
     a.click('board-save');
     const config = JSON.parse(a.$('board-json').value);
@@ -16025,7 +16121,8 @@ test('S21-A: a line and a pie are added from the sidebar and drawn from the real
     // S09-F: 发布 in the bar publishes the saved version; after a reset, 历史 › 打开 brings the published version's content back.
     await publishFromBar(a, 'bd', '已发布 v1');
     a.click('board-reset');
-    assert.equal(a.$('board-widgets').children.length, 0);
+    assert.equal(a.$('board-widgets').querySelectorAll('article').length, 0);
+    assert.match(a.$('board-widgets').textContent, /^还是空的/, 'and says how to begin');
     await openHistory(a, 'bd', 1);
     a.$('bd-ver-restore').click();
     await until(() => a.$('board-status').textContent.startsWith('已打开 v1') && !a.$('preview').disabled, 'reopen');
@@ -16184,8 +16281,14 @@ test('S21-A: a pie says when a category repeats and lists a zero and a negative 
       ['small', 'x', '0.00000000000000000001'],
     ]);
     assert.equal(a.$('board-widgets').children[0].querySelectorAll('.board-slice').length, 2);
-    assert.equal(a.$('board-widgets').children[0].querySelector('.board-legend strong').textContent, huge);
-    assert.equal(a.$('board-widgets').children[1].querySelector('.board-legend strong').textContent, huge);
+    assert.equal(
+      a.$('board-widgets').children[0].querySelector('.board-legend strong').textContent.replaceAll(',', ''),
+      huge
+    );
+    assert.equal(
+      a.$('board-widgets').children[1].querySelector('.board-legend strong').textContent.replaceAll(',', ''),
+      huge
+    );
     for (const invalid of ['NaN', '1e9', '+1', '', '9'.repeat(513)]) {
       await refresh([
         ['a', 'x', '1'],
@@ -16263,11 +16366,8 @@ test('S21-A: the console refuses what the server refuses: a bad title, width or 
     ]) {
       a.$('board-json').value = JSON.stringify({...good, widgets});
       a.click('board-open');
-      assert.equal(a.$('board-status').textContent, '看板已更新；数据仍来自当前授权查询。', JSON.stringify(widgets));
-      assert.equal(
-        a.$('board-widgets').children[0].querySelector('h3').textContent,
-        widgets[0].title ?? '明细表 · 当前结果页'
-      );
+      assert.equal(a.$('board-status').textContent, '', JSON.stringify(widgets));
+      assert.equal(a.$('board-widgets').children[0].querySelector('h3').textContent, widgets[0].title ?? '明细');
       assert.equal(a.$('board-widgets').children[0].classList.contains('board-wide'), widgets[0].width === 'full');
     }
     // The server refuses the same documents directly, before any is stored.
@@ -16327,7 +16427,7 @@ const manyCompanies = n => Array.from({length: n}, (_, i) => ({id: 'c' + (i + 1)
 const someResult = () =>
   json({columns: [{id: 'a', label: 'A', type: 'string'}], rows: [['x']], totals: {}, completeness: 'complete'});
 
-test("S09-D: with the source's directory 公司范围 is a picker: the companies by name with the id as secondary text, the one company chosen already, the chip names it, the wire carries ids; sign-out forgets it", async () => {
+test("S09-D: with the source's directory 公司 is a picker: the companies by name with the id as secondary text, the one company chosen already, the chip names it, the wire carries ids; sign-out forgets it", async () => {
   const bodies = [];
   const a = app(
     async (path, options) => {
@@ -16342,7 +16442,7 @@ test("S09-D: with the source's directory 公司范围 is a picker: the companies
     assert.equal(p.picker.getAttribute('role'), 'group');
     assert.equal(
       a.w.document.getElementById(p.picker.getAttribute('aria-labelledby')).textContent,
-      '公司范围',
+      '公司',
       'the field label names the group'
     );
     assert.deepEqual(p.options(), [['演示公司', 'company_demo', false]], 'the demo lists its one company by name');
@@ -16366,16 +16466,16 @@ test("S09-D: with the source's directory 公司范围 is a picker: the companies
     assert.equal(a.$('sh-data-text').textContent, '未选择数据');
     a.click('preview');
     await until(() => !a.$('notice').hidden, 'refused on the page');
-    assert.match(a.$('notice').textContent, /请检查数据集、公司范围及数据时点/);
+    assert.match(a.$('notice').textContent, /请检查数据集、公司及数据日期/);
     assert.equal(bodies.length, 1, 'no request without a company');
-    // The data drawer's first focus: the company to choose, then 查询预览 once one is chosen (S07-A).
+    // The data drawer's first focus: the company to choose, then 快速预览 once one is chosen (S07-A).
     a.click('sh-data-chip');
     assert.equal(a.$('sh-d-data').hidden, false);
     assert.equal(a.w.document.activeElement, p.boxes()[0], 'the drawer focuses the company to choose');
     p.boxes()[0].click();
     a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
     a.click('sh-data-chip');
-    assert.equal(a.w.document.activeElement, a.$('preview'), 'with a company chosen the drawer focuses 查询预览');
+    assert.equal(a.w.document.activeElement, a.$('preview'), 'with a company chosen the drawer focuses 快速预览');
     a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
     // A schedule names the companies too (S18-A's dialog takes the current query).
     a.click('preview');
@@ -16403,7 +16503,7 @@ test("S09-D: with the source's directory 公司范围 is a picker: the companies
   }
 });
 
-test('S09-D: without the capability, or when the route fails, 公司范围 stays the text field of ids and a typed wrong company is refused by the source (the manual, figure 10)', async () => {
+test('S09-D: without the capability, or when the route fails, 公司 stays the text field of ids and a typed wrong company is refused by the source (the manual, figure 10)', async () => {
   // supported: false is the documented answer of a product without the directory (the harness answers it by default).
   const a = app();
   try {
@@ -16609,7 +16709,7 @@ test('S09-D: a partial directory keeps the typed line under the picker and its i
     a.input('query-companies', 'other_a');
     a.click('preview');
     await until(() => !a.$('notice').hidden, 'refused on the page');
-    assert.match(a.$('notice').textContent, /请检查数据集、公司范围及数据时点/);
+    assert.match(a.$('notice').textContent, /请检查数据集、公司及数据日期/);
     assert.equal(bodies.length, 2);
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
@@ -16624,13 +16724,13 @@ test('S09-D: an empty directory is an answer: nothing may be chosen (complete), 
     const p = pickerOf(empty);
     await until(() => !p.picker.hidden, 'the picker');
     assert.equal(p.boxes().length, 0);
-    assert.equal(p.note.textContent, '当前身份没有可选择的公司。');
+    assert.equal(p.note.textContent, '您没有可选择的公司。');
     assert.equal(p.typed.hidden, true);
     empty.click('preview');
     await until(() => !empty.$('notice').hidden, 'refused on the page');
-    assert.match(empty.$('notice').textContent, /请检查数据集、公司范围及数据时点/);
+    assert.match(empty.$('notice').textContent, /请检查数据集、公司及数据日期/);
     empty.click('sh-data-chip');
-    assert.equal(empty.w.document.activeElement, empty.$('preview'), 'nothing to choose: the drawer focuses 查询预览');
+    assert.equal(empty.w.document.activeElement, empty.$('preview'), 'nothing to choose: the drawer focuses 快速预览');
     assert.equal(empty.errors.length, 0, empty.errors.join('|'));
   } finally {
     empty.close();
@@ -16774,7 +16874,7 @@ test("S09-F F1: every designer's bar says 保存 · 发布 · 历史 in that ord
     );
     // The detail card's actions, the footer's 复制为新… and the badge's words are the same three times.
     for (const [p, withdraw, copy, thing] of [
-      ['ly', 'layout-release-withdraw', 'layout-server-new', '布局'],
+      ['ly', 'layout-release-withdraw', 'layout-server-new', '表格样式'],
       ['bd', 'board-release-withdraw', 'board-server-new', '看板'],
       ['st', 'doc-release-withdraw', 'doc-server-new', '模板'],
     ]) {
@@ -16842,7 +16942,7 @@ test('S09-F F2: 发布 with unsaved edits says so and offers 保存并发布 or 
     await until(() => !a.$('ly-d-publish').hidden && !a.$('ly-publish-confirm').disabled, 'confirmation');
     assert.equal(a.$('ly-publish-confirm').textContent, '确认发布');
     const dl = () => summaryOf(a, 'ly-publish-summary');
-    assert.deepEqual(Object.keys(dl()), ['布局', '将发布的版本', '数据集', '列', '当前发布']);
+    assert.deepEqual(Object.keys(dl()), ['将发布的版本', '数据集', '列', '当前发布']);
     assert.equal(dl()['将发布的版本'], '版本 1');
     assert.equal(dl()['当前发布'], '未发布');
     assert.equal(
@@ -16884,7 +16984,7 @@ test('S09-F F2: 发布 with unsaved edits says so and offers 保存并发布 or 
   }
 });
 
-test('S09-F F3: 历史 marks 已发布 and 当前打开, says 当前发布 in its footer, offers 打开 (an unsaved change; saving makes the next version) and 发布此版本 for each, 撤回发布 on the published one only, and 复制为新布局 in its footer', async () => {
+test('S09-F F3: 历史 marks 已发布 and 当前打开, says 当前发布 in its footer, offers 打开 (an unsaved change; saving makes the next version) and 发布此版本 for each, 撤回发布 on the published one only, and 复制为新表格样式 in its footer', async () => {
   const a = app();
   try {
     await a.login();
@@ -16902,19 +17002,19 @@ test('S09-F F3: 历史 marks 已发布 and 当前打开, says 当前发布 in it
     assert.equal(a.$('ly-version-note').textContent, '当前发布：v1');
     assert.equal(a.$('ly-version-note').title, '修订 1');
     // The picked card is the editor's: 打开 is disabled and says why, 撤回发布 is not offered (v2 is not the published one).
-    assert.equal(a.$('ly-vd-title').textContent, '布局 · v2');
+    assert.equal(a.$('ly-vd-title').textContent, '表格样式 · v2');
     assert.equal(a.$('ly-vd-note').textContent, '当前打开的版本。');
     assert.equal(a.$('ly-ver-restore').disabled, true);
     assert.equal(a.$('ly-ver-restore').title, '编辑器已经打开这个版本');
     assert.equal(a.$('layout-release-withdraw').hidden, true);
     // v1, the published one: the note says what 打开 does, 撤回发布 is offered.
     a.$('ly-version-list').children[1].click();
-    assert.equal(a.$('ly-vd-title').textContent, '布局 · v1');
+    assert.equal(a.$('ly-vd-title').textContent, '表格样式 · v1');
     assert.equal(a.$('ly-vd-note').textContent, '当前发布版本。打开后保存会成为下一个版本（v3）。');
     assert.equal(a.$('ly-ver-restore').disabled, false);
     assert.equal(a.$('ly-ver-restore').title, '打开后保存会成为下一个版本');
     assert.equal(a.$('layout-release-withdraw').hidden, false);
-    assert.equal(a.$('layout-server-new').textContent, '复制为新布局');
+    assert.equal(a.$('layout-server-new').textContent, '复制为新表格样式');
     assert.equal(a.$('ly-d-versions').querySelector('.chooser-raw'), null, 'the raw chooser is not in the dialog');
     // 打开: v1's columns come into the editor as an unsaved change; the status says what saving does; saving makes v3.
     a.$('ly-ver-restore').click();
@@ -17051,7 +17151,7 @@ test('S09-F F5: a publish that finds the release state changed says so and offer
     );
     assert.equal(
       a.$('notice').textContent,
-      '布局发布：发布状态已改变（另一处发布或撤回过）：已重新读取，可在发布前确认里重试。'
+      '表格样式发布：发布状态已改变（另一处发布或撤回过）：已重新读取，可在发布前确认里重试。'
     );
     assert.equal(dl()['当前发布'], '版本 1');
     assert.equal(dl()['将发布的版本'], '版本 2');
@@ -17123,7 +17223,7 @@ test("S09-F F6: the raw chooser (another layout or dashboard, a version by numbe
     const ly = advanced.querySelector('details.chooser-raw');
     assert.ok(ly, "the layout designer's raw chooser is in the 高级 section");
     assert.equal(ly.open, false);
-    assert.equal(ly.querySelector('summary').textContent, '打开其他布局或指定版本');
+    assert.equal(ly.querySelector('summary').textContent, '打开其他表格样式或指定版本');
     for (const id of ['layout-server-list', 'layout-server-listing', 'layout-server-version', 'layout-server-open'])
       assert.ok(a.$(id).closest('#layout-advanced details.chooser-raw'), id);
     const bd = a.$('bd-ipanel-file').querySelector('details.chooser-raw');
@@ -17251,13 +17351,13 @@ const totalCard = a => [
 async function previewNow(a) {
   assert.equal(a.$('preview').disabled, false, 'the preview can be asked: ' + a.$('query-hint').textContent);
   a.click('preview');
-  await until(() => a.$('result-kind').textContent === '查询预览' && !a.$('preview').disabled, 'the preview');
+  await until(() => a.$('result-kind').textContent === '快速预览' && !a.$('preview').disabled, 'the preview');
 }
 // The three rows the demo's receivables hold for the demo identity, as the unfiltered query returns them.
 const AR = {
   a: ['customer_a', 'current', '100.25'],
   b: ['customer_b', '1_30', '-0.24'],
-  c: ['customer_c', '31_60', '9007199254740893.00'],
+  c: ['customer_c', '31_60', '9,007,199,254,740,893.00'],
 };
 const CHIP = /^应收余额 · 演示公司 · \d{4}-\d{2}-\d{2}/;
 
@@ -17270,7 +17370,7 @@ test("S20-B: the query panel's 筛选 and 排序 blocks are built from the datas
       d = a.w.document;
     // Both blocks, between the panel's meta line and its actions; each a named group.
     assert.equal(n.block.hidden, false);
-    assert.equal(n.block.previousElementSibling.className, 'query-meta');
+    assert.equal(n.block.previousElementSibling.className, 'query-facts');
     assert.equal(n.block.nextElementSibling.className, 'query-actions');
     for (const [id, name] of [
       ['query-filters', '筛选'],
@@ -17421,14 +17521,15 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
   try {
     await a.login();
     const n = narrowOf(a);
-    const digest = () => [...a.$('result-evidence').children].find(s => s.textContent.startsWith('查询摘要 ')).title;
+    const digest = () =>
+      [...a.$('result-evidence').querySelectorAll('[title]')].map(s => s.title).find(t => /^[a-f0-9]{64}$/.test(t));
     // Without a filter the query carries its two empty lists, as before, and nothing says "narrowed".
     await previewNow(a);
     assert.deepEqual([bodies[0].filters, bodies[0].sort], [[], []]);
     assert.deepEqual(resultRows(a), [AR.a, AR.b, AR.c]);
     assert.match(a.$('sh-data-text').textContent, new RegExp(CHIP.source + '$'));
-    assert.deepEqual(totalCard(a), ['应收余额 · 原范围合计 / CNY', '9007199254740993.01']);
-    assert.equal(a.$('result-subtitle').textContent, '当前显示 3 行 · 当前批准组合的完整结果');
+    assert.deepEqual(totalCard(a), ['应收余额 · 合计 / CNY', '9,007,199,254,740,993.01']);
+    assert.equal(a.$('result-subtitle').textContent, '当前显示 3 行 · 这就是全部');
     assert.equal(
       evidenceLines(a).some(s => /筛选|排序|范围/.test(s)),
       false
@@ -17437,7 +17538,7 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
     assert.match(whole, /^[a-f0-9]{64}$/);
     // 等于: the one value as it is typed. A filter is a change of the query: the result on show goes.
     n.add('filter', 'customer.id');
-    assert.equal(a.$('result-kind').textContent, '尚未查询');
+    assert.equal(a.$('result-tools').hidden, true);
     assert.equal(a.$('sh-data-text').textContent, '未选择数据');
     n.type('customer.id', ' customer_a ');
     await previewNow(a);
@@ -17450,10 +17551,10 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
       "the server's total is the narrowed scope's"
     );
     assert.match(a.$('sh-data-text').textContent, new RegExp(CHIP.source + ' · 1 个筛选$'));
-    assert.match(a.$('sh-data-chip').title, /1 个筛选 · 查询预览 · 数据集 receivables\.aging@1\.0\.0/);
+    assert.match(a.$('sh-data-chip').title, /1 个筛选 · 快速预览 · 数据集 receivables\.aging@1\.0\.0/);
     assert.equal(
       a.$('result-subtitle').textContent,
-      '当前显示 1 行 · 当前批准组合的完整结果 · 已按 1 个筛选缩小范围，合计是筛选后的范围'
+      '当前显示 1 行 · 这就是全部 · 已按 1 个筛选缩小范围，合计是筛选后的范围'
     );
     assert.deepEqual(evidenceLines(a).slice(0, 2), [
       '范围已缩小：行与合计只含符合全部筛选的数据',
@@ -17476,7 +17577,7 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
     await previewNow(a);
     assert.deepEqual(bodies[4].filters, [{field: 'customer.id', operator: 'in', value: '["customer_c","customer_a"]'}]);
     assert.deepEqual(resultRows(a), [AR.a, AR.c]);
-    assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '9007199254740993.25']);
+    assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '9,007,199,254,740,993.25']);
     assert.deepEqual(evidenceLines(a)[1], '筛选：客户 属于 customer_c、customer_a');
     // 属于 from the closed list: the values chosen, in the declaration's order, as a JSON array of strings in `value`.
     n.press('filter', 'customer.id', '移除筛选');
@@ -17487,7 +17588,7 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
     await previewNow(a);
     assert.deepEqual(bodies[5].filters, [{field: 'aging.bucket', operator: 'in', value: '["1_30","31_60"]'}]);
     assert.deepEqual(resultRows(a), [AR.b, AR.c]);
-    assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '9007199254740892.76']);
+    assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '9,007,199,254,740,892.76']);
     assert.deepEqual(evidenceLines(a)[1], '筛选：账龄区间 属于 1_30、31_60');
     // 等于 from the closed list.
     n.choose('filter', 'aging.bucket', 'eq');
@@ -17514,7 +17615,7 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
     assert.match(a.$('sh-data-text').textContent, new RegExp(CHIP.source + ' · 2 个筛选$'));
     assert.equal(
       a.$('result-subtitle').textContent,
-      '当前显示 1 行 · 当前批准组合的完整结果 · 已按 2 个筛选缩小范围，合计是筛选后的范围'
+      '当前显示 1 行 · 这就是全部 · 已按 2 个筛选缩小范围，合计是筛选后的范围'
     );
     assert.deepEqual(evidenceLines(a).slice(0, 3), [
       '范围已缩小：行与合计只含符合全部筛选的数据',
@@ -17534,10 +17635,7 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
     assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '100.01']);
     // The snapshot freezes the same narrowed query: the job is asked with it, and the frozen pages are its rows and totals.
     a.click('snapshot');
-    await until(
-      () => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled,
-      'the narrowed snapshot'
-    );
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'the narrowed snapshot');
     assert.deepEqual(bodies[10].filters, bodies[9].filters);
     assert.deepEqual(bodies[10].sort, []);
     assert.equal(
@@ -17549,10 +17647,10 @@ test("S20-B: 等于, 属于 and 介于 go to the server in its own form and the 
     assert.equal(a.$('page-info').textContent, '第 1 页 · 共 2 行');
     assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '100.01']);
     assert.match(a.$('sh-data-text').textContent, new RegExp(CHIP.source + ' · 1 个筛选$'));
-    assert.equal(a.$('sh-data-kind').textContent, '冻结快照');
+    assert.equal(a.$('sh-data-kind').textContent, '已取数');
     assert.match(
       a.$('result-subtitle').textContent,
-      /^同一快照分页 · \d{4}-\d{2}-\d{2} · Asia\/Shanghai · 已按 1 个筛选缩小范围，合计是筛选后的范围$/
+      /^数据日期 \d{4}-\d{2}-\d{2} · Asia\/Shanghai · 已按 1 个筛选缩小范围，合计是筛选后的范围$/
     );
     assert.deepEqual(evidenceLines(a).slice(0, 2), [
       '范围已缩小：行与合计只含符合全部筛选的数据',
@@ -17596,8 +17694,8 @@ test('S20-B: the 排序 block takes up to three keys in the order they apply, a 
     assert.deepEqual(bodies[0].filters, []);
     assert.deepEqual(resultRows(a), [AR.c, AR.a, AR.b]);
     assert.match(a.$('sh-data-text').textContent, new RegExp(CHIP.source + ' · 按应收余额降序$'));
-    assert.deepEqual(totalCard(a), ['应收余额 · 原范围合计 / CNY', '9007199254740993.01'], 'an order narrows nothing');
-    assert.equal(a.$('result-subtitle').textContent, '当前显示 3 行 · 当前批准组合的完整结果');
+    assert.deepEqual(totalCard(a), ['应收余额 · 合计 / CNY', '9,007,199,254,740,993.01'], 'an order narrows nothing');
+    assert.equal(a.$('result-subtitle').textContent, '当前显示 3 行 · 这就是全部');
     assert.equal(evidenceLines(a)[0], '排序：按应收余额降序');
     // Ascending.
     n.choose('sort', 'ar.open_balance', 'asc');
@@ -17630,7 +17728,7 @@ test('S20-B: the 排序 block takes up to three keys in the order they apply, a 
     assert.deepEqual(ranks(), ['1', '2']);
     assert.deepEqual(n.read('sort', 'customer.id').buttons, ['移除排序：客户']);
     assert.deepEqual(n.read('sort', 'ar.open_balance').buttons, ['上移排序：应收余额', '移除排序：应收余额']);
-    assert.equal(a.$('result-kind').textContent, '尚未查询', 'another order is another query');
+    assert.equal(a.$('result-tools').hidden, true, 'another order is another query');
     n.choose('sort', 'customer.id', 'desc');
     await previewNow(a);
     assert.deepEqual(bodies[3].sort, [
@@ -17653,7 +17751,7 @@ test('S20-B: the 排序 block takes up to three keys in the order they apply, a 
     assert.deepEqual(bodies[4].filters, [{field: 'ar.open_balance', operator: 'ge', value: '0.00'}]);
     assert.deepEqual(bodies[4].sort, [{field: 'ar.open_balance', direction: 'desc'}]);
     assert.deepEqual(resultRows(a), [AR.c, AR.a]);
-    assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '9007199254740993.25']);
+    assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '9,007,199,254,740,993.25']);
     assert.match(a.$('sh-data-text').textContent, new RegExp(CHIP.source + ' · 1 个筛选 · 按应收余额降序$'));
     assert.deepEqual(evidenceLines(a).slice(0, 3), [
       '范围已缩小：行与合计只含符合全部筛选的数据',
@@ -17715,7 +17813,7 @@ test('S20-B: the 排序 block takes up to three keys in the order they apply, a 
     assert.deepEqual(n.rows('sort'), ['due.date', 'aging.bucket', 'customer.id']);
     assert.deepEqual(n.offers('sort'), []);
     assert.equal(b.$('query-sort-add-line').hidden, true);
-    assert.match(b.$('query-sorts').textContent, /最多 3 个排序键，按先后顺序生效。/);
+    assert.match(b.$('query-sorts').textContent, /排序最多 3 个，先选的先排/);
     await previewNow(b);
     assert.deepEqual(sent[0].sort, [
       {field: 'due.date', direction: 'desc'},
@@ -17735,7 +17833,7 @@ test('S20-B: the 排序 block takes up to three keys in the order they apply, a 
   }
 });
 
-test("S20-B: the value control follows the column's type and the operator (a date field, a number as its exact text, 是 / 否, text, a list a line, two values for 介于), and what the console can see is wrong disables 查询预览 and 创建快照 with the reason", async () => {
+test("S20-B: the value control follows the column's type and the operator (a date field, a number as its exact text, 是 / 否, text, a list a line, two values for 介于), and what the console can see is wrong disables 快速预览 and 创建快照 with the reason", async () => {
   // A catalogue that declares a filter on a column of every type (the demo's columns are text and numbers): the queries are answered
   // here, the test is about the controls and about what the console sends.
   const sent = [];
@@ -17977,8 +18075,7 @@ test("S20-B: the value control follows the column's type and the operator (a dat
 
 test("S20-B: what the catalogue on the page declares and the server does not is the server's to refuse, and its 422 is told as the filters' or the sort's; a plain query's 422 stays what it was", async () => {
   const bodies = [];
-  const REFUSED =
-    '服务端不接受这组筛选或排序：字段、运算符、取值或排序方向不在数据集当前发布的范围内。请核对筛选值，或刷新目录后重试。';
+  const REFUSED = '这组筛选或排序不能用：请核对筛选的值，或刷新后重试。';
   // The page's catalogue says more than the server's: 包含 on the customer, and a sort by the aging bucket.
   const a = app(
     eachOf(
@@ -17997,7 +18094,7 @@ test("S20-B: what the catalogue on the page declares and the server does not is 
       await until(() => !a.$('notice').hidden && !a.$('preview').disabled, 'the refusal');
       assert.equal(a.$('notice').textContent, REFUSED);
       assert.equal(a.$('notice').className, 'notice error');
-      assert.equal(a.$('result-kind').textContent, '尚未查询');
+      assert.equal(a.$('result-tools').hidden, true);
       assert.equal(a.$('result-table').tBodies[0].rows.length, 0);
       assert.equal(a.$('sh-data-text').textContent, '未选择数据');
       a.$('notice').hidden = true;
@@ -18072,7 +18169,7 @@ test("S20-B: a required filter's row is there from the start and cannot be remov
       controls: ['select'],
       buttons: [],
     });
-    assert.equal(n.row('filter', 'aging.bucket').querySelector('.narrow-field .pill').textContent, '必填');
+    assert.ok(n.row('filter', 'aging.bucket').querySelector('.narrow-field .required'), 'marked as required');
     assert.deepEqual(
       n.offers('filter').map(o => o[0]),
       ['客户', '应收余额']
@@ -18101,7 +18198,7 @@ test("S20-B: a required filter's row is there from the start and cannot be remov
     assert.equal(a.$('sh-d-data').hidden, true, 'the result closes the drawer');
     assert.deepEqual(bodies[0].filters, [{field: 'aging.bucket', operator: 'eq', value: '1_30'}]);
     assert.deepEqual(resultRows(a), [AR.b]);
-    // With the value in, the drawer's focus is 查询预览 again.
+    // With the value in, the drawer's focus is 快速预览 again.
     a.click('sh-data-chip');
     assert.equal(a.w.document.activeElement, a.$('preview'));
     a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
@@ -18245,8 +18342,8 @@ test("S20-B: the blocks are the dataset's: another dataset or product starts the
     await previewNow(a);
     assert.deepEqual(bodies.at(-1).filters, [{field: 'shipment.count', operator: 'ge', value: '8'}]);
     assert.deepEqual(bodies.at(-1).sort, [{field: 'shipment.count', direction: 'asc'}]);
-    assert.deepEqual(resultRows(a), [['CN', 'express', '9007199254740993']]);
-    assert.deepEqual(totalCard(a), ['运单数 · 筛选后范围合计 / shipment', '9007199254740993']);
+    assert.deepEqual(resultRows(a), [['CN', 'express', '9,007,199,254,740,993']]);
+    assert.deepEqual(totalCard(a), ['运单数 · 筛选后范围合计 / shipment', '9,007,199,254,740,993']);
     assert.match(a.$('sh-data-text').textContent, /^运单数 · 演示公司 · \d{4}-\d{2}-\d{2} · 1 个筛选 · 按运单数升序$/);
     // 目的国 属于 a list a line; the whole set in ascending order of the count.
     n.press('filter', 'shipment.count', '移除筛选');
@@ -18259,7 +18356,7 @@ test("S20-B: the blocks are the dataset's: another dataset or product starts the
     ]);
     assert.deepEqual(resultRows(a), [
       ['DE', 'standard', '7'],
-      ['CN', 'express', '9007199254740993'],
+      ['CN', 'express', '9,007,199,254,740,993'],
     ]);
     assert.equal(evidenceLines(a)[1], '筛选：目的国 属于 CN、DE');
     assert.equal(evidenceLines(a)[2], '排序：按运单数升序');
@@ -18298,37 +18395,31 @@ test("S20-B: a snapshot restored from the tasks shows the filters and the sort i
     n.add('sort', 'ar.open_balance');
     n.choose('sort', 'ar.open_balance', 'desc');
     a.click('snapshot');
-    await until(
-      () => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled,
-      'the narrowed snapshot'
-    );
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'the narrowed snapshot');
     const frozen = {
       filters: [{field: 'aging.bucket', operator: 'in', value: '["1_30"]'}],
       sort: [{field: 'ar.open_balance', direction: 'desc'}],
     };
     assert.deepEqual([bodies[0].filters, bodies[0].sort], [frozen.filters, frozen.sort]);
     assert.deepEqual(resultRows(a), [AR.b]);
-    const job = a.$('tasks-body').rows[0].cells[1].textContent;
+    const job = taskID(a.$('tasks-body').rows[0]);
     assert.match(job, /^[a-f0-9]{32}$/);
     // The person goes on: the panel's filter and sort key are taken away, and the result with them. The task stays.
     n.press('filter', 'aging.bucket', '移除筛选');
     n.press('sort', 'ar.open_balance', '移除排序');
-    assert.equal(a.$('result-kind').textContent, '尚未查询');
+    assert.equal(a.$('result-tools').hidden, true);
     assert.equal(a.$('sh-data-text').textContent, '未选择数据');
     // 查看结果: the snapshot as it was frozen — its rows and total, and its scope in words on the chip, the subtitle and the
     // evidence line. The panel is not touched: it is the next query's, as its companies and its date are.
     view();
-    await until(
-      () => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled,
-      'the restored snapshot'
-    );
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'the restored snapshot');
     assert.deepEqual(resultRows(a), [AR.b]);
     assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '-0.24']);
     assert.match(a.$('sh-data-text').textContent, new RegExp(CHIP.source + ' · 1 个筛选 · 按应收余额降序$'));
-    assert.equal(a.$('sh-data-kind').textContent, '冻结快照');
+    assert.equal(a.$('sh-data-kind').textContent, '已取数');
     assert.match(
       a.$('result-subtitle').textContent,
-      /^同一快照分页 · \d{4}-\d{2}-\d{2} · Asia\/Shanghai · 已按 1 个筛选缩小范围，合计是筛选后的范围$/
+      /^数据日期 \d{4}-\d{2}-\d{2} · Asia\/Shanghai · 已按 1 个筛选缩小范围，合计是筛选后的范围$/
     );
     assert.deepEqual(evidenceLines(a).slice(0, 3), [
       '范围已缩小：行与合计只含符合全部筛选的数据',
@@ -18342,7 +18433,7 @@ test("S20-B: a snapshot restored from the tasks shows the filters and the sort i
     assert.equal(a.$('sc-d-new').hidden, false);
     assert.match(
       a.$('sc-query').textContent,
-      /^数据：应收余额 · 演示公司 · 当前数据时点 \d{4}-\d{2}-\d{2} · 1 个筛选 · 按应收余额降序$/
+      /^数据：应收余额 · 演示公司 · 当前数据日期 \d{4}-\d{2}-\d{2} · 1 个筛选 · 按应收余额降序$/
     );
     a.$('sc-name').value = 'S20-B 筛选后的应收';
     a.click('sc-create');
@@ -18351,29 +18442,30 @@ test("S20-B: a snapshot restored from the tasks shows the filters and the sort i
     const listed = () =>
       [...a.$('schedules-body').rows].find(r => r.cells[0].textContent.startsWith('S20-B 筛选后的应收'));
     await until(() => !!listed() && !a.$('preview').disabled, 'the schedule listed');
-    assert.match(listed().cells[1].textContent, /^应收余额 · company_demo · 1 个筛选 · 按应收余额降序/);
+    assert.match(listed().cells[1].textContent, /^应收余额 · 演示公司 · 1 个筛选 · 按应收余额降序/);
     a.w.confirm = () => true;
     [...listed().querySelectorAll('button')].find(b => b.textContent === '删除').click();
     await until(() => !listed(), 'the schedule deleted');
-    // A new session does not have the query the snapshot was frozen with (the server's job view carries none): restored by its
-    // id, the snapshot says that its filters and sort are its own, not known here. Its total keeps the words every total had
-    // before (原范围合计: the snapshot's own scope, not the page), since the page cannot say whether that scope was narrowed.
+    // ADR 0037: a new session does not have the query the snapshot was frozen with, and the server's job view carries it: restored by its
+    // id, the snapshot is named and says its filters, its sort and the scope of its total as it did where it was frozen.
     a.click('logout');
     await a.login();
     a.input('restore-id', job);
     a.click('restore-job');
-    await until(() => a.$('notice').textContent.includes('已恢复') && !a.$('preview').disabled, 'the job restored');
-    view();
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'the snapshot again');
-    assert.deepEqual(resultRows(a), [AR.b]);
-    assert.equal(
-      a.$('result-subtitle').textContent,
-      '同一快照分页 · 原数据时点 · Asia/Shanghai · 筛选与排序以原快照为准'
+    await until(
+      () => a.$('notice').textContent.includes('已打开这次任务') && !a.$('preview').disabled,
+      'the job restored'
     );
-    assert.equal(evidenceLines(a)[0], '筛选与排序：本会话没有这个快照的查询，以原快照为准');
-    assert.ok(evidenceLines(a).some(s => s.startsWith('查询摘要 ')));
-    assert.deepEqual(totalCard(a), ['应收余额 · 原范围合计 / CNY', '-0.24']);
-    assert.equal(a.$('sh-data-text').textContent, '已保存的快照 ·  · 原数据时点');
+    view();
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'the snapshot again');
+    assert.deepEqual(resultRows(a), [AR.b]);
+    assert.match(
+      a.$('result-subtitle').textContent,
+      /^数据日期 \d{4}-\d{2}-\d{2} · Asia\/Shanghai · 已按 1 个筛选缩小范围，合计是筛选后的范围$/
+    );
+    assert.equal(evidenceLines(a)[0], '范围已缩小：行与合计只含符合全部筛选的数据');
+    assert.deepEqual(totalCard(a), ['应收余额 · 筛选后范围合计 / CNY', '-0.24']);
+    assert.match(a.$('sh-data-text').textContent, /^应收余额 · .* · 1 个筛选 · 按应收余额降序/);
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
@@ -18627,7 +18719,7 @@ async function frozen(a) {
   await a.login();
   a.configure();
   a.click('snapshot');
-  await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+  await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
 }
 const layoutsPost = (layout, id = '', expected = 0) =>
   fetch(url + '/api/reporting/v1/layouts', {
@@ -18672,8 +18764,8 @@ test('S23-B B1: every control of the layout designer builds the documented 1.1 d
     );
     assert.equal(ld.rules(a).length, 0);
     assert.equal(a.$('layout-mark-add').disabled, false);
-    // Before any 1.1 choice the table is as it always was: the frozen strings.
-    assert.equal(tableCells(a)[2][2], '9007199254740893.00');
+    // Before any 1.1 choice the table shows the frozen figures in groups of three (ADR 0037).
+    assert.equal(tableCells(a)[2][2], '9,007,199,254,740,893.00');
     // The texts follow each keystroke; the table shows the title and the footnote, and from the first 1.1 choice on it shows what the
     // exports print: the metric grouped.
     a.$('layout-title').focus();
@@ -18714,7 +18806,7 @@ test('S23-B B1: every control of the layout designer builds the documented 1.1 d
       3
     );
     assert.equal(a.$('result-layout-note').hidden, false);
-    assert.equal(a.$('result-layout-note').textContent, '小计按屏幕上显示的行分组计算；导出文件按整个快照分组。');
+    assert.equal(a.$('result-layout-note').textContent, '小计只算屏幕上的行；导出文件里按全部数据计算。');
     // A mark: a new rule starts valid (blank on the first, a text column), is moved to the balance (equal to 0), then less than 0, bad.
     a.click('layout-mark-add');
     assert.equal(ld.rules(a).length, 1);
@@ -18768,7 +18860,7 @@ test('S23-B B1: every control of the layout designer builds the documented 1.1 d
     });
     assert.equal(a.$('layout-state').textContent, '已保存 v1 · 有未保存修改');
     assert.equal(a.$('result-layout-title').hidden, true);
-    assert.equal(tableCells(a)[2][2], '9007199254740893.00', 'a 1.0 layout shows the frozen strings as before');
+    assert.equal(tableCells(a)[2][2], '9,007,199,254,740,893.00', 'a 1.0 layout shows the frozen strings as before');
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
@@ -18793,7 +18885,7 @@ test('S23-B B2: the designer refuses what the server refuses, naming the rule, a
           l.columns.splice(1, 1);
           l.subtotals = {by: 'aging.bucket'};
         },
-        '小计列必须是布局里显示的列。',
+        '小计列必须是表格样式里显示的列。',
       ],
       [
         l =>
@@ -18839,7 +18931,7 @@ test('S23-B B2: the designer refuses what the server refuses, naming the rule, a
       assert.equal((await layoutsPost(bad)).status, 400, 'the server refuses the same document: ' + reason);
     }
     // What the server accepts, the designer accepts: the full document, imported, is applied and saved.
-    assert.equal(importLayout(base), '布局已应用；数据和授权范围保持当前查询。');
+    assert.equal(importLayout(base), '表格样式已应用。');
     assert.equal((await layoutsPost(base)).status, 201);
     // Typing a value that is not a number: not applied, the field says so, 保存 and 发布 wait with the reason; a number frees them.
     const rule = ld.rule(ld.rules(a)[0]);
@@ -18859,7 +18951,7 @@ test('S23-B B2: the designer refuses what the server refuses, naming the rule, a
     bTypeIn(a, rule.value, '50');
     assert.equal(rule.value.getAttribute('aria-invalid'), null);
     assert.equal(a.$('layout-server-save').disabled, false);
-    assert.equal(a.$('layout-server-save').title, '保存为新的布局版本');
+    assert.equal(a.$('layout-server-save').title, '保存为新的表格样式版本');
     assert.equal(layoutJSON(a).marks[0].value, '50');
     // Eight rules fill the list: 添加规则 is then disabled with the reason, so a ninth is never offered.
     while (ld.rules(a).length < 8) a.click('layout-mark-add');
@@ -18886,16 +18978,18 @@ test('S23-B B3: the table view shows what the workbook prints: the same headers,
     a.click('layout-server-save');
     await until(() => a.$('layout-state').textContent === '已保存 v1' && !a.$('preview').disabled, 'saved');
     const id = savedId(a);
-    assert.equal(a.$('export').title, '导出使用已保存的布局（版本 1）');
+    assert.equal(a.$('export').title, '导出使用已保存的表格样式（版本 1）');
     // The export: the request names the layout, the job names its version, the task row says so, the file downloads.
     a.click('export');
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'workbook', 20000);
     const posted = a.trace.find(t => t.path.endsWith('/exports') && t.method === 'POST');
     assert.ok(posted);
-    const job = [...a.$('tasks-body').rows].find(r => r.cells[0].textContent.startsWith('Excel 导出'));
-    assert.equal(job.cells[0].textContent, 'Excel 导出 · 布局版本 1');
-    assert.equal(job.cells[0].title, '布局 ' + id + ' · 版本 1');
-    assert.match(a.$('notice').textContent, /下载已发起/);
+    const job = [...a.$('tasks-body').rows].find(r =>
+      r.cells[0].querySelector('b').textContent.startsWith('Excel 导出')
+    );
+    assert.equal(job.cells[0].querySelector('b').textContent, 'Excel 导出 · 表格样式版本 1');
+    assert.equal(job.cells[0].title, '表格样式 ' + id + ' · 版本 1');
+    assert.match(a.$('notice').textContent, /已开始下载/);
     // The workbook, read back: the Data sheet's headers and rows against the table.
     const files = unzip(Buffer.from(await a.downloads[0].blob.arrayBuffer()));
     const data = sheetRows(files, 'Data');
@@ -18963,17 +19057,17 @@ test('S23-B B4: exporting with unsaved edits says so and offers 保存后导出 
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'plain export', 20000);
     assert.equal(a.$('ly-d-export').hidden, true);
     assert.equal(a.$('export').title, '');
-    assert.equal([...a.$('tasks-body').rows][0].cells[0].textContent, 'Excel 导出');
-    // A design that was never saved: the dialog says the file would carry no layout; 不带布局导出 exports without one.
+    assert.equal([...a.$('tasks-body').rows][0].cells[0].querySelector('b').textContent, 'Excel 导出');
+    // A design that was never saved: the dialog says the file would carry no layout; 不带表格样式导出 exports without one.
     bTypeIn(a, a.$('layout-title'), '未保存的标题');
     a.click('export');
     await flush();
     assert.equal(a.$('ly-d-export').hidden, false);
     assert.equal(
       a.$('ly-export-note').textContent,
-      '布局尚未保存：导出文件不带布局（列、格式与小计都不会打印）。要让它进入文件，先保存。'
+      '表格样式尚未保存：导出文件不带表格样式（列、格式与小计都不会打印）。要让它进入文件，先保存。'
     );
-    assert.equal(a.$('ly-export-saved').textContent, '不带布局导出');
+    assert.equal(a.$('ly-export-saved').textContent, '不带表格样式导出');
     assert.equal(a.w.document.activeElement, a.$('ly-export-save'));
     a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
     assert.equal(a.$('ly-d-export').hidden, true);
@@ -18982,7 +19076,7 @@ test('S23-B B4: exporting with unsaved edits says so and offers 保存后导出 
     await flush();
     a.click('ly-export-saved');
     await until(() => a.downloads.length === 2 && !a.$('preview').disabled, 'export without a layout', 20000);
-    assert.equal([...a.$('tasks-body').rows][0].cells[0].textContent, 'Excel 导出');
+    assert.equal([...a.$('tasks-body').rows][0].cells[0].querySelector('b').textContent, 'Excel 导出');
     // 保存后导出: the design becomes version 1 and the file carries it.
     a.click('export');
     await flush();
@@ -18990,23 +19084,23 @@ test('S23-B B4: exporting with unsaved edits says so and offers 保存后导出 
     await until(() => a.downloads.length === 3 && !a.$('preview').disabled, 'save then export', 20000);
     assert.equal(a.$('layout-state').textContent, '已保存 v1');
     const id = savedId(a);
-    assert.equal([...a.$('tasks-body').rows][0].cells[0].textContent, 'Excel 导出 · 布局版本 1');
-    assert.equal(a.$('export').title, '导出使用已保存的布局（版本 1）');
+    assert.equal([...a.$('tasks-body').rows][0].cells[0].querySelector('b').textContent, 'Excel 导出 · 表格样式版本 1');
+    assert.equal(a.$('export').title, '导出使用已保存的表格样式（版本 1）');
     // Unsaved edits on a saved layout: the dialog names the saved version; 按已保存的版本导出 prints version 1 while the editor keeps its edit.
     bTypeIn(a, a.$('layout-footnote'), '新脚注');
     assert.equal(a.$('layout-state').textContent, '已保存 v1 · 有未保存修改');
-    assert.equal(a.$('export').title, '布局有未保存的修改：导出使用已保存的版本 1');
+    assert.equal(a.$('export').title, '表格样式有未保存的修改：导出使用已保存的版本 1');
     a.click('export');
     await flush();
     assert.equal(a.$('ly-d-export').hidden, false);
     assert.equal(
       a.$('ly-export-note').textContent,
-      '布局有未保存的修改。导出文件使用已保存的版本 1；要让这次修改进入文件，先保存。'
+      '表格样式有未保存的修改。导出文件使用已保存的版本 1；要让这次修改进入文件，先保存。'
     );
     assert.equal(a.$('ly-export-saved').textContent, '按已保存的版本导出');
     a.click('ly-export-saved');
     await until(() => a.downloads.length === 4 && !a.$('preview').disabled, 'export of the saved version', 20000);
-    assert.equal([...a.$('tasks-body').rows][0].cells[0].textContent, 'Excel 导出 · 布局版本 1');
+    assert.equal([...a.$('tasks-body').rows][0].cells[0].querySelector('b').textContent, 'Excel 导出 · 表格样式版本 1');
     assert.equal(a.$('layout-state').textContent, '已保存 v1 · 有未保存修改', 'the edit stays unsaved');
     // 保存后导出: version 2 is saved and printed.
     a.click('export');
@@ -19014,18 +19108,18 @@ test('S23-B B4: exporting with unsaved edits says so and offers 保存后导出 
     a.click('ly-export-save');
     await until(() => a.downloads.length === 5 && !a.$('preview').disabled, 'save then export again', 20000);
     assert.equal(a.$('layout-state').textContent, '已保存 v2');
-    assert.equal([...a.$('tasks-body').rows][0].cells[0].textContent, 'Excel 导出 · 布局版本 2');
-    assert.equal([...a.$('tasks-body').rows][0].cells[0].title, '布局 ' + id + ' · 版本 2');
+    assert.equal([...a.$('tasks-body').rows][0].cells[0].querySelector('b').textContent, 'Excel 导出 · 表格样式版本 2');
+    assert.equal([...a.$('tasks-body').rows][0].cells[0].title, '表格样式 ' + id + ' · 版本 2');
     const bodiesSent = a.trace.filter(t => t.path.endsWith('/exports') && t.method === 'POST');
     assert.equal(bodiesSent.length, 5);
     // The server's refusals of a layout the export cannot use, told as the layout's.
     refuse = [422, 'UNSUPPORTED_COMBINATION'];
     a.click('export');
-    await until(() => a.$('notice').textContent.includes('不属于当前快照的数据集') && !a.$('preview').disabled, '422');
+    await until(() => a.$('notice').textContent.includes('属于另一个数据集') && !a.$('preview').disabled, '422');
     refuse = [400, 'INVALID_REQUEST'];
     a.click('export');
     await until(() => a.$('notice').textContent.includes('不再符合数据集的规则') && !a.$('preview').disabled, '400');
-    assert.equal(a.$('result-kind').textContent, '冻结快照', 'the refusal concerns the layout, the snapshot stays');
+    assert.equal(a.$('result-kind').textContent, '已取数', 'the refusal concerns the layout, the snapshot stays');
     assert.equal(posts().length, 7);
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
@@ -19103,13 +19197,10 @@ test('S23-B B6: a narrowed snapshot (S20-B) through a layout with subtotals: the
     n.add('sort', 'ar.open_balance');
     n.choose('sort', 'ar.open_balance', 'desc');
     a.click('snapshot');
-    await until(
-      () => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled,
-      'the narrowed snapshot'
-    );
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'the narrowed snapshot');
     assert.deepEqual(resultRows(a), [AR.c, AR.b], 'two rows of the three, the largest balance first');
     assert.match(a.$('result-subtitle').textContent, / · 已按 1 个筛选缩小范围，合计是筛选后的范围$/);
-    const snapshotJob = a.$('tasks-body').rows[0].cells[1].textContent;
+    const snapshotJob = taskID(a.$('tasks-body').rows[0]);
     assert.match(snapshotJob, /^[a-f0-9]{32}$/);
     // The layout with subtotals by customer, saved: the table is the narrowed snapshot as the exports print it.
     a.$('layout-json').value = JSON.stringify(fullLayout());
@@ -19148,8 +19239,10 @@ test('S23-B B6: a narrowed snapshot (S20-B) through a layout with subtotals: the
     await until(() => a.downloads.length === 1 && !a.$('preview').disabled, 'the workbook', 20000);
     assert.equal(bodies.length, 1);
     assert.equal(bodies[0].layout_id, id);
-    const job = [...a.$('tasks-body').rows].find(r => r.cells[0].textContent.startsWith('Excel 导出'));
-    assert.equal(job.cells[0].textContent, 'Excel 导出 · 布局版本 1');
+    const job = [...a.$('tasks-body').rows].find(r =>
+      r.cells[0].querySelector('b').textContent.startsWith('Excel 导出')
+    );
+    assert.equal(job.cells[0].querySelector('b').textContent, 'Excel 导出 · 表格样式版本 1');
     const files = unzip(Buffer.from(await a.downloads[0].blob.arrayBuffer()));
     const data = sheetRows(files, 'Data');
     assert.deepEqual([data[0].A, data[0].B, data[0].C, data[0].D], ['客户', '账龄区间', '余额', '余额（精确）']);
@@ -19178,20 +19271,22 @@ test('S23-B B6: a narrowed snapshot (S20-B) through a layout with subtotals: the
     assert.equal(totals[0].C, 'exact_value');
     assert.equal(totals[1].C, '9007199254740892.76');
     assert.equal(a.w.reportingPresent.sum(['9007199254740893.00', '-0.24'], 2), '9007199254740892.76');
-    // A later session restores the snapshot without its query (S20-B: the server's job view carries none): the designer still renders —
-    // with no dimension known, 小计 offers 无 only — and the table is as today, since no saved layout is bound to a snapshot whose dataset
-    // the page cannot name.
+    // ADR 0037: a later session restores the snapshot with its query, which the server's job view carries: the designer knows the dimensions,
+    // and the saved layout of the dataset is offered as it was where the snapshot was frozen.
     a.click('logout');
     await a.login();
     a.input('restore-id', snapshotJob);
     a.click('restore-job');
-    await until(() => a.$('notice').textContent.includes('已恢复') && !a.$('preview').disabled, 'the job restored');
+    await until(
+      () => a.$('notice').textContent.includes('已打开这次任务') && !a.$('preview').disabled,
+      'the job restored'
+    );
     [...a.$('tasks-body').querySelectorAll('button')].find(b => b.textContent === '查看结果').click();
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'the snapshot again');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'the snapshot again');
     assert.deepEqual(
       [...a.$('layout-subtotals').options].map(o => o.textContent),
-      ['无'],
-      'no dimension is known: 小计 offers none'
+      ['无', '客户', '账龄区间'],
+      'the dimensions of the snapshot'
     );
     assert.deepEqual(
       resultRows(a),
@@ -19199,9 +19294,9 @@ test('S23-B B6: a narrowed snapshot (S20-B) through a layout with subtotals: the
       'the table as today: no layout is bound to a snapshot the page cannot name the dataset of'
     );
     assert.equal(a.$('result-layout-title').hidden, true);
-    assert.equal(
+    assert.match(
       a.$('result-subtitle').textContent,
-      '同一快照分页 · 原数据时点 · Asia/Shanghai · 筛选与排序以原快照为准'
+      /^数据日期 \d{4}-\d{2}-\d{2} · Asia\/Shanghai · 已按 1 个筛选缩小范围，合计是筛选后的范围$/
     );
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
@@ -19372,8 +19467,8 @@ test('S26-B: the group of the rows without a value is named in words, and is not
   try {
     const group = {...groupView, key: [null]};
     assert.equal(a.w.reportingIssueGroup.valid(group), true);
-    assert.equal(a.w.reportingIssueGroup.text(group), 'customer.id 没有值（1 行）');
-    assert.equal(a.w.reportingIssueGroup.text({...groupView, key: ['']}), 'customer.id = （1 行）');
+    assert.equal(a.w.reportingIssueGroup.text(group), '没有值（1 行）');
+    assert.equal(a.w.reportingIssueGroup.text({...groupView, key: ['']}), '空白（1 行）');
     assert.equal(a.w.reportingIssueGroup.valid({...groupView, key: [undefined]}), false);
   } finally {
     a.close();
@@ -19429,8 +19524,8 @@ test("S26-C: an instant is chosen as a date and a time of the dataset's timezone
     assert.equal(cells[0].cells[4].title, '2026-10-25T17:05:30Z', 'the exact text is there');
     assert.equal(cells[2].cells[4].title, '没有值');
     assert.deepEqual(cards(a), [
-      ['件数 · 原范围合计', '62', ''],
-      ['在途小时 · 原范围的整体值 / h', '42.0', '来源给出的整体值，不是各行之和'],
+      ['件数 · 合计', '62', ''],
+      ['在途小时 · 整体值 / h', '42.0', '来源给出的整体值，不是各行之和'],
     ]);
     // Delivered from ten in the morning of the 26th in Shanghai: 02:00 in UTC, which leaves out the one delivered at five past one.
     const n = narrowOf(a);
@@ -19594,7 +19689,7 @@ test('S26-C: a layout shows an instant to the minute or as a day, marks one type
   try {
     await transit(a);
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
     const shown = label => a.w.document.querySelector('#designer-columns [aria-label="' + label + ' 显示"]');
     assert.deepEqual(
       [...shown('揽收时间').options].map(o => [o.value, o.textContent]),
@@ -19644,7 +19739,7 @@ test('S26-C: a layout shows an instant to the minute or as a day, marks one type
       [false, false, false, false, true, false, false]
     );
     a.click('layout-server-save');
-    await until(() => /已保存布局|版本 1/.test(a.$('layout-server-status').textContent), 'saved');
+    await until(() => /已保存表格样式|版本 1/.test(a.$('layout-server-status').textContent), 'saved');
     // The workbook of it, cell for cell: the date-time cells are numbers of days, the exact texts beside them; no subtotal of the hours.
     a.click('export');
     await until(() => a.downloads.some(d => /\.xlsx$/.test(d.name)), 'the workbook');
@@ -20084,7 +20179,7 @@ test("S28-C: the list puts the team's reports first, each in its folder, finds b
     a.input('reports-search', '');
     team = my = {reports: [], unavailable: []};
     a.click('reports-refresh');
-    await until(() => /还没有你能运行的报表/.test(a.$('reports-shelves').textContent), 'nothing yet');
+    await until(() => /还没有您能运行的报表/.test(a.$('reports-shelves').textContent), 'nothing yet');
     assert.equal(a.$('reports-unavailable').hidden, true);
     a.click('reports-to-workspace');
     assert.equal(a.$('page-workspace').hidden, false);
@@ -20178,7 +20273,7 @@ test('S28-C: a run says what is missing before it asks, names the parameter the 
     answer = () => json({error: 'AUTH_SCOPE_DENIED'}, 403);
     runReport(a);
     await settled();
-    assert.match(note(), /当前身份无权访问/);
+    assert.match(note(), /您无权访问/);
     // Cancelled while it waits.
     answer = null;
     const job = state => ({
@@ -20375,7 +20470,7 @@ test('S29-D: a report of more than a thousand rows is shown a page at a time, an
     assert.equal(off(), '- - next last');
     assert.deepEqual([cells().length, cells()[0], cells()[99]], [100, 'c00001', 'c00100']);
     assert.equal(a.$('report-table').querySelectorAll('.layout-subtotal').length, 0);
-    assert.match(a.$('report-totals').textContent, /1234\.50/);
+    assert.match(a.$('report-totals').textContent, /1,234\.50/, 'a total has the digits of its column');
     assert.deepEqual(
       [...a.$('report-large').children].map(n => n.textContent),
       ['结果超过 1000 行，按页显示；合计是全部 12345 行的。', '按“账龄区间”的小计不在屏幕上，在下载的 Excel 里。']
@@ -20446,6 +20541,35 @@ test('S29-D: a report of more than a thousand rows is shown a page at a time, an
   }
 });
 
+test('the totals of a report have the digits of their columns in its table: grouped, unless the table says otherwise', async () => {
+  for (const [format, said] of [
+    [undefined, '-1,234,567.50'],
+    [{grouping: false, negative: 'minus', zero: 'digits'}, '-1234567.50'],
+    [{grouping: true, negative: 'parentheses', zero: 'digits'}, '(1,234,567.50)'],
+  ]) {
+    const base = agingReport('合计写法 ' + randomBytes(3).toString('hex'));
+    const amount = {id: 'ar.open_balance', align: 'right', ...(format && {format})};
+    const id = await publishReport({
+      ...base,
+      parameters: base.parameters.slice(0, 2),
+      presentations: [{kind: 'table', table: {columns: [{id: 'customer.id', align: 'left'}, amount]}}],
+    });
+    const a = app(
+      largeRows((from, page) => json({...page, totals: {'ar.open_balance': '-1234567.50'}})),
+      {hash: '#reports/team/' + id, companies: true}
+    );
+    try {
+      await a.login(readerToken);
+      await until(() => a.$('report-run'), 'the report');
+      runReport(a);
+      await until(() => a.$('report-table'), 'the result');
+      assert.equal(a.$('report-totals').querySelector('strong').textContent, said);
+    } finally {
+      a.close();
+    }
+  }
+});
+
 test('S29-D: the workbench opens any page of a large snapshot; what is not for it says so and leaves the result on show', async () => {
   const a = app(async (path, options) => {
     if (path.endsWith('/capabilities')) {
@@ -20463,7 +20587,7 @@ test('S29-D: the workbench opens any page of a large snapshot; what is not for i
     a.configure();
     assert.equal(a.$('page-number').disabled, true);
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'the snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'the snapshot');
     assert.equal(info(), '第 1 页 · 共 12345 行');
     assert.equal(a.$('export-pdf').disabled, true);
     assert.match(a.$('export-pdf').title, /PDF 只用于不超过 1000 行的结果/);
@@ -20613,7 +20737,7 @@ test("S28-C: a condition has the control its field calls for: a period in words 
       'the period in the timezone of the dataset'
     );
     assert.equal(parameterOf(a, 'country').querySelector('textarea').value, 'US\nDE');
-    assert.match(a.$('report-fixed').textContent, /^报表已定的条件：数据时点 2026-10-26；签收时间 .+$/);
+    assert.match(a.$('report-fixed').textContent, /^报表已定的条件：数据日期 2026-10-26；签收时间 .+$/);
     const note = () => a.$('report-note').textContent;
     runReport(a);
     assert.equal(note(), '还没有填“服务”。');
@@ -20751,7 +20875,7 @@ test('S28-E: a reader sets a report to run by itself with the conditions on the 
     assert.deepEqual([link.textContent, link.getAttribute('href')], ['报表“' + name + '”', '#reports/team/' + id]);
     assert.deepEqual(
       [...listed().cells[1].querySelectorAll('.sc-note')].map(n => n.textContent),
-      ['公司 company_demo；截止日期 昨天；账龄段 current', '每次运行当时已发布的版本 · Excel']
+      ['公司 演示公司；截止日期 昨天；账龄段 current', '每次运行当时已发布的版本 · Excel']
     );
     // A run of it is a run of the report: it opens there, with what it was run with. Its job is one the reader really has.
     const made = await asPerson(
@@ -20794,7 +20918,7 @@ test('S28-E: a reader sets a report to run by itself with the conditions on the 
     press('运行记录');
     await until(() => a.$('schedule-runs-body').rows.length === 2, 'the runs');
     const [refused, ran] = a.$('schedule-runs-body').rows;
-    assert.match(refused.cells[2].textContent, /被拒绝 REPORT_PARAMETERS_CHANGED.*重新设一个定时/);
+    assert.match(refused.cells[2].textContent, /被拒绝.*报表的条件变了.*重新设一个定时/);
     assert.equal(refused.cells[4].querySelector('button'), null);
     assert.match(ran.cells[2].textContent, /报表版本 1/);
     [...ran.querySelectorAll('button')].find(b => b.textContent === '查看结果').click();
@@ -21014,7 +21138,7 @@ test('S28-D: a designer saves a result as a report, decides what its reader choo
     assert.equal(a.$('report-version').textContent, '版本 1 · 草稿');
     // The one who saved it may try it and not publish it.
     assert.equal(a.$('report-publish').disabled, true);
-    assert.equal(a.$('report-approval').textContent, '这一版由你保存，要另一位发布者来发布。');
+    assert.equal(a.$('report-approval').textContent, '这一版由您保存，要另一位发布者来发布。');
     id = /^#reports\/team\/([a-f0-9]{32})$/.exec(a.w.location.hash)[1];
     const {config} = await stored(token, '/team/reports/' + id);
     assert.deepEqual(config, {
@@ -21024,7 +21148,7 @@ test('S28-D: a designer saves a result as a report, decides what its reader choo
       binding: {integration_id: 'brant-contract-demo', dataset: AGING},
       parameters: [
         {id: 'company', label: '公司', required: true, target: {kind: 'companies'}},
-        {id: 'as_of', label: '数据时点', required: true, target: {kind: 'as_of'}, default: {relative: 'today'}},
+        {id: 'as_of', label: '数据日期', required: true, target: {kind: 'as_of'}, default: {relative: 'today'}},
       ],
       fixed: {filters: [{field: 'aging.bucket', operator: 'in', value: {values: ['current', '1_30']}}]},
       sort: [{field: 'customer.id', direction: 'desc'}],
@@ -21172,7 +21296,7 @@ test('S28-D: conditions are added, ordered, renamed, required, given a default o
       ],
       [422, 'UNSUPPORTED_COMBINATION', {reason: 'NOT_COVERED', entry: 'filters.shipment.no'}, '必须有值'],
       [400, 'INVALID_REQUEST', {reason: 'SHAPE', entry: 'folder'}, '文件夹不被接受'],
-      [422, 'UNSUPPORTED_COMBINATION', {reason: 'TABLE'}, '请在工作台调整表格'],
+      [422, 'UNSUPPORTED_COMBINATION', {reason: 'TABLE'}, '请在自助查询里调整表格'],
       [403, 'AUTH_ROLE_DENIED', undefined, '没有执行此操作的角色'],
     ]) {
       answer = refuse(status, code, detail);
@@ -21866,12 +21990,12 @@ test('S30-D: a chart of a dashboard draws the groups of the whole snapshot, once
     assert.equal(scope(2).disabled, true, 'hours are no sum');
     // A preview has not every row.
     choose(a, scope(0), 'all');
-    assert.match(chartOf(0).textContent, /先冻结快照/);
+    assert.match(chartOf(0).textContent, /这个图要用全部数据：请按“查询”取数后再看/);
     choose(a, scope(1), 'by.day');
     assert.deepEqual(asked, []);
     a.w.document.querySelector('[data-page="workspace"]').click();
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
     a.w.document.querySelector('[data-page="dashboard"]').click();
     await until(
       () => a.$('board-widgets').querySelector('.summary-bars') && chartOf(1).querySelector('svg'),
@@ -22121,17 +22245,14 @@ test(
         a.$('report-note').textContent,
         '已下载 ' + (customers.length - 1) + ' 份单据的打印文件。打开后按实际大小打印。'
       );
-      const row = [...a.$('tasks-body').rows].find(r => /^打印/.test(r.cells[0].textContent));
+      const row = [...a.$('tasks-body').rows].find(r => /^打印/.test(r.cells[0].querySelector('b').textContent));
       assert.equal(
         row.cells[0].querySelector('b').textContent,
         '打印 ' + (customers.length - 1) + ' 份单据 · “' + name + '”版本 1'
       );
       const audit = await asPerson(readerToken, 'GET', '/audit?limit=20');
       const event = audit.find(e => e.action === 'report.print');
-      assert.deepEqual(
-        [event.object_kind, event.object_id, event.outcome],
-        ['export', row.cells[1].textContent, 'succeeded']
-      );
+      assert.deepEqual([event.object_kind, event.object_id, event.outcome], ['export', taskID(row), 'succeeded']);
       const asked = a.trace.filter(t => t.method === 'POST').map(t => t.path.replace(/[a-f0-9]{32}/g, '{id}'));
       for (const path of asked) assert.doesNotMatch(path, /\/issues|document-/);
       a.w.document.querySelector('[data-page="system"]').click();
@@ -22354,6 +22475,45 @@ test('S32-B: a server that does not print offers no printing, and a version that
   }
 });
 
+test('ADR 0037: what there is to print under a long table is named above it, and is one click away; under a short one it is in sight', async () => {
+  const name = '长表格 ' + randomBytes(3).toString('hex');
+  const id = await publishReport(printedReport(name, await teamTemplate(statementTemplate())));
+  let times = 1;
+  const a = app(
+    async (path, options) => {
+      if (path.endsWith('/capabilities')) {
+        const real = await (await fetch(url + path, options)).json();
+        return json({...real, printing: true});
+      }
+      if (!/\/snapshots\/[0-9a-f]+\/rows\?/.test(path)) return undefined;
+      const page = await (await fetch(url + path, options)).json();
+      const rows = Array.from({length: times}, () => page.rows).flat();
+      return json({...page, rows, total_row_count: rows.length, row_count: rows.length});
+    },
+    {companies: true, hash: '#reports/team/' + id}
+  );
+  try {
+    await a.login(readerToken);
+    await openRun(a);
+    const parts = () => a.$('report-outcome').querySelector('.report-contents');
+    assert.equal(parts().hidden, true);
+    times = 5;
+    runReport(a);
+    await until(() => a.$('report-table')?.tBodies[0].rows.length >= 15 && !a.$('report-run').disabled, 'the long run');
+    assert.equal(parts().hidden, false);
+    const went = [];
+    a.w.Element.prototype.scrollIntoView = function () {
+      went.push(this.textContent); // jsdom has no layout and does not have it
+    };
+    [...parts().querySelectorAll('button')].find(b => b.textContent === '打印单据').click();
+    assert.deepEqual(went, ['打印单据']);
+    assert.equal(a.w.document.activeElement.textContent, '打印单据');
+    assert.equal(a.w.document.activeElement.closest('section').id, 'report-prints');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
 test('S32-B: a designer lets the reader print a document in the editor; saving keeps it, and a template with an issue number is refused in words', async () => {
   const name = '可打印 ' + randomBytes(3).toString('hex');
   const plain = await teamTemplate(statementTemplate()),
@@ -22389,7 +22549,7 @@ test('S32-B: a designer lets the reader print a document in the editor; saving k
     await until(() => !/^(正在保存…)?$/.test(a.$('report-editor-note').textContent), 'the answer');
     assert.equal(
       a.$('report-editor-note').textContent,
-      '单据“发票” 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。'
+      '单据“发票” 不能让读者打印：它的模板显示出具编号，或是旧版模板。请取消“读者可以打印”，或换一个模板。'
     );
     a.$('report-document-print-1').click();
     a.click('report-save');
@@ -22408,6 +22568,175 @@ test('S32-B: a designer lets the reader print a document in the editor; saving k
       (await latest()).config.presentations.map(p => p.print),
       [undefined, undefined, undefined]
     );
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+// ---- ADR 0037: the console from a person's side -----------------------------------------------------------------------------------------------
+test('ADR 0037: on a phone the navigation is a drawer that goes with every choice in it, the panel of tasks among them, and gives the focus back to its button', async () => {
+  const a = app();
+  try {
+    await a.login();
+    const d = a.w.document,
+      open = () => d.body.classList.contains('nav-open'),
+      toggle = a.$('nav-toggle');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    toggle.click();
+    assert.equal(open(), true);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(d.querySelector('.shell').inert, true, 'the page behind it is out of reach');
+    d.querySelector('.app-rail [data-page="workspace"]').click();
+    assert.equal(open(), false, 'a page');
+    assert.equal(a.$('page-workspace').hidden, false);
+    toggle.click();
+    d.querySelector('.app-rail [data-panel="tasks"]').click();
+    assert.equal(a.$('sh-d-tasks').hidden, false);
+    assert.equal(open(), false, 'the panel of tasks');
+    assert.equal(a.$('nav-scrim').hidden, true);
+    a.$('sh-d-tasks').querySelector('[data-act="close"]').click();
+    assert.equal(d.activeElement, toggle);
+    assert.equal(d.querySelector('.shell').inert, false);
+    toggle.click();
+    a.$('nav-scrim').click();
+    assert.equal(open(), false, 'the page beside it');
+    toggle.click();
+    a.$('app-rail').dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    assert.equal(open(), false, 'Esc');
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('ADR 0037: a dashboard is made by a name and a dataset, without a query first; the list has it by its name, and opens it on what it shows', async () => {
+  const name = '每周应收 ' + randomBytes(3).toString('hex');
+  const a = app(undefined, {companies: true});
+  const rest = () => until(() => !a.$('preview').disabled, 'at rest');
+  try {
+    await a.login();
+    a.w.document.querySelector('[data-page="boards"]').click();
+    await until(
+      () =>
+        (!a.$('boards-empty').hidden && a.$('boards-empty').textContent.startsWith('还没有看板')) ||
+        a.$('boards-list').children.length,
+      'the list'
+    );
+    a.$('boards-new').click();
+    assert.equal(a.w.document.activeElement, a.$('boards-name'));
+    a.$('boards-form').requestSubmit();
+    assert.match(a.$('boards-form').textContent, /请给看板起个名字。/);
+    a.$('boards-name').value = name;
+    const set = a.$('boards-dataset');
+    set.value = [...set.options].find(o => o.textContent === '应收余额').value;
+    a.$('boards-form').requestSubmit();
+    await until(() => !a.$('page-dashboard').hidden && !a.$('preview').disabled, 'the new dashboard');
+    assert.equal(a.$('nav-dashboard').hidden, false);
+    a.click('board-add-metric');
+    a.click('board-server-save');
+    await until(() => a.$('bd-state').textContent === '已保存 v1' && !a.$('preview').disabled, 'saved');
+    const kept = await (await fetch(url + '/api/reporting/v1/dashboards', authorized)).json();
+    assert.equal(kept.filter(d => d.name === name).length, 1, 'the name is on the server');
+    a.$('bd-publish').click();
+    await until(() => !a.$('bd-d-publish').hidden, 'the question');
+    a.$('bd-publish-confirm').click();
+    await until(() => a.$('bd-state').textContent === '已发布 v1' && !a.$('preview').disabled, 'published');
+    a.w.document.querySelector('[data-page="boards"]').click();
+    const card = () =>
+      [...a.$('boards-list').querySelectorAll('.board-card')].find(c => c.querySelector('b').textContent === name);
+    await until(card, 'the card');
+    assert.deepEqual(
+      [...card().children].map(c => c.textContent),
+      [name, '应收余额', '已发布 v1']
+    );
+    card().click();
+    await until(() => !a.$('page-dashboard').hidden && !a.$('preview').disabled, 'open again');
+    assert.equal(a.$('board-widgets').children.length, 1);
+    assert.equal(a.$('bd-edit').hidden, false);
+    assert.ok(a.w.document.querySelector('.is-viewing'), 'it is opened to be read: its tools wait for 编辑');
+    a.click('bd-edit');
+    assert.equal(a.w.document.querySelector('.is-viewing'), null);
+    await rest();
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+test('ADR 0037: 新建报表 asks for the dataset alone and opens the editor with its columns; where no company is listed it asks for one first, and goes on', async () => {
+  for (const companies of [true, false]) {
+    const a = app(undefined, {companies});
+    try {
+      await a.login();
+      await until(() => a.$('reports-new'), 'the list of reports');
+      a.click('reports-new');
+      await until(() => !a.$('reports-new-go').disabled, 'the datasets');
+      const set = a.$('reports-new-dataset');
+      set.value = [...set.options].find(o => o.textContent === '应收余额').value;
+      a.$('reports-new-form').requestSubmit();
+      if (!companies) {
+        await until(() => a.$('notice').textContent.startsWith('请先选择公司'), 'the question');
+        a.input('query-companies', 'company_demo');
+        a.click('snapshot');
+      }
+      await until(() => a.w.location.hash === '#reports/new' && !a.$('reports-edit-view').hidden, 'the editor');
+      assert.match(a.$('reports-edit-view').textContent, /应收余额/);
+      assert.equal(a.errors.length, 0, a.errors.join('|'));
+    } finally {
+      a.close();
+    }
+  }
+});
+test('ADR 0037: a published template that is read while its data is fetched is still taken, and one that cannot be read says so and is read again', async () => {
+  let q = null,
+    release,
+    broken = false;
+  const gate = new Promise(done => (release = done)),
+    id = '7'.repeat(32);
+  const a = app(async (path, options) => {
+    const p = path.replace(/^.*\/api\/reporting\/v1/, '');
+    if (p === '/capabilities')
+      return json({...(await (await fetch(url + path, options)).json()), issuance: true, formats: ['xlsx', 'pdf']});
+    if (!q) return undefined;
+    if (p === '/document-templates')
+      return json([{id, name: '慢的单据', versions: 1, published_version: 1, binding: q}]);
+    if (p === '/document-templates/' + id + '/published') {
+      if (broken) return problem(503, 'SOURCE_UNAVAILABLE');
+      await gate;
+      return json({id, version: 1, config: rowTemplate('慢的单据', q)});
+    }
+    if (p === '/issue-plans')
+      return json({
+        issue_until: new Date(Date.now() + 600000).toISOString().replace(/\.\d+Z$/, 'Z'),
+        items: [{row_index: 0}],
+        total: 1,
+      });
+    if (p.startsWith('/issues')) return json([]);
+    return undefined;
+  });
+  try {
+    await a.login();
+    a.configure();
+    const [dataset, version] = a.$('query-dataset').value.split('@');
+    q = {integration_id: a.$('query-product').value, dataset: {id: dataset, version}};
+    a.w.document.querySelector('[data-page="issue"]').click();
+    const radio = () => a.$('issue-templates').querySelector('input');
+    await until(radio, 'the document');
+    radio().click();
+    // The data is here before the template is: the reading goes on and is taken when it comes.
+    await until(() => a.$('issue-data-text').textContent && !a.$('preview').disabled, 'the data', 20000);
+    assert.equal(a.$('issue-note').textContent, '正在取数…');
+    release();
+    await until(() => a.$('issue-batch-list').children.length === 1, 'the documents of it');
+    assert.equal(a.$('issue-note').textContent, '');
+    // The only one there is, is ticked.
+    assert.equal(a.$('issue-batch-chosen').textContent, '已选 1 份');
+    broken = true;
+    a.click('issue-templates-refresh');
+    await until(() => /^没有读到这张单据/.test(a.$('issue-note').textContent), 'told');
+    broken = false;
+    a.click('issue-templates-refresh');
+    await until(() => a.$('issue-note').textContent === '', 'read');
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
@@ -22440,7 +22769,7 @@ async function issueReady(a, make) {
   await a.login();
   a.configure();
   a.click('snapshot');
-  await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+  await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
   const [id, version] = a.$('query-dataset').value.split('@');
   const config = make({integration_id: a.$('query-product').value, dataset: {id, version}});
   const saved = await asPerson(token, 'POST', '/document-templates', {id: '', expected_version: 0, config});
@@ -22453,7 +22782,7 @@ async function issueReady(a, make) {
   const radio = () => [...a.$('issue-templates').querySelectorAll('input')].find(r => r.value === saved.id);
   await until(radio, 'the template listed');
   if (!radio().checked) radio().click();
-  await until(() => !a.$('issue-batch-open').disabled, 'ready to issue');
+  await batchListed(a);
   return saved.id;
 }
 const batchItems = a =>
@@ -22464,8 +22793,12 @@ const batchItems = a =>
   }));
 const batchListed = a =>
   until(
-    () => a.$('issue-batch-list').children.length && !/正在列出/.test(a.$('issue-batch-note').textContent),
-    'the plan'
+    () =>
+      !a.$('issue-batch').hidden &&
+      a.$('issue-batch-list').children.length &&
+      !/正在列出/.test(a.$('issue-batch-note').textContent),
+    'the plan',
+    20000
   );
 const batchPosts = a => a.trace.filter(t => t.method === 'POST' && /\/issues$/.test(t.path));
 
@@ -22480,18 +22813,18 @@ test(
     try {
       const name = '批量 ' + tagOf();
       const template = await issueReady(a, binding => rowTemplate(name, binding));
-      a.click('issue-batch-open');
-      await batchListed(a);
+      // Nothing is ticked for the person; the rows need not be written where there are few.
       assert.deepEqual(
         batchItems(a).map(i => [i.text.slice(0, 5), i.tick.checked]),
         [
-          ['第 1 行', true],
-          ['第 2 行', true],
-          ['第 3 行', true],
+          ['第 1 行', false],
+          ['第 2 行', false],
+          ['第 3 行', false],
         ]
       );
-      assert.equal(a.$('issue-batch-chosen').textContent, '已选 3 份');
-      assert.match(a.$('issue-batch-ends').textContent, /^这份快照还能出具 \d+ 分钟$/);
+      assert.equal(a.$('issue-batch-chosen').textContent, '还没有选单据');
+      assert.equal(a.$('issue-batch-rows').closest('.issue-row').hidden, true);
+      assert.match(a.$('issue-batch-ends').textContent, /^这批数据还可以出具 \d+ 分钟$/);
       // The rows a person writes, and what is not a list of rows.
       a.input('issue-batch-rows', '3-1');
       a.click('issue-batch-list-rows');
@@ -22499,12 +22832,14 @@ test(
       a.input('issue-batch-rows', '1-2，3');
       a.click('issue-batch-list-rows');
       await until(() => !a.$('issue-batch-go').closest('[hidden]') && batchItems(a).length === 3, 'listed again');
-      batchItems(a)[1].tick.click();
+      batchItems(a)[0].tick.click();
+      batchItems(a)[2].tick.click();
       assert.equal(a.$('issue-batch-chosen').textContent, '已选 2 份');
       a.click('issue-batch-go');
       assert.equal(a.$('sh-d-issue').hidden, false);
       assert.equal(a.$('issue-confirm').textContent, '出具 2 份');
-      assert.match(a.$('issue-summary').textContent, /2 份，每份有自己的编号和文件/);
+      assert.match(a.$('issue-summary').textContent, /份数2 份/);
+      assert.match(a.$('issue-confirm-lead').textContent, /每份单据各有自己的编号/);
       assert.equal(bodies.length, 0, 'nothing is issued before the yes');
       a.click('issue-confirm');
       await until(() => /^已出具 2 份，编号/.test(a.$('issue-batch-note').textContent), 'issued', 30000);
@@ -22547,7 +22882,7 @@ test(
       await until(() => a.$('sh-d-void').hidden, 'cancelled');
       await until(() => /^已作废/.test(record().cells[1].textContent), 'the record');
       assert.match(record().cells[1].textContent, /^已作废\d{4}-\d\d-\d\dT[\d:]+Z · 客户退回：金额有误$/);
-      assert.equal(record().cells[7].textContent, '不再提供下载');
+      assert.match(record().cells[6].textContent, /^不再提供下载/);
       assert.equal(a.$('notice').textContent, number + ' 已作废，文件不再提供下载。');
       assert.equal(rows().filter(r => voidOf(r)).length, 1, 'the other one can still be cancelled');
       assert.deepEqual(
@@ -22561,10 +22896,9 @@ test(
       );
       a.click('issue-records-all');
       await until(() => /^\d+ 条$/.test(a.$('issue-records-note').textContent), 'the whole register');
-      // Opened again, the batch offers the cancelled document and the one left out, and leaves the choice to the person.
-      a.click('issue-batch-close');
-      a.click('issue-batch-open');
-      await batchListed(a);
+      // Listed again, the cancelled document and the one left out are offered, and the choice is the person's.
+      a.click('issue-batch-list-rows');
+      await until(() => /^已经出具了/.test(a.$('issue-batch-note').textContent), 'listed once more');
       assert.deepEqual(
         batchItems(a).map(i => [i.tick.checked, i.tick.disabled]),
         [
@@ -22573,7 +22907,7 @@ test(
           [false, true],
         ]
       );
-      assert.equal(a.$('issue-batch-note').textContent, '这份快照已经出具了 1 份，还有 2 份：请勾选要出具的。');
+      assert.equal(a.$('issue-batch-note').textContent, '已经出具了 1 份，还有 2 份：请勾选要出具的。');
       assert.equal(a.$('issue-batch-go').disabled, true);
       const task = [...a.$('tasks-body').rows].map(r => r.textContent);
       assert.ok(template && task);
@@ -22612,8 +22946,8 @@ test(
     });
     try {
       await issueReady(a, binding => rowTemplate('批量停 ' + tagOf(), binding));
-      a.click('issue-batch-open');
-      await batchListed(a);
+      const all = () => batchItems(a).forEach(i => i.tick.checked || i.tick.click());
+      all();
       a.click('issue-batch-go');
       a.click('issue-confirm');
       await until(() => /份没有出具，原因写在名单里/.test(a.$('issue-batch-note').textContent), 'the end', 30000);
@@ -22631,11 +22965,12 @@ test(
       items[1].tick.click();
       a.click('issue-batch-go');
       a.click('issue-confirm');
-      await until(() => /^已出具 1 份，编号/.test(a.$('issue-batch-note').textContent), 'the rest', 30000);
+      await until(() => /^已出具，编号 No\. /.test(a.$('issue-batch-note').textContent), 'the rest', 30000);
       const second = asked.filter(x => x[0] === 1);
       assert.notEqual(second[1][1], second[0][1]);
       // Frozen again, the template is still picked. Stop: what was submitted ends, what was not keeps its tick and is issued afterwards.
       const frozen = async () => {
+        await until(() => !a.$('preview').disabled, 'at rest');
         const jobs = a.$('tasks-body').rows.length;
         a.w.document.querySelector('[data-page="workspace"]').click();
         a.click('snapshot');
@@ -22643,21 +22978,19 @@ test(
           () =>
             a.$('tasks-body').rows.length > jobs &&
             !a.$('export').disabled &&
-            a.$('result-kind').textContent === '冻结快照',
+            a.$('result-kind').textContent === '已取数',
           'frozen again'
         );
         a.w.document.querySelector('[data-page="issue"]').click();
-        await until(() => !a.$('issue-batch-open').disabled, 'ready');
-        assert.equal(a.$('issue-batch').hidden, true, 'the list of the other snapshot is gone');
-        a.click('issue-batch-open');
+        await until(() => batchItems(a).every(i => !i.tick.disabled), 'the new snapshot', 20000);
         await batchListed(a);
-        await until(() => batchItems(a).every(i => !i.tick.disabled), 'the new snapshot');
       };
       await frozen();
       assert.deepEqual(
         batchItems(a).map(i => i.tick.checked),
-        [true, true, true]
+        [false, false, false]
       );
+      all();
       const before = asked.length;
       let release;
       held = new Promise(done => (release = done));
@@ -22667,7 +23000,10 @@ test(
       const leaving = new a.w.Event('beforeunload', {cancelable: true});
       a.w.dispatchEvent(leaving);
       assert.equal(leaving.defaultPrevented, true, 'the browser asks before the page is closed');
-      assert.equal(a.$('issue-batch-close').disabled, true);
+      assert.ok(
+        [...a.$('issue-templates').querySelectorAll('input')].every(r => r.disabled),
+        'no other document meanwhile'
+      );
       a.click('issue-batch-stop');
       assert.match(a.$('issue-batch-note').textContent, /^正在停止/);
       release();
@@ -22680,7 +23016,7 @@ test(
       await frozen();
       assert.equal(
         a.$('issue-batch-note').textContent,
-        '换了快照，行号的意思变了，所以没有替你勾选：请核对后勾选要出具的行。'
+        '数据重新取过，行号可能变了，所以没有替您勾选：请核对后勾选要出具的行。'
       );
       assert.equal(a.$('issue-batch-chosen').textContent, '还没有选单据');
       assert.equal(a.errors.length, 0, a.errors.join('|'));
@@ -22716,7 +23052,8 @@ test(
     const a = app(intercept);
     try {
       await issueReady(a, binding => rowTemplate('不作废 ' + tagOf(), binding));
-      a.click('issue-go');
+      batchItems(a)[0].tick.click();
+      a.click('issue-batch-go');
       a.click('issue-confirm');
       await until(() => a.downloads.length === 1 && voids(a).length, 'issued', 30000);
       voids(a)[0].click();
@@ -22728,15 +23065,15 @@ test(
         assert.equal(a.$('sh-d-void').hidden, false, 'the dialog stays with what was written');
         assert.equal(a.$('issue-void-reason').value, '订单取消');
       };
-      await answer(/^来源产品不同意作废/);
+      await answer(/^业务系统不同意作废/);
       refuse = () => problem(503, 'AUTHORITY_UNAVAILABLE');
-      await answer(/^没有得到确认，这份单据可能已经在来源产品里作废。.*不会重复作废。$/);
+      await answer(/^没有得到确认，这份单据可能已经在业务系统里作废。.*不会重复作废。$/);
       refuse = () => {
         throw new TypeError('network');
       };
       await answer(/^没有得到确认/);
       refuse = () => problem(422, 'UNSUPPORTED_COMBINATION');
-      await answer(/请到来源产品里办理/);
+      await answer(/请到业务系统里办理/);
       assert.equal(a.errors.length, 0, a.errors.join('|'));
     } finally {
       a.close();
@@ -22797,8 +23134,6 @@ test(
         return {...statementTemplate(), binding};
       });
       assert.ok(id && groups.length >= 2, groups.join());
-      a.click('issue-batch-open');
-      await batchListed(a);
       assert.equal(a.$('issue-batch-rows').closest('.issue-row').hidden, true, 'a template of groups asks for no rows');
       assert.deepEqual(
         batchItems(a).map(i => i.text),
@@ -22810,24 +23145,28 @@ test(
       assert.deepEqual(plans[1].select, {groups: groups.slice(1).map(g => [g])});
       // The snapshot stops being issued from: what is left is ticked again in the next one, by its key.
       expired = true;
+      batchItems(a).forEach(i => i.tick.checked || i.tick.click());
       a.click('issue-batch-go');
       a.click('issue-confirm');
       await until(() => /没有出具/.test(a.$('issue-batch-note').textContent), 'stopped');
       expired = false;
-      a.click('issue-batch-close');
-      a.click('issue-batch-open');
-      await batchListed(a);
+      const again = async () => {
+        const jobs = a.$('tasks-body').rows.length;
+        a.click('issue-data-again');
+        await until(() => a.$('tasks-body').rows.length > jobs && !a.$('preview').disabled, 'the data again', 20000);
+      };
+      await again();
+      await until(() => /^上次没有出具完/.test(a.$('issue-batch-note').textContent), 'what was left', 20000);
       assert.equal(
         a.$('issue-batch-note').textContent,
-        '上一个快照没有出具完的 ' + (groups.length - 1) + ' 份已经勾上，请核对。'
+        '上次没有出具完的 ' + (groups.length - 1) + ' 份已经勾上，请核对。'
       );
-      a.click('issue-batch-close');
       many = true;
-      a.click('issue-batch-open');
+      await again();
       await until(() => /812/.test(a.$('issue-batch-note').textContent), 'too many');
       assert.equal(
         a.$('issue-batch-note').textContent,
-        '这份快照是 812 份单据，一次最多出具 500 份：请先用筛选缩小数据范围，分几次出具。'
+        '一共 812 份单据，一次最多出具 500 份：请先用筛选缩小范围，分几次出具。'
       );
       assert.equal(a.$('issue-batch-go').closest('.print-plan').hidden, true);
       assert.equal(a.errors.length, 0, a.errors.join('|'));

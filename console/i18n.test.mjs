@@ -51,7 +51,7 @@ test('S17-A: the catalog has every Chinese text of the console once, with the sa
 // A page with only the translator: the static markup given, the catalog and lang.js run in it.
 function page(markup, search = '', storage = {}) {
   const dom = new JSDOM(
-    '<!doctype html><html lang="zh-CN"><head><title>报表工作台</title></head><body>' + markup + '</body></html>',
+    '<!doctype html><html lang="zh-CN"><head><title>自助查询</title></head><body>' + markup + '</body></html>',
     {
       url: 'http://127.0.0.1:1/console/' + search,
       runScripts: 'outside-only',
@@ -67,7 +67,7 @@ const SWITCH =
   '<div class="lang-switch" role="group" aria-label="界面语言"><button type="button" data-lang="zh" lang="zh-CN" aria-pressed="true">中文</button><button type="button" data-lang="en" lang="en" aria-pressed="false">English</button></div>';
 
 test('S17-A: Chinese is the default and the translator then changes nothing and stores nothing', async () => {
-  const w = page(SWITCH + '<p id="p" title="刷新">报表工作台</p>');
+  const w = page(SWITCH + '<p id="p" title="刷新">自助查询</p>');
   w.document.getElementById('p').textContent = '已取消';
   await tick();
   assert.equal(w.reportingLanguage.current, 'zh');
@@ -81,21 +81,21 @@ test('S17-A: Chinese is the default and the translator then changes nothing and 
 test('S17-A: ?lang=en translates the markup and what is written later, keeps names and data, and leaves the address', async () => {
   const w = page(
     SWITCH +
-      '<p id="p" title="刷新">报表工作台</p><p id="q"></p><p id="r"></p><p id="s"></p><input id="i" placeholder="搜索字段">' +
-      '<p id="t" translate="no">报表工作台</p><p id="u">  已取消\n</p>',
+      '<p id="p" title="刷新">自助查询</p><p id="q"></p><p id="r"></p><p id="s"></p><input id="i" placeholder="搜索字段">' +
+      '<p id="t" translate="no">自助查询</p><p id="u">  已取消\n</p>',
     '?lang=en#workspace'
   );
   const $ = id => w.document.getElementById(id);
   assert.equal(w.reportingLanguage.current, 'en');
   assert.equal(w.document.documentElement.lang, 'en');
-  assert.equal(w.document.title, 'Report workbench');
+  assert.equal(w.document.title, 'Explore data');
   assert.equal(w.location.search, '');
   assert.equal(w.location.hash, '#workspace');
   assert.equal(w.localStorage.getItem('reporting-console-lang'), 'en');
-  assert.equal($('p').textContent, 'Report workbench');
+  assert.equal($('p').textContent, 'Explore data');
   assert.equal($('p').title, 'Refresh');
   assert.equal($('i').placeholder, 'Search fields');
-  assert.equal($('t').textContent, '报表工作台', 'translate="no" is kept');
+  assert.equal($('t').textContent, '自助查询', 'translate="no" is kept');
   assert.equal($('u').textContent, '  Cancelled\n', 'the white space around the text stays');
   assert.equal(w.document.querySelector('[data-lang="zh"]').textContent, '中文');
   assert.equal(w.document.querySelector('[data-lang="en"]').getAttribute('aria-pressed'), 'true');
@@ -114,10 +114,10 @@ test('S17-A: ?lang=en translates the markup and what is written later, keeps nam
   assert.equal(w.reportingLanguage.current, 'zh');
   assert.equal(w.document.documentElement.lang, 'zh-CN');
   assert.equal(w.localStorage.length, 0);
-  assert.equal($('p').textContent, '报表工作台');
+  assert.equal($('p').textContent, '自助查询');
   assert.equal($('p').title, '刷新');
   assert.equal($('q').textContent, '已保存 3 · 版本 2；再次保存会创建新版本。');
-  assert.equal(w.document.title, '报表工作台');
+  assert.equal(w.document.title, '自助查询');
   $('r').textContent = '已取消';
   await tick();
   assert.equal($('r').textContent, '已取消');
@@ -259,6 +259,7 @@ function english(intercept, search = '?lang=en') {
     'issue.js',
     'documents.js',
     'board.js',
+    'board-home.js',
     'companies.js',
     'filters.js',
     'report-editor.js',
@@ -290,7 +291,7 @@ function english(intercept, search = '?lang=en') {
 }
 
 // The Chinese that may stay is the data the server sends, never the console's own words: the names, fields and labels of the
-// datasets of the identity's product connections, the names of the companies its directories list (S09-D) and the sample pack's
+// datasets of the identity's data sources, the names of the companies its directories list (S09-D) and the sample pack's
 // names and descriptions, as the API answers them. Each is taken out of a text before it is looked at.
 async function serverData() {
   const ask = async path =>
@@ -354,10 +355,7 @@ test('S17-A: the console in English, every page, shell, drawer and dialog: no Ch
     for (const s of chinese(a.w, data)) if (!seen.has(s)) seen.set(s, where);
   };
   try {
-    await until(
-      () => a.$('connect-title').textContent === 'Enter the reporting workspace',
-      'the sign-in card in English'
-    );
+    await until(() => a.$('connect-title').textContent === 'Sign in', 'the sign-in card in English');
     await look('sign-in');
     await a.login();
     await look('workspace');
@@ -430,12 +428,12 @@ test('S17-A: the console in English, every page, shell, drawer and dialog: no Ch
       await sleep(400);
       await look(p);
     }
-    // The dashboard studio with its five kinds of component (S21-A: the line and the pie).
+    // The dashboards with its five kinds of component (S21-A: the line and the pie).
     a.go('dashboard');
     for (const id of ['board-add-metric', 'board-add-table', 'board-add-bar', 'board-add-line', 'board-add-pie'])
       a.$(id).click();
     await look('dashboard with components');
-    // A refusal told in a notice: a company scope the identity may not read, typed into the picker's line for other ids (S09-D).
+    // A refusal told in a notice: a companies the identity may not read, typed into the picker's line for other ids (S09-D).
     a.go('workspace');
     company().click();
     assert.equal(company().checked, false);
@@ -447,11 +445,11 @@ test('S17-A: the console in English, every page, shell, drawer and dialog: no Ch
     company().click();
     a.$('preview').click();
     await until(() => !a.$('result-table-wrap').hidden, 'preview again');
-    // The template centre, its wizard, a sample's mapping dialog, and the copy open in the document studio.
+    // The document templates, its wizard, a sample's mapping dialog, and the copy open in the template designer.
     const lib = a.$('page-library'),
       dialog = () => lib.querySelector('.overlay.open [role="dialog"]');
     a.go('library');
-    await until(() => lib.querySelectorAll('.sample-card').length > 10, 'the template centre', 12000);
+    await until(() => lib.querySelectorAll('.sample-card').length > 10, 'the document templates', 12000);
     await look('library');
     a.$('lib-new').click();
     await until(dialog, 'the wizard');

@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -92,10 +93,14 @@ func TestHTTPJobsListingPerIdentity(t *testing.T) {
 		ids = append(ids, j["job_id"].(string))
 		for k := range j {
 			switch k {
-			case "job_id", "kind", "state", "snapshot_id", "format", "artifact_id", "error_code", "issue", "expired", "result_expires_at":
+			case "job_id", "kind", "state", "snapshot_id", "format", "artifact_id", "error_code", "issue", "expired", "result_expires_at", "submitted_at", "query":
 			default:
 				t.Errorf("a listed job carries %q: %v", k, j)
 			}
+		}
+		// When it was asked for: a person tells two runs of one report by it.
+		if at, e := time.Parse(time.RFC3339, fmt.Sprint(j["submitted_at"])); e != nil || time.Since(at) < 0 || time.Since(at) > time.Minute {
+			t.Errorf("a listed job says it was submitted at %v (%v)", j["submitted_at"], e)
 		}
 	}
 	if len(got) != 4 || ids[0] != fourth.ID || ids[1] != third.ID || ids[2] != second.ID || ids[3] != first.ID {

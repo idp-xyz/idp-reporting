@@ -290,3 +290,67 @@ func TestAChartOfGroupsFitsItsDataset(t *testing.T) {
 		}
 	}
 }
+
+// A dashboard has a name when its owner gave it one: the list says it, with the published version, and a dashboard without one is
+// listed as before.
+func TestTheListOfDashboardsSaysTheirNames(t *testing.T) {
+	service, fallback := setup(t)
+	store, e := dashboards.Open(filepath.Join(t.TempDir(), "boards"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer store.Close()
+	auth, _ := httpapi.DemoBearer(secret, contractsim.DemoPrincipal())
+	h, e := httpapi.WithDashboards(fallback, service, auth, store)
+	if e != nil {
+		t.Fatal(e)
+	}
+	catalog, e := service.Catalog(t.Context(), contractsim.DemoPrincipal(), contractsim.FinanceIntegration)
+	if e != nil {
+		t.Fatal(e)
+	}
+	const base = "/api/reporting/v1/dashboards"
+	save := func(name any, want int) string {
+		config := map[string]any{"schema_version": "1.0", "kind": "dashboard", "widgets": []any{},
+			"binding": map[string]any{"integration_id": contractsim.FinanceIntegration, "dataset": catalog[0].Ref}}
+		if name != nil {
+			config["name"] = name
+		}
+		body, _ := json.Marshal(map[string]any{"id": "", "expected_version": 0, "config": config})
+		w := request(h, "POST", base, body, true)
+		if w.Code != want {
+			t.Fatal(name, w.Code, w.Body.String())
+		}
+		var saved struct {
+			ID string `json:"id"`
+		}
+		if want == 201 && json.Unmarshal(w.Body.Bytes(), &saved) != nil {
+			t.Fatal(w.Body.String())
+		}
+		return saved.ID
+	}
+	named, plain := save("每周应收", 201), save(nil, 201)
+	for _, bad := range []string{" 前面有空格", "后面有空格 ", " ", "两\n行", strings.Repeat("标", 65)} {
+		save(bad, 400)
+	}
+	if w := request(h, "POST", base+"/"+named+"/release", []byte(`{"action":"publish","version":1,"expected_revision":0}`), true); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var list []map[string]any
+	if w := request(h, "GET", base, nil, true); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 2 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, item := range list {
+		_, has := item["name"]
+		switch item["id"] {
+		case named:
+			if item["name"] != "每周应收" || item["published_version"] != float64(1) {
+				t.Error("the named dashboard", item)
+			}
+		case plain:
+			if has || item["published_version"] != nil && item["published_version"] != float64(0) {
+				t.Error("the dashboard without a name", item)
+			}
+		}
+	}
+}

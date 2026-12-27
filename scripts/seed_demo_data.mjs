@@ -160,11 +160,11 @@ async function main() {
         const job = await api('POST', '/snapshot-jobs', q, crypto.randomUUID());
         const done = await poll(job.job_id);
         if (done.state !== 'succeeded') {
-          skip('冻结快照 ' + d.dataset.id, done.state + ' ' + (done.error_code || ''));
+          skip('查询结果 ' + d.dataset.id, done.state + ' ' + (done.error_code || ''));
           continue;
         }
         snapshots[d.dataset.id] = {id: done.snapshot_id, q};
-        ok('冻结快照', `${d.dataset.id} · 快照 ${done.snapshot_id} · 任务 ${done.job_id}`);
+        ok('已取数', `${d.dataset.id} · 快照 ${done.snapshot_id} · 任务 ${done.job_id}`);
         const xlsx = await poll(
           (await api('POST', '/exports', {snapshot_id: done.snapshot_id}, crypto.randomUUID())).job_id
         );
@@ -313,6 +313,7 @@ async function main() {
       config: {
         schema_version: '1.0',
         kind: 'dashboard',
+        name: `${args.prefix} · 应收概览（草稿）`,
         binding: finBinding,
         widgets: [
           {type: 'metric', field: metric.id},
@@ -327,6 +328,7 @@ async function main() {
       config: {
         schema_version: '1.0',
         kind: 'dashboard',
+        name: `${args.prefix} · 应收看板`,
         binding: finBinding,
         widgets: [
           {type: 'metric', field: metric.id},
@@ -351,9 +353,9 @@ async function main() {
       };
       const saved = await api('POST', '/layouts', {id: '', expected_version: 0, layout});
       await api('POST', `/layouts/${saved.id}/release`, {action: 'publish', version: 1, expected_revision: 0});
-      ok('报表列布局（已发布 v1，列序倒转）', saved.id.slice(0, 8));
+      ok('表格样式（已发布 v1，列序倒转）', saved.id.slice(0, 8));
     } catch (e) {
-      skip('报表列布局', e.message);
+      skip('表格样式', e.message);
     }
 
   // ---- two published reports of the team space: the demo's second person approves them ----------------------------------------------
@@ -381,7 +383,7 @@ async function main() {
       JSON.stringify({generated: new Date().toISOString(), base, made, skipped, snapshots}, null, 2)
     );
   console.log(
-    `\n本身份现有模板 ${(await api('GET', '/document-templates')).length} / 64，看板 ${(await api('GET', '/dashboards')).length} / 16。任务面板列出服务器上当前身份最近的 50 项任务（S07-C），上表的任务都在其中；更早的任务用“恢复查看”按 ID 打开。数据芯片在登录后是“未选择数据”：先查询一次，或恢复一个快照任务后“查看结果”。`
+    `\n本身份现有模板 ${(await api('GET', '/document-templates')).length} / 64，看板 ${(await api('GET', '/dashboards')).length} / 16。任务面板列出服务器上您最近的 50 项任务（S07-C），上表的任务都在其中；更早的任务用“恢复查看”按 ID 打开。数据芯片在登录后是“未选择数据”：先查询一次，或恢复一个快照任务后“查看结果”。`
   );
 }
 main().catch(e => {

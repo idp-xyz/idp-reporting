@@ -775,7 +775,7 @@ test('S31-C: datasets of a file are only shown, no connection is explained, a so
   try {
     b.go('datasets');
     await until(() => b.page.querySelector('.empty'), 'no product');
-    assert.match(b.text(), /没有由平台直接读取的产品/);
+    assert.match(b.text(), /没有由平台直接读取的数据来源/);
     assert.equal(b.$('datasets-new'), null);
   } finally {
     b.close();
@@ -1208,7 +1208,8 @@ test('S31-C: the page in English has no Chinese but the data', async () => {
     await look('saved');
     assert.equal((await release('colleague', 'english', 1)).status, 200);
     a.press('dataset-back');
-    await until(() => /Published version/.test(a.text()), 'the list again');
+    await until(() => a.page.querySelector('.dataset-open[data-dataset="english"]'), 'the list again');
+    assert.match(a.text(), /Published version/);
     a.page.querySelector('.dataset-open[data-dataset="english"]').click();
     await until(() => a.named('Withdraw'), 'the versions');
     a.named('Withdraw').click();

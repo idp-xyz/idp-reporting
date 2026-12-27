@@ -1,6 +1,6 @@
-// Real-browser acceptance for the S06-C console shell and dashboard studio (ADR 0008 §4, docs/S06C_SCOPE.md, docs/STUDIO.md "控制台外壳" and "看板工作室"):
+// Real-browser acceptance for the S06-C console shell and dashboard studio (ADR 0008 §4, docs/S06C_SCOPE.md, docs/STUDIO.md "控制台外壳" and "看板"):
 // real mouse and keyboard input over the Chrome DevTools Protocol. The console's pages are shown at 1440 px beside the prototype's two non-studio
-// screens (IDP_Reporting_Designer_UIUX_V3.0.html: the 模板中心 view, whose header and left column are the shell's specification, and the 数据中心 view),
+// screens (IDP_Reporting_Designer_UIUX_V3.0.html: the 单据模板 view, whose header and left column are the shell's specification, and the 数据中心 view),
 // alone at 1280, 768 and 390 px in the light and the dark scheme (no horizontal overflow, the contrast of every visible text measured), and a session
 // follows: sign in (the workbench is the home since S07-H), the data drawer with the dataset's fields, the workbench (preview, snapshot), the dashboard studio (three widgets, then S21-A's line and pie
 // with a title and a full width, the structure panel, save, the versions tab, the publish confirmation, the help), the tasks page, the system page, sign out.
@@ -234,11 +234,19 @@ const removeOf = (list, field) =>
 const NARROW = `(()=>{const b=document.getElementById('query-narrow');if(!b||b.hidden)return null;const box=e=>{const r=e.getBoundingClientRect();return {left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width)};};const rows=id=>[...document.querySelectorAll('#'+id+' .narrow-row')].map(r=>({field:r.dataset.field,name:r.querySelector('.narrow-name').textContent,id:r.querySelector('.narrow-id').textContent,words:[...r.querySelectorAll('.narrow-ops label')].map(l=>l.textContent+(l.querySelector('input').checked?'*':'')),values:[...r.querySelectorAll('.narrow-value input')].filter(i=>i.type==='text'||i.checked).map(i=>i.value),...box(r)}));const body=b.closest('.dialog-body');return {filters:rows('query-filter-rows'),sorts:rows('query-sort-rows'),offers:[...b.querySelectorAll('.narrow-offers button')].map(x=>x.textContent),hint:document.getElementById('query-hint').hidden?'':document.getElementById('query-hint').textContent,previewDisabled:document.getElementById('preview').disabled,snapshotDisabled:document.getElementById('snapshot').disabled,previewTitle:document.getElementById('preview').title,scrolls:body?body.scrollWidth>body.clientWidth+1:false,inner:innerWidth,...box(b)};})()`;
 // A studio or the centre hides the console's navigation: the way out is their own wordmark, as a person would take it.
 // S07-A: the application rail is on every shell, so a page is one click away from anywhere.
+// On a phone the rail is a drawer behind the menu button (ADR 0037).
+const openRail = async () => {
+  if (await evalJs(`!!document.getElementById('nav-toggle').offsetParent`)) {
+    await click('#nav-toggle');
+    await sleep(300);
+  }
+};
 const nav = async page => {
   if (page === 'tasks' && (await evalJs(`!!document.querySelector('[data-panel="tasks"]')`))) {
     await evalJs(
       `document.querySelectorAll('.sh-overlay').forEach(o=>{if(!o.hidden)o.querySelector('[data-act=close]').click();})`
     );
+    await openRail();
     await click('.app-rail [data-panel="tasks"]');
     await waitFor(`!document.getElementById('sh-d-tasks').hidden`, 'the tasks panel');
     await sleep(250);
@@ -247,6 +255,7 @@ const nav = async page => {
   await evalJs(
     `document.querySelectorAll('.sh-overlay').forEach(o=>{if(!o.hidden)o.querySelector('[data-act=close]').click();})`
   );
+  await openRail();
   await click(`.app-rail [data-page="${page}"]`);
   await waitFor(`!document.getElementById('page-${page}').hidden`, 'page ' + page);
   await sleep(250);
@@ -325,7 +334,7 @@ async function pair(name, left, right) {
   console.log('shot', name);
 }
 
-const PAGES = ['reports', 'workspace', 'dashboard', 'issue', 'tasks', 'system'];
+const PAGES = ['reports', 'workspace', 'boards', 'dashboard', 'issue', 'tasks', 'system'];
 let protoServer;
 async function main() {
   if (proto) {
@@ -344,6 +353,8 @@ async function main() {
   page = connect(target.webSocketDebuggerUrl);
   await page.ready;
   await send('Page.enable');
+  // A preview opens in a tab of its own (ADR 0037); refused one, the console gives the file, and the file is the evidence here.
+  await send('Page.addScriptToEvaluateOnNewDocument', {source: 'window.open = () => null;'});
   await send('Runtime.enable');
   await send('Page.bringToFront');
   await send('Emulation.setFocusEmulationEnabled', {enabled: true});
@@ -381,15 +392,15 @@ async function main() {
   await sleep(400);
   await evalJs(`window.addEventListener('error',e=>{(window.__errors||(window.__errors=[])).push(e.message);})`);
   check(
-    'the sign-in card: the wordmark, 进入报表工作区, a password field, 连接工作区; the shell behind is inert',
+    'the sign-in card: the wordmark, 登录, a password field, 登录; the shell behind is inert',
     await evalJs(
-      `(()=>{const c=document.querySelector('.connection-card');return c.querySelector('h1').textContent==='进入报表工作区'&&/IDP REPORTING\\s*DOCUMENT PLATFORM/.test(c.querySelector('.wordmark').textContent.replace(/\\s+/g,' '))&&document.getElementById('access-token').type==='password'&&document.getElementById('connect-button').textContent.trim()==='连接工作区'&&document.querySelector('.shell').inert===true;})()`
+      `(()=>{const c=document.querySelector('.connection-card');return c.querySelector('h1').textContent==='登录'&&/IDP REPORTING\\s*DOCUMENT PLATFORM/.test(c.querySelector('.wordmark').textContent.replace(/\\s+/g,' '))&&document.getElementById('access-token').type==='password'&&document.getElementById('connect-button').textContent.trim()==='登录'&&document.querySelector('.shell').inert===true;})()`
     )
   );
   await shot('console-00-signin');
   await contrast('sign-in 1440 light', 3);
   await typeInto('#access-token', token);
-  await clickBtn('.connection-card', '连接工作区');
+  await clickBtn('.connection-card', '登录');
   await waitFor(
     `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
     'signed in',
@@ -413,30 +424,27 @@ async function main() {
 
   // ---- the shell at 1440, beside the prototype's library and data centre ----------------------------------------------------------------
   const geo = await evalJs(
-    `(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.left,y:b.top,w:b.width,h:b.height};};return {header:r('.console-header'),rail:r('.app-rail'),heading:r('#page-workspace .page-heading'),wordmark:r('.console-header .wordmark'),logout:r('#logout'),chip:r('#sh-data-chip')};})()`
+    `(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.left,y:b.top,w:b.width,h:b.height};};return {header:r('.console-header'),rail:r('.app-rail'),heading:r('#page-workspace .page-heading'),logout:r('#logout')};})()`
   );
   evidence.geometry = geo;
   check(
-    "geometry at 1440: header 56 px (S09-B, ADR 0014 decision 2; it was the prototype's 68), the application rail 56 px, content from x = 90 (the prototype's library header and padding beside the rail; S07-A)",
-    geo.header.h === 56 &&
-      geo.rail.w === 56 &&
-      geo.rail.x === 0 &&
-      Math.abs(geo.heading.x - 90) <= 1 &&
-      geo.chip.h < 40,
+    "geometry at 1440: header 56 px (S09-B, ADR 0014 decision 2; it was the prototype's 68), the rail a list of names, 196 px, beside a page that is read (ADR 0037; it was 56 px of icons), content 34 px from it",
+    geo.header.h === 56 && geo.rail.w === 196 && geo.rail.x === 0 && Math.abs(geo.heading.x - 230) <= 1,
     {geo, protoGeo}
   );
   check(
-    "the navigation: the rail's named buttons (S07-H; 出具 since S09-G, an issuer's; S18 adds 定时报表 and the administrator's 管理, hidden without the role; S28-C puts 报表 first; S31-C adds a modeler's 数据集; L2 puts 标签 after the documents), the workbench active, the task count",
+    'the navigation (ADR 0037): what one reads, what one makes, what one manages, each by the name of its page; a studio only while something is open in it; the workbench active',
     await evalJs(
-      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','报表工作台','看板工作室','模板中心','文档工作室','标签','正式出具','任务工作区','定时报表','数据集','操作记录','管理：数据源与绑定','能力与环境'])&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden&&/^[0-9]+$/.test(document.getElementById('task-count').textContent);})()`
+      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','自助查询','看板','打开的看板','出具单据','标签','定时报表','任务与下载','单据模板','正在编辑的模板','数据集','操作记录','连接与权限','系统状态'])&&document.getElementById('nav-dashboard').hidden&&document.getElementById('nav-documents').hidden&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden;})()`
+    ),
+    await evalJs(
+      `[...document.querySelectorAll('.app-rail .nav-item')].map(b=>[b.getAttribute('aria-label'),b.hidden])`
     )
   );
-  // S07-C: the task count is the server's listing of the identity's jobs (at most 50), not this session's; it rises by one with the snapshot below.
-  const tasksBefore = Number(await evalJs(`document.getElementById('task-count').textContent`));
   check(
-    'the header: wordmark label 报表工作台 (S09-C), the environment tag, the identity, 退出工作区; the steps of a first sign-in in the empty workbench',
+    'the header: the page named 自助查询 (S09-C), the environment tag, the identity, 退出; the empty workbench says what to do and offers nothing to do with a result',
     await evalJs(
-      `document.getElementById('shell-label').textContent==='报表工作台'&&!document.getElementById('start-steps').hidden&&document.querySelector('.console-header .environment').textContent==='合同模拟器'&&document.getElementById('actor-label').textContent.length>0&&!document.getElementById('logout').disabled`
+      `document.getElementById('shell-label').textContent==='自助查询'&&!document.getElementById('result-empty').hidden&&document.getElementById('result-tools').hidden&&document.getElementById('sh-data-chip').hidden&&document.querySelector('.console-header .environment').textContent==='演示数据'&&document.getElementById('actor-label').textContent.length>0&&!document.getElementById('logout').disabled`
     )
   );
   await shot('console-01-home');
@@ -444,55 +452,35 @@ async function main() {
   await pair('pair-shell', 'proto-library', 'console-01-home');
   check('no horizontal overflow at 1440 (light)', !(await overflow()).over, await overflow());
   await contrast('home 1440 light');
-  // S07-H: the data centre is the data drawer's field list, for the dataset chosen in it.
-  await click('#sh-data-chip');
-  await waitFor(
-    `!document.getElementById('sh-d-data').hidden&&!document.getElementById('sh-fields-list').hidden`,
-    'the data drawer with the fields'
-  );
+  // The columns of the chosen dataset (S07-H), folded under 关于这个数据集 (ADR 0037).
+  await click('.query-facts > summary');
+  await waitFor(`!document.getElementById('sh-fields-list').hidden`, 'the fields of the dataset');
   await sleep(250);
   check(
-    "the data drawer lists the chosen dataset's columns, types and currencies, and 刷新目录",
+    "关于这个数据集 lists the chosen dataset's columns, types and currencies, and 刷新目录",
     await evalJs(
-      `(()=>{const l=document.getElementById('sh-fields-list');return l.querySelectorAll('.column-line').length===4&&/小数 · CNY/.test(l.textContent)&&/receivables\\.aging · v1\\.0\\.0/.test(document.getElementById('sh-fields-meta').textContent)&&document.getElementById('refresh-catalog').closest('#sh-d-data')!==null;})()`
+      `(()=>{const l=document.getElementById('sh-fields-list');return l.querySelectorAll('.column-line').length===4&&/小数 · CNY/.test(l.textContent)&&/receivables\\.aging · v1\\.0\\.0/.test(document.getElementById('sh-fields-meta').textContent)&&document.getElementById('refresh-catalog').closest('.query-facts')!==null;})()`
     )
   );
   await shot('console-02-data-fields');
   await pair('pair-datacenter', 'proto-datacenter', 'console-02-data-fields');
-  await contrast('data drawer fields 1440 light');
-  await key('Escape');
-  await sleep(200);
-  await nav('dashboard');
+  await contrast('the fields of the dataset 1440 light');
+  await click('.query-facts > summary');
+  // 看板 is a list (ADR 0037): none yet, and one button to make the first.
+  await nav('boards');
+  await waitFor(
+    `/还没有看板/.test(document.getElementById('boards-empty').textContent)`,
+    'the empty list of dashboards'
+  );
   check(
-    'the dashboard studio before a result: the start card with 选择数据…, 未查询, the console header above it (S07-F, one shell), the rail still there and the studio beside it and below the header',
+    'the list of dashboards before the first: it says what a dashboard is, and 新建看板 asks for a name and a dataset',
     await evalJs(
-      `(()=>{const r=document.querySelector('.app-rail').getBoundingClientRect(),s=document.getElementById('bd-studio').getBoundingClientRect();return document.body.classList.contains('board-on')&&!document.getElementById('bd-start').hidden&&document.getElementById('bd-start-open').textContent.trim()==='选择数据…'&&document.getElementById('bd-state').textContent==='未查询'&&getComputedStyle(document.querySelector('.console-header')).display!=='none'&&document.getElementById('shell-label').textContent==='看板工作室'&&getComputedStyle(document.getElementById('bd-wordmark')).display==='none'&&r.width===56&&Math.abs(s.left-56)<=1&&Math.abs(s.top-document.querySelector('.console-header').getBoundingClientRect().bottom)<=1;})()`
+      `document.getElementById('shell-label').textContent==='看板'&&!document.getElementById('boards-new').disabled&&document.getElementById('boards-form').hidden`
     )
   );
-  await shot('console-05-dashboard-start');
-  await contrast('dashboard start 1440 light');
-  await legibility('dashboard start 1440', 'dashboard');
-  // The data drawer from the start card (S07-A): the query panel moves in and back, a preview from inside closes it.
-  await click('#bd-start-open');
-  await waitFor(`!document.getElementById('sh-d-data').hidden`, 'the data drawer');
-  await sleep(250);
-  // S09-D: the demo lists one company, chosen already, so the drawer's first focus is 查询预览 (the company to choose when none is).
-  check(
-    "the start card opens the data drawer with the workbench's query panel inside, focus on 查询预览 as the one company is chosen (the company field otherwise)",
-    await evalJs(
-      `(()=>{const chosen=[...document.querySelectorAll('#query-companies-picker input[type=checkbox]')].some(b=>b.checked);const f=document.activeElement;return document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))&&(chosen?f.id==='preview':f.id==='query-companies'||!!f.closest('#query-companies-picker'))&&document.querySelector('.shell').inert;})()`
-    ),
-    await evalJs(`document.activeElement.id`)
-  );
-  await shot('console-05b-data-drawer');
-  await key('Escape');
-  await sleep(200);
-  check(
-    'Esc gives the panel back to the workbench and the focus to the button',
-    await evalJs(
-      `document.getElementById('sh-d-data').hidden&&document.getElementById('page-workspace').contains(document.querySelector('.query-panel'))&&document.activeElement.id==='bd-start-open'`
-    )
-  );
+  await shot('console-05-dashboards');
+  await contrast('dashboards 1440 light', 3);
+  await legibility('dashboards 1440');
   await nav('workspace');
   await shot('console-03-workbench');
   await contrast('workbench 1440 light');
@@ -542,7 +530,7 @@ async function main() {
   await clickExpr(offerOf('query-filter-add', 'aging.bucket'), '添加筛选：账龄区间');
   const waiting = await evalJs(NARROW);
   check(
-    'a filter without a value holds 查询预览 and 创建快照; their title and the line beside them say why',
+    'a filter without a value holds 快速预览 and 创建快照; their title and the line beside them say why',
     waiting.filters.length === 1 &&
       waiting.previewDisabled &&
       waiting.snapshotDisabled &&
@@ -626,7 +614,7 @@ async function main() {
   );
   await shot('console-1440-dark-filters-and-sort');
   await schemeOf('light');
-  await clickBtn('#page-workspace', '查询预览');
+  await clickBtn('#page-workspace', '快速预览');
   await waitFor(
     `!document.getElementById('result-table-wrap').hidden&&!document.getElementById('preview').disabled`,
     'the narrowed preview',
@@ -639,10 +627,9 @@ async function main() {
     'the narrowed preview: the rows of the two buckets, the largest balance first; the total is theirs and its card says so; the chip, the subtitle and the evidence line say the scope',
     JSON.stringify(narrowedResult.rows) === JSON.stringify(['customer_c', 'customer_b']) &&
       narrowedResult.card === '应收余额 · 筛选后范围合计 / CNY' &&
-      narrowedResult.total === '9007199254740892.76' &&
+      narrowedResult.total === '9,007,199,254,740,892.76' &&
       /^应收余额 · 演示公司 · \d{4}-\d{2}-\d{2} · 2 个筛选 · 按应收余额降序$/.test(narrowedResult.chip) &&
-      narrowedResult.subtitle ===
-        '当前显示 2 行 · 当前批准组合的完整结果 · 已按 2 个筛选缩小范围，合计是筛选后的范围' &&
+      narrowedResult.subtitle === '当前显示 2 行 · 这就是全部 · 已按 2 个筛选缩小范围，合计是筛选后的范围' &&
       JSON.stringify(narrowedResult.evidence) ===
         JSON.stringify([
           '范围已缩小：行与合计只含符合全部筛选的数据',
@@ -667,21 +654,19 @@ async function main() {
     narrow2.filters.length === 0 &&
       narrow2.sorts.length === 0 &&
       narrow2.offers.length === 5 &&
-      (await evalJs(
-        `document.getElementById('result-kind').textContent==='尚未查询'&&document.getElementById('sh-data-text').textContent==='未选择数据'`
-      )),
+      (await evalJs(`document.getElementById('result-tools').hidden&&!document.getElementById('result-empty').hidden`)),
     narrow2
   );
-  await clickBtn('#page-workspace', '查询预览');
+  await clickBtn('#page-workspace', '快速预览');
   await waitFor(
     `!document.getElementById('result-table-wrap').hidden&&!document.getElementById('preview').disabled`,
     'preview',
     30000
   );
   check(
-    'the preview: 查询预览 badge, rows in the table, the total card',
+    'the preview: 快速预览 badge, rows in the table, the total card',
     await evalJs(
-      `document.getElementById('result-kind').textContent==='查询预览'&&document.querySelectorAll('#result-table tbody tr').length===3&&document.querySelector('#result-summary strong').textContent==='9007199254740993.01'`
+      `document.getElementById('result-kind').textContent==='快速预览'&&document.querySelectorAll('#result-table tbody tr').length===3&&document.querySelector('#result-summary strong').textContent==='9,007,199,254,740,993.01'`
     )
   );
   check(
@@ -691,9 +676,9 @@ async function main() {
     ),
     await evalJs(`document.getElementById('sh-data-text').textContent`)
   );
-  await clickBtn('#page-workspace', '创建快照');
+  await clickBtn('#page-workspace', '查询');
   await waitFor(
-    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+    `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
     'snapshot',
     60000
   );
@@ -701,9 +686,9 @@ async function main() {
   await shot('console-04-workbench-snapshot');
   await contrast('workbench snapshot 1440 light');
   check(
-    'the snapshot: 冻结快照, the pager, the task count rises',
+    'the query: all of the rows, the pager, and what one can do with them',
     await evalJs(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('result-pager').hidden&&document.getElementById('task-count').textContent==='${tasksBefore + 1}'`
+      `document.getElementById('result-kind').textContent==='已取数'&&document.getElementById('result-kind').hidden&&!document.getElementById('result-pager').hidden&&!document.getElementById('result-tools').hidden&&document.getElementById('task-count').hidden`
     )
   );
   // S07-G (ADR 0011): the layout designer's bar; 发布 with nothing saved opens 发布前确认 offering 保存并发布, in the centred frame of the shell.
@@ -737,7 +722,7 @@ async function main() {
   check(
     "the layout's 历史 lists v1 as 已发布 and 当前打开, and says the current publication (S09-F)",
     await evalJs(
-      `[...document.querySelectorAll('#ly-version-list .pill')].map(p=>p.textContent).join(',')==='已发布,当前打开'&&document.getElementById('ly-version-note').textContent==='当前发布：v1'&&document.getElementById('ly-ver-restore').textContent==='打开'&&document.getElementById('layout-server-new').textContent==='复制为新布局'`
+      `[...document.querySelectorAll('#ly-version-list .pill')].map(p=>p.textContent).join(',')==='已发布,当前打开'&&document.getElementById('ly-version-note').textContent==='当前发布：v1'&&document.getElementById('ly-ver-restore').textContent==='打开'&&document.getElementById('layout-server-new').textContent==='复制为新表格样式'`
     )
   );
   await shot('console-04b-layout-versions');
@@ -829,16 +814,53 @@ async function main() {
   await layoutLook('1440-light');
 
   // ---- the session: the dashboard studio ----------------------------------------------------------------------------------------------
-  await nav('dashboard');
+  await nav('boards');
+  await clickBtn('#page-boards', '新建看板');
+  await waitFor(`!!document.querySelector('#boards-dataset option[value]')`, 'the datasets', 30000);
+  await typeInto('#boards-name', '每周应收');
+  await shot('console-05b-new-dashboard');
+  await contrast('new dashboard 1440 light', 3);
+  await click('#boards-create');
+  await waitFor(
+    `!document.getElementById('page-dashboard').hidden&&!document.getElementById('bd-desk').hidden&&!document.getElementById('preview').disabled`,
+    'the new dashboard with its data',
+    40000
+  );
+  await sleep(300);
   check(
-    'with a result: the desk, 草稿, the binding in the context bar, the panels and the status bar',
+    'a new dashboard opens with its data: the name, 草稿, the dataset by name in the context bar, the panels and the status bar; the studio stands beside the rail and below the header; the rail has it while it is open',
     await evalJs(
-      `document.getElementById('bd-start').hidden&&!document.getElementById('bd-desk').hidden&&document.getElementById('bd-state').textContent==='草稿'&&/receivables\\.aging @ 1\\.0\\.0 · .* · 冻结快照当前页/.test(document.getElementById('bd-ctx-source').textContent)&&document.getElementById('bd-status-source').textContent===document.getElementById('bd-ctx-source').textContent&&document.getElementById('bd-side-dataset').textContent==='receivables.aging@1.0.0'`
+      `(()=>{const s=document.getElementById('bd-studio').getBoundingClientRect(),t=id=>document.getElementById(id).textContent;return document.getElementById('bd-start').hidden&&t('bd-title')==='每周应收'&&t('bd-state')==='还没有保存'&&/^应收余额.* · \\d{4}-\\d{2}-\\d{2}$/.test(t('bd-ctx-source'))&&t('bd-status-source')===t('bd-ctx-source')&&/^应收余额/.test(t('bd-side-dataset'))&&!document.getElementById('nav-dashboard').hidden&&getComputedStyle(document.getElementById('bd-wordmark')).display==='none'&&Math.abs(s.left-68)<=1&&Math.abs(s.top-document.querySelector('.console-header').getBoundingClientRect().bottom)<=1;})()`
+    ),
+    await evalJs(
+      `['bd-title','bd-state','bd-ctx-source','bd-status-source','bd-side-dataset'].map(id=>document.getElementById(id).textContent)`
+    )
+  );
+  await legibility('dashboard studio 1440', 'dashboard');
+  // The data drawer from the context bar (S07-A): the query panel moves in and back.
+  await click('#bd-ctx-data');
+  await waitFor(`!document.getElementById('sh-d-data').hidden`, 'the data drawer');
+  await sleep(250);
+  check(
+    "the context bar opens the data drawer with the workbench's query panel inside, the focus in it",
+    await evalJs(
+      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))&&!!document.activeElement.closest('#sh-d-data')&&document.querySelector('.shell').inert`
+    ),
+    await evalJs(`document.activeElement.id`)
+  );
+  await shot('console-05c-data-drawer');
+  await contrast('data drawer 1440 light');
+  await key('Escape');
+  await sleep(200);
+  check(
+    'Esc gives the panel back to the workbench and the focus to the button',
+    await evalJs(
+      `document.getElementById('sh-d-data').hidden&&document.getElementById('page-workspace').contains(document.querySelector('.query-panel'))&&document.activeElement.id==='bd-ctx-data'`
     )
   );
   await clickBtn('#bd-sidebar', '添加指标卡');
   await clickBtn('#bd-sidebar', '添加明细表');
-  await clickBtn('#bd-sidebar', '添加当前页柱状图');
+  await clickBtn('#bd-sidebar', '添加柱状图');
   await sleep(300);
   check(
     'three widgets on the desk, counted in the panel and the status bar',
@@ -846,14 +868,21 @@ async function main() {
       `document.getElementById('board-widgets').children.length===3&&document.getElementById('bd-status-count').textContent==='3 / 12 个组件'&&document.getElementById('board-count').textContent==='3 / 12 个组件'`
     )
   );
+  await legibility('a new dashboard 1440', 'dashboard');
   // S21-A: a line and a pie from the two tools after the bar's; drawn from the snapshot's page (three rows, one of them negative), their
   // legends print the cells' literal values; a title typed into the line's card becomes its heading, and the pie takes the full width.
   // Since S23-B the workbench table is formatted by the saved layout: the literal value is a formatted cell's title, and the 小计 rows are not data.
   await clickBtn('#bd-sidebar', '添加折线图');
   await clickBtn('#bd-sidebar', '添加饼图');
   await sleep(300);
+  // ADR 0037: a chart of a frozen result starts as the groups of the whole of it; these two are set back to the page, whose rows are checked here.
+  for (const n of [4, 5])
+    await evalJs(
+      `(()=>{const s=document.querySelector('#board-widgets > article:nth-child(${n}) .board-scope');s.value='';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+  await sleep(300);
   const charts = await evalJs(
-    `(()=>{const cards=[...document.getElementById('board-widgets').children],line=cards[3],pie=cards[4];const cells=[...document.querySelectorAll('#result-table tbody tr:not(.layout-subtotal)')].map(r=>r.cells[2].title||r.cells[2].textContent);const values=el=>[...el.querySelectorAll('.board-legend strong')].map(s=>s.textContent);return {count:cards.length,status:document.getElementById('bd-status-count').textContent,cells,points:line?line.querySelectorAll('.board-line circle.board-point').length:0,lineValues:line?values(line):[],slices:pie?pie.querySelectorAll('.board-pie .board-slice').length:0,pieValues:pie?values(pie):[],notDrawn:pie?[...pie.querySelectorAll('.board-legend em')].map(e=>e.textContent):[],note:pie?(pie.querySelector('.board-note')||{}).textContent:null,headings:cards.map(c=>c.querySelector('h3').textContent),styled:document.querySelectorAll('#board-widgets .board-line [style],#board-widgets .board-pie [style]').length,svg:[...document.querySelectorAll('#board-widgets svg[role=img]')].map(s=>s.getAttribute('aria-label'))};})()`
+    `(()=>{const cards=[...document.getElementById('board-widgets').children],line=cards[3],pie=cards[4];const cells=[...document.querySelectorAll('#result-table tbody tr:not(.layout-subtotal)')].map(r=>(r.cells[2].title||r.cells[2].textContent).replaceAll(',',''));const values=el=>[...el.querySelectorAll('.board-legend strong')].map(s=>s.textContent.replaceAll(',',''));return {count:cards.length,status:document.getElementById('bd-status-count').textContent,cells,points:line?line.querySelectorAll('.board-line circle.board-point').length:0,lineValues:line?values(line):[],slices:pie?pie.querySelectorAll('.board-pie .board-slice').length:0,pieValues:pie?values(pie):[],notDrawn:pie?[...pie.querySelectorAll('.board-legend em')].map(e=>e.textContent):[],note:pie?(pie.querySelector('.board-note')||{}).textContent:null,headings:cards.map(c=>c.querySelector('h3').textContent),styled:document.querySelectorAll('#board-widgets .board-line [style],#board-widgets .board-pie [style]').length,svg:[...document.querySelectorAll('#board-widgets svg[role=img]')].map(s=>s.getAttribute('aria-label'))};})()`
   );
   check(
     'S21-A: a line of one point a row and a pie of one slice a positive row, the negative row listed and not drawn, the legends the literal cells, five widgets counted, no style attribute in the charts (the bar sets its widths through the CSSOM)',
@@ -890,7 +919,7 @@ async function main() {
       titled.width === 'full' &&
       titled.layers[3] === '4 · 账龄走势' &&
       titled.layers[4] === '5 · 应收余额 · 当前页饼图' &&
-      titled.state === '草稿' &&
+      titled.state === '还没有保存' &&
       Math.abs(titled.pieWidth - titled.deskWidth) <= 1,
     titled
   );
@@ -910,10 +939,8 @@ async function main() {
   check(
     "the structure panel's 下移 reorders the desk like the card's button",
     before[0].endsWith('应收余额') &&
-      after[0].endsWith('明细表 · 当前结果页') &&
-      (await evalJs(
-        `document.getElementById('board-widgets').children[0].querySelector('h3').textContent==='明细表 · 当前结果页'`
-      )),
+      after[0].endsWith('明细') &&
+      (await evalJs(`document.getElementById('board-widgets').children[0].querySelector('h3').textContent==='明细'`)),
     {before, after}
   );
   await click('#bd-rail-components');
@@ -933,7 +960,7 @@ async function main() {
   await idle();
   check(
     '保存 in the topbar saves on the server: the badge says 已保存 v1, the inspector names the dashboard',
-    await evalJs(`/看板 [a-f0-9]{8} · 版本 1/.test(document.getElementById('bd-insp-meta').textContent)`),
+    await evalJs(`/12 个组件 · 版本 1/.test(document.getElementById('bd-insp-meta').textContent)`),
     await evalJs(`document.getElementById('bd-insp-meta').textContent`)
   );
   await clickBtn('#bd-studio .topbar', '历史');
@@ -986,7 +1013,7 @@ async function main() {
     'the confirmation names the saved version, the dataset, the widgets and the current pointer, and holds the focus',
     summary['将发布的版本'] === '版本 2' &&
       summary['发布修订'] === undefined &&
-      summary['数据集'] === 'receivables.aging@1.0.0' &&
+      /^应收余额/.test(summary['数据集']) &&
       summary['组件'] === '6 个' &&
       summary['当前发布'] === '未发布' &&
       (await evalJs(`!!document.activeElement.closest('#bd-d-publish')&&document.getElementById('bd-studio').inert`)),
@@ -1041,7 +1068,7 @@ async function main() {
   check(
     "the tasks panel (S07-B, S07-C) opens over the current page with the identity's jobs from the server, the session's snapshot job first and finished",
     await evalJs(
-      `!document.getElementById('sh-d-tasks').hidden&&document.getElementById('sh-tasks-slot').contains(document.getElementById('tasks-body'))&&document.querySelectorAll('#tasks-body tr').length===${tasksBefore} + 1&&/报表快照/.test(document.querySelector('#tasks-body tr').cells[0].textContent)&&/已完成/.test(document.querySelector('#tasks-body tr').textContent)&&document.getElementById('tasks-note').textContent===(${tasksBefore} + 1)+' 项'`
+      `!document.getElementById('sh-d-tasks').hidden&&document.getElementById('sh-tasks-slot').contains(document.getElementById('tasks-body'))&&document.querySelectorAll('#tasks-body tr').length>=1&&/^查询/.test(document.querySelector('#tasks-body tr').cells[0].textContent)&&/已完成/.test(document.querySelector('#tasks-body tr').textContent)`
     )
   );
   await shot('console-12-tasks');
@@ -1052,7 +1079,7 @@ async function main() {
   check(
     'the system page: the identity and the capabilities as definition lists',
     await evalJs(
-      `document.getElementById('shell-label').textContent==='能力与环境'&&document.querySelectorAll('#identity-details dt').length===5&&document.querySelectorAll('#capability-details dt').length>=5`
+      `document.getElementById('shell-label').textContent==='系统状态'&&document.querySelectorAll('#identity-details dt').length===5&&document.querySelectorAll('#capability-details dt').length>=5`
     )
   );
   // ADR 0016 (S10-B): the session's products, each with the state its catalog answered; on the demo all of them answer (S31-C: the last is the one the platform reads itself; S32-B: the one of many lines).
@@ -1073,18 +1100,21 @@ async function main() {
   await waitFor(`document.querySelectorAll('#page-library .sample-card').length>=37`, 'the centre', 30000);
   await sleep(300);
   check(
-    'the template centre takes the screen beside the rail and below the console header (S07-F), its own wordmark and data chip hidden',
+    'the template centre takes the screen beside the rail and below the console header (S07-F), with no header of its own (ADR 0037)',
     await evalJs(
-      `document.body.classList.contains('library-on')&&getComputedStyle(document.querySelector('.console-header')).display!=='none'&&document.getElementById('shell-label').textContent==='模板中心'&&Math.abs(document.getElementById('page-library').getBoundingClientRect().left-56)<=1&&Math.abs(document.getElementById('page-library').getBoundingClientRect().top-document.querySelector('.console-header').getBoundingClientRect().bottom)<=1&&getComputedStyle(document.getElementById('lib-data')).display==='none'&&getComputedStyle(document.querySelector('#page-library .library-header>.wordmark')).display==='none'`
+      `document.body.classList.contains('library-on')&&getComputedStyle(document.querySelector('.console-header')).display!=='none'&&document.getElementById('shell-label').textContent==='单据模板'&&Math.abs(document.getElementById('page-library').getBoundingClientRect().left-196)<=1&&Math.abs(document.getElementById('page-library').getBoundingClientRect().top-document.querySelector('.console-header').getBoundingClientRect().bottom)<=1&&!document.querySelector('#page-library .library-header')`
     )
   );
   await shot('console-14-library');
-  await nav('documents');
+  await clickExpr(`document.querySelector('#page-library .sample-card .btn.primary')`, 'copy a sample');
+  await waitFor(`!!document.querySelector('#page-library [role=dialog] tbody tr')`, 'the mapping of the copy', 30000);
+  await clickBtn('#page-library [role=dialog]', '复制并打开');
+  await waitFor(`!document.getElementById('page-documents').hidden`, 'the copy in the studio', 40000);
   await sleep(600);
   check(
     'the document studio takes the screen beside the rail and below the console header (S07-F), its own wordmark hidden',
     await evalJs(
-      `document.body.classList.contains('studio-on')&&getComputedStyle(document.querySelector('.console-header')).display!=='none'&&document.getElementById('shell-label').textContent==='文档工作室'&&getComputedStyle(document.getElementById('st-wordmark')).display==='none'&&Math.abs(document.querySelector('#page-documents .studio').getBoundingClientRect().left-56)<=1&&Math.abs(document.querySelector('#page-documents .studio').getBoundingClientRect().top-document.querySelector('.console-header').getBoundingClientRect().bottom)<=1`
+      `document.body.classList.contains('studio-on')&&getComputedStyle(document.querySelector('.console-header')).display!=='none'&&document.getElementById('shell-label').textContent==='模板设计器'&&getComputedStyle(document.getElementById('st-wordmark')).display==='none'&&Math.abs(document.querySelector('#page-documents .studio').getBoundingClientRect().left-68)<=1&&Math.abs(document.querySelector('#page-documents .studio').getBoundingClientRect().top-document.querySelector('.console-header').getBoundingClientRect().bottom)<=1`
     )
   );
   await shot('console-15-studio');
@@ -1114,17 +1144,17 @@ async function main() {
         await nav(p);
         const o = await overflow();
         check(`no horizontal overflow at ${w} ${scheme} (${p})`, !o.over, o);
-        await contrast(`${p} ${w} ${scheme}`);
+        await contrast(`${p} ${w} ${scheme}`, w <= 700 ? 5 : 10);
         if (['workspace', 'dashboard'].includes(p)) await shot(`console-${w}-${scheme}-${p}`);
       }
     }
     await viewport(w, h, 'light', mobile);
     const navGeo = await evalJs(
-      `(()=>{const n=document.querySelector('.app-rail').getBoundingClientRect();return {w:n.width,h:n.height,row:getComputedStyle(document.querySelector('.app-rail')).flexDirection};})()`
+      `(()=>{const n=document.querySelector('.app-rail'),b=n.getBoundingClientRect();return {w:b.width,left:b.left,seen:getComputedStyle(n).visibility==='visible',names:!document.body.matches('.studio-on,.board-on')};})()`
     );
     check(
-      `the rail at ${w}: ${w <= 700 ? 'a horizontal strip at the top, 48 px' : '56 px at the left edge'}`,
-      w <= 700 ? navGeo.row === 'row' && navGeo.h === 48 : navGeo.w === 56,
+      `the rail at ${w}: ${w <= 700 ? 'a drawer behind the menu button, out of the way until it is asked for' : w < 1200 ? '68 px at the left edge' : 'the list of names, 196 px'}`,
+      w <= 700 ? !navGeo.seen : navGeo.left === 0 && navGeo.w === (w < 1200 ? 68 : 196),
       navGeo
     );
     // The dashboard studio's drawers at the narrow widths.
@@ -1168,7 +1198,7 @@ async function main() {
       await layoutLook('390-dark');
       await viewport(w, h, 'light', mobile);
       // S09-D: the company picker at 390, where it goes with the query panel: the data drawer. It fits the drawer, no overflow, contrast.
-      await nav('workspace');
+      await nav('dashboard');
       await click('#sh-data-chip');
       await waitFor(`!document.getElementById('sh-d-data').hidden`, 'the data drawer at 390');
       await sleep(300);
@@ -1251,13 +1281,13 @@ async function main() {
   // fetch for the route alone, in a new session: the filter above eight, the typed line of a partial list, the bound of sixteen, the
   // layout and the contrast of it all. The DOM tests hold the behaviour; this is the real browser's look at it.
   await nav('workspace');
-  await clickBtn('.console-header', '退出工作区');
+  await clickBtn('.console-header', '退出');
   await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out before the stubbed directory');
   await evalJs(
     `(()=>{window.__realFetch=window.fetch;window.fetch=(url,o)=>String(url).includes('/companies?')?Promise.resolve(new Response(JSON.stringify({supported:true,partial:true,companies:Array.from({length:20},(_,i)=>({id:'c'+(i+1),name:'公司'+(i+1)}))}),{status:200,headers:{'Content-Type':'application/json'}})):window.__realFetch(url,o);})()`
   );
   await typeInto('#access-token', token);
-  await clickBtn('.connection-card', '连接工作区');
+  await clickBtn('.connection-card', '登录');
   await waitFor(
     `document.getElementById('connection-overlay').hidden&&document.querySelectorAll('#query-companies-picker .company-option').length===20&&!document.getElementById('preview').disabled`,
     'the picker with twenty companies',
@@ -1299,10 +1329,10 @@ async function main() {
   // ---- S28-C: two published reports, one of them run ---------------------------------------------------------------------------------------
   if (args['colleague-token-file']) {
     // In a session of its own: the one above holds the stubbed directory of twenty companies.
-    await clickBtn('.console-header', '退出工作区');
+    await clickBtn('.console-header', '退出');
     await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out of the stubbed directory');
     await typeInto('#access-token', token);
-    await clickBtn('.connection-card', '连接工作区');
+    await clickBtn('.connection-card', '登录');
     await waitFor(
       `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
       'signed in again',
@@ -1404,7 +1434,7 @@ async function main() {
     await click('#report-design-table');
     await waitFor(`!document.getElementById('report-table-bar').hidden`, 'the workbench for the table');
     await chooseCompany();
-    await clickBtn('#page-workspace', '查询预览');
+    await clickBtn('#page-workspace', '快速预览');
     await waitFor(`!document.getElementById('report-table-use').disabled`, 'the table on the data', 40000);
     check(
       "the workbench as the place of a report's table: the bar names the report, the designer is open, the person's own layout has no buttons",
@@ -1470,21 +1500,19 @@ async function main() {
       evalJs(
         `(()=>{const s=document.getElementById('${id}');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`
       );
-    await nav('workspace');
-    await setTo('query-product', 'lines-contract-demo');
-    await waitFor(
-      `document.getElementById('query-dataset').value.startsWith('shipments.lines@')&&!document.getElementById('snapshot').disabled`,
-      'the dataset of many rows',
-      30000
+    await nav('boards');
+    await clickBtn('#page-boards', '新建看板');
+    await waitFor(`!!document.querySelector('#boards-dataset option[value]')`, 'the datasets', 30000);
+    await typeInto('#boards-name', '每日运费');
+    await evalJs(
+      `(()=>{const s=document.getElementById('boards-dataset');s.value=[...s.options].find(o=>o.textContent.startsWith('件数 / 重量 / 运费')).value;s.dispatchEvent(new Event('change',{bubbles:true}));})()`
     );
-    await evalJs(`document.getElementById('snapshot').click()`);
+    await click('#boards-create');
     await waitFor(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
-      'the snapshot of many rows',
+      `!document.getElementById('page-dashboard').hidden&&!document.getElementById('bd-desk').hidden&&!document.getElementById('preview').disabled`,
+      'the dashboard of many rows',
       60000
     );
-    await nav('dashboard');
-    await evalJs(`document.getElementById('board-reset').click()`);
     for (const [kind, prefix, category, value] of [
       ['bar', 'board-', 'line.service_code', 'line.charge'],
       ['line', 'board-line-', 'line.booked_on', 'line.pieces'],
@@ -1554,43 +1582,36 @@ async function main() {
     await publishStatementTemplate(base, token, readFileSync(args['colleague-token-file'], 'utf8').trim());
     await evalJs(`location.hash='#issue'`);
     await waitFor(`!document.getElementById('page-issue').hidden`, 'the issue page');
-    await click('#issue-data-open');
-    await waitFor(
-      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
-      'the data drawer'
-    );
-    await evalJs(
-      `(()=>{const s=document.getElementById('query-product');if(s.value!=='brant-contract-demo'){s.value='brant-contract-demo';s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
-    );
-    await waitFor(
-      `[...document.getElementById('query-dataset').options].some(o=>o.value.startsWith('receivables.aging@'))`,
-      'the receivables',
-      30000
-    );
-    await evalJs(
-      `(()=>{const s=document.getElementById('query-dataset'),v=[...s.options].find(o=>o.value.startsWith('receivables.aging@')).value;if(s.value!==v){s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
-    );
-    await waitFor(`!document.getElementById('snapshot').disabled`, 'a query that can be frozen', 30000);
-    await click('#snapshot');
     await waitFor(
       `!!document.querySelector('#issue-templates input[type=radio][data-space=team]')`,
       'the template',
       60000
     );
     await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
-    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the template is picked', 30000);
-    await click('#issue-batch-open');
+    // ADR 0037: the document's data takes the place of the dashboard's, which was not saved: that is asked first, and nothing goes unsaid.
+    await waitFor(`!document.getElementById('sh-d-unsaved').hidden`, 'the question about the unsaved dashboard');
+    check(
+      'what would be lost is named before other data is fetched, and staying is the first answer',
+      await evalJs(
+        `/看板“每日运费”有未保存的修改/.test(document.getElementById('sh-unsaved-text').textContent)&&document.activeElement.id==='sh-unsaved-stay'`
+      )
+    );
+    await look('the question about unsaved work', 'unsaved');
+    await click('#sh-unsaved-go');
     await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    check(
+      'no document is ticked for a person: an official number cannot be taken back',
+      await evalJs(
+        `!document.querySelector('#issue-batch-list input:checked')&&document.getElementById('issue-batch-go').disabled`
+      )
+    );
+    await clickBtn('#issue-batch', '全选');
     await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
     await look('the documents to issue', 'issue-batch');
     await click('#issue-batch-go');
     await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
     await click('#issue-confirm');
-    await waitFor(
-      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
-      'issued',
-      60000
-    );
+    await waitFor(`/^已出具 3 份，/.test(document.getElementById('issue-batch-note').textContent)`, 'issued', 60000);
     const voids = `[...document.querySelectorAll('#issue-records-body button')].filter(b=>b.textContent==='作废…')`;
     await waitFor(`${voids}.length===3`, 'the batch in the register', 30000);
     await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
@@ -1782,12 +1803,12 @@ async function main() {
 
   // ---- sign out --------------------------------------------------------------------------------------------------------------------------
   await nav('workspace');
-  await clickBtn('.console-header', '退出工作区');
+  await clickBtn('.console-header', '退出');
   await sleep(300);
   check(
-    "退出工作区: the card is back, the shell inert, the identity and the counts cleared, nothing in the browser's storage",
+    "退出: the card is back, the shell inert, the identity and the counts cleared, nothing in the browser's storage",
     await evalJs(
-      `!document.getElementById('connection-overlay').hidden&&document.querySelector('.shell').inert===true&&document.getElementById('actor-label').textContent==='未连接'&&document.getElementById('sh-fields-list').hidden&&document.getElementById('access-token').value===''&&localStorage.length===0&&sessionStorage.length===0`
+      `!document.getElementById('connection-overlay').hidden&&document.querySelector('.shell').inert===true&&document.getElementById('actor-label').textContent==='未登录'&&document.getElementById('sh-fields-list').hidden&&document.getElementById('access-token').value===''&&localStorage.length===0&&sessionStorage.length===0`
     )
   );
   await shot('session-signout');

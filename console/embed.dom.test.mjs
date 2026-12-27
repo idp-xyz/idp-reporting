@@ -235,7 +235,7 @@ const accepted = new Map([
 
 // An embed page: served by the real server for the given view and resource, run in jsdom with a stub parent. intercept(path, options, who) may answer a request.
 // The company directory (S09-D, GET /companies) is answered as a product without the capability unless companies=true lets the server's
-// through: the 公司范围 field stays the text field of ids these tests type into, as the console's suite does (console/dom.test.mjs).
+// through: the 公司 field stays the text field of ids these tests type into, as the console's suite does (console/dom.test.mjs).
 async function embedPage({
   view = 'dashboard',
   resource,
@@ -488,7 +488,7 @@ test("the token is only ever the Bearer header of requests to the page's own ori
     await a.connected();
     await queried(a);
     a.click('snapshot');
-    await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled, 'snapshot');
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'snapshot');
     a.click('export');
     await until(() => a.downloads.length === 1, 'workbook');
     assert.ok(a.trace.length >= 6);
@@ -589,7 +589,7 @@ test("a saved dashboard named by the address opens when its authorized result is
       () => a.$('board-widgets').children.length === 1 && a.$('board-server-status').textContent.includes(id),
       'dashboard opened'
     );
-    assert.match(a.$('board-widgets').textContent, /9007199254740993\.01/);
+    assert.match(a.$('board-widgets').textContent, /9,007,199,254,740,993\.01/);
     // The same address never opened anything the page did not first read through the API under the Bearer header.
     assert.ok(a.trace.some(t => t.path === '/api/reporting/v1/dashboards/' + id + '?version=1'));
     assert.equal(a.messages('reporting:error').length, 0);
@@ -705,7 +705,7 @@ test(
       await queried(a);
       await until(() => a.$('doc-server-status').textContent.includes('正在编辑模板 ' + id), 'opened');
       a.click('snapshot');
-      await until(() => a.$('result-kind').textContent === '冻结快照' && !a.$('preview').disabled, 'frozen');
+      await until(() => a.$('result-kind').textContent === '已取数' && !a.$('preview').disabled, 'frozen');
       // S09-F: 发布 publishes the open v1; the editor then holds the published version, which is what the dialog's issue needs.
       a.$('st-publish').click();
       await until(() => !a.$('st-pub-confirm').disabled && !a.$('preview').disabled, 'release');
@@ -1307,14 +1307,28 @@ test('the embed page is the console\'s own views and scripts, byte for byte, and
     'sh-d-data',
     'sh-d-data-title',
     'sh-query-slot',
-    'sh-fields',
-    'sh-fields-title',
-    'sh-fields-meta',
-    'sh-fields-list',
     'sh-d-tasks',
     'sh-d-tasks-title',
     'sh-tasks-slot',
     'sh-tasks-foot',
+    // ADR 0037: the console's shell (the groups of its rail, the drawer of a phone, the account), its list of dashboards and the question
+    // before unsaved work is left: the parent page has its own.
+    'account',
+    'app-rail',
+    'nav-admin',
+    'nav-dashboard',
+    'nav-documents',
+    'nav-make',
+    'nav-scrim',
+    'nav-toggle',
+    'nav-use',
+    'page-boards',
+    's-menu',
+    'sh-d-unsaved',
+    'sh-d-unsaved-title',
+    'sh-unsaved-go',
+    'sh-unsaved-stay',
+    'sh-unsaved-text',
   ];
   assert.deepEqual([...consoleIds].filter(id => !embedIds.has(id)).sort(), notInEmbed.sort());
   assert.deepEqual([...embedIds].filter(id => !consoleIds.has(id)).sort(), [
@@ -1563,16 +1577,16 @@ test('the embedded dashboard studio: the query form waits in its start card, the
       'the query form waits in the start card'
     );
     assert.equal(a.$('bd-start').hidden, false);
-    assert.equal(a.$('bd-state').textContent, '未查询');
+    assert.equal(a.$('bd-state').textContent, '还没有数据');
     assert.deepEqual(
       [...a.w.document.querySelectorAll('#page-dashboard [data-open]')].map(e => e.id || e.textContent.trim()),
-      ['bd-wordmark', 'bd-crumb'],
-      "the controls that open another console page: the wordmark and the crumb; the embed hides both (S07-A: the data buttons open the console's drawer and are hidden here by the page's other rule)"
+      ['bd-wordmark', 'bd-crumb', 'bd-start-open'],
+      "the controls that open another console page: the wordmark, the crumb and the start card's; the embed hides both (S07-A: the data buttons open the console's drawer and are hidden here by the page's other rule)"
     );
     assert.deepEqual(
       [...a.w.document.querySelectorAll('#page-dashboard [data-act="data"]')].map(e => e.id),
-      ['bd-data-open', 'bd-ctx-data', 'bd-start-open'],
-      "the data buttons: the data panel's, the context bar's, the start card's"
+      ['bd-data-open', 'bd-ctx-data'],
+      "the data buttons: the data panel's, the context bar's"
     );
     assert.match(
       await readFile(join(root, 'console/assets/embed.css'), 'utf8'),
@@ -1592,17 +1606,17 @@ test('the embedded dashboard studio: the query form waits in its start card, the
     assert.equal(a.$('bd-desk').hidden, false);
     assert.equal(a.$('bd-state').textContent, '已保存 v1');
     assert.equal(a.$('bd-status-count').textContent, '1 / 12 个组件');
-    assert.match(a.$('bd-ctx-source').textContent, /^receivables\.aging @ 1\.0\.0 · /);
+    assert.match(a.$('bd-ctx-source').textContent, /^应收余额 · /);
     assert.equal(a.errors.length, 0, a.errors.join('|'));
   } finally {
     a.close();
   }
 });
 
-// S09-D (ADR 0015 decision 4): the embed page's query panel behaves as the console's: the source's directory makes 公司范围 a picker of the
+// S09-D (ADR 0015 decision 4): the embed page's query panel behaves as the console's: the source's directory makes 公司 a picker of the
 // companies by name, the id secondary, the one company chosen; the wire carries ids; a product without the directory keeps the text field.
 // The names cross to the frame and nowhere else: nothing of them goes to the parent page.
-test("S09-D: the embed page's 公司范围 is the same picker as the console's, ids on the wire, nothing of it told to the parent; without the directory the text field", async () => {
+test("S09-D: the embed page's 公司 is the same picker as the console's, ids on the wire, nothing of it told to the parent; without the directory the text field", async () => {
   const bodies = [];
   const a = await embedPage({
     view: 'report',
@@ -1709,14 +1723,14 @@ test("S20-B: the embed page's query panel filters and sorts as the console's doe
     assert.deepEqual(bodies[0].sort, [{field: 'ar.open_balance', direction: 'desc'}]);
     const rows = () => [...a.$('result-table').tBodies[0].rows].map(r => [...r.cells].map(c => c.textContent));
     assert.deepEqual(rows(), [
-      ['customer_c', '31_60', '9007199254740893.00'],
+      ['customer_c', '31_60', '9,007,199,254,740,893.00'],
       ['customer_b', '1_30', '-0.24'],
     ]);
     assert.equal(a.$('result-summary').querySelector('small').textContent, '应收余额 · 筛选后范围合计 / CNY');
-    assert.equal(a.$('result-summary').querySelector('strong').textContent, '9007199254740892.76');
+    assert.equal(a.$('result-summary').querySelector('strong').textContent, '9,007,199,254,740,892.76');
     assert.equal(
       a.$('result-subtitle').textContent,
-      '当前显示 2 行 · 当前批准组合的完整结果 · 已按 1 个筛选缩小范围，合计是筛选后的范围'
+      '当前显示 2 行 · 这就是全部 · 已按 1 个筛选缩小范围，合计是筛选后的范围'
     );
     assert.deepEqual([...a.$('result-evidence').children].map(s => s.textContent).slice(0, 3), [
       '范围已缩小：行与合计只含符合全部筛选的数据',
@@ -1725,13 +1739,10 @@ test("S20-B: the embed page's query panel filters and sorts as the console's doe
     ]);
     // The snapshot freezes the same query.
     a.click('snapshot');
-    await until(
-      () => a.$('result-kind').textContent === '冻结快照' && !a.$('export').disabled,
-      'the narrowed snapshot'
-    );
+    await until(() => a.$('result-kind').textContent === '已取数' && !a.$('export').disabled, 'the narrowed snapshot');
     assert.deepEqual([bodies[1].filters, bodies[1].sort], [bodies[0].filters, bodies[0].sort]);
     assert.deepEqual(rows(), [
-      ['customer_c', '31_60', '9007199254740893.00'],
+      ['customer_c', '31_60', '9,007,199,254,740,893.00'],
       ['customer_b', '1_30', '-0.24'],
     ]);
     // The parent page learns nothing of the filters, the sort or the rows.
@@ -1778,7 +1789,7 @@ test('the embedded report view shares the layout designer: its controls, the tit
     await queried(a);
     for (const id of ['layout-title', 'layout-footnote', 'layout-subtotals', 'layout-mark-add', 'ly-d-export'])
       assert.ok(a.$(id), id + ' is in the embed page');
-    assert.equal(a.$('result-table').tBodies[0].rows[2].cells[2].textContent, '9007199254740893.00');
+    assert.equal(a.$('result-table').tBodies[0].rows[2].cells[2].textContent, '9,007,199,254,740,893.00');
     a.$('layout-title').value = '嵌入的报表';
     a.$('layout-title').dispatchEvent(new a.w.Event('input', {bubbles: true}));
     assert.equal(a.$('result-layout-title').hidden, false);

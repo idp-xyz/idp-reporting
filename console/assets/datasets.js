@@ -293,8 +293,8 @@ window.createReportingDatasets = function (ports) {
     if (!product) {
       root.append(
         empty(
-          '没有由平台直接读取的产品',
-          '平台运营方在服务器配置里加入一个只读的业务数据库，或业务系统的一个接口，并把它写进你的身份绑定以后，就能在这里定义数据集。'
+          '没有由平台直接读取的数据来源',
+          '平台运营方在服务器配置里加入一个只读的业务数据库，或业务系统的一个接口，并把它写进您的账号权限以后，就能在这里定义数据集。'
         )
       );
       return;
@@ -303,7 +303,7 @@ window.createReportingDatasets = function (ports) {
       const line = node('div', undefined, 'report-line dataset-product'),
         field = select(
           'datasets-product',
-          '产品',
+          '数据来源',
           sources.map(s => [s.integration_id, s.integration_id]),
           product,
           v => {
@@ -974,7 +974,7 @@ window.createReportingDatasets = function (ports) {
   function scopePart() {
     const d = draft,
       of = d.definition,
-      p = part('谁能看到哪些行', '平台按这一列和身份绑定里的公司名单，只读出每个人自己的行。'),
+      p = part('谁能看到哪些行', '平台按这一列和账号权限里的公司名单，只读出每个人自己的行。'),
       grid = node('div', undefined, 'report-part-body report-identity');
     const NONE = '\u0000none',
       pairs = sourceColumns(d, ['string', 'integer'], of.scope);
@@ -999,7 +999,7 @@ window.createReportingDatasets = function (ports) {
     // A request that is asked for a day answers only for its own business date: there is nothing else to choose.
     const known = knownRelation(d),
       asked = known && known.as_of;
-    let dates = [['', '没有：读到的是当时的状态，数据时点只能选今天']].concat(
+    let dates = [['', '没有：读到的是当时的状态，数据日期只能选今天']].concat(
       sourceColumns(d, ['date', 'time', 'instant'], of.as_of && of.as_of.column)
     );
     if (asked) dates = dates.filter(v => v[0] === asked.column || v[0] === (of.as_of ? of.as_of.column : ''));
@@ -1025,7 +1025,7 @@ window.createReportingDatasets = function (ports) {
         wrong(
           select(
             'dataset-match',
-            '报表选了数据时点以后，读',
+            '报表选了数据日期以后，读',
             [
               ['on', '那一天的行'],
               ['up_to', '到那一天为止的行'],
@@ -1292,7 +1292,7 @@ window.createReportingDatasets = function (ports) {
         key + 'id',
         '标识',
         input(r.id, 64, v => (r.id = v)),
-        '布局、报表和单据按它引用这一列；发布以后请不要改。'
+        '表格样式、报表和单据按它引用这一列；发布以后请不要改。'
       )
     );
     if (r.type === 'decimal')
@@ -1316,7 +1316,7 @@ window.createReportingDatasets = function (ports) {
           '合计',
           [
             ['sum', '可以相加：有合计和小计'],
-            ['none', '不能相加（单价、比率、余额快照）'],
+            ['none', '不能相加（单价、比率、某一时点的余额）'],
           ],
           r.aggregation === 'sum' ? 'sum' : 'none',
           v => {
@@ -1404,7 +1404,7 @@ window.createReportingDatasets = function (ports) {
     day = null;
   function actionPart() {
     const d = draft,
-      p = part('预览与保存', '预览按你自己的公司范围读最多 50 行，不留存。'),
+      p = part('预览与保存', '预览按您自己的公司范围读最多 50 行，不留存。'),
       body = node('div', undefined, 'report-part-body'),
       line = node('div', undefined, 'report-line');
     const list = d.companies;
@@ -1437,7 +1437,7 @@ window.createReportingDatasets = function (ports) {
       day.type = 'date';
       day.value = d.day || ports.today(d.definition.timezone);
       day.addEventListener('input', () => (d.day = day.value));
-      line.append(field('dataset-preview-day', '数据时点', day));
+      line.append(field('dataset-preview-day', '数据日期', day));
     }
     const look = button('检查并预览', () => preview(), 'btn', 'eye', 'dataset-look');
     look.disabled = busy; // the companies may arrive while a check is under way
@@ -1514,7 +1514,7 @@ window.createReportingDatasets = function (ports) {
       const company = companies.value.trim(),
         asOf = (day && day.value) || ports.today(definition.timezone);
       if (!company || !asOf) {
-        ports.notify(day ? '预览需要一家公司和一个数据时点。' : '预览需要一家公司。', 'error');
+        ports.notify(day ? '预览需要一家公司和一个数据日期。' : '预览需要一家公司。', 'error');
         return;
       }
       const v = await ports.call(pathOf(d.integration) + '/previews', {
@@ -1583,7 +1583,7 @@ window.createReportingDatasets = function (ports) {
         if (error.status !== 409 || error.code !== 'IDEMPOTENCY_CONFLICT') throw error;
         ports.notify(
           d.version
-            ? '没有保存：别人已经保存了更新的版本。请记下你的修改，放弃后重新打开。'
+            ? '没有保存：别人已经保存了更新的版本。请记下您的修改，放弃后重新打开。'
             : '没有保存：这个标识已经用过（删除的数据集也算）。请换一个标识。',
           'error'
         );
@@ -1624,7 +1624,7 @@ window.createReportingDatasets = function (ports) {
         );
       line.append(go);
       const why = d.savedByMe
-        ? '这一版由你保存，要另一位建模者来发布。'
+        ? '这一版由您保存，要另一位建模者来发布。'
         : d.dirty
           ? '有未保存的修改：先保存或放弃。'
           : '';
@@ -1699,7 +1699,7 @@ window.createReportingDatasets = function (ports) {
         action === 'publish'
           ? '发布版本 ' +
               version +
-              ' 以后，有这个产品权限的人都能用它做报表、看报表，各自只看到身份绑定里的公司。请先确认“谁能看到哪些行”没有选错。'
+              ' 以后，有这个产品权限的人都能用它做报表、看报表，各自只看到账号权限里的公司。请先确认“谁能看到哪些行”没有选错。'
           : action === 'withdraw'
             ? '撤回版本 ' +
               version +
@@ -1712,7 +1712,7 @@ window.createReportingDatasets = function (ports) {
       button(
         action === 'publish' ? '确认发布' : action === 'withdraw' ? '确认撤回' : '确认删除',
         () => (action === 'delete' ? remove() : release(action, version)),
-        'btn primary',
+        action === 'delete' ? 'btn danger' : 'btn primary', // what cannot be undone looks it
         undefined,
         'dataset-confirm'
       ),
@@ -1739,12 +1739,12 @@ window.createReportingDatasets = function (ports) {
         ports.changed(d.integration);
         ports.notify(
           action === 'publish'
-            ? '版本 ' + version + ' 已发布：现在就能在工作台选到它。'
+            ? '版本 ' + version + ' 已发布：现在就能在自助查询里选到它。'
             : '版本 ' + version + ' 已撤回：下一次请求起不能再读它。',
           'success'
         );
       } catch (error) {
-        if (error.code === 'APPROVAL_REQUIRED') return ports.notify('这一版由你保存，要另一位建模者来发布。', 'error');
+        if (error.code === 'APPROVAL_REQUIRED') return ports.notify('这一版由您保存，要另一位建模者来发布。', 'error');
         if (error.problems) {
           ports.notify('没有发布：来源现在与这个定义不相符，已标出不符的地方。', 'error');
           throw error;

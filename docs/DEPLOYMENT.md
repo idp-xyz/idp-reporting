@@ -659,6 +659,7 @@ Moving an existing deployment from the directories to the database: stop the ser
    configuration that sets the quota keeps its number.
 3. Roll the servers **one at a time**: take one out of the balancer (`kill -TERM`; `/readyz` says `draining`), wait for it to exit (0), start the new binary, wait for `/readyz` 200, put it back, next. Binaries that read the jobs of a newer version may destroy them (docs/OPERATIONS.md "Workers and issue jobs"): never run an older worker against a store that holds newer jobs.
 4. A rollback is the reverse order with `reporting-migrate down --to N` only where the step's rules allow it.
+   A dashboard that was saved with a name (ADR 0037) cannot be read by an older binary, which refuses a design with a field it does not know: during the roll and after a rollback those dashboards open on the newer binary only. Nothing of them is lost.
 
 ## Tested, and not
 

@@ -142,7 +142,7 @@ await sleep(200);
 await shot('console-03-workspace-empty');
 await click('#snapshot');
 await waitFor(
-  `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+  `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
   30000
 );
 await sleep(500);

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +67,9 @@ func TestObjectStoreDownloadsOverHTTP(t *testing.T) {
 	// The views are the same: the job names its artifact, and the answer carries no word about where the file lives.
 	jobBody := request(h, "GET", base+"/jobs/"+ex.ID, nil, true).Body.String()
 	capabilities := request(h, "GET", base+"/capabilities", nil, true).Body.String()
-	for _, body := range []string{jobBody, capabilities} {
+	// The job's query is the caller's own and names a dimension "aging.bucket": what the server says beside it is what counts.
+	beside := regexp.MustCompile(`"query":\{.*?"page":\{[^}]*\}\},?`).ReplaceAllString(jobBody, "")
+	for _, body := range []string{beside, capabilities} {
 		for _, word := range []string{"object", "bucket", "s3", key, "minio"} {
 			if strings.Contains(strings.ToLower(body), strings.ToLower(word)) {
 				t.Errorf("an answer mentions %q: %s", word, body)

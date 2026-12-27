@@ -7,13 +7,13 @@ window.reportingEnglish = {
   // ---- index.html: the language switch
   界面语言: 'Interface language',
   // ---- app.js
-  报表工作台: 'Report workbench',
-  看板工作室: 'Dashboard studio',
-  模板中心: 'Template centre',
-  文档工作室: 'Document studio',
-  任务工作区: 'Tasks',
+  自助查询: 'Explore data',
+  看板: 'Dashboards',
+  单据模板: 'Document templates',
+  模板设计器: 'Template designer',
+  任务与下载: 'Tasks',
   操作记录: 'Audit log',
-  能力与环境: 'Capabilities & environment',
+  系统状态: 'System status',
   '图片超过512KiB。': 'Image exceeds 512KiB.',
   '文件读取长度不一致。': 'File read length mismatch.',
   图片上传: 'Image upload',
@@ -24,11 +24,11 @@ window.reportingEnglish = {
   '上传结果未确认；请刷新底稿列表核对，勿直接重复上传。':
     'Upload result not confirmed; refresh the background list to check, and do not simply upload again.',
   正式出具: 'Official issue',
-  '出具任务提交结果未确认；请刷新出具记录核对，勿直接重复提交（同一待确认提交会复用原请求标识）。':
-    'Issue task submission not confirmed; refresh the issue records to check, and do not simply submit again (a pending submission reuses its original request ID).',
+  '没有等到答复，还不知道是否已经出具。请先刷新出具记录核对，不要直接再出具一次。':
+    'No answer came, so it is not known whether it was issued. Refresh the issue records and look first; do not simply issue it again.',
   出具下载: 'Issue download',
   样本检查: 'Sample check',
-  'PDF预览已通过摘要校验，下载已发起。': 'PDF preview passed digest verification; download started.',
+  'PDF 预览已开始下载。': 'PDF preview passed digest verification; download started.',
   PDF预览: 'PDF preview',
   '预览生成结果未确认；可重新生成，不会正式出具。':
     'Preview generation not confirmed; you can generate it again, which does not issue anything officially.',
@@ -43,37 +43,27 @@ window.reportingEnglish = {
   已取消: 'Cancelled',
   访问受限: 'Restricted',
   任务列表: 'Task list',
-  冻结快照: 'Frozen snapshot',
-  查询预览: 'Preview',
   未选择数据: 'No data selected',
   '当前数据：{0} · {1} · 数据集 {2}（点击修改）': 'Current data: {0} · {1} · dataset {2} (click to change)',
-  '选择产品连接、数据集、公司范围与时点': 'Select product connection, dataset, company scope and as-of date',
-  '导出需要冻结快照：先创建快照': 'Export requires a frozen snapshot: create a snapshot first',
-  '查询数据后可设计布局。': 'Query data to design the layout.',
-  从一个已发布的数据集开始: 'Start from a published dataset',
-  '金额与大整数按原始精度显示。': 'Amounts and large integers are shown at full precision.',
+  '选择数据来源、数据集、公司与日期': 'Select data source, dataset, companies and as-of date',
+  '查询数据后可调整表格。': 'Query data to design the layout.',
   尚未查询: 'Not queried yet',
   查询结果: 'Query results',
-  '选择数据集并填写公司范围后开始查询。': 'Select a dataset and enter the company scope to start querying.',
-  '尚未关联服务器布局。': 'No server layout linked yet.',
+  '还没有保存。': 'No layout linked yet.',
   选择数据集后显示批准组合: 'Approved combinations appear after selecting a dataset',
-  未连接: 'Not connected',
-  访问令牌仅保留在本次会话: 'The access token is kept for this session only',
-  尚未连接: 'Not connected yet',
   '已达到进行中任务上限{0}，请等待任务完成或取消后再试':
     'Limit of {0} active tasks reached; wait for a task to finish or cancel one, then try again',
   '已达到保留结果上限{0}，结果过期后自动释放':
     'Limit of {0} retained results reached; results are released automatically when they expire',
   '已达到每小时提交上限{0}，请稍后再试': 'Hourly submission limit of {0} reached; try again later',
   '查询进行中过多{0}，请稍后再试': 'Too many queries in progress ({0}); try again later',
-  '访问令牌无效或已失效，请重新连接。': 'The access token is invalid or has expired; please reconnect.',
-  '令牌缺少报表访问范围。': 'The token lacks the reporting access scope.',
-  '当前身份无权访问，或原数据范围已被撤销。':
-    'The current identity is not authorised, or the original data scope has been revoked.',
-  '未找到当前身份有权访问的资源；它也可能已过期。':
-    'No resource found that the current identity is authorised to access; it may also have expired.',
+  '登录已失效，请重新登录。': 'Your sign-in is no longer valid; please sign in again.',
+  '您的账号没有开通报表，请联系平台运营方。':
+    'Reporting is not switched on for your account; contact the platform operator.',
+  '您无权访问，或原数据范围已被撤销。': 'You may not read this, or your right to its data was withdrawn.',
+  '未找到您有权访问的资源；它也可能已过期。': 'Nothing found that you may open; it may also have expired.',
   '服务繁忙，请稍后再试': 'Service busy; try again later',
-  '当前授权来源不可用，请稍后重试。': 'The current authorisation source is unavailable; try again later.',
+  '业务系统暂时不可用，请稍后重试。': 'The current authorisation source is unavailable; try again later.',
   '资源完整性校验失败，内容已停止显示。': 'Resource integrity check failed; the content is no longer shown.',
   '请求冲突、资源失效或完整性检查未通过，请重新查询。':
     'Request conflict, expired resource or failed integrity check; please query again.',
@@ -82,30 +72,29 @@ window.reportingEnglish = {
     'Invalid image: only PNG or JPEG (no CMYK), at most 2000 × 2000 pixels; the format is determined by the content.',
   '图片超过限额：每张最多 512KiB，每个数据集最多 16 张。':
     'Image exceeds limits: at most 512KiB per image and 16 images per dataset.',
-  '渲染器无法嵌入这张图片，已拒绝上传。': 'The renderer cannot embed this image; upload rejected.',
-  '样本检查被拒绝：模板用到的底稿在当前服务端不可用。':
-    'Sample check rejected: a background used by the template is not available on this server.',
-  '服务端未启用样本检查（它随 PDF 渲染器的版面检查提供）。':
-    "Sample check is not enabled on the server (it is provided with the PDF renderer's layout check).",
+  '这张图片印不进 PDF，没有上传。请另存为普通的 PNG 或 JPEG 再试。':
+    'This image cannot be printed in a PDF, so it was not uploaded. Save it as a plain PNG or JPEG and try again.',
+  '不能检查：模板用到的底稿现在读不到。': 'Cannot check: the background this template uses cannot be read now.',
+  '这个系统没有开启样本检查，请联系平台运营方。':
+    'The sample check is not switched on in this system; contact the platform operator.',
   '模板无法排版：金额、累计金额或承前/过次/合计标签放不下所在列，表头或行高超过表区，条码或二维码需要的模块窄于最小值（条码 0.25 毫米、二维码 0.4 毫米）、条高不足或值无法编码，或超过 100 页；请加宽列或码框、减小字号或改用更短的值。{0}':
     'The template cannot be laid out: an amount, running total or brought forward/carried forward/total label does not fit its column, the table header or row height exceeds the table area, a barcode or QR code needs modules narrower than the minimum (barcode 0.25 mm, QR code 0.4 mm), the bar height is too small or the value cannot be encoded, or it exceeds 100 pages. Widen the column or code box, reduce the font size or use a shorter value.{0}',
   '位置：{0}。': 'Location: {0}.',
-  '该数据集的来源产品不支持正式出具，或服务端未启用出具；2.0 分带模板按分组出具，还要求来源产品声明支持分组出具（合同版本 2）；也可能是所选行或其分组含有文档无法打印的值，或模板用到的底稿在当前服务端不可用。':
-    "This dataset's source product does not support official issue, or issuing is not enabled on the server; 2.0 band templates are issued per group and also require the source product to declare support for group issue (contract version 2). It may also be that the selected rows or their group contain values the document cannot print, or that a background used by the template is not available on this server.",
+  '这张单据现在不能正式出具。可能的原因：业务系统没有开放出具（新版模板还要开放按分组出具）；要出具的行里有印不出来的值；模板用到的底稿读不到。请联系平台运营方。':
+    'This document cannot be issued now. The business system may not offer issuing (a new-style template also needs issuing by group), a row to issue may have a value that cannot be printed, or the background of the template cannot be read. Contact the platform operator.',
   '当前数据集不支持此查询组合。': 'The current dataset does not support this query combination.',
-  '请检查数据集、公司范围及数据时点。': 'Check the dataset, company scope and as-of date.',
+  '请检查数据集、公司及数据日期。': 'Check the dataset, companies and as-of date.',
   '服务返回了无法验证的响应。': 'The service returned a response that could not be verified.',
-  '请求结果尚未确认，请稍后重试；同一待确认提交会复用原请求标识。':
-    'Request result not yet confirmed; try again later. A pending submission reuses its original request ID.',
-  '访问令牌无效或已失效；请重新向产品页面请求令牌。':
-    'The access token is invalid or has expired; request a new token from the product page.',
-  报表工作区: 'Reporting workspace',
+  '正在出具第 {0} 行…': 'Issuing row {0}…',
+  '正在出具第 {0} 行所在的那一组…': 'Issuing the group that row {0} is in…',
+  '登录已失效，请按“重新登录”。': 'Your sign-in is no longer valid; press “Sign in again”.',
+  '没有等到答复，请稍后再试。': 'No answer came; try again later.',
   无换算政策: 'No conversion policy',
   '{0} 个维度 / {1} 个指标': '{0} dimensions / {1} measures',
-  '正在读取当前授权目录…': 'Loading the current authorised catalogue…',
+  '正在读取可用的数据集…': 'Loading the datasets…',
   '选择数据集后显示字段、类型与币种。': 'Select a dataset to see its fields, types and currencies.',
-  '当前身份尚无可用数据集。': 'No datasets available to the current identity yet.',
-  '连接工作区后加载当前授权目录。': 'Connect the workspace to load the current authorised catalogue.',
+  '您还没有可用数据集。': 'You have no datasets yet.',
+  '登录后显示可用的数据集。': 'Sign in to see your datasets.',
   '{0} · {1} · v{2} · {3} 个维度 · {4} 个指标 · 已发布组合':
     '{0} · {1} · v{2} · {3} dimensions · {4} measures · published combinations',
   字段: 'Field',
@@ -120,8 +109,8 @@ window.reportingEnglish = {
   来源拒绝访问: 'Source denied access',
   来源暂时不可用: 'Source temporarily unavailable',
   '无法读取（{0}）': 'Could not load ({0})',
-  '当前身份没有可用的产品连接。请联系平台运营方：先为租户配置连接，再把产品加入身份绑定。':
-    'The current identity has no product connections available. Contact the platform operator: first configure a connection for the tenant, then add the product to the identity binding.',
+  '您没有可用的数据来源。请联系平台运营方：先为租户配置连接，再把产品加入账号权限。':
+    'You have no data source. Ask the platform operator to connect one for your organisation, and then to add it to your account.',
   '可用 · {0} 个数据集': 'Available · {0} datasets',
   '检查中…': 'Checking…',
   保存设计: 'Save design',
@@ -131,9 +120,7 @@ window.reportingEnglish = {
   提交导出: 'Submit export',
   下载文件: 'Download file',
   被角色拒绝: 'Refused by role',
-  报表布局: 'Report layout',
-  看板: 'Dashboard',
-  单据模板: 'Document template',
+  表格样式: 'Report layout',
   页面底图: 'Page background',
   图片: 'Image',
   导出: 'Export',
@@ -146,32 +133,25 @@ window.reportingEnglish = {
   我的操作: 'My actions',
   '当前租户所有人的操作，最新在前（仅管理员可见）。':
     'Actions by everyone in the current tenant, newest first (administrators only).',
-  '当前身份的操作，最新在前。': 'Actions by the current identity, newest first.',
+  '您的操作，最新在前。': 'What you did, newest first.',
   '登录结果与本页发起的登录不符或已过期，请重新登录。':
     'The sign-in result does not match the sign-in started on this page or has expired; please sign in again.',
-  '身份提供方未完成登录（已取消或被拒绝），请重新登录。':
-    'The identity provider did not complete sign-in (cancelled or refused); please sign in again.',
-  '身份提供方拒绝了此次登录结果，请重新登录。':
-    'The identity provider rejected this sign-in result; please sign in again.',
+  '企业账号系统未完成登录（已取消或被拒绝），请重新登录。':
+    'The sign-in was cancelled or refused; please sign in again.',
+  '企业账号系统拒绝了此次登录结果，请重新登录。': 'Your company’s sign-in refused this attempt; please sign in again.',
   '此登录结果已使用过，请重新登录。': 'This sign-in result has already been used; please sign in again.',
-  '身份提供方签发的令牌不被本平台接受，请联系平台运营方。':
-    'The token issued by the identity provider is not accepted by this platform; contact the platform operator.',
-  '身份提供方暂时不可用，请稍后重试。': 'The identity provider is temporarily unavailable; try again later.',
+  '企业账号系统签发的令牌不被本平台接受，请联系平台运营方。':
+    'This platform does not accept your company’s sign-in; contact the platform operator.',
+  '企业账号系统暂时不可用，请稍后重试。': 'Your company’s sign-in does not answer now; try again later.',
   '浏览器不允许本页暂存登录过程，无法使用企业账号登录。':
     'The browser does not allow this page to store the sign-in process temporarily, so you cannot sign in with a company account.',
   '单点登录只能从登记的地址使用，请改用此地址打开控制台：{0}':
     'Single sign-on only works from the registered address; open the console at this address instead: {0}',
-  'API 已连接': 'API connected',
-  平台租户: 'Platform tenant',
-  当前主体: 'Current principal',
-  发行方: 'Issuer',
   角色: 'Roles',
-  产品连接: 'Product connections',
+  数据来源: 'Data sources',
   '{0} 个（状态见下方）': '{0} (status below)',
   无: 'None',
-  来源配置: 'Source configuration',
-  '合同模拟器 / 合成数据': 'Contract simulator / synthetic data',
-  查询组合: 'Query combinations',
+  演示数据: 'Demonstration data',
   导出格式: 'Export formats',
   提交限额: 'Submission limits',
   '进行中任务 {0} · 保留结果 {1} · 每小时提交 {2} · 大结果的行 {3}':
@@ -202,68 +182,58 @@ window.reportingEnglish = {
   一次最多读多少行: 'Most rows of one read',
   '不填是 1000 行。明细报表需要更多时填这里，最多 100000 行；超过 1000 行的结果按页显示，能下载 Excel，不能做 PDF、看板和单据。':
     'Empty is 1000 rows. Fill it in when a detail report needs more, up to 100000; a result of more than 1000 rows is shown page by page and downloads as Excel, and makes no PDF, dashboard or document.',
-  生产准入: 'Production admission',
-  已准入: 'Admitted',
-  尚未准入: 'Not yet admitted',
-  '当前身份没有可用的产品连接，暂时不能查询。请联系平台运营方开通。':
-    'The current identity has no product connections available, so querying is not possible yet. Contact the platform operator to enable access.',
+  使用环境: 'Production admission',
+  正式: 'Admitted',
+  试用: 'Not yet admitted',
+  '您没有可用的数据来源，暂时不能查询。请联系平台运营方开通。':
+    'You have no data source yet, so there is nothing to query. Ask the platform operator to set one up.',
   此视图无法显示: 'This view cannot be displayed',
   '嵌入地址无效。': 'Invalid embed URL.',
   '此视图只能由产品页面以框架嵌入。': 'This view can only be embedded in a frame by a product page.',
-  '布局已应用；数据和授权范围保持当前查询。':
-    'Layout applied; data and authorisation scope remain from the current query.',
-  '首次保存会为当前数据集创建新布局。': 'The first save creates a new layout for the current dataset.',
+  '首次保存会为当前数据集创建新表格样式。': 'The first save creates a new layout for the current dataset.',
   '显示 {0}': 'Show {0}',
   上移: 'Move up',
   '{0} 对齐': '{0} alignment',
   左对齐: 'Align left',
   右对齐: 'Align right',
-  '请先连接工作区。': 'Connect the workspace first.',
-  '请先查询当前授权数据，再设计布局。': 'Query the current authorised data first, then design the layout.',
+  '请先查询数据，再调整表格。': 'Get the data first, then adjust the table.',
   '请等待当前操作结束后再试。': 'Wait for the current operation to finish, then try again.',
   '已恢复全部列。': 'All columns restored.',
-  '布局文件已生成，不含业务行或访问令牌。': 'Layout file generated; it contains no business rows or access tokens.',
+  '表格样式文件已生成，不含业务行或访问令牌。': 'Layout file generated; it contains no business rows or access tokens.',
   '已保存 {0} · 版本 {1}；再次保存会创建新版本。': 'Saved {0} · version {1}; saving again creates a new version.',
-  布局保存: 'Layout save',
-  '保存结果尚未确认，请先刷新我的布局核对，再决定是否保存。':
+  表格样式保存: 'Layout save',
+  '保存结果尚未确认，请先刷新我的表格样式核对，再决定是否保存。':
     'Save result not yet confirmed; refresh my layouts to check before deciding whether to save.',
   '{0} · 最新版本 {1}': '{0} · latest version {1}',
-  '当前身份可访问 {0} 个服务器布局。': 'The current identity can access {0} server layouts.',
-  布局目录: 'Layout catalogue',
+  '您有 {0} 个表格样式。': 'You have {0} table layouts.',
+  表格样式目录: 'Table layouts',
   '正在编辑 {0} · 版本 {1}；旧版本保存若已过期会返回冲突。':
     'Editing {0} · version {1}; saving from an outdated version returns a conflict.',
-  布局打开: 'Layout open',
-  '请先保存或打开当前数据集的服务器布局。': 'Save or open a server layout for the current dataset first.',
+  表格样式打开: 'Layout open',
+  '请先保存或打开当前数据集的表格样式。': 'Save or open a layout for the current dataset first.',
   撤回发布: 'Withdraw publication',
   发布状态: 'Publish status',
   '当前没有已发布版本。': 'There is no published version.',
-  布局发布: 'Layout publish',
+  表格样式发布: 'Layout publish',
   未查询: 'Not queried',
   草稿: 'Draft',
   '已发布 v': 'Published v',
   '已保存 v': 'Saved v',
   '· 有未保存修改': ' · unsaved changes',
-  布局版本: 'Layout versions',
-  布局保存并发布: 'Layout save and publish',
-  布局: 'Layout',
+  表格样式版本: 'Layout versions',
+  表格样式保存并发布: 'Layout save and publish',
   列: 'Columns',
   列或对齐有未保存的修改: 'Columns or alignment have unsaved changes',
-  '{0} · 原范围合计{1}': '{0} · total for original scope{1}',
-  当前授权范围没有结果: 'No results in the current authorised scope',
-  '请检查数据时点与公司选择。': 'Check the as-of date and company selection.',
-  '同一快照分页 · {0} · {1}': 'Pages of the same snapshot · {0} · {1}',
+  '{0} · 合计{1}': '{0} · total{1}',
+  没有符合条件的数据: 'Nothing meets these conditions',
+  '请检查数据日期与公司选择。': 'Check the as-of date and company selection.',
   '当前显示 {0} 行 · {1}': 'Showing {0} rows · {1}',
-  '有界预览，不能作为完整导出': 'Bounded preview, not a complete export',
-  当前批准组合的完整结果: 'Complete result for the current approved combination',
-  查询摘要: 'Query digest',
+  查询编号: 'Query digest',
   来源引用: 'Source reference',
-  来源水位: 'Source watermark',
+  数据版本: 'Source watermark',
   '第 {0} 页 · 共 {1} 行': 'Page {0} · {1} rows in total',
   '{0} 项': '{0} items',
   没有符合筛选的任务: 'No tasks match the filter',
-  尚无任务: 'No tasks yet',
-  '已显示 {0} 项；更早的任务请用任务 ID 打开。': 'Showing {0} items; open older tasks by task ID.',
-  报表快照: 'Report snapshot',
   私有任务: 'Private task',
   待刷新: 'Awaiting refresh',
   刷新: 'Refresh',
@@ -278,39 +248,30 @@ window.reportingEnglish = {
   '· 分组 {0}': ' · group {0}',
   '正式出具 No. {0}': 'Official issue No. {0}',
   '正式出具（未出具）': 'Official issue (not issued)',
-  '正式出具（编号待来源产品确认）': 'Official issue (number awaiting source product confirmation)',
+  '正式出具（编号待业务系统确认）': 'Official issue (number awaiting business system confirmation)',
   任务刷新: 'Task refresh',
   任务取消: 'Task cancel',
   '任务已取消。': 'Task cancelled.',
-  '出具任务已开始执行，不能取消；它会完成，或失败并通知来源产品作废预留。':
-    'The issue task has started and cannot be cancelled; it will complete, or fail and notify the source product to void the reservation.',
+  '出具任务已开始执行，不能取消；它会完成，或失败并通知业务系统作废预留。':
+    'The issue task has started and cannot be cancelled; it will complete, or fail and notify the business system to void the reservation.',
   '任务已结束，未更改已发布结果。': 'The task has ended; published results were not changed.',
-  '任务仍在服务器执行，可在任务工作区继续查看。':
+  '任务仍在服务器执行，可在任务与下载继续查看。':
     'The task is still running on the server; you can keep following it in Tasks.',
-  '预览已更新。完整冻结导出请先创建快照。': 'Preview updated. For a complete frozen export, create a snapshot first.',
-  已保存的快照: 'Saved snapshot',
-  原数据时点: 'Original as-of date',
-  原快照时区: 'Original snapshot time zone',
-  '快照任务已提交，正在后台执行。': 'Snapshot task submitted and running in the background.',
-  '冻结快照已生成，可分页查看或导出。': 'Frozen snapshot created; you can page through it or export it.',
-  '快照任务已取消。': 'Snapshot task cancelled.',
-  '快照任务失败，请检查当前授权与查询范围。': 'Snapshot task failed; check the current authorisation and query scope.',
+  原数据日期: 'Original as-of date',
   '导出任务已取消。': 'Export task cancelled.',
   '导出任务失败，未生成可下载文件。': 'Export task failed; no downloadable file was produced.',
-  '正式出具任务已提交{0}，正在等待来源产品确认编号；任务成功后才有编号和可下载的正式文件。':
-    'Official issue task submitted{0}, waiting for the source product to confirm the number; the number and downloadable official file are available only after the task succeeds.',
+  '正式出具任务已提交{0}，正在等待业务系统确认编号；任务成功后才有编号和可下载的正式文件。':
+    'Official issue task submitted{0}, waiting for the business system to confirm the number; the number and downloadable official file are available only after the task succeeds.',
   '（分组 {0}）': ' (group {0})',
-  '来源产品已确认编号 No. {0}{1}；': 'Source product confirmed number No. {0}{1}; ',
+  '业务系统已确认编号 No. {0}{1}；': 'Business system confirmed number No. {0}{1}; ',
   '出具任务已取消，未生成正式文件。': 'Issue task cancelled; no official file was produced.',
-  '出具失败（AUTH_SCOPE_DENIED）：来源产品拒绝出具——无出具权限、单据未获批准，或来源数据已变化。未生成正式文件。':
-    'Issue failed (AUTH_SCOPE_DENIED): the source product refused to issue: no issue permission, document not approved, or source data has changed. No official file was produced.',
-  '出具失败（ISSUE_UNRECONCILED）：平台未能通知来源产品作废其为本任务预留的编号，来源产品处可能仍保留该预留。请联系管理员，并提供任务 ID {0}。':
-    'Issue failed (ISSUE_UNRECONCILED): the platform could not notify the source product to void the number reserved for this task, so the source product may still hold the reservation. Contact an administrator and provide task ID {0}.',
+  '出具失败（ISSUE_UNRECONCILED）：平台未能通知业务系统作废其为本任务预留的编号，业务系统处可能仍保留该预留。请联系管理员，并提供任务 ID {0}。':
+    'Issue failed (ISSUE_UNRECONCILED): the platform could not notify the business system to void the number reserved for this task, so the business system may still hold the reservation. Contact an administrator and provide task ID {0}.',
   '出具任务失败（{0}）；未生成正式文件。': 'Issue task failed ({0}); no official file was produced.',
   未知原因: 'Unknown reason',
-  '{0}{1} 已通过摘要校验，下载已发起。': '{0}{1} passed digest verification; download started.',
-  '数据目录已刷新。': 'Data catalogue refreshed.',
-  '已恢复当前身份可访问的任务。': 'Tasks accessible to the current identity restored.',
+  '{0}{1} 已开始下载。': '{0}{1} passed digest verification; download started.',
+  '数据目录已刷新。': 'The datasets are up to date.',
+  '已打开这次任务。': 'The task is open.',
   任务恢复: 'Task restore',
   '已加载更早的 {0} 项任务。': 'Loaded {0} older tasks.',
   '没有更早的任务了。': 'No more older tasks.',
@@ -320,14 +281,10 @@ window.reportingEnglish = {
   // ---- dashboard.js
   '请先选择数据并完成查询，并等待操作结束。':
     'Select data and complete a query first, and wait for the operation to finish.',
-  '看板配置或数据集绑定无效。': 'Invalid dashboard configuration or dataset binding.',
-  '指标不在当前授权结果的服务端合计中。':
-    'The measure is not among the server-side totals of the current authorised result.',
-  '柱状图需要当前授权的分类字段和数值字段。': 'A bar chart needs an authorised category field and numeric field.',
+  '柱状图需要可用的分类字段和数值字段。': 'A bar chart needs a category field and a number field.',
   '表格包含未知或重复字段。': 'The table contains unknown or duplicate fields.',
   '不支持此看板组件。': 'This dashboard component is not supported.',
   '配置超过 64 KiB 限额。': 'Configuration exceeds the 64 KiB limit.',
-  '看板已更新；数据仍来自当前授权查询。': 'Dashboard updated; the data still comes from the current authorised query.',
   '{0} · 当前页柱状图': '{0} · Bar chart of current page',
   '当前页/预览前 50 行，按原顺序逐行显示，不分组、不汇总。{0}':
     'First 50 rows of the current page/preview, shown row by row in original order, without grouping or totals.{0}',
@@ -343,39 +300,32 @@ window.reportingEnglish = {
   '· 小于绘图分辨率': '· below plot resolution',
   下移: 'Move down',
   移除: 'Remove',
-  '服务端原范围合计{0}': 'Server-side total over full range{0}',
-  '明细表 · 当前结果页': 'Detail table · current result page',
+  '整个结果的合计{0}': 'Total of the whole result{0}',
   '{0} / 12 个组件': '{0} / 12 components',
   '请输入有效的看板 JSON。': 'Enter valid dashboard JSON.',
-  '已生成元数据配置文件，不含业务数据或访问权限。':
-    'Metadata configuration file generated; it contains no business data or access permissions.',
-  '无法验证服务器看板版本。': 'Could not verify the server dashboard version.',
+  '无法验证看板版本。': 'Could not verify the dashboard version.',
   '服务器返回的配置与保存内容不一致。': 'The configuration returned by the server does not match what was saved.',
+  空白: 'Blank',
   '已保存看板 {0} · 版本 {1}': 'Saved dashboard {0} · version {1}',
   看板保存: 'Dashboard save',
-  '无法验证服务器看板列表。': 'Could not verify the server dashboard list.',
-  '当前身份可访问 {0} 个服务器看板。': 'The current identity can access {0} server dashboards.',
+  '无法验证看板列表。': 'Could not verify the dashboard list.',
+  '您有 {0} 个看板。': 'You have {0} dashboards.',
   看板目录: 'Dashboard directory',
   看板版本: 'Dashboard version',
   '请选择有效看板和版本。': 'Select a valid dashboard and version.',
   '正在编辑看板 {0} · 版本 {1}；旧版本保存可能冲突。':
     'Editing dashboard {0} · version {1}; saving an older version may conflict.',
   看板打开: 'Dashboard open',
-  '请先保存或打开当前数据集的服务器看板。': 'First save or open a server dashboard for the current dataset.',
+  '请先保存或打开当前数据集的看板。': 'First save or open a dashboard for the current dataset.',
   '无法验证看板发布状态。': 'Could not verify the dashboard publish status.',
   '无法验证看板发布历史。': 'Could not verify the dashboard publish history.',
   看板发布状态: 'Dashboard publish status',
   看板发布变更: 'Dashboard publish change',
-  '查询当前授权结果后可使用服务器看板。': 'Query the current authorised results to use server dashboards.',
+  '查询数据后可以打开和保存看板。': 'Get the data first; then a dashboard can be opened and saved.',
   '0 / 12 个组件': '0 / 12 components',
-  尚无当前授权结果: 'No current authorised results yet',
-  '请先选择数据：预览或冻结快照。': 'Choose data first: preview or frozen snapshot.',
-  冻结快照当前页: 'Current page of frozen snapshot',
-  当前查询预览: 'Current query preview',
-  '指标使用服务端原范围合计；表格仅显示当前结果页。':
-    'Metric cards use server-side totals over the full range; the table shows only the current result page.',
+  尚无当前结果: 'No data yet',
   '正在编辑看板 {0} · 版本 {1}': 'Editing dashboard {0} · version {1}',
-  '未关联服务器看板；首次保存创建新看板。': 'No server dashboard linked; the first save creates a new dashboard.',
+  '还没有保存；首次保存会创建新看板。': 'No dashboard linked; the first save creates a new dashboard.',
   // ---- canvas.js
   固定文字: 'Fixed text',
   行字段: 'Row field',
@@ -385,7 +335,7 @@ window.reportingEnglish = {
   出具编号: 'Issue number',
   '对齐需要选择两项或更多。': 'Select two or more items to align.',
   '等距分布需要选择三项或更多。': 'Select three or more items to distribute evenly.',
-  '明细表不能删除：2.0 的明细带必须有一个明细表。':
+  '明细表不能删除：新版模板的明细带必须有一个明细表。':
     'The detail table cannot be deleted: a 2.0 detail band must have one detail table.',
   '最多24个文本框。': 'At most 24 text boxes.',
   '下方没有可放置副本的空位。': 'There is no free space below to place a copy.',
@@ -417,8 +367,7 @@ window.reportingEnglish = {
   '，自动换行': ', word wrap',
   '固定 “{0}”': 'Fixed “{0}”',
   '字段 {0}': 'Field {0}',
-  '先查询当前授权数据，画布随模板显示。':
-    'Query the current authorised data first; the canvas then shows the template.',
+  '先查询数据，画布随模板显示。': 'Get the data first; then the template is shown here.',
   '画布显示版面，不显示底稿与数据，PDF 预览为准。':
     'The canvas shows the layout without background or data; the PDF preview is authoritative.',
   '未选择任何项目。': 'Nothing selected.',
@@ -468,7 +417,6 @@ window.reportingEnglish = {
   '{0} 分带模板：各带自上而下叠放在安全区内，明细带随页面伸展，元素位置相对于所在带 · {1} · 画布显示版面，不显示数据，PDF 预览为准':
     '{0} banded template: bands stack top to bottom within the safe area, the detail band stretches with the page, element positions are relative to their band · {1} · The canvas shows the layout without data; the PDF preview is authoritative',
   '分组 {0}': 'Group {0}',
-  '无分组（整个快照一份文档）': 'No grouping (one document for the whole snapshot)',
   '{0} · 整体偏移 {1} / {2} 毫米{3} · 画布显示版面，不显示底稿与数据，PDF 预览为准':
     '{0} · overall offset {1} / {2} mm{3} · The canvas shows the layout without background or data; the PDF preview is authoritative',
   '变量层：只打印行字段、合计与明细表，固定文字灰显且不打印':
@@ -504,13 +452,13 @@ window.reportingEnglish = {
   'add literal text 固定文字 文本': 'add literal text fixed text',
   添加行字段: 'Add row field',
   'add row field 行字段 字段': 'add row field',
-  添加原范围合计: 'Add full-range total',
+  添加合计: 'Add full-range total',
   'add total 合计': 'add total sum',
   添加或替换明细表: 'Add or replace detail table',
   'add table detail 明细表': 'add table detail table',
   移除明细表: 'Remove detail table',
   'remove table 明细表': 'remove table detail table',
-  '转换为 2.0 分带模板': 'Convert to 2.0 banded template',
+  升级为新版模板: 'Upgrade to the current template format',
   'convert schema 2.0 转换 分带': 'convert schema 2.0 banded',
   在所选带加固定文字: 'Add fixed text to selected band',
   'band add literal text 固定文字 文本 带': 'band add literal text fixed text',
@@ -546,7 +494,6 @@ window.reportingEnglish = {
   删除所选项目: 'Delete selected items',
   撤销: 'Undo',
   重做: 'Redo',
-  生成PDF预览: 'Generate PDF preview',
   'pdf preview 预览': 'pdf preview',
   检查样本: 'Check samples',
   'check samples boundary 边界 样本': 'check samples boundary sample check',
@@ -595,32 +542,23 @@ window.reportingEnglish = {
     '{0} hidden on the canvas (still in the template; preview and output include it as usual).',
   '{0} 已在画布上显示。': '{0} shown on the canvas.',
   '放到页面上才会插入；已取消。': 'Items are inserted only when dropped on the page; cancelled.',
-  '先查询并创建冻结快照。': 'Query and create a frozen snapshot first.',
-  '已导出冻结快照的前 {0} 行（JSON，只含当前授权的数据）。':
-    'Exported the first {0} rows of the frozen snapshot (JSON, currently authorised data only).',
-  '先查询当前授权数据并打开模板。': 'Query the currently authorised data first, then open a template.',
+  '先查询数据并打开模板。': 'Get the data and open a template first.',
   模板: 'Template',
   '{0} 个组件': '{0} components',
   '读取版本内容…': 'Reading version content…',
-  '服务端未启用 PDF 渲染': 'PDF rendering is not enabled on the server',
   '{0}当前发布 {1} → {2}': '{0}Current published {1} → {2}',
   '历史版本回退 ·': 'Rollback to an earlier version ·',
   待保存: 'Unsaved',
   需要先保存当前修改: 'Save the current changes first',
   '先保存第一个版本。': 'Save the first version first.',
   '{0} 项检查未通过': '{0} checks failed',
-  版式与数据绑定检查通过: 'Layout and data binding checks passed',
-  '设计器的校验与最近一次边界样本检查均无问题；PDF 预览另行确认。':
-    "No issues from the designer's validation or the latest edge-case sample check; confirm the PDF preview separately.",
   '正在读取发布状态…': 'Reading publish status…',
   '先保存为新版本，再发布它': 'Save as a new version first, then publish it',
   '模板超过64KiB。': 'The template exceeds 64 KiB.',
   '已读入 {0}；检查内容后点“打开模板JSON”。': 'Loaded {0}; review the content, then click “Open template JSON”.',
-  '1.x 模板不支持；先转换为 2.0 分带模板（页面 › 区段设置）':
-    '1.x templates are not supported; convert to a 2.0 banded template first (Page › Band settings)',
-  '仅支持“分组合计”：服务端对分组内各行精确求和（group_sum）':
-    'Only “group total” is supported: the server sums the rows within each group exactly (group_sum)',
-  签章与签名属于后续阶段: 'Seals and signatures come in a later phase',
+  '旧版模板放不了这个组件；点一下，先升级模板':
+    'An older template cannot hold this component; click to upgrade the template first',
+  '一个框和里面的文字，留出签字或盖章的位置': 'A box with a text in it: a place to sign or to stamp',
   解除锁定所选项目: 'Unlock selected items',
   锁定所选项目: 'Lock selected items',
   每页: 'Per page',
@@ -647,15 +585,12 @@ window.reportingEnglish = {
   '；选中明细表时添加为一列': '; adds a column when a detail table is selected',
   单据级字段: 'Document-level fields',
   '没有匹配的字段。': 'No matching fields.',
-  '未分组：整个快照一份文档。在“页面 › 区段设置”中选择分组字段后，分组字段列在这里。':
-    'Not grouped: one document for the whole snapshot. Once you choose a group field in “Page › Band settings”, the group fields are listed here.',
   明细级字段: 'Detail-level fields',
   页面属性: 'Page properties',
   '纸张、区段与打印设置': 'Paper, band and print settings',
   '已选择 {0} 个组件': '{0} components selected',
   '属性一次编辑一个元素；可对齐、等距、复制或锁定':
     'Properties edit one element at a time; you can align, distribute, duplicate or lock',
-  数据集待绑定: 'Dataset not yet bound',
   'A4 · 自动分页 · 重复表头': 'A4 · automatic page breaks · repeated table header',
   '{0} 页（最近一次预览） / {1} 条当前示例': '{0} pages (latest preview) / {1} current sample rows',
   '安全区 x 10–200 · y 25–270 毫米，元素不得越界；10–18 毫米是横幅（出具印章）保留区。':
@@ -668,37 +603,27 @@ window.reportingEnglish = {
     'Fixed band height 5–245 mm (0.1 mm steps); the detail band must contain one detail table, and its height stretches with the page.',
   '分组字段：{0}（每个不同取值一份文档；字段文本须是分组字段或组内取值一致）。':
     'Group field: {0} (one document per distinct value; field text must be a group field or have the same value within the group).',
-  '无分组：整个快照一份文档；字段文本须在全部行取值相同。':
-    'No grouping: one document for the whole snapshot; field text must have the same value in all rows.',
   '分组合计需要当前结果中的指标字段；条码与二维码的值须在其字符集内。':
     'Group totals need a measure field in the current result; barcode and QR code values must be within their character set.',
   '至多 24 个文本框，文本框之间不能重叠；变量层至少需要一个行字段、合计或明细表。':
     'At most 24 text boxes, which must not overlap; the variable layer needs at least one row field, total or detail table.',
   '套打偏移限 ±10 毫米，步长 0.1 毫米。': 'Print-on-form offset is limited to ±10 mm, in 0.1 mm steps.',
   '尚无。': 'None yet.',
-  当前版式与绑定检查通过: 'Current layout and binding checks passed',
   '已检查字段、纸张范围、分带与明细规则。边界样本见下。':
     'Checked fields, paper bounds, bands and detail rules. Edge-case samples below.',
   '{0} 条示例': '{0} sample rows',
   '版式检查未通过 · {0} 项': 'Layout check failed · {0} issues',
   版式检查通过: 'Layout check passed',
-  '冻结快照 {0}{1}': 'Frozen snapshot {0}{1}',
-  '查询预览（未冻结） · {0}': 'Query preview (not frozen) · {0}',
-  尚无冻结快照: 'No frozen snapshot yet',
   尚无数据集: 'No dataset yet',
-  '{0} 条示例 · {1} 个字段 · {2}': '{0} sample rows · {1} fields · {2}',
-  '先查询并冻结当前授权数据。': 'Query and freeze the currently authorised data first.',
-  未绑定数据集: 'No dataset bound',
   '{0} 条 / {1} 字段': '{0} rows / {1} fields',
   '模板 {0}': 'Template {0}',
   当前: 'Current',
   打开: 'Open',
   '打开 {0} 的最新版本': 'Open the latest version of {0}',
   正在读取: 'Reading',
-  绑定的数据集与当前冻结快照不同: 'The bound dataset differs from the current frozen snapshot',
-  '当前身份有 {0} 个服务器模板。': 'The current identity has {0} server templates.',
+  '您有 {0} 个模板。': 'You have {0} templates.',
   '正在读取模板信息…': 'Reading template information…',
-  '尚无服务器模板，或尚未读取。': 'No server templates yet, or not yet read.',
+  '还没有模板，或尚未读取。': 'No templates yet, or not yet read.',
   '{0} 页': '{0} pages',
   尚未预览: 'Not yet previewed',
   // ---- library.js
@@ -740,10 +665,6 @@ window.reportingEnglish = {
   '分类不符合规则：业务域与流程各至多 40 个字符，集合至多 16 个，每个 1–40 个字符、单行、前后无空白。':
     'Categories do not meet the rules: business domain and process at most 40 characters each; at most 16 collections, each 1–40 characters, single line, no leading or trailing whitespace.',
   '无法验证分类。': 'Could not verify the categories.',
-  '先选择数据集并预览或冻结快照：设计器需要当前授权的数据集。':
-    'Select a dataset and preview or freeze a snapshot first: the designer needs a currently authorised dataset.',
-  '这个模板绑定的数据集与当前快照的数据集不同；请先查询它绑定的数据集。':
-    'This template is bound to a different dataset from the current snapshot; query its bound dataset first.',
   全部模板: 'All templates',
   我的收藏: 'My favourites',
   最近使用: 'Recently used',
@@ -753,12 +674,6 @@ window.reportingEnglish = {
   清除业务域筛选: 'Clear business domain filter',
   全部: 'All',
   自定义集合: 'Custom collections',
-  '在模板的「分类」中创建集合；模板不需要复制。':
-    "Create collections in the template's “Categories”; templates do not need to be copied.",
-  '业务域 → 流程用于稳定分类。': 'Business domain → process gives a stable classification.',
-  '集合用于项目、客户或用途。': 'Collections are for projects, customers or purposes.',
-  '分类、收藏与最近使用保存在服务器上，只属于当前身份。':
-    'Categories, favourites and recent items are stored on the server and belong only to the current identity.',
   归档模板: 'Archive template',
   全部流程: 'All processes',
   未分类: 'Uncategorised',
@@ -794,7 +709,6 @@ window.reportingEnglish = {
   这里还没有模板: 'No templates here yet',
   '请稍后刷新。': 'Please refresh later.',
   '清空筛选或调整关键字。': 'Clear the filters or adjust the keywords.',
-  '从下方的示例模板复制一份，或新建模板。': 'Copy one of the sample templates below, or create a new template.',
   '收藏、使用或归档模板后会出现在这里。': 'Templates appear here once you favourite, use or archive them.',
   清空筛选: 'Clear filters',
   '第 {0} / {1} 页': 'Page {0} / {1}',
@@ -818,7 +732,6 @@ window.reportingEnglish = {
   '最多 16 个集合。': 'At most 16 collections.',
   '已保存「{0}」的分类。': 'Saved the categories of “{0}”.',
   '「{0}」对应的字段': 'Field for “{0}”',
-  字面文字: 'Literal text',
   '「{0}」的文字': 'Text for “{0}”',
   明细: 'Detail',
   单据: 'Document',
@@ -828,12 +741,11 @@ window.reportingEnglish = {
   范围: 'Scope',
   类型: 'Type',
   对应到: 'Maps to',
-  '{0}@{1} · {2} 个字段': '{0}@{1} · {2} fields',
   '名称或映射不被接受：名称 1–80 个字符、单行、前后无空白；文字要能放进文本框；表格至少要有一列对应到字段。':
     'Name or mapping not accepted: name 1–80 characters, single line, no leading or trailing whitespace; text must fit in its text box; a table needs at least one column mapped to a field.',
-  '当前身份无权使用所选的某个字段。': 'The current identity is not authorised to use one of the selected fields.',
+  '您无权使用所选的某个字段。': 'You may not use one of the fields you chose.',
   '没有找到这个示例。': 'This sample was not found.',
-  '已达到每个身份 64 个模板的上限。': 'The limit of 64 templates per identity has been reached.',
+  '已达到每人 64 个模板的上限。': 'You have 64 templates, the most one person may have.',
   '请求冲突，请重试。': 'Request conflict; please try again.',
   复制示例: 'Copy sample',
   '无法验证保存结果。': 'Could not verify the save result.',
@@ -844,40 +756,29 @@ window.reportingEnglish = {
   '模板名称 *': 'Template name *',
   '1–80 个字符，单行，前后不留空白。': '1–80 characters, single line, no leading or trailing whitespace.',
   字段对应: 'Field mapping',
-  '已按名称与类型预先对应；选“字面文字”则在模板里写入该文字。表格里没有对应字段的列会被去掉。':
-    'Pre-mapped by name and type; choosing “Literal text” writes that text into the template. Table columns with no mapped field are removed.',
-  复制并进入设计器: 'Copy and open the designer',
+  '已按名称与类型预先对应；选“固定文字”则在模板里写入该文字。表格里没有对应字段的列会被去掉。':
+    'Pre-mapped by name and type; choosing “Fixed text” writes that text into the template. Table columns with no mapped field are removed.',
   '模板名称须为 1–80 个字符，单行，前后不留空白。':
     'Template names must be 1–80 characters, single line, with no leading or trailing whitespace.',
   '已复制示例「{0}」为「{1}」。': 'Copied sample “{0}” as “{1}”.',
   '复制失败。': 'Copy failed.',
-  '复制路由在服务端校验并保存为新模板的版本 1':
-    'The copy route is validated on the server and saved as version 1 of a new template',
   '预览示例 · {0}': 'Preview sample · {0}',
   '示例模板的版式。': 'Layout of the sample template.',
-  '{0} · {1} 个元素 · {2} 个字段。预览用示例自带的数据由服务端生成 PDF（带 PREVIEW 标记），不需要数据集，也不会保存任何东西。':
-    "{0} · {1} elements · {2} fields. The preview uses the sample's own data; the server generates the PDF (with a PREVIEW mark), needs no dataset and saves nothing.",
   示例的字段: 'Sample fields',
   '… 另有 {0} 个字段': '… and {0} more fields',
   '生成 PDF 预览': 'Generate PDF preview',
   示例预览: 'Sample preview',
-  '服务端未启用 PDF 渲染，不提供预览。': 'PDF rendering is not enabled on the server, so no preview is available.',
   '无法验证模板。': 'Could not verify the template.',
   副本: 'copy',
   '复制的模板无法保存。': 'The duplicated template could not be saved.',
-  '当前身份无权使用这个模板的数据集。': "The current identity is not authorised to use this template's dataset.",
+  '您无权使用这个模板的数据集。': 'You may not use the dataset of this template.',
   '已复制为「{0}」。': 'Duplicated as “{0}”.',
   版式: 'Layout',
   数据: 'Data',
   名称: 'Name',
-  创建一份新的业务模板: 'Create a new business template',
-  '先确定业务流程、版式和数据，再进入精细设计':
-    'Settle the business process, layout and data first, then move on to detailed design',
   步骤: 'Step',
   上一步: 'Back',
   下一步: 'Next',
-  '{0}{1} / 4 · 创建后在设计器中打开': '{0}{1} / 4 · Opens in the designer once created',
-  创建并进入设计器: 'Create and open the designer',
   选择业务流程: 'Select a business process',
   '{0} 个示例': '{0} samples',
   空白起点: 'Blank start',
@@ -892,30 +793,23 @@ window.reportingEnglish = {
   '页面预设（空白模板用）': 'Page preset (for blank template)',
   '这个流程还没有示例版式，可以从空白模板开始。':
     'This process has no sample layouts yet; you can start from a blank template.',
-  绑定当前数据集: 'Bind the current dataset',
-  '空白模板绑定当前数据集，初始明细表用结果的前几个字段；之后在设计器里选择字段。':
-    'The blank template binds the current dataset, and the initial detail table uses the first few fields of the result; choose fields in the designer afterwards.',
   '正在读取示例字段…': 'Reading sample fields…',
-  '已按名称与类型预先对应；选“字面文字”则在模板里写入该文字。':
-    'Pre-matched by name and type; choose “Literal text” to write that text into the template.',
+  '已按名称与类型预先对应；选“固定文字”则在模板里写入该文字。':
+    'Pre-matched by name and type; choose “Fixed text” to write that text into the template.',
   '无法读取示例字段。': 'Could not read sample fields.',
   新建模板: 'New template',
   '空白（不属于任何流程）': 'Blank (not part of any process)',
   '空白模板 · {0}': 'Blank template · {0}',
   '请选择一个业务流程，或选择空白模板。': 'Select a business process or a blank template.',
   '模板不被接受。': 'Template not accepted.',
-  '当前身份无权使用所选的数据集。': 'The current identity is not authorised to use the selected dataset.',
+  '您无权使用所选的数据集。': 'You may not use this dataset.',
   '已创建「{0}」。': 'Created “{0}”.',
   '创建失败。': 'Creation failed.',
   导入模板: 'Import template',
-  '读入模板 JSON 到设计器（未保存的修改），之后在设计器里保存':
-    'Load template JSON into the designer (unsaved changes), then save it in the designer',
   '模板 JSON': 'Template JSON',
   '粘贴模板 JSON，或选择文件': 'Paste template JSON or choose a file',
   '选择模板 JSON 文件': 'Choose template JSON file',
   '无法读取文件。': 'Could not read the file.',
-  导入到设计器: 'Import into designer',
-  '模板 JSON 已读入设计器，尚未保存。': 'Template JSON loaded into the designer, not yet saved.',
   模板状态: 'Template status',
   全部状态: 'All statuses',
   模板排序: 'Template sort order',
@@ -930,21 +824,10 @@ window.reportingEnglish = {
   上一页: 'Previous page',
   下一页: 'Next page',
   个: 'items',
-  '原型的 37 个模板，按四个业务域分组，只读；“复制到我的模板”按您当前数据集的字段对应后保存为自己的模板。示例不会出现在收藏与归档里。':
-    "The prototype's 37 templates, grouped into four business domains, read-only; “Copy to my templates” maps them to your current dataset's fields and saves them as your own template. Samples do not appear in favourites or archive.",
-  '当前数据：选择产品连接、数据集、公司范围与时点':
-    'Current data: choose product connection, dataset, company scope and as-of date',
   模板空间: 'Template space',
-  返回设计器: 'Back to designer',
-  数据中心: 'Data centre',
-  '打开数据面板：数据集、字段与币种，以及查询': 'Open the data panel: datasets, fields and currency, plus queries',
-  '从业务流程找到模板，再选择版式、数据和版本。':
-    'Find a template by business process, then choose layout, data and version.',
-  可用模板: 'Available templates',
   状态: 'Status',
   排序: 'Sort',
   视图: 'View',
-  '当前数据：{0} · {1}（点击修改）': 'Current data: {0} · {1} (click to change)',
   // ---- documents.js
   '放不下：值比所在的框、列或页更宽或更高': 'Does not fit: value is wider or taller than its box, column or page',
   '无法按原样打印：含字体不支持的字符、控制字符或预览横幅文字；条码与二维码的值还须在其字符集内（Code 128 只含 ASCII 32–126）且不能为空':
@@ -958,18 +841,14 @@ window.reportingEnglish = {
   单据尾带: 'Document footer band',
   页脚带: 'Page footer band',
   '元素 {0}': 'Element {0}',
-  '快照第 {0} 行': 'Snapshot row {0}',
   '列 {0}': 'Column {0}',
   '{0}（{1} 行）': '{0} ({1} rows)',
-  整个快照: 'Whole snapshot',
   '至少保留一个文本框。': 'Keep at least one text box.',
-  '模板或当前数据集绑定无效。': 'Template or current dataset binding is invalid.',
   '套打模式或偏移无效；偏移限正负10毫米、步长0.1毫米。':
     'Print-on-form mode or offset is invalid; offset is limited to ±10 mm in 0.1 mm steps.',
   '底稿引用无效。': 'Background reference is invalid.',
   '文本框超出A4安全区、重复或尺寸无效。': 'Text box outside the A4 safe area, duplicated or with invalid size.',
   '固定文字需要单行，最多256字符。': 'Fixed text must be a single line, at most 256 characters.',
-  '绑定字段不在当前授权结果中。': 'Bound field is not in the current authorised result.',
   '不支持的文本来源。': 'Unsupported text source.',
   '偏移后的打印文本框超出安全区。': 'Offset print text box is outside the safe area.',
   '文本框不能重叠。': 'Text boxes must not overlap.',
@@ -978,17 +857,16 @@ window.reportingEnglish = {
   '明细表区域、字号或列数无效（区域在安全区内、至少30毫米高、8–12点、1–12列）。':
     'Detail table area, font size or column count is invalid (area within the safe area, at least 30 mm high, 8–12 pt, 1–12 columns).',
   '偏移后的明细表超出安全区。': 'Offset detail table is outside the safe area.',
-  '明细表列必须是当前授权结果的不同字段，每列至少8毫米。':
-    'Detail table columns must be distinct fields of the current authorised result, each at least 8 mm wide.',
+  '明细表列必须是当前结果的不同字段，每列至少8毫米。':
+    'The columns of a detail table must be different fields of the current data, each at least 8 mm wide.',
   '明细表各列宽度之和必须等于表宽。': 'Detail table column widths must add up to the table width.',
   '第一列须容纳承前/过次标签：{0} 点字号至少 {1} 毫米。':
     'The first column must fit the brought forward/carried forward labels: at least {1} mm at {0} pt font size.',
   '明细表不能与文本框重叠。': 'Detail table must not overlap text boxes.',
-  '模板或当前数据集绑定无效，或超过64KiB。': 'Template or current dataset binding is invalid, or exceeds 64KiB.',
   '页面预设或套印设置无效。': 'Page preset or print-on-form settings are invalid.',
   '页面预设无效。': 'Page preset is invalid.',
   '分组字段需为1–3个不同的维度字段。': 'Group fields must be 1–3 distinct dimension fields.',
-  '分组字段不在当前授权结果中。': 'Group field is not in the current authorised result.',
+  '分组字段不在当前结果中。': 'The current data does not have the field to group by.',
   '分组字段必须是维度，不能是指标。': 'Group fields must be dimensions, not measures.',
   '带只能是页眉、单据头、明细、单据尾、页脚；明细带可以没有（没有明细带的是表单）。':
     'Bands can only be page header, document header, detail, document footer and page footer; the detail band is optional (a template without one is a form).',
@@ -1002,7 +880,7 @@ window.reportingEnglish = {
     ': outside the band, or invalid size, font size, source, value or image reference.',
   '：超出带范围、尺寸、字号、来源或文字无效。': ': outside the band, or invalid size, font size, source or text.',
   '同一带内的文本框不能重叠。': 'Text boxes in the same band must not overlap.',
-  '{0}：字段不在当前授权结果中。': '{0}: field is not in the current authorised result.',
+  '{0}：字段不在当前结果中。': '{0}: the current data does not have this field.',
   '{0}：分组合计需要当前结果中的指标字段。': '{0}: a group total needs a measure field in the current result.',
   '表单（没有明细带的模板）至少要有一个带，元素至多128个。':
     'A form (template without a detail band) needs at least one band and at most 128 elements.',
@@ -1010,57 +888,45 @@ window.reportingEnglish = {
     'The detail band must contain exactly one detail table and no other elements.',
   '明细表或元素总数无效（至多128个元素；表宽、字号8–12点、1–12个不同的列，各列至少8毫米且之和等于表宽）。':
     'Detail table or total element count is invalid (at most 128 elements; table width, 8–12 pt font size, 1–12 distinct columns, each at least 8 mm and adding up to the table width).',
-  '明细表列必须是当前授权结果的字段。': 'Detail table columns must be fields of the current authorised result.',
+  '明细表列必须是当前结果的字段。': 'The columns of a detail table must be fields of the current data.',
   '页眉、单据头与页脚的高度加上明细表的最小高度超出安全区。':
     "Page header, document header and page footer heights plus the detail table's minimum height exceed the safe area.",
   '套印偏移使元素或明细表超出安全区。': 'Print-on-form offset puts elements or the detail table outside the safe area.',
-  '无法验证服务器模板版本。': 'Could not verify the server template version.',
-  '请先保存或打开当前数据集的服务器模板。': 'Save or open the server template for the current dataset first.',
+  '无法验证模板版本。': 'Could not verify the template version.',
+  '请先保存或打开当前数据集的模板。': 'Save or open the template for the current dataset first.',
   '无法验证模板发布状态。': 'Could not verify the template publish status.',
   '无法验证发布历史。': 'Could not verify the publish history.',
   '服务器保存内容不一致。': 'Saved content on the server does not match.',
   '已保存模板 {0} · 版本 {1}': 'Saved template {0} · version {1}',
   模板保存: 'Template save',
-  '当前身份可访问 {0} 个模板。': 'The current identity can access {0} templates.',
   '请选择有效模板版本。': 'Select a valid template version.',
   '正在编辑模板 {0} · 版本 {1}': 'Editing template {0} · version {1}',
   模板打开: 'Template open',
   模板发布状态: 'Template publish status',
   '当前没有发布版本。': 'There is no published version.',
   模板发布变更: 'Template publish change',
-  '服务端未启用正式出具。': 'Official issue is not enabled on the server.',
-  '请先打开冻结快照并填写有效行号。': 'Open a frozen snapshot and enter a valid row number first.',
-  '正在提交正式出具：模板 {0} · 版本 {1}{2}': 'Submitting official issue: template {0} · version {1}{2}',
-  '· 第 {0} 行所在分组（由服务端按模板的分组字段在冻结快照中确定）。':
-    " · the group containing row {0} (determined by the server from the template's group fields in the frozen snapshot).",
-  '· 第 {0} 行。': ' · row {0}.',
   已出具: 'Issued',
-  来源产品拒绝出具: 'Source product refused the issue',
-  '未能通知来源产品作废预留，请联系管理员':
-    'Could not notify the source product to void the reservation; contact an administrator',
+  业务系统拒绝出具: 'Business system refused the issue',
+  '未能通知业务系统作废预留，请联系管理员':
+    'Could not notify the business system to void the reservation; contact an administrator',
   '{0} · 版本 {1}': '{0} · version {1}',
   '第 {0} 行': 'Row {0}',
-  '{0} · {1} 页': '{0} · {1} pages',
-  '当前身份共 {0} 条出具记录（最新在前，最多显示 50 条）。':
-    'The current identity has {0} issue records (newest first, up to 50 shown).',
-  '当前身份尚无出具记录。': 'The current identity has no issue records yet.',
+  '您共有 {0} 条出具记录（最新在前，最多显示 50 条）。': 'You have {0} issue records (newest first, up to 50 shown).',
+  '您还没有出具记录。': 'You have not issued anything yet.',
   '无法验证出具记录列表。': 'Could not verify the issue record list.',
   '无法验证出具记录。': 'Could not verify the issue record.',
   '未完成的出具不应带有编号、产物或确认信息。': 'An unfinished issue should not have a number, output or confirmation.',
   '出具记录的确认时间早于出具时间。': "The issue record's confirmation time is earlier than its issue time.",
   '出具记录与其印章不一致。': 'The issue record does not match its seal.',
   出具记录: 'Issue records',
-  '服务端未启用 PDF 渲染，无法生成预览。': 'PDF rendering is not enabled on the server; cannot generate a preview.',
-  '请先查询当前授权数据并等待操作结束。':
-    'Query the current authorised data and wait for the operation to finish first.',
-  '模板已更新；配置不含业务数据。': 'Template updated; the configuration contains no business data.',
+  '请先查询数据并等待操作结束。': 'Get the data first, and wait until it is there.',
   修改: 'Change',
   '历史记录与当前查询不符，已清空。': 'History does not match the current query and has been cleared.',
   '没有可撤销的修改。': 'Nothing to undo.',
   已撤销: 'Undone',
   '没有可重做的修改。': 'Nothing to redo.',
   已重做: 'Redone',
-  '当前底稿 {0} · SHA256 {1}': 'Current background {0} · SHA256 {1}',
+  '当前底稿 {0}': 'Current background {0}',
   '当前模板无底稿。': 'The current template has no background.',
   '模板 {0} · 分带版面（无套打层与底稿，预览仍含PREVIEW标记）':
     'Template {0} · banded layout (no print-on-form layer or background; preview still marked PREVIEW)',
@@ -1077,11 +943,9 @@ window.reportingEnglish = {
   '移除 {0}': 'Remove {0}',
   '明细表 · {0}': 'Detail table · {0}',
   '修改明细表 {0}': 'Change detail table {0}',
-  '明细表：{0} 列，列出冻结快照的全部行，超过一页自动续页并承前过次。':
-    'Detail table: {0} columns, lists all rows of the frozen snapshot, continues onto further pages with brought forward and carried forward.',
   '无明细表。': 'No detail table.',
-  '2.0 分带模板请在画布与“2.0 分带模板”面板编辑（或用模板元数据JSON）；文本框、明细表、套打与底稿设置只适用于 1.x 模板。':
-    'Edit 2.0 banded templates on the canvas and in the “2.0 banded template” panel (or with template metadata JSON); text box, detail table, print-on-form and background settings only apply to 1.x templates.',
+  '新版模板请在画布与“新版模板”面板编辑（或用模板元数据JSON）；文本框、明细表、套打与底稿设置只适用于旧版模板。':
+    'Edit current templates on the canvas and in the “current template” panel (or with template metadata JSON); text box, detail table, print-on-form and background settings only apply to older templates.',
   居中: 'Centre',
   无填充: 'No fill',
   '浅灰 1': 'Light grey 1',
@@ -1099,7 +963,7 @@ window.reportingEnglish = {
   'x2（毫米）': 'x2 (mm)',
   'y2（毫米）': 'y2 (mm)',
   '线宽 stroke（点）': 'Line width stroke (pt)',
-  '只有 2.0 / 2.1 分带模板有带与元素面板。': 'Only 2.0 / 2.1 banded templates have the band and element panel.',
+  '只有新版模板有区段与组件面板。': 'Only current templates have the band and element panel.',
   '最多64个元素。': 'At most 64 elements.',
   '已有明细带。': 'There is already a detail band.',
   '当前结果没有字段可作为明细表的列。': 'The current result has no fields that can be detail table columns.',
@@ -1109,8 +973,6 @@ window.reportingEnglish = {
   '（无）': '(none)',
   '分组：{0}。每个不同取值一份文档；预览、检查与出具按所给行号所在的分组。':
     'Group by: {0}. One document per distinct value; preview, checks and issue use the group containing the given row number.',
-  '无分组：整个快照一份文档。字段文本须在全部行取值相同，否则请选择分组字段。':
-    'No grouping: the whole snapshot is one document. Field text must have the same value in all rows; otherwise choose group fields.',
   '{0}（{1} 个元素）': '{0} ({1} elements)',
   '高度（毫米）': 'Height (mm)',
   '修改{0}高度': 'Change {0} height',
@@ -1131,10 +993,8 @@ window.reportingEnglish = {
   '请先上传或读取私有图片，并在列表中选择一张。': 'Upload or load private images first, then select one in the list.',
   '添加 {0}': 'Add {0}',
   '无法验证图片列表。': 'Could not verify the image list.',
-  '当前数据集可用图片 {0} 张（私有，仅当前身份可见；上传后不可修改）。':
-    '{0} images available for the current dataset (private, visible only to the current identity; cannot be changed after upload).',
-  '读取图片列表失败：服务端未启用图片存储，或当前身份无权访问。':
-    'Failed to load the image list: image storage is not enabled on the server, or the current identity is not authorised.',
+  '当前数据集可用图片 {0} 张（私有，只有您自己可见；上传后不可修改）。':
+    '{0} images for this dataset (only you can see them; an image cannot be changed after upload).',
   '请选择不超过512KiB的PNG或JPEG图片（最多2000 × 2000 像素）。':
     'Choose a PNG or JPEG image of at most 512KiB (up to 2000 × 2000 pixels).',
   '无法验证上传结果。': 'Could not verify the upload result.',
@@ -1183,42 +1043,37 @@ window.reportingEnglish = {
   '已是第一列。': 'Already the first column.',
   '已是最后一列。': 'Already the last column.',
   '明细表至少保留一列。': 'The detail table must keep at least one column.',
-  '当前授权字段都已是明细表的列，没有可添加的字段。':
-    'All authorised fields are already detail table columns; no fields to add.',
+  '可用字段都已是明细表的列，没有可添加的字段。': 'Every field is a column of the detail table already.',
   '明细表最多 12 列。': 'The detail table has at most 12 columns.',
   '没有可让出宽度的列：需要某一列至少 16 毫米。':
     'No column can give up width: one column must be at least 16 mm wide.',
-  '文本框 {0} 与明细表的纵向范围重叠（y {1}–{2} 毫米，表 {3}–{4} 毫米），无法转换为 2.0：请先把它移到表的上方或下方。':
+  '文本框 {0} 与明细表的纵向范围重叠（y {1}–{2} 毫米，表 {3}–{4} 毫米），无法升级为新版：请先把它移到表的上方或下方。':
     'Text box {0} overlaps the detail table vertically (y {1}–{2} mm, table {3}–{4} mm) and cannot be converted to 2.0: move it above or below the table first.',
-  '这个 1.x 模板没有明细表，而 2.0 必须有明细带：文本框最低处（y {0} 毫米）没有给默认明细表留下至少 {1} 毫米的空间；请先上移文本框，或先添加明细表。':
-    'This 1.x template has no detail table, but 2.0 requires a detail band: the lowest text box (y {0} mm) leaves less than {1} mm for a default detail table; move the text boxes up or add a detail table first.',
-  '1.x 模板没有明细表，而 2.0 的明细带必须有一个明细表：已加入默认明细表（结果的前 {0} 个字段，10 点，全宽），请按需要调整列。':
-    "The 1.x template has no detail table, but a 2.0 detail band needs one: a default detail table was added (the result's first {0} fields, 10 pt, full width); adjust the columns as needed.",
-  '明细表原在第一页 y {0} 毫米；2.0 的明细表紧接在上方各带之后，现在位于安全区顶部（y 25 毫米）。需要留白时请添加单据头带。':
+  '这个旧版模板没有明细表，而新版必须有明细带：文本框最低处（y {0} 毫米）没有给默认明细表留下至少 {1} 毫米的空间；请先上移文本框，或先添加明细表。':
+    'This older template has no detail table, but 2.0 requires a detail band: the lowest text box (y {0} mm) leaves less than {1} mm for a default detail table; move the text boxes up or add a detail table first.',
+  '旧版模板没有明细表，而新版的明细带必须有一个明细表：已加入默认明细表（结果的前 {0} 个字段，10 点，全宽），请按需要调整列。':
+    "The older template has no detail table, but a 2.0 detail band needs one: a default detail table was added (the result's first {0} fields, 10 pt, full width); adjust the columns as needed.",
+  '明细表原在第一页 y {0} 毫米；新版模板的明细表紧接在上方各带之后，现在位于安全区顶部（y 25 毫米）。需要留白时请添加单据头带。':
     'The detail table was at y {0} mm on the first page; in 2.0 it follows directly after the bands above it and is now at the top of the safe area (y 25 mm). Add a document header band if you need space.',
-  '表格下方的 {0} 个文本框已移到单据尾带：2.0 把单据尾带放在明细表最后一行（含合计）之后，不再停在原来的页面位置，与 1.x 预览不同；单据头中的文本框位置不变。':
-    "{0} text boxes below the table were moved to the document footer band: 2.0 places the document footer band after the detail table's last row (including totals) rather than at the original page position, unlike the 1.x preview; text boxes in the document header keep their positions.",
-  '{0} 个行字段文本框已改为分组字段文本。2.0 按分组生成文档，字段文本须是分组字段，或在组内各行取值相同，否则预览被拒绝（单据头带的元素会被描出）；当前无分组（整个快照一份文档），请在“分组字段”中选择维度字段。':
-    '{0} row field text boxes were changed to group field text. 2.0 generates documents by group, so field text must be a group field or have the same value in all rows of the group, otherwise the preview is rejected (document header band elements are outlined); there is currently no grouping (the whole snapshot is one document), so choose dimension fields under “Group fields”.',
-  '{0} 个合计文本框已改为分组合计（对分组内各行精确求和；无分组时即整个快照）。':
-    '{0} total text boxes were changed to group totals (exact sum of the rows in the group; without grouping, the whole snapshot).',
-  '警告：变量层模式不属于 2.0，已丢弃；2.0 打印全部文本（含固定文字）。':
+  '表格下方的 {0} 个文本框已移到单据尾带：新版把单据尾带放在明细表最后一行（含合计）之后，不再停在原来的页面位置，与 旧版预览不同；单据头中的文本框位置不变。':
+    "{0} text boxes below the table were moved to the document footer band: 2.0 places the document footer band after the detail table's last row (including totals) rather than at the original page position, unlike the older preview; text boxes in the document header keep their positions.",
+  '警告：变量层模式不属于新版模板，已丢弃；新版打印全部文本（含固定文字）。':
     'Warning: variable layer mode is not part of 2.0 and was discarded; 2.0 prints all text (including fixed text).',
-  '警告：整体偏移 {0} / {1} 毫米不属于 2.0，已丢弃；文本位置按偏移前的位置转换。':
+  '警告：整体偏移 {0} / {1} 毫米不属于新版模板，已丢弃；文本位置按偏移前的位置转换。':
     'Warning: overall offset {0} / {1} mm is not part of 2.0 and was discarded; text positions were converted from their positions before the offset.',
-  '警告：底稿引用不属于 2.0，已丢弃；2.0 预览不叠加底稿。':
+  '警告：底稿引用不属于新版模板，已丢弃；新版预览不叠加底稿。':
     'Warning: the background reference is not part of 2.0 and was discarded; 2.0 previews do not overlay a background.',
-  '明细表的“高”不属于 2.0：明细带占满上下各带留下的页面空间，续页从页眉带下方开始。':
+  '明细表的“高”不属于新版模板：明细带占满上下各带留下的页面空间，续页从页眉带下方开始。':
     "The detail table's “height” is not part of 2.0: the detail band fills the page space left by the bands above and below, and continuation pages start below the page header band.",
-  '尚无当前授权模板。': 'No currently authorised template yet.',
-  '本模板由 1.x 转换而来，尚未保存；转换时的说明如下。':
-    'This template was converted from 1.x and has not been saved yet; conversion notes follow.',
-  '当前是 2.0 分带模板。': 'This is a 2.0 banded template.',
-  '当前是 1.x 模板；“转换为 2.0”生成 2.0 配置并作为未保存的修改打开（可撤销），保存才会成为新版本。':
-    'This is a 1.x template; “Convert to 2.0” generates a 2.0 configuration and opens it as unsaved changes (can be undone); it becomes a new version only when saved.',
-  '只有 1.x 模板可以转换为 2.0。': 'Only 1.x templates can be converted to 2.0.',
-  '转换为 2.0': 'Convert to 2.0',
-  '已转换为 2.0（未保存）：{0}请先生成预览核对，再保存为新版本。':
+  '尚无打开的模板。': 'No template is open.',
+  '本模板由旧版升级而来，尚未保存；转换时的说明如下。':
+    'This template was upgraded from an older template and has not been saved yet; conversion notes follow.',
+  '这是新版模板。': 'This is a current template.',
+  '这是旧版模板，放不了图片、线和条码，也不能按分组出具。升级以后就可以；升级可以撤销，保存以后才生效。':
+    'This is an older template: it cannot hold pictures, lines or barcodes, nor issue by group. Upgrade it and it can; the upgrade can be undone, and takes effect once you save.',
+  '只有旧版模板可以升级为新版。': 'Only an older template can be upgraded.',
+  升级为新版: 'Upgrade',
+  '已升级为新版（未保存）：{0}请先生成预览核对，再保存为新版本。':
     'Converted to 2.0 (unsaved): {0}generate a preview to check it, then save it as a new version.',
   警告: 'Warning',
   '有被丢弃的设置，见下方说明；': 'some settings were discarded, see the notes below; ',
@@ -1234,10 +1089,6 @@ window.reportingEnglish = {
   底稿列表: 'Background list',
   '请先读取并选择当前数据集底稿。': 'Load and select a background for the current dataset first.',
   移除底稿: 'Remove background',
-  '元数据JSON已生成，可复制保存；不包含数据或授权。':
-    'Metadata JSON generated; copy it to save. It contains no data or authorisation.',
-  '请先生成/打开冻结快照，并填写有效的快照全局行号。':
-    'Generate/open a frozen snapshot first and enter a valid snapshot-wide row number.',
   首行: 'First row',
   末行: 'Last row',
   行数最多的分组: 'Group with the most rows',
@@ -1248,18 +1099,14 @@ window.reportingEnglish = {
   最短: 'shortest',
   '列 {0} 最长的单元格': 'Longest cell in column {0}',
   '无法验证样本检查结果。': 'Could not verify the sample check results.',
-  '模板或快照已变化，上一次的检查结果已作废；请重新检查样本。':
-    'The template or snapshot has changed and the previous check results are void; check the samples again.',
   载入预览行号: 'Load preview row number',
   '预览行号已设为 {0}。': 'Preview row number set to {0}.',
   在画布定位: 'Locate on canvas',
   '第 {0} 行：{1}。': 'Row {0}: {1}.',
   通过: 'Passed',
   '不通过 · {0}{1}{2}': 'Failed · {0}{1}{2}',
-  '已检查 {0} 行：通过 {1} 行，不通过 {2} 行。只核对版面（字体、字符与尺寸），不渲染 PDF；Typst 渲染才能发现的问题仍以 PDF 预览为准。':
+  '已检查 {0} 行：通过 {1} 行，不通过 {2} 行。这里只核对放不放得下（字体、字符与尺寸），最后的样子以 PDF 预览为准。':
     'Checked {0} rows: {1} passed, {2} failed. Only the layout is checked (fonts, characters and sizes), no PDF is rendered; for issues only Typst rendering can reveal, the PDF preview is authoritative.',
-  '快照没有可检查的行。': 'The snapshot has no rows to check.',
-  '请先生成/打开冻结快照，再检查样本。': 'Generate/open a frozen snapshot first, then check the samples.',
   '正在检查样本…': 'Checking samples…',
   '已保存 v{0}': 'Saved v{0}',
   '·有未保存修改': ' · unsaved changes',
@@ -1269,8 +1116,8 @@ window.reportingEnglish = {
   预览指出的位置: 'Location flagged by the preview',
   重命名: 'Rename',
   '这个组件不受支持。': 'This component is not supported.',
-  '1.x 模板不支持这个组件：先转换为 2.0 分带模板（页面 › 区段设置）。':
-    '1.x templates do not support this component: convert to a 2.0 banded template first (Page › Band settings).',
+  '旧版模板放不了这个组件：请先升级模板（页面 › 区段设置）。':
+    'An older template cannot hold this component: upgrade the template first (Page › Band settings).',
   签章栏: 'Signature block',
   签章: 'Signature',
   添加签章栏: 'Add signature block',
@@ -1281,8 +1128,8 @@ window.reportingEnglish = {
     'Copied {0} items (template clipboard, this session only; no data included).',
   剪切: 'Cut',
   '剪贴板是空的：先复制或剪切项目。': 'The clipboard is empty: copy or cut items first.',
-  '剪贴板里的项目来自 {0} 模板，不能粘贴到{1}模板。':
-    'The clipboard items come from a {0} template and cannot be pasted into a {1} template.',
+  '新版模板里的组件不能粘贴到旧版模板。': 'Items of a current template cannot be pasted into an older one.',
+  '旧版模板里的组件不能粘贴到新版模板。': 'Items of an older template cannot be pasted into a current one.',
   粘贴: 'Paste',
   '页面上没有放得下副本的空位。': 'There is no free space on the page for the copy.',
   '格式刷已取消。': 'Format painter cancelled.',
@@ -1297,141 +1144,84 @@ window.reportingEnglish = {
   文字样式: 'Text styles',
   模板版本: 'Template versions',
   '恢复到版本 v{0}': 'Restore to version v{0}',
-  '请先查询当前授权数据。': 'Query the current authorised data first.',
+  '请先查询数据。': 'Get the data first.',
   '当前数据集没有可用字段。': 'The current dataset has no available fields.',
   '不是有效的 JSON。': 'Not valid JSON.',
   '版式检查未通过：{0}': 'Layout check failed: {0}',
   '版式检查通过：模板符合当前数据集的全部规则；边界样本与 PDF 预览另行检查。':
     'Layout check passed: the template meets all rules of the current dataset; edge samples and the PDF preview are checked separately.',
-  '检查样本：用当前模板检查冻结快照的首行、末行与各行字段最长/最短的行，不渲染 PDF。':
-    "Check samples: checks the frozen snapshot's first row, last row and the rows with the longest/shortest value of each field against the current template, without rendering PDF.",
-  '正式出具需要已发布模板、冻结快照与行号。':
-    'Official issue requires a published template, a frozen snapshot and a row number.',
-  '查询当前授权结果后可使用服务器模板。':
-    'Server templates are available after querying the current authorised results.',
-  '先查询当前授权数据；生成PDF需冻结快照。':
-    'Query the current authorised data first; generating a PDF requires a frozen snapshot.',
+  '查询数据后可以打开和保存模板。': 'Get the data first; then a template can be opened and saved.',
   '图片按需读取：模板含图片时自动读取，也可点“读取私有图片”。':
     'Images are loaded on demand: automatically when the template contains images, or click “Load private images”.',
-  '未关联服务器模板。': 'No server template linked.',
-  '单页文本模板；生成PDF需当前冻结快照，行号为快照全局行号。':
-    'Single-page text template; generating a PDF requires the current frozen snapshot, and the row number is the snapshot-wide row number.',
-  '单页文本模板；服务端未启用 PDF 渲染，不提供预览。':
-    'Single-page text template; PDF rendering is not enabled on the server, so no preview is available.',
   // ---- board.js
   '{0} · 有未保存修改': '{0} · unsaved changes',
   '{0} · {1} 行 · {2} 个字段': '{0} · {1} rows · {2} fields',
   '选择数据后在此组合组件。': 'Select data, then compose components here.',
-  '· 看板 {0} · 版本 {1}': '· Dashboard {0} · version {1}',
-  '· 尚未保存到服务器': '· Not yet saved to the server',
   组件: 'Blocks',
   画布有未保存的修改: 'The canvas has unsaved changes',
   // ---- index.html
-  'IDP Reporting · 报表工作区': 'IDP Reporting · Reporting workspace',
   跳到主内容: 'Skip to main content',
   报表: 'Reports',
-  文档: 'Docs',
   任务: 'Tasks',
-  记录: 'Audit',
-  能力: 'System',
   帮助: 'Help',
-  合同模拟器: 'Contract simulator',
-  退出工作区: 'Sign out',
-  '预览授权结果，或创建可稳定分页和导出的快照。':
-    'Preview authorised results, or create a snapshot that pages and exports consistently.',
-  已发布数据集: 'Published dataset',
-  公司范围: 'Company scope',
-  '当前本地演示可使用 company_demo；输入仍需服务器授权。':
-    'The local demo can use company_demo; input still requires server authorisation.',
-  数据时点: 'As-of date',
+  公司: 'Companies',
+  数据日期: 'As-of date',
   时区: 'Time zone',
   币种政策: 'Currency policy',
-  创建快照: 'Create snapshot',
-  重新校验: 'Revalidate',
   '导出 Excel': 'Export Excel',
   '导出 PDF': 'Export PDF',
-  选择已发布数据集: 'Select a published dataset',
-  '确认版本、公司范围与数据时点；页眉的数据芯片随时打开同一个数据面板，并列出数据集的字段与币种。':
-    "Confirm the version, company scope and as-of date; the data chip in the header opens the same data panel at any time and lists the dataset's fields and currencies.",
-  预览并创建快照: 'Preview and create a snapshot',
-  '后台生成冻结结果，分页保持同一内容。':
-    'A frozen result is generated in the background; paging keeps the same content.',
-  '生成 Excel 并下载': 'Generate Excel and download',
-  '导出任务完成后，重新校验权限和文件摘要。':
-    'When the export task completes, permissions and the file digest are revalidated.',
   版本: 'Version',
-  '发布只固定你自己的布局版本，不共享数据；修改草稿不改变已发布版本。':
-    'Publishing only fixes your own layout version and shares no data; editing the draft does not change the published version.',
-  '尚未关联服务器布局；首次保存会创建新布局。': 'No server layout linked yet; the first save creates a new layout.',
+  '还没有保存；首次保存会创建新的表格样式。': 'No layout linked yet; the first save creates a new layout.',
   恢复全部列: 'Restore all columns',
-  生成布局文件: 'Generate layout file',
-  '布局 JSON（可复制保存，或粘贴重新打开）': 'Layout JSON (copy to save, or paste to reopen)',
-  打开布局: 'Open layout',
+  生成表格样式文件: 'Generate layout file',
+  '表格样式 JSON（可复制保存，或粘贴重新打开）': 'Layout JSON (copy to save, or paste to reopen)',
+  打开表格样式: 'Open layout',
   '2 行': '2 rows',
   '25 行': '25 rows',
   '50 行': '50 rows',
   第一页: 'First page',
   结构: 'Structure',
   组件库: 'Component library',
-  '字段来自当前授权结果；点击添加到看板':
-    'Fields come from the current authorised results; click to add to the dashboard',
+  '字段来自当前结果；点击添加到看板': 'The fields are those of the current data; click one to add it',
   指标卡: 'Metric card',
-  服务端原范围合计: 'Server total, full scope',
+  整个结果的合计: 'Total of the whole result',
   指标: 'Measure',
   添加指标卡: 'Add metric card',
   当前结果页: 'Current page',
   '表格字段（可多选）': 'Table fields (multiple selection)',
   柱状图: 'Bar chart',
-  '当前页 · 前 50 行': 'Page · first 50 rows',
   分类字段: 'Category field',
   数值字段: 'Value field',
-  添加当前页柱状图: 'Add current-page bar chart',
-  '指标卡是服务端原范围合计，表格和图表是当前页或有界预览；两者范围可能不同。图也可以画整个结果的分组，在图的卡片上选。看板不改变查询权限。每个组件可设标题与宽度。':
-    'Metric cards are server-side totals over the original scope; tables and charts are the current page or a bounded preview, so the two scopes may differ. A chart may also draw the groups of the whole result: choose it on the card of the chart. The dashboard does not change query permissions. Every component may have a title and a width.',
   清空组件: 'Clear components',
   组件与顺序: 'Components and order',
   '自上而下即看板顺序；上移、下移或移除': 'Top to bottom is the dashboard order; move up, move down or remove',
   '尚无组件。先在组件库里添加指标卡、明细表或图表。':
     'No components yet. Add a metric card, detail table or chart from the component library first.',
-  数据来源: 'Data source',
-  看板绑定当前授权查询的数据集: 'The dashboard binds to the dataset of the current authorised query',
   参数与筛选: 'Parameters and filters',
   属性: 'Properties',
-  '选择数据集与公司范围，预览或冻结快照后再组合指标卡、明细表和图表。':
-    'Select a dataset and company scope, preview or freeze a snapshot, then compose metric cards, detail tables and charts.',
   看板属性: 'Dashboard properties',
-  '绑定、范围与文件': 'Binding, scope and files',
   '0 个组件': '0 components',
-  '未关联服务器看板；需显式启用私有看板目录。':
-    'No server dashboard linked; the private dashboard directory must be enabled explicitly.',
-  '指标卡是全范围的服务端合计，表格是当前页，图表也是，除非它写明是整个结果；看板不改变查询权限，发布版本只属于你自己。':
-    'Metric cards are server-side totals over the full scope; tables are the current page, and so are charts unless they say that they are of the whole result. The dashboard does not change query permissions, and published versions belong only to you.',
+  '还没有保存；需显式启用私有看板目录。':
+    'No dashboard linked; the private dashboard directory must be enabled explicitly.',
   看板配置文件: 'Dashboard configuration file',
   生成看板配置文件: 'Generate dashboard configuration file',
   打开看板配置: 'Open dashboard configuration',
-  '看板 JSON（仅组件和字段绑定；可粘贴重新打开）':
-    'Dashboard JSON (components and field bindings only; paste to reopen)',
-  '配置不含数据、令牌或公司范围。服务器看板保存需显式启用 -dashboard-directory；报表列布局与看板使用独立接口和目录。':
-    'The configuration contains no data, tokens or company scope. Saving server dashboards requires -dashboard-directory to be enabled explicitly; report column layouts and dashboards use separate interfaces and directories.',
+  '看板文件只有组件和标题，不含数据。': 'A dashboard file has the components and their titles, and no data.',
   发布前确认: 'Confirm before publishing',
-  '发布版本仅当前身份私有，不冻结数据或授予访问权限。':
-    'The published version is private to the current identity; it does not freeze data or grant access.',
   刷新我的看板: 'Refresh my dashboards',
-  打开服务器看板版本: 'Open server dashboard version',
+  打开看板版本: 'Open dashboard version',
   看板说明与操作帮助: 'Dashboard notes and help',
-  看板工作室的工作方式与边界: 'How Dashboard studio works and its limits',
+  看板的工作方式与边界: 'How Dashboards works and its limits',
   工作方式: 'How it works',
-  '看板组合当前授权查询的结果：指标卡显示服务端原范围合计，明细表与图表显示当前结果页或有界预览。看板只保存组件和字段绑定，不含数据、令牌或公司范围。':
-    'A dashboard composes the results of the current authorised query: metric cards show server-side totals over the original scope, detail tables and charts show the current results page or a bounded preview. The dashboard saves only components and field bindings, with no data, tokens or company scope.',
   限制: 'Limits',
-  '每个看板至多 12 个组件；配置至多 64 KiB；柱状图与折线图取当前页前 50 行、饼图取前 12 行，按原顺序逐行显示，不分组、不汇总；条长、折线与扇区为近似比例，精确值见每行标签。标题 1–64 个字符，宽度半宽或全宽。':
-    "At most 12 components per dashboard; configuration at most 64 KiB; bar and line charts take the first 50 rows of the current page and a pie the first 12, shown row by row in the original order, without grouping or aggregation; bar lengths, the line and the slices are approximately proportional, exact values are in each row's label. A title is 1–64 characters; a width is half or full.",
+  '每个看板至多 12 个组件。图可以按分组画整个结果，也可以逐行画当前页（柱状图与折线图前 50 行，饼图前 12 行）；准确的数字写在图旁。标题 1–64 个字符，宽度半宽或全宽。':
+    'A dashboard has at most 12 components. A chart can draw the groups of the whole result, or the rows of the current page (50 for a bar or line chart, 12 for a pie); the exact figures stand beside it. A title has 1–64 characters; a width is half or full.',
   知道了: 'Got it',
   预览与导出: 'Preview and export',
   插入: 'Insert',
   页面: 'Page',
   检查与发布: 'Check and publish',
-  尚无服务器模板: 'No server templates yet',
+  还没有模板: 'No templates yet',
   组合: 'Group',
   解组: 'Ungroup',
   网格: 'Grid',
@@ -1448,9 +1238,7 @@ window.reportingEnglish = {
   数据预览: 'Data preview',
   导入样本: 'Import sample',
   排序与分组: 'Sorting and grouping',
-  字段校验: 'Field validation',
   刷新示例: 'Refresh sample',
-  数据来自冻结快照: 'Data comes from a frozen snapshot',
   纸张与页边距: 'Paper and margins',
   区段设置: 'Band settings',
   底稿与套打: 'Background and print-on-form',
@@ -1463,9 +1251,6 @@ window.reportingEnglish = {
   导入模板JSON: 'Import template JSON',
   '检查不渲染 PDF；PDF 预览为准': 'The check does not render PDF; the PDF preview is authoritative',
   资源: 'Resources',
-  '点击或拖入画布，绑定内容与版式分离': 'Click or drag onto the canvas; binding is separate from layout',
-  编辑单据数据: 'Edit document data',
-  输出预览: 'Output preview',
   基础内容: 'Basic content',
   '点击 / 拖入': 'Click / drag in',
   数据与结构: 'Data and structure',
@@ -1477,11 +1262,8 @@ window.reportingEnglish = {
   '插入选项…': 'Insert options…',
   数据与字段: 'Data and fields',
   '选择数据集、映射字段、检验样本': 'Select a dataset, map fields, check samples',
-  请先查询并冻结数据: 'Query and freeze data first',
   '0 条 / 0 字段': '0 records / 0 fields',
   '更换 / 映射': 'Change / map',
-  '字段用于验证布局；模板只保存字段绑定与样式，业务明细不写入模板文件。':
-    'Fields are used to validate the layout; the template saves only field bindings and styles, business details are not written to the template file.',
   区段与图层: 'Bands and layers',
   '区段控制重复与流向，图层控制覆盖': 'Bands control repetition and flow, layers control overlap',
   '锁定与隐藏只在本次会话有效，不写入模板；隐藏的项目仍在模板中，预览与输出照常包含它。':
@@ -1494,104 +1276,84 @@ window.reportingEnglish = {
   上传图片: 'Upload image',
   读取私有图片: 'Load private images',
   'PNG 套打底稿': 'PNG print-on-form background',
-  '仅 1.x': '1.x only',
+  仅旧版模板: 'Older templates only',
   'A4 竖向 PNG（最多 512KiB）': 'A4 portrait PNG (up to 512KiB)',
   上传并应用底稿: 'Upload and apply background',
   读取私有底稿: 'Load private backgrounds',
   当前数据集底稿: 'Backgrounds for the current dataset',
   应用所选底稿: 'Apply selected background',
   移除模板底稿引用: 'Remove template background reference',
-  '完整 PDF 预览叠加底稿；变量层省略底稿和固定文字。底稿按比例居中适配 A4，最低 210×297、最高 1240×1754 像素，最多 8 个，上传后不可修改；移除引用不会删除底稿。画布不显示底稿，以 PDF 预览为准。':
-    'The full PDF preview overlays the background; the variable layer omits the background and fixed text. The background is scaled proportionally and centred to fit A4, from 210×297 to 1240×1754 pixels, up to 8, and cannot be changed after upload; removing the reference does not delete the background. The canvas does not show the background; the PDF preview is authoritative.',
+  '底稿是预先印好的单据的图：预览时叠在下面，打印到预印纸上时选“预印纸变量层对位预览”，就不带它和固定文字。底稿按比例居中放进 A4（210×297 到 1240×1754 像素，最多 8 张），上传后不能修改。画布不显示底稿，以 PDF 预览为准。':
+    'A background is the picture of a form that is printed already: a preview has it underneath, and printing on the form itself leaves it and the fixed texts out. It is fitted into A4 in proportion and centred (210×297 to 1240×1754 pixels, up to 8), and cannot be changed after upload. The canvas does not show it; the PDF preview is what counts.',
   常用文字样式: 'Common text styles',
   作用于所选文本: 'Applies to the selected text',
   一级标题: 'Heading 1',
   二级标题: 'Heading 2',
   标准正文: 'Body text',
   辅助说明: 'Supporting note',
-  '文档主题、颜色与水印不属于版式 schema，不提供。':
-    'Document themes, colours and watermarks are not part of the layout schema and are not provided.',
+  '没有主题颜色和水印。': 'There are no theme colours or watermarks.',
   '0 条示例': '0 sample records',
   查看数据: 'View data',
-  '先查询当前授权数据并创建冻结快照，设计器才能绑定字段、预览与检查。':
-    'Query the current authorised data and create a frozen snapshot first, so the designer can bind fields, preview and check.',
-  回工作台生成冻结快照: 'Go back to the workbench to create a frozen snapshot',
   '拖拽定位 · Shift 多选 · Space 平移': 'Drag to position · Shift to multi-select · Space to pan',
   适合宽度: 'Fit width',
   缩放: 'Zoom',
   规则: 'Rules',
   检查: 'Check',
-  编辑业务样本: 'Edit business sample',
-  导出JSON样本: 'Export JSON sample',
-  '画布显示版面，不显示数据；PDF 预览以冻结快照为准。':
-    'The canvas shows the layout, not the data; the PDF preview, built from the frozen snapshot, is authoritative.',
-  '要换样本数据，在“参数与筛选”里重新冻结快照；模板文件不含业务数据。':
-    'To change the sample data, freeze a new snapshot in “Parameters and filters”; template files contain no business data.',
-  纸张与布局: 'Paper and layout',
+  纸张与版面: 'Paper and layout',
   页面尺寸: 'Page size',
-  '选中任意组件后，可配置位置、内容、数据绑定、格式及规则。':
-    'Select any component to configure its position, content, data binding, format and rules.',
   模板信息: 'Template information',
   要添加的列字段: 'Column field to add',
   '重置为 1.0 模板': 'Reset to 1.0 template',
   '新列取走最宽一列的一半（两者都不小于 8 毫米），表宽不变；修改某列的宽度由相邻一列补足；表宽改变时各列按比例缩放。明细行向下延续，超过一页续页并承前过次，末页合计；明细带不可删除，高度随页面伸展。':
     "A new column takes half of the widest column (neither narrower than 8 mm), and the table width stays the same; changing a column's width is offset by the adjacent column; when the table width changes, columns scale proportionally. Detail rows flow downwards, continuing onto further pages with brought forward and carried forward, and a total on the last page; the detail band cannot be deleted and its height stretches with the page.",
-  '文本框与明细表（1.x）': 'Text boxes and detail table (1.x)',
+  '文本框与明细表（旧版模板）': 'Text boxes and detail table (older templates)',
   图层与保护: 'Layers and protection',
   模板规则: 'Template rules',
   最近一次拒绝: 'Most recent rejection',
   在画布上标出: 'Mark on canvas',
   版式与边界样本检查: 'Layout and boundary sample check',
-  快照行号: 'Snapshot row number',
   结果: 'Result',
   选取原因: 'Reason for selection',
   重新检查: 'Check again',
-  '此处只核对版面（字体、字符与尺寸），不渲染 PDF；Typst 渲染才能发现的问题仍以 PDF 预览为准。':
+  '这里只核对放不放得下（字体、字符与尺寸），最后的样子以 PDF 预览为准。':
     'This only checks the layout (fonts, characters and sizes) and does not render a PDF; for issues only Typst rendering can reveal, the PDF preview is authoritative.',
-  '毫米定位 / 0.1 mm': 'Millimetre positioning / 0.1 mm',
   设计说明与操作帮助: 'Design notes and help',
-  '文档工作室的操作方式、快捷键与边界': 'How Document studio works: actions, shortcuts and limits',
+  '模板设计器的操作方式、快捷键与边界': 'How Template designer works: actions, shortcuts and limits',
   快捷键: 'Keyboard shortcuts',
   '撤销 / 重做': 'Undo / redo',
   '复制 / 剪切 / 粘贴': 'Copy / cut / paste',
   平移画布: 'Pan canvas',
   'Space + 拖动': 'Space + drag',
   关闭对话框: 'Close dialogue',
-  '键盘：Tab 按阅读顺序切换项目，Enter 或空格选择（Shift+Enter 增减），方向键微调 0.1 毫米，Shift+方向键 1 毫米，Delete 删除，Ctrl/Cmd+D 复制，Ctrl/Cmd+A 全选，Esc 清除选择，Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl/Cmd+Y 重做；选中明细表后可用 Tab 到列边界，左右方向键调整。拖动吸附 1 毫米，按住 Alt 为 0.1 毫米，靠近其他项目的边或中心 1 毫米内会吸附并显示参考线。2.0 分带模板：把元素拖过带的分界线，它移入指针所在的带（位置变为相对该带）；拖动固定带的下边缘或 Tab 到它后用上下方向键调整带高（明细带随页面伸展，不可拖动）；线用两个端点手柄编辑（Tab 到端点后用方向键）；元素的全部属性在右侧属性面板编辑，分组与带在“页面 › 区段设置”。被模板规则拒绝的修改不会生效，项目回到原位并在底部说明原因。':
-    "Keyboard: Tab moves between items in reading order, Enter or Space selects (Shift+Enter adds or removes), arrow keys nudge 0.1 mm, Shift+arrow keys 1 mm, Delete deletes, Ctrl/Cmd+D duplicates, Ctrl/Cmd+A selects all, Esc clears the selection, Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes; with the detail table selected, Tab to a column boundary and adjust it with the left and right arrow keys. Dragging snaps to 1 mm, or 0.1 mm while holding Alt, and snaps with a guide line within 1 mm of another item's edge or centre. 2.0 banded templates: drag an element across a band boundary to move it into the band under the pointer (its position becomes relative to that band); drag the bottom edge of a fixed band, or Tab to it and use the up and down arrow keys, to adjust the band height (the detail band stretches with the page and cannot be dragged); edit lines with their two end-point handles (Tab to an end point, then use the arrow keys); edit all of an element's properties in the properties panel on the right, and groups and bands in “Page › Band settings”. Changes rejected by template rules do not take effect; the item returns to its place and the reason is shown at the bottom.",
-  '页面是明确的物理尺寸；本版式 schema 固定为 A4':
-    'Pages have an explicit physical size; this layout schema is fixed to A4',
+  '键盘：Tab 按阅读顺序切换项目，Enter 或空格选择（Shift+Enter 增减），方向键微调 0.1 毫米，Shift+方向键 1 毫米，Delete 删除，Ctrl/Cmd+D 复制，Ctrl/Cmd+A 全选，Esc 清除选择，Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl/Cmd+Y 重做；选中明细表后可用 Tab 到列边界，左右方向键调整。拖动吸附 1 毫米，按住 Alt 为 0.1 毫米，靠近其他项目的边或中心 1 毫米内会吸附并显示参考线。新版模板：把元素拖过带的分界线，它移入指针所在的带（位置变为相对该带）；拖动固定带的下边缘或 Tab 到它后用上下方向键调整带高（明细带随页面伸展，不可拖动）；线用两个端点手柄编辑（Tab 到端点后用方向键）；元素的全部属性在右侧属性面板编辑，分组与带在“页面 › 区段设置”。被模板规则拒绝的修改不会生效，项目回到原位并在底部说明原因。':
+    "Keyboard: Tab moves between items in reading order, Enter or Space selects (Shift+Enter adds or removes), arrow keys nudge 0.1 mm, Shift+arrow keys 1 mm, Delete deletes, Ctrl/Cmd+D duplicates, Ctrl/Cmd+A selects all, Esc clears the selection, Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes; with the detail table selected, Tab to a column boundary and adjust it with the left and right arrow keys. Dragging snaps to 1 mm, or 0.1 mm while holding Alt, and snaps with a guide line within 1 mm of another item's edge or centre. current templates: drag an element across a band boundary to move it into the band under the pointer (its position becomes relative to that band); drag the bottom edge of a fixed band, or Tab to it and use the up and down arrow keys, to adjust the band height (the detail band stretches with the page and cannot be dragged); edit lines with their two end-point handles (Tab to an end point, then use the arrow keys); edit all of an element's properties in the properties panel on the right, and groups and bands in “Page › Band settings”. Changes rejected by template rules do not take effect; the item returns to its place and the reason is shown at the bottom.",
+  '按实际毫米排版；这个模板固定为 A4': 'Laid out in real millimetres; this template is always A4',
   纸张: 'Paper',
   'A4 · 纵向': 'A4 · portrait',
   安全区: 'Safe area',
-  '纸张与页边距只读：模板 schema 没有纸张设置，安全区与 10–18 毫米的横幅（出具印章）保留区由服务端版式规定，不能在设计器中修改。':
-    'Paper and margins are read-only: the template schema has no paper settings, and the safe area and the 10–18 mm banner (issue stamp) reserved area are set by the server layout and cannot be changed in the designer.',
+  '这个模板的纸张和页边距不能改：四周的安全区，和 10–18 毫米处留给出具印章的位置，都是固定的。':
+    'The paper and the margins of this template cannot be changed: the safe area around it and the place for the issue stamp at 10–18 mm are fixed.',
   返回设计: 'Back to design',
-  '区段定义文档结构，动态明细在剩余空间中流式延展':
-    'Bands define the document structure; dynamic detail flows into the remaining space',
-  '转换为 schema 2.0': 'Convert to schema 2.0',
-  '2.0 分带模板有页眉、单据头、明细、单据尾与页脚各带，一个分组一份单据，并有线、矩形与可换行文本（ADR 0004）。转换在本页完成，服务器不转换任何模板：表格上方的文本框成为单据头（页面位置不变），表格成为明细带，表格下方的文本框成为单据尾（放在最后一行之后），行字段成为分组字段文本，合计成为分组合计；与明细表纵向重叠的文本框使转换被拒绝并指出该框；套打偏移、变量层与底稿不属于 2.0，转换时丢弃并说明。转换结果是未保存的修改，可撤销，先预览核对再保存为新版本。':
-    '2.0 banded templates have page header, document header, detail, document footer and page footer bands, one document per group, plus lines, rectangles and wrapping text (ADR 0004). Conversion is done on this page; the server converts no templates: text boxes above the table become the document header (same page position), the table becomes the detail band, text boxes below the table become the document footer (placed after the last row), row fields become group field text, and totals become group totals; a text box that overlaps the detail table vertically causes the conversion to be rejected, naming that box; print-on-form offsets, the variable layer and the background are not part of 2.0 and are dropped on conversion, with a note. The result is an unsaved change that can be undone; check it in preview before saving it as a new version.',
   '各带自上而下叠放在安全区（x 10–200、y 25–270 毫米）内，元素位置相对于所在带的左上角（单位毫米，0.1 毫米步长）。画布与属性面板双向同步，每次被接受的修改是一步撤销；模板规则不接受的修改不会生效并说明原因。':
     'Bands stack from top to bottom within the safe area (x 10–200, y 25–270 mm), and element positions are relative to the top-left corner of their band (in millimetres, 0.1 mm steps). The canvas and properties panel stay in sync both ways, and each accepted change is one undo step; changes the template rules do not accept do not take effect, and the reason is shown.',
   分组: 'Group',
   带: 'Band',
   '底稿、偏移与预印纸套打': 'Background, offset and pre-printed form printing',
-  '适用于预印纸对位，完整文本与变量层分别预览（仅 1.x 模板）':
-    'For aligning with pre-printed paper; full text and variable layer previewed separately (1.x templates only)',
+  '适用于预印纸对位，完整文本与变量层分别预览（仅旧版模板）':
+    'For aligning with pre-printed paper; full text and variable layer previewed separately (older templates only)',
   输出模式: 'Output mode',
   预印纸变量层对位预览: 'Pre-printed form variable layer alignment preview',
   '整体横向偏移（mm）': 'Overall horizontal offset (mm)',
   '整体纵向偏移（mm）': 'Overall vertical offset (mm)',
   应用套打设置: 'Apply print-on-form settings',
-  '变量层省略固定文字，保留行字段和原范围合计；仍含固定PREVIEW标记，仅供对位验证。偏移不移动该标记。实纸请使用实际尺寸、关闭自动缩放后检验；打印机配置与实纸精度尚未验收。':
+  '变量层省略固定文字，保留行字段和合计；仍含固定PREVIEW标记，仅供对位验证。偏移不移动该标记。实纸请使用实际尺寸、关闭自动缩放后检验；打印机配置与实纸精度尚未验收。':
     'The variable layer omits fixed text and keeps row fields and original range totals; it still contains a fixed PREVIEW mark and is for alignment checks only. Offsets do not move this mark. To check on real paper, print at actual size with auto-scaling off; printer configuration and real-paper accuracy have not yet been verified.',
   插入选项: 'Insert options',
   '点击组件时使用的所在带、文字与字段；也可在此用按钮逐项添加':
     'Band, text and field used when clicking a component; you can also add items one by one with the buttons here',
   '文字（固定文字或页码文字，页码文字含 {page}、{pages}）':
     'Text (fixed text or page number text; page number text contains {page}, {pages})',
-  当前授权字段: 'Currently authorised fields',
+  可用字段: 'Fields you can use',
   条码与二维码的值: 'Barcode and QR code value',
   '固定文字（上方“文字”）': 'Fixed text (“Text” above)',
   '字段（上方所选字段）': 'Field (field selected above)',
@@ -1606,8 +1368,8 @@ window.reportingEnglish = {
   添加二维码: 'Add QR code',
   添加图片: 'Add image',
   '条码、二维码与图片（模板 2.1）': 'Barcodes, QR codes and images (template 2.1)',
-  '加入条码、二维码、图片或出具编号文字的 2.0 模板成为 2.1 模板（保存为新版本）。条码为 Code 128（ASCII 32–126，1–64 字符），二维码为 QR（UTF-8，1–256 字节，纠错 L/M/Q/H）；值可以是固定文字、分组字段或出具编号。静区在元素框内（条码两侧各 10 个模块，二维码四周各 4 个），模块宽至少 0.25 毫米（条码）和 0.4 毫米（二维码），条高至少 5 毫米与符号宽度 15% 中的较大者；放不下时被拒绝，不会缩小。预览以占位符 PREVIEW-NUMBER 代替出具编号，出具前的检查按 1–32 个字符的任何合法编号校验版面。画布把码画成带标签的占位符，图片从私有图片读取；PDF 预览为准。':
-    'A 2.0 template with a barcode, QR code, image or issue number text added becomes a 2.1 template (saved as a new version). Barcodes are Code 128 (ASCII 32–126, 1–64 characters) and QR codes are QR (UTF-8, 1–256 bytes, error correction L/M/Q/H); the value can be fixed text, a group field or the issue number. The quiet zone is inside the element box (10 modules on each side of a barcode, 4 around a QR code); modules are at least 0.25 mm wide (barcode) and 0.4 mm (QR code), and the bar height is at least the greater of 5 mm and 15% of the symbol width; codes that do not fit are rejected, not shrunk. The preview uses the placeholder PREVIEW-NUMBER instead of the issue number, and the pre-issue check validates the layout against any valid number of 1–32 characters. The canvas draws codes as labelled placeholders and reads images from private images; the PDF preview is authoritative.',
+  '条码是 Code 128（英文字母、数字和符号，1–64 个字符），二维码最多约 256 个字节（一个汉字算 3 个）。值可以是固定文字、分组字段或出具编号；预览时编号的位置写 PREVIEW-NUMBER。放不下的码不会缩小，会告诉您放不下：请把框拉大或把内容改短。画布上只画出占的位置，最后的样子以 PDF 预览为准。旧模板加入这些内容后，保存时会升级为 2.1 版。':
+    'A barcode is Code 128 (letters, digits and signs of English, 1–64 characters); a QR code holds about 256 bytes (a Chinese character counts as 3). The value can be a fixed text, a group field or the issue number; a preview has PREVIEW-NUMBER in its place. A code that does not fit is not shrunk, you are told: make the box larger or the content shorter. The canvas shows only the place it takes; the PDF preview is what counts. An older template that gets one of these becomes version 2.1 when it is saved.',
   '固定文字（单行）': 'Fixed text (single line)',
   重置模板: 'Reset template',
   '下列输入与画布同步，坐标/尺寸单位为毫米（支持0.1毫米），字号为点。安全区 x=10–200、y=25–270；文本框不可重叠。文本须单行且完整容纳，否则生成失败。':
@@ -1616,39 +1378,24 @@ window.reportingEnglish = {
   '明细表字段（可多选，按选择顺序排列）': 'Detail table fields (multiple selection, in selection order)',
   '宽（mm）': 'Width (mm)',
   '高（mm）': 'Height (mm)',
-  '明细表列出当前冻结快照的全部行（最多1000行），表头每页重复，超过一页自动续页，每页承前、过次，末页合计；金额列按千分位右对齐并由服务端精确累加。第一列承载“承前（第 p 页）/过次（转第 p+1 页）/合计”标签，按 100 页计至少 28.2/31.4/34.7/38.0/41.2 毫米（8–12 点，Noto Sans SC 粗体实测值向上取整到 0.1 毫米）；其余列宽平均分配，可在模板JSON中调整，各列之和须等于表宽；金额列须容纳最宽的金额与累计（如 999,999.99 的粗体累计在 8 点约需 17 毫米、12 点约需 25 毫米），放不下即生成失败，不切断数字；表格不得与文本框重叠。':
-    'The detail table lists all rows of the current frozen snapshot (up to 1000 rows), repeats the table header on every page, continues onto further pages automatically, with brought forward and carried forward on each page and a total on the last page; amount columns are right-aligned with thousands separators and summed exactly on the server. The first column holds the “Brought forward (page p) / Carried forward (to page p+1) / Total” labels and, for up to 100 pages, needs at least 28.2/31.4/34.7/38.0/41.2 mm (8–12 pt, measured Noto Sans SC bold rounded up to 0.1 mm); the remaining column widths are shared equally and can be adjusted in the template JSON, and the columns must add up to the table width; amount columns must fit the widest amount and running total (e.g. a bold running total of 999,999.99 needs about 17 mm at 8 pt and about 25 mm at 12 pt), otherwise generation fails rather than cutting off digits; the table must not overlap text boxes.',
-  '服务端用 Typst 生成 PDF，带 PREVIEW 标记；不是正式出具':
-    'The server generates the PDF with Typst, with a PREVIEW mark; this is not an official issue',
-  '数据（冻结快照）': 'Data (frozen snapshot)',
+  '明细表列出当前数据的全部行（最多 1000 行）。超过一页自动续页，每页都有表头、承前和过次，末页有合计。第一列要写得下“承前”“过次”“合计”，按字号至少 28–41 毫米；金额列要写得下最大的金额和累计。写不下时不会生成 PDF，也不会切断数字。表格不能和文本框重叠。':
+    'The detail table lists every row of the current data (up to 1000). It goes on over as many pages as it needs, each with the header, what is brought forward and what is carried forward; the last page has the total. The first column must have room for those words, 28–41 mm by the size of the type, and an amount column for the largest amount and running total. If something does not fit no PDF is made; no digit is ever cut off. The table must not overlap a text box.',
   最近一次预览页数: 'Page count of last preview',
-  '冻结快照全局行号（从 1 开始）': 'Frozen snapshot global row number (starting at 1)',
-  '预览只在服务端生成，浏览器不渲染正式文件':
-    'Previews are generated only on the server; the browser does not render official files',
   模板JSON: 'Template JSON',
-  '只含版式与绑定，不含业务数据或授权': 'Layout and bindings only; no business data or authorisation',
   生成模板JSON: 'Generate template JSON',
   打开模板JSON: 'Open template JSON',
   下载JSON文件: 'Download JSON file',
   模板元数据JSON: 'Template metadata JSON',
   '或选择本地 JSON 文件（最多 64KiB）': 'Or choose a local JSON file (up to 64KiB)',
-  '模板JSON只含布局和绑定，不含业务数据。打开后是未保存的修改，可撤销。':
-    'Template JSON contains only layout and bindings, no business data. Once opened it is an unsaved change that can be undone.',
+  '模板JSON只含版面和字段，不含业务数据。打开后是未保存的修改，可撤销。':
+    'The template file has the layout and the fields and no business data. Opening one is an unsaved change that can be undone.',
   正式出具与出具记录: 'Official issue and issue records',
-  '已发布模板的正式出具；这是服务端功能，不属于原型':
-    'Official issue of published templates; this is a server feature, not part of the prototype',
-  '正式出具（已发布版本 · 当前冻结快照行或其所在分组）':
-    'Official issue (published version · current frozen snapshot row or its group)',
   刷新出具记录: 'Refresh issue records',
   编号: 'Number',
   '出具时间（UTC）': 'Issue time (UTC)',
-  '快照与行/分组': 'Snapshot and row/group',
-  'PDF SHA-256 · 页数': 'PDF SHA-256 · pages',
-  '确认引用 · 确认时间': 'Confirmation reference · confirmation time',
   预览此版本: 'Preview this version',
   将发布的内容: 'Content to be published',
-  '当前身份的服务器模板；完整的模板中心页面在后续阶段提供':
-    'Server templates of the current identity; the full Template centre page comes in a later phase',
+  打开您的另一个模板: 'Open another of your templates',
   新建: 'New',
   导入JSON: 'Import JSON',
   刷新列表: 'Refresh list',
@@ -1658,74 +1405,37 @@ window.reportingEnglish = {
   刷新我的模板: 'Refresh my templates',
   打开模板版本: 'Open template version',
   打开模板会替换编辑器中未保存的修改: 'Opening a template replaces unsaved changes in the editor',
-  返回报表工作台: 'Back to Report workbench',
-  '提交会重新冻结一份快照，设计器随之重新绑定；不会改变模板':
-    'Submitting freezes a new snapshot and the designer rebinds to it; the template is not changed',
-  '产品连接、数据集、公司范围与数据时点；创建快照后在此继续设计。':
-    'Product connection, dataset, company scope and as-of date; continue designing here after creating a snapshot.',
-  数据预览与字段契约: 'Data preview and field contract',
-  '冻结快照的行；金额与数量按原始字符串显示':
-    'Rows of the frozen snapshot; amounts and quantities are shown as raw strings',
-  导出当前样本JSON: 'Export current sample JSON',
-  '当前身份在服务器上的任务；用任务 ID 打开列表之外的私有任务。':
-    'Tasks of the current identity on the server; use a task ID to open a private task not in the list.',
+  返回自助查询: 'Back to Explore data',
   刷新状态: 'Refresh status',
-  恢复查看: 'Resume viewing',
   打开任务: 'Open task',
-  '仅可读取当前身份有权访问的任务。': 'Only tasks the current identity is authorised to access can be read.',
   我的任务: 'My tasks',
-  '服务器上当前身份的任务，最新在前，每次 50 项。':
-    'Tasks of the current identity on the server, newest first, 50 at a time.',
   '0 项': '0 items',
   全部类型: 'All types',
-  '创建快照或导出后，可在这里跟踪进度。': 'After creating a snapshot or export, you can track its progress here.',
-  '任务 ID': 'Task ID',
   加载更多: 'Load more',
-  '谁在什么时候做了什么：设计的保存与发布、正式出具、导出与下载，以及被角色拒绝的操作。记录只增不改。':
-    'Who did what and when: design saves and publications, official issues, exports and downloads, and actions refused because of role. Records are append-only.',
   '全租户（管理员）': 'Whole tenant (administrator)',
   还没有记录: 'No records yet',
   '保存、发布、出具、导出或下载后，这里会出现记录。':
     'Records appear here after saving, publishing, issuing, exporting or downloading.',
   人员: 'Person',
   对象: 'Object',
-  '以服务端声明的能力为准，明确当前交付范围。':
-    'Based on the capabilities declared by the server, stating the current delivery scope.',
-  合成数据环境: 'Synthetic data environment',
-  当前身份: 'Current identity',
-  当前平台能力: 'Current platform capabilities',
-  '当前身份可用的来源产品与它们此刻的回答。连接与授权由平台运营方配置，控制台不能更改。':
-    'Source products available to the current identity and their current responses. Connections and authorisation are configured by the platform operator and cannot be changed in the console.',
   当前数据: 'Current data',
-  '产品连接、数据集、公司范围与数据时点；预览或冻结快照后，看板与设计器随之绑定':
-    'Product connection, dataset, company scope and as-of date; after a preview or frozen snapshot, dashboards and designers bind to it',
-  '当前身份没有可用的产品连接，暂时不能查询。请联系平台运营方开通：先为您的租户配置产品连接，再把产品加入您的身份绑定。':
-    'The current identity has no available product connection, so queries are not possible yet. Ask the platform operator to set it up: first configure a product connection for your tenant, then add the product to your identity bindings.',
+  '您没有可用的数据来源，暂时不能查询。请联系平台运营方开通：先为您的租户配置数据来源，再把产品加入您的账号权限。':
+    'You have no data source yet, so there is nothing to query. Ask the platform operator to connect one for your organisation, and then to add it to your account.',
   数据集字段: 'Dataset fields',
-  刷新目录: 'Refresh catalogue',
-  '查询仍经来源产品授权；冻结快照才能导出与正式出具。':
-    'Queries are still authorised by the source product; only frozen snapshots can be exported and officially issued.',
-  '当前身份的快照、导出与出具任务；用任务 ID 打开列表之外的私有任务':
-    'Snapshot, export and issue tasks of the current identity; use a task ID to open a private task not in the list',
-  '服务器上最近的 50 项；打开面板时重新读取。': 'The 50 most recent on the server; reloaded when the panel opens.',
-  打开其他布局或指定版本: 'Open another layout or a specific version',
-  刷新我的布局: 'Refresh my layouts',
+  刷新目录: 'Refresh the datasets',
+  打开其他表格样式或指定版本: 'Open another layout or a specific version',
+  刷新我的表格样式: 'Refresh my layouts',
   打开服务器版本: 'Open server version',
-  进入报表工作区: 'Enter the reporting workspace',
-  '连接当前独立服务，查看授权数据与私有任务。':
-    'Connect to the current standalone service to view authorised data and private tasks.',
   使用企业账号登录: 'Sign in with company account',
   或粘贴访问令牌: 'Or paste an access token',
   访问令牌: 'Access token',
-  连接工作区: 'Connect workspace',
   '此控制台需要 JavaScript；请启用后重新打开。访问令牌不会通过表单发送。':
     'This console requires JavaScript; enable it and reopen the page. The access token is not sent through a form.',
   主导航: 'Main navigation',
   '用户手册（新窗口）': 'User manual (new window)',
   '输入公司 ID，多个以逗号分隔': 'Enter company IDs, separated by commas',
-  保存为新的布局版本: 'Save as new layout version',
-  快照每页行数: 'Snapshot rows per page',
-  打开报表工作台: 'Open Report workbench',
+  保存为新的表格样式版本: 'Save as new layout version',
+  打开自助查询: 'Open Explore data',
   保存为新的看板版本: 'Save as new dashboard version',
   看板面板: 'Dashboard panel',
   看板资源: 'Dashboard resources',
@@ -1737,9 +1447,9 @@ window.reportingEnglish = {
   打开属性面板: 'Open properties panel',
   收起属性面板: 'Collapse properties panel',
   属性面板: 'Properties panel',
-  我的服务器看板: 'My server dashboards',
+  我的看板: 'My dashboards',
   打开的看板版本: 'Opened dashboard version',
-  打开模板中心: 'Open Template centre',
+  打开单据模板: 'Open Document templates',
   重命名模板: 'Rename template',
   '模板名称（最多 80 个字符）': 'Template name (up to 80 characters)',
   '保存为新的模板版本（Ctrl/⌘ S）': 'Save as new template version (Ctrl/⌘ S)',
@@ -1753,21 +1463,14 @@ window.reportingEnglish = {
   水平等距: 'Distribute horizontally',
   垂直等距: 'Distribute vertically',
   组合与锁定: 'Group and lock',
-  '版式 schema 没有分组对象；多选可一起移动':
-    'The layout schema has no group objects; multi-select to move items together',
   '锁定所选项目（本次会话有效，不写入模板）':
     'Lock selected items (for this session only, not written to the template)',
   '网格：页面上 10 毫米网格': 'Grid: 10 mm grid on the page',
   '吸附：拖动时吸附网格与其他项目的边': "Snap: snap to the grid and other items' edges while dragging",
   '区段：显示区段标签与分界线': 'Bands: show band labels and boundaries',
   数据集与样本: 'Dataset and sample',
-  '数据来自来源产品的冻结快照；平台不导入 CSV 或 JSON 样本':
-    'Data comes from frozen snapshots of the source product; the platform does not import CSV or JSON samples',
   参数与计算: 'Parameters and calculations',
-  '分组字段在区段设置中选择（仅 2.0 分带模板）': 'Group fields are chosen in band settings (2.0 banded templates only)',
-  校验与刷新: 'Validate and refresh',
-  '快照已冻结，不重新查询；要换数据请在“参数与筛选”中重新冻结快照':
-    'The snapshot is frozen and is not queried again; to change the data, freeze a new snapshot in “Parameters and filters”',
+  '分组字段在区段设置中选择（仅新版模板）': 'Group fields are chosen in band settings (current templates only)',
   纸张与区段: 'Paper and bands',
   套打与插入: 'Print-on-form and insert',
   阅读: 'Reading',
@@ -1800,36 +1503,26 @@ window.reportingEnglish = {
   '创建副本（Ctrl/⌘ D）': 'Duplicate (Ctrl/⌘ D)',
   '锁定所选项目（本次会话有效）': 'Lock selected items (for this session only)',
   样本检查结果: 'Sample check results',
-  转换说明: 'Conversion notes',
   明细表字段: 'Detail table fields',
-  我的服务器模板: 'My server templates',
-  '粘贴完整任务 ID': 'Paste the full task ID',
   筛选任务: 'Filter tasks',
-  我的服务器布局: 'My server layouts',
-  打开的布局版本: 'Opened layout version',
-  粘贴当前环境的访问令牌: 'Paste an access token for the current environment',
+  我的表格样式: 'My layouts',
+  打开的表格样式版本: 'Opened layout version',
   // ---- S18-A / S18-B: scheduled reports, the administrator's data sources and bindings
   '· 每人最多 {0} 个': '· up to {0} per person',
   下次运行: 'Next run',
-  '与服务器启动、重新加载日志中的摘要一致，可用来核对正在运行的是哪一份配置。':
-    "The same digests as the server's start and reload log lines: use them to check which configuration is running.",
-  主体: 'Subject',
-  产品: 'Product',
-  '使用当前查询的数据集、公司范围与字段；每次运行以您的身份重新读取来源产品':
-    "Uses the current query's dataset, companies and fields; each run reads the source product again as you",
+  '使用当前查询的数据集、公司与字段；每次运行以您的身份重新读取业务系统':
+    "Uses the current query's dataset, companies and fields; each run reads the business system again as you",
   创建: 'Create',
   删除定时报表: 'Delete schedule',
   '删除定时报表「{0}」？已有的运行记录与结果保留到各自过期。':
     'Delete the schedule “{0}”? Its runs and results stay until they expire.',
   '到了计划时间，服务器会自动运行；运行后这里会出现记录。':
     'The server runs it at the planned time; runs appear here afterwards.',
-  只冻结快照: 'Snapshot only',
   '名称须为 1–80 个字符。': 'The name must be 1–80 characters.',
   启动时间: 'Started',
   周期: 'Recurrence',
-  固定为当前查询的数据时点: "Fixed: the current query's as-of date",
-  固定数据时点: 'Fixed as-of date',
-  定时: 'Schedules',
+  固定为当前查询的数据日期: "Fixed: the current query's as-of date",
+  固定数据日期: 'Fixed as-of date',
   定时报表: 'Scheduled reports',
   定时报表与推送: 'Scheduled reports and delivery',
   '定时报表已删除。': 'Schedule deleted.',
@@ -1843,28 +1536,22 @@ window.reportingEnglish = {
   '已开启{0}': 'On{0}',
   已推送: 'Delivered',
   已暂停: 'Paused',
-  '已达到每个身份的定时报表上限，请删除不再需要的定时报表后再试':
+  '已达到每人的定时报表上限，请删除不再需要的定时报表后再试':
     'You have reached the limit of schedules per person; delete schedules you no longer need and try again',
   已配置: 'Configured',
   '已配置 · 接收方 {0}': 'Configured · receiver {0}',
   '已配置 · 本租户自己的接收方 {0}': 'Configured · this tenant’s own receiver {0}',
-  '当前生效的产品连接、身份绑定与推送配置（只读）。它们由平台运营方在配置文件中维护，按变更流程修改，重启或重新加载后生效。':
-    'The product connections, identity bindings and delivery in force (read-only). The platform operator maintains them in configuration files, changes them through the change process, and they take effect on restart or reload.',
-  '当前身份的定时报表，最新在前。': 'Your scheduled reports, newest first.',
+  '您的定时报表，最新在前。': 'Your scheduled reports, newest first.',
   '当前部署没有开启定时报表。': 'Scheduled reports are not enabled in this deployment.',
   '当前部署没有开启定时报表。请联系平台运营方在服务器配置中开启。':
     'Scheduled reports are not enabled in this deployment. Ask the platform operator to enable them in the server configuration.',
   恢复定时报表: 'Resume schedule',
   我的定时报表: 'My scheduled reports',
-  '按每天、每周或每月的固定时间，以您的身份重新冻结快照并导出；每次运行仍经来源产品授权，结果留在任务与运行记录里。':
-    'At a fixed time each day, week or month, freezes a new snapshot as you and exports it; the source product still authorises every run, and the results stay in your tasks and runs.',
   推送: 'Delivery',
-  '推送地址与签名密钥只在服务器配置与环境变量中；这里只显示是否配置与接收方主机。':
-    "The delivery URL and signing secret live only in the server's configuration and environment; this page shows whether delivery is configured and the receiver's host.",
   推送失败: 'Delivery failed',
   收起: 'Close',
-  数据源与绑定: 'Data sources and bindings',
-  '数据：{0} · {1} · 当前数据时点 {2}': 'Data: {0} · {1} · current as-of {2}',
+  连接与权限: 'Connections and permissions',
+  '数据：{0} · {1} · 当前数据日期 {2}': 'Data: {0} · {1} · current as-of {2}',
   新建定时报表: 'New scheduled report',
   '日期须为 1–28。': 'The day must be 1–28.',
   '日期（1–28 日）': 'Day (1–28)',
@@ -1884,20 +1571,14 @@ window.reportingEnglish = {
   更改定时报表: 'Schedule changed',
   未开启: 'Off',
   未检查: 'Not checked',
-  '未检查（不在您的绑定中）': 'Not checked (not in your binding)',
   未配置: 'Not configured',
   未配置推送: 'No delivery configured',
-  '本租户可读的来源产品。“检查”以您自己的绑定向来源产品读取一次目录；不在您绑定中的产品不检查。':
-    'The source products this tenant can read. “Check” reads each catalogue once through your own binding; products outside your binding are not checked.',
-  '本租户每个访问令牌主体与客户端可用的产品和角色；未写角色的绑定拥有默认角色（查看、设计、发布、出具）。':
-    'The products and roles of each access-token subject and client in this tenant; a binding without roles has the default roles (view, design, publish, issue).',
-  '本租户没有产品连接。': 'This tenant has no product connections.',
+  '本租户没有数据来源。': 'This tenant has no data sources.',
   导出与定时结果: 'Exports and scheduled results',
   读取过期后仍保留: 'Kept after the read expires',
   随读取一起过期: 'Expire with the read',
   来源租户: 'Source tenant',
   检查连接: 'Check connections',
-  正在冻结快照: 'Freezing snapshot',
   正在导出: 'Exporting',
   每周: 'Weekly',
   '每周 {0} {1}': 'Weekly on {0} at {1}',
@@ -1905,20 +1586,14 @@ window.reportingEnglish = {
   '每天 {0}': 'Daily at {0}',
   每月: 'Monthly',
   '每月 {0} 日 {1}': 'Monthly on day {0} at {1}',
-  '每次运行冻结的快照、导出的文件与推送结果，最新在前；结果保留到所示时间，每次打开或下载仍经来源产品授权。':
-    "Each run's frozen snapshot, exported file and delivery result, newest first; results are kept until the time shown, and the source product still authorizes every time one is opened or downloaded.",
   浏览器登录: 'Browser sign-in',
   生效中的配置: 'Configuration in force',
   租户: 'Tenant',
   等待推送: 'Delivery pending',
   等待运行: 'Waiting to run',
-  管理: 'Admin',
-  '管理：数据源与绑定': 'Admin: data sources and bindings',
-  绑定加载于: 'Bindings loaded',
-  绑定摘要: 'Bindings digest',
   计划时间: 'Planned time',
   设为定时: 'Schedule',
-  身份绑定: 'Identity bindings',
+  账号权限: 'Account permissions',
   运行中: 'Active',
   运行当天: 'The run date',
   运行日的前一天: 'The day before the run',
@@ -1929,13 +1604,12 @@ window.reportingEnglish = {
   还没有定时报表: 'No scheduled reports yet',
   还没有运行: 'No runs yet',
   连接摘要: 'Connections digest',
-  适配器: 'Adapter',
   频率: 'Frequency',
   '默认（查看、设计、发布、出具）': 'Default (view, design, publish, issue)',
   // ---- S21-A: the dashboard's line and pie, a widget's title and width (dashboard.js, index.html)
-  '折线图需要当前授权的分类字段和数值字段。': 'A line chart needs an authorised category field and numeric field.',
-  '饼图需要当前授权的分类字段和一个来源声明可以相加的指标。':
-    'A pie chart needs an authorised category field and a metric its source declares may be added.',
+  '折线图需要可用的分类字段和数值字段。': 'A line chart needs a category field and a number field.',
+  '饼图需要可用的分类字段和一个来源声明可以相加的指标。':
+    'A pie chart needs a category field and a figure that may be added up.',
   '组件标题需为 1–64 个字符，且不含控制字符。': 'A component title is 1–64 characters, with no control characters.',
   '组件宽度只能是半宽或全宽。': 'A component width is half or full.',
   未绘制: 'not drawn',
@@ -1966,85 +1640,29 @@ window.reportingEnglish = {
   折线图: 'Line chart',
   添加折线图: 'Add line chart',
   饼图: 'Pie chart',
-  '当前页 · 前 12 行': 'Page · first 12 rows',
   添加饼图: 'Add pie chart',
-  '指标卡是服务端原范围合计，表格和图表是当前页或有界预览；两者范围可能不同。图也可以画整个结果的分组。看板不改变查询权限。':
-    'Metric cards are server-side totals over the original scope; tables and charts are the current page or a bounded preview, so the two scopes may differ. A chart may also draw the groups of the whole result. The dashboard does not change query permissions.',
   // ---- S09-G: the issue page (issue.js), its 出具前确认 dialog (index.html) and the studio's way in (studio.js)
   出具: 'Issue',
-  '用已发布的模板，按冻结快照的一行出具带编号的正式文件；编号由来源产品确认。':
-    'Issue a numbered official document from a published template for one row of the frozen snapshot; the source product confirms the number.',
-  '当前数据集的已发布模板，我的与团队空间的都在；一张模板一个编号序列由来源产品决定。':
-    "The published templates of the current dataset, from your own and the team's space; the source product decides the number series of each template.",
-  刷新模板: 'Refresh templates',
   已发布模板: 'Published templates',
-  '冻结快照的行号（从 1 开始）': 'Row number in the frozen snapshot (from 1)',
-  '分带模板（2.x）按这一行所在的分组出具。': 'A banded template (2.x) issues the group that holds this row.',
-  'PDF 预览': 'PDF preview',
-  '当前身份的出具记录，最新在前，最多 50 条；记录永久保留，文件按保留期清除。':
-    'Your issue records, newest first, at most 50; records are kept permanently, files are removed at the end of their retention.',
   尚未读取: 'Not read yet',
   刷新记录: 'Refresh records',
-  尚无出具记录: 'No issue records yet',
-  '出具的文件在这里按编号列出，可再次下载。': 'Issued documents are listed here by number and can be downloaded again.',
-  '模板 · 版本': 'Template · version',
-  '快照 · 行/分组': 'Snapshot · row/group',
-  'PDF 摘要 · 页数': 'PDF digest · pages',
   来源确认: 'Source confirmation',
-  '先选择数据并冻结快照：出具按冻结快照的行进行。':
-    'Select data and freeze a snapshot first: a document is issued for a row of the frozen snapshot.',
-  '正在读取已发布模板…': 'Reading the published templates…',
-  '当前数据集没有已发布的模板。到模板中心复制一个示例，在文档工作室发布后再来。':
-    'The current dataset has no published template. Copy a sample in the template centre, publish it in the document studio and come back.',
-  '已发布 v{0}{1}': 'Published v{0}{1}',
-  '分带模板 · 按分组出具': 'Banded template · issued by group',
-  '单页模板 · 按行出具': 'Single-page template · issued by row',
   我的: 'Mine',
   团队: 'Team',
-  '我的模板：当前身份自己的已发布版本': 'My templates: your own published version',
-  '团队模板：租户共享空间的已发布版本': "Team templates: the published version in the tenant's shared space",
-  模板标识: 'Template identifier',
-  '{0} 个已发布模板；只有已发布版本可以出具。': '{0} published templates; only a published version can be issued.',
-  '当前角色不能出具：正式出具需要“正式出具”角色，请联系平台运营方在身份绑定中授予；出具记录仍可查看。':
-    'Your role cannot issue: an official issue needs the “Official issue” role; ask the platform operator to grant it in your identity binding. The issue records can still be read.',
-  '服务端未启用正式出具（需要 PDF 渲染与来源产品的出具能力）。':
-    'The server has not enabled official issue (it needs PDF rendering and a source product that issues).',
-  '出具需要冻结快照：先在“选择数据…”里创建快照。':
-    'Issuing needs a frozen snapshot: create one under “Select data…” first.',
-  '选择一个已发布模板。': 'Choose a published template.',
-  '正在读取已发布版本…': 'Reading the published version…',
-  '出具后，编号与文件进入下面的出具记录。':
-    'After the issue, the number and the file appear in the issue records below.',
   '无法验证已发布模板。': 'Could not verify the published template.',
   出具记录无法验证: 'The issue records could not be verified',
   无法验证: 'Not verifiable',
   '{0} 条': '{0} records',
-  '请填写 1–1000 之间的行号。': 'Enter a row number between 1 and 1000.',
-  '{0} · 已发布 v{1}': '{0} · published v{1}',
-  空间: 'Space',
-  '团队模板（租户共享空间）': "Team templates (the tenant's shared space)",
-  快照: 'Snapshot',
-  行: 'Row',
-  '第 {0} 行所在的分组（服务端按模板的分组字段确定）':
-    "The group that holds row {0} (the server finds it by the template's group fields)",
-  '由来源产品分配并确认；任务成功后才有编号和文件':
-    'Assigned and confirmed by the source product; the number and the file exist only once the task succeeds',
-  '出具是一次提交：同一待确认提交会复用原请求标识，不会重复出具。':
-    'An issue is one submission: a pending submission reuses its original request ID and is never issued twice.',
   出具前确认: 'Confirm before issuing',
-  '按冻结快照的这一行（或它所在的分组）用已发布版本出具；编号由来源产品确认':
-    'Issues the published version for this row of the frozen snapshot (or the group that holds it); the source product confirms the number',
-  '正式文件通过摘要校验后下载；出具记录永久保留。':
-    'The official document is downloaded after its digest check; the issue record is kept permanently.',
   确认出具: 'Confirm issue',
-  '在“出具”页用这个模板的已发布版本出具；出具记录也在那里':
+  '在“出具单据”页用这个模板的已发布版本出具；出具记录也在那里':
     "Issue with this template's published version on the “Issue” page; the issue records are there too",
   // ---- S09-D: the company picker (companies.js, ADR 0015 decision 4)
   筛选公司: 'Filter companies',
   '在 {0} 家公司中筛选（名称或 ID）': 'Filter {0} companies (name or ID)',
   '没有匹配的公司。': 'No company matches.',
   '来源没有列出公司；可在下方输入公司 ID。': 'The source listed no company; company IDs can be entered below.',
-  '当前身份没有可选择的公司。': 'There is no company this identity may choose.',
+  '您没有可选择的公司。': 'There is no company you may choose.',
   '已选 {0} 家，达到一次查询的上限；取消一家才能再选其他公司。':
     '{0} companies chosen, the most one query takes; unselect one to choose another.',
   '来源的名单不完整：名单之外的公司可在下方输入 ID。':
@@ -2053,8 +1671,8 @@ window.reportingEnglish = {
   '输入其他公司 ID': 'Enter other company IDs',
   '共 {0} 家': '{0} companies',
   // S09-F (ADR 0014 decision 11): the one save / publish / history pattern of the three designers.
-  '操作结果尚未确认，保存操作请刷新服务器看板列表；发布操作请打开“历史”核对当前发布。':
-    'The result was not confirmed: after a save, refresh the server dashboard list; after a publish, open “History” and check the current publication.',
+  '操作结果尚未确认，保存操作请刷新看板列表；发布操作请打开“历史”核对当前发布。':
+    'The result was not confirmed: after a save, refresh the dashboard list; after a publish, open “History” and check the current publication.',
   '写入结果未确认；保存请刷新模板列表，发布请打开“历史”核对当前发布。':
     'The write was not confirmed; after a save, refresh the template list; after a publish, open “History” and check the current publication.',
   '发布状态已改变（另一处发布或撤回过）：已重新读取，可在发布前确认里重试。':
@@ -2118,16 +1736,11 @@ window.reportingEnglish = {
   '本次发布的是 v{0}，之后的编辑不改变它。': 'This publishes v{0}; later edits do not change it.',
   '该版本的组件数见“历史”': 'The component count of that version is in “History”',
   '当前发布：v{0}': 'Current publication: v{0}',
-  在设计器中打开最新版本: 'Open the latest version in the designer',
   '{0} 个版本{1}': '{0} versions{1}',
-  '修改检索信息，不改变模板版式、数据绑定或版本':
-    "Changes the catalog information, not the template's layout, data binding or versions",
   '创建后是团队模板（版本 1）：团队成员都能看到与修改；发布须由另一位发布者完成。':
     'Created as a team template (version 1): every team member can see and change it; another publisher must publish it.',
   '创建后是您自己的普通模板（版本 1），可在设计器里修改与发布。':
     'Created as your own ordinary template (version 1), to change and publish in the designer.',
-  '分类不改变模板内容或版本；示例模板只读，复制后才是您的模板。':
-    'Categories change neither the template nor its versions; sample templates are read-only until copied.',
   '请先保存当前修改，再发布或按已保存的版本预览。':
     'Save your current changes first, then publish or preview the saved version.',
   '模板的发布状态与发布记录不一致。': "The template's publish state does not match its publish record.",
@@ -2143,38 +1756,22 @@ window.reportingEnglish = {
   发布此版本: 'Publish this version',
   复制为新看板: 'Copy as new dashboard',
   保存与历史: 'Save and history',
-  '每次保存在服务端创建一个新版本；“历史”列出这个看板的版本，可以打开一个（打开后保存会成为下一个版本）或发布一个；复制为新看板创建新的看板。':
-    'Every save creates a new version on the server; “History” lists the versions of this dashboard, to open one (saving after that makes the next version) or publish one; “Copy as new dashboard” creates a new dashboard.',
-  '发布让一个保存过的版本成为当前发布版本；有未保存的修改时，“发布”先保存为下一个版本再发布它（保存并发布）；撤回发布是单独的操作。发布版本仅当前身份私有，不冻结数据或授予访问权限。':
-    'Publishing makes a saved version the current publication; with unsaved changes, “Publish” saves the next version first and publishes it (Save and publish); withdrawal is a separate action. The published version is private to the current identity and neither freezes data nor grants access.',
-  '画布显示版面；数据来自当前冻结快照，PDF 预览与发布都由服务端完成。模板只保存版式与字段绑定，不含业务数据。每次保存是一个新版本；发布让其中一个成为当前发布版本。':
-    'The canvas shows the layout; data comes from the current frozen snapshot, and PDF preview and publishing are both done on the server. A template stores only layout and field bindings, no business data. Every save is a new version; publishing makes one of them the current publication.',
-  按已保存的版本生成PDF: 'Generate PDF from the saved version',
-  'PDF 预览每次从当前有权访问的冻结快照生成，并在返回前复核授权与摘要；下载由浏览器发起。需要服务端启用 PDF 渲染。按已保存的版本预览不代表该版本当前已发布，也不是正式出具。':
-    'Each PDF preview is generated from a frozen snapshot you are currently authorised to access, with authorisation and digest rechecked before returning; the download is started by the browser. Requires PDF rendering to be enabled on the server. Previewing the saved version does not mean that version is currently published, nor is it an official issue.',
-  '正式出具只接受当前发布版本（编辑器打开的须是它，且未改动），按预览与导出中的行号对应的冻结快照行生成（2.0 分带模板按该行所在的分组生成一份文档，记录与任务显示分组字段与键值，不显示行号），不带 PREVIEW 标记而带编号印章 ISSUED No.、出具时间与记录 ID。编号和出具时间由来源产品分配，平台渲染后由来源产品确认文件；来源产品拒绝（无权限或未获批准）或确认失败时不会生成正式文件，平台自己不编号。任务由服务器后台执行并永久记录：排队中的出具任务可以取消，已开始执行的不能取消（它会完成，或失败并通知来源产品作废预留）。记录列出编号、来源产品的确认引用与确认时间、模板版本摘要、快照摘要与 PDF 摘要；PDF 可下载到记录上所示的时间，单据作废后不再提供；记录永久保留。':
-    "Official issue accepts only the currently published version (the editor must hold it, unchanged), and generates from the frozen snapshot row matching the row number in Preview and export (2.0 banded templates generate one document for the group containing that row, and records and tasks show the group fields and key values rather than the row number); it carries no PREVIEW mark but an ISSUED No. number stamp, the issue time and the record ID. The number and issue time are assigned by the source product, and after the platform renders the file the source product confirms it; if the source product refuses (no permission or not approved) or confirmation fails, no official file is generated, and the platform never assigns numbers itself. Tasks run in the server background and are recorded permanently: a queued issue task can be cancelled, but one that has started cannot (it will complete, or fail and notify the source product to void the reservation). Records list the number, the source product's confirmation reference and time, the template version digest, the snapshot digest and the PDF digest; the PDF can be downloaded until the time shown on the record and is no longer served once the document is cancelled; the record is kept permanently.",
   复制为新模板: 'Copy as new template',
   '让一个保存过的版本成为当前发布版本；之后的编辑不改变它':
     'Makes a saved version the current publication; later edits do not change it',
   '发布不改变编辑器里的内容；正式出具只用当前发布版本。':
     'Publishing does not change what is in the editor; official issue uses the current publication only.',
   '高级 · 打开指定版本': 'Advanced · Open a specific version',
-  复制为新布局: 'Copy as new layout',
+  复制为新表格样式: 'Copy as new layout',
   '让一个保存过的版本成为当前发布版本；屏幕表格的数据仍来自每次查询':
     'Makes a saved version the current publication; the on-screen table still comes from each query',
   把编辑器里的内容保存为一个新的看板: 'Saves what is in the editor as a new dashboard',
   把编辑器里的内容保存为一个新的模板: 'Saves what is in the editor as a new template',
-  把编辑器里的内容保存为一个新的布局: 'Saves what is in the editor as a new layout',
+  把编辑器里的内容保存为一个新的表格样式: 'Saves what is in the editor as a new layout',
   // ---- S20-B: the filters and the sort of the query panel (filters.js, app.js, index.html; ADR 0023 decision 5)
   筛选: 'Filters',
-  '全部条件同时满足；行与合计都是筛选后的范围。':
-    'Every condition must hold; the rows and the totals are those of the filtered scope.',
   添加筛选: 'Add a filter',
-  '最多 3 个排序键，按先后顺序生效。': 'At most 3 sort keys, applied in this order.',
   添加排序: 'Add a sort key',
-  '当前仅支持目录已发布的组合：筛选与排序限于数据集发布的字段与运算符；未开放自定义 SQL 或公式。':
-    'Only combinations published in the catalogue are supported: filters and sorting are limited to the fields and operators the dataset publishes; custom SQL and formulas are not available.',
   等于: 'equals',
   不等于: 'does not equal',
   小于: 'less than',
@@ -2248,21 +1845,14 @@ window.reportingEnglish = {
   '{0} · 筛选后范围合计{1}': '{0} · total for the filtered scope{1}',
   '已按 {0} 个筛选缩小范围，合计是筛选后的范围':
     'narrowed by {0} filter(s); the totals are those of the filtered scope',
-  筛选与排序以原快照为准: "filters and sorting are the original snapshot's",
   '范围已缩小：行与合计只含符合全部筛选的数据':
     'Narrowed scope: the rows and the totals hold only the data that meets every filter',
   '筛选：{0}': 'Filter: {0}',
   '排序：{0}': 'Sorted {0}',
-  '筛选与排序：本会话没有这个快照的查询，以原快照为准':
-    "Filters and sorting: this session does not have this snapshot's query; the original snapshot's apply",
-  '服务端不接受这组筛选或排序：字段、运算符、取值或排序方向不在数据集当前发布的范围内。请核对筛选值，或刷新目录后重试。':
-    'The server does not accept these filters or this sort order: a field, an operator, a value or a direction is outside what the dataset currently publishes. Check the filter values, or refresh the catalogue and try again.',
   // ---- S23-B (ADR 0024 decision 5): the layout designer formats the table report; the exports carry the layout
-  '布局有未保存的修改：导出使用已保存的版本 {0}': 'The layout has unsaved edits: the export uses saved version {0}',
-  '导出使用已保存的布局（版本 {0}）': 'The export uses the saved layout (version {0})',
-  '这个布局不属于当前快照的数据集，导出文件不能带它；请换一个布局或不带布局导出。':
-    "This layout does not belong to the snapshot's dataset, so the file cannot carry it; use another layout or export without one.",
-  '已保存的布局不再符合数据集的规则（列或类型已变）：请在设计器里调整并保存，再导出。':
+  '表格样式有未保存的修改：导出使用已保存的版本 {0}': 'The layout has unsaved edits: the export uses saved version {0}',
+  '导出使用已保存的表格样式（版本 {0}）': 'The export uses the saved layout (version {0})',
+  '已保存的表格样式不再符合数据集的规则（列或类型已变）：请在设计器里调整并保存，再导出。':
     "The saved layout no longer fits the dataset's rules (a column or a type changed): adjust and save it in the designer, then export.",
   负号: 'Minus sign',
   括号: 'Parentheses',
@@ -2290,18 +1880,18 @@ window.reportingEnglish = {
   '标记规则 {0}：数值列比较的值必须是一个数（如 0、-12.50）；改正后才能保存。':
     'Mark rule {0}: the value a numeric column is compared with must be a number (e.g. 0, -12.50); fix it to save.',
   '{0} 标记': '{0} mark',
-  '布局有未保存的修改：请先保存，或用“发布”的保存并发布。':
+  '表格样式有未保存的修改：请先保存，或用“发布”的保存并发布。':
     'The layout has unsaved changes: save first, or use “Publish” → Save and publish.',
-  '· 布局版本 {0}': '· layout version {0}',
-  '布局 {0} · 版本 {1}': 'Layout {0} · version {1}',
+  '· 表格样式版本 {0}': '· layout version {0}',
+  '表格样式 {0} · 版本 {1}': 'Layout {0} · version {1}',
   '{0} 导出任务已提交{1}。': '{0} export task submitted{1}.',
-  '（布局版本 {0}）': ' (layout version {0})',
-  '布局有未保存的修改。导出文件使用已保存的版本 {0}；要让这次修改进入文件，先保存。':
+  '（表格样式版本 {0}）': ' (layout version {0})',
+  '表格样式有未保存的修改。导出文件使用已保存的版本 {0}；要让这次修改进入文件，先保存。':
     'The layout has unsaved edits. The file uses saved version {0}; to have these edits in the file, save first.',
-  '布局尚未保存：导出文件不带布局（列、格式与小计都不会打印）。要让它进入文件，先保存。':
+  '表格样式尚未保存：导出文件不带表格样式（列、格式与小计都不会打印）。要让它进入文件，先保存。':
     'The layout is not saved: the file carries no layout (columns, formats and subtotals are not printed). To have it in the file, save first.',
   按已保存的版本导出: 'Export the saved version',
-  不带布局导出: 'Export without a layout',
+  不带表格样式导出: 'Export without a layout',
   保存并导出: 'Save and export',
   '保存或导出的结果尚未确认：请打开“历史”核对版本，再从任务列表查看导出。':
     'The save or the export was not confirmed: open “History” to check the versions, then look for the export in the task list.',
@@ -2313,11 +1903,11 @@ window.reportingEnglish = {
   '格式只有 千分位（是/否）、负数（负号/括号）、零（数字/—）三项。':
     'A format has three settings only: grouping (yes/no), negative (minus/parentheses), zero (digits/dash).',
   '格式只能用于数值列：{0} 不是数值列。': 'A format applies to numeric columns only: {0} is not numeric.',
-  '小计列必须是布局里显示的列。': 'The subtotal column must be a column the layout shows.',
+  '小计列必须是表格样式里显示的列。': 'The subtotal column must be a column the layout shows.',
   '小计列必须是维度列：{0} 不是维度。': 'The subtotal column must be a dimension: {0} is not one.',
   '标记规则最多 {0} 条。': 'At most {0} mark rules.',
   '标记规则 {0}：': 'Mark rule {0}: ',
-  '{0}列必须是布局里显示的列。': '{0}the column must be one the layout shows.',
+  '{0}列必须是表格样式里显示的列。': '{0}the column must be one the layout shows.',
   '{0}标记只有 好、注意、差、备注 四种。': '{0}the mark is one of Good, Warn, Bad, Note.',
   '{0}值最多 {1} 个字符。': '{0}the value has at most {1} characters.',
   '{0}数值列的关系只有 小于、小于等于、大于、大于等于、等于、不等于。':
@@ -2326,21 +1916,17 @@ window.reportingEnglish = {
     '{0}the value a numeric column is compared with must be a number (e.g. 0, -12.50).',
   '{0}文本列的关系只有 等于、不等于、为空。': '{0}a text column compares with equal to, not equal to or blank.',
   '{0}“为空”不带值，等于与不等于要带值。': '{0}“blank” takes no value; equal to and not equal to take one.',
-  '布局超过 64 KiB。': 'The layout exceeds 64 KiB.',
+  '表格样式超过 64 KiB。': 'The layout exceeds 64 KiB.',
   小计: 'Subtotal',
-  '报表布局设计器 · 列、格式与小计': 'Report layout designer · Columns, formats and subtotals',
-  '选择列、顺序、对齐、列标签与数字格式，设置小计与标记规则；保存后的布局随导出文件一起打印。':
-    'Choose the columns, their order, alignment, labels and number formats, set subtotals and mark rules; a saved layout is printed with the exports.',
+  '调整表格 · 列、格式与小计': 'Adjust the table · columns, formats and subtotals',
   标题: 'Title',
   脚注: 'Footnote',
   标记规则: 'Mark rules',
   添加规则: 'Add rule',
   '最多 8 条；一个单元格由第一条成立的规则上色，小计行不上色。':
     'At most 8; a cell is coloured by the first rule that holds; subtotal rows are not coloured.',
-  '小计按屏幕上显示的行分组计算；导出文件按整个快照分组。':
-    'Subtotals on screen group the rows shown here; the exported files group the whole snapshot.',
   导出前确认: 'Confirm before exporting',
-  导出文件随已保存的布局版本打印: 'The file is printed with the saved layout version',
+  导出文件随已保存的表格样式版本打印: 'The file is printed with the saved layout version',
   保存后导出: 'Save, then export',
   '表格上方的标题，可不填': 'A title above the table, optional',
   '表格下方的脚注，可不填': 'A footnote under the table, optional',
@@ -2358,7 +1944,7 @@ window.reportingEnglish = {
   '标记规则 {0}：日期时间列比较的值须是日期和时间（年-月-日 时:分:秒）；改正后才能保存。':
     'Mark rule {0}: a date and time column is compared with a date and time (year-month-day hour:minute:second); correct it before saving.',
   '{0} · 筛选后范围的整体值{1}': '{0} · overall figure for the filtered scope{1}',
-  '{0} · 原范围的整体值{1}': '{0} · overall figure for original scope{1}',
+  '{0} · 整体值{1}': '{0} · overall figure{1}',
   '来源给出的整体值，不是各行之和': 'The overall figure the source gives, not the sum of the rows',
   '来源给出的整体值，不是各行之和{0}': 'The overall figure the source gives, not the sum of the rows{0}',
   '饼图的扇区是占总和的份额：来源没有声明这个指标可以相加，不能画成饼图，请改用柱状图或折线图。':
@@ -2375,7 +1961,7 @@ window.reportingEnglish = {
   '时间显示（{0}）': 'Time format ({0})',
   '修改 {0} 时间显示': 'Change {0} time format',
   时间显示: 'Time format',
-  '文本框 {0} 是来源给出的整体值，来源没有声明这个指标可以相加，2.0 的分组合计不能代替它：请先移除它再转换。':
+  '文本框 {0} 是来源给出的整体值，来源没有声明这个指标可以相加，新版模板的分组合计不能代替它：请先移除它再转换。':
     'Text box {0} is an overall figure the source gives of a metric it does not declare may be added; a 2.0 group total cannot stand for it. Remove it before converting.',
   '{0} 在 {1} 出现两次，按较早的一次计：{2}。': '{0} comes twice in {1}; the earlier one is taken: {2}.',
   '每行一个时间，如 2026-10-26 10:00:00，最多 {0} 个': 'One time per line, such as 2026-10-26 10:00:00, at most {0}',
@@ -2406,10 +1992,9 @@ window.reportingEnglish = {
   未归入文件夹: 'Not in a folder',
   没有符合的报表: 'No matching report',
   '换一个词，或清空查找框。': 'Try another word, or clear the search.',
-  还没有你能运行的报表: 'There is no report you can run yet',
-  '同事发布到团队的报表会出现在这里。现在可以在工作台直接查询已发布的数据集。':
-    'Reports your colleagues publish to the team appear here. For now you can query the published datasets in the workbench.',
-  打开工作台: 'Open the workbench',
+  还没有您能运行的报表: 'There is no report you can run yet',
+  '同事发布到团队的报表会出现在这里。现在可以在自助查询里直接查询已发布的数据集。':
+    'Reports your colleagues publish to the team appear here. For now you can query the published datasets in Explore data.',
   全部报表: 'All reports',
   '正在打开报表…': 'Opening the report…',
   这张报表打不开: 'This report cannot be opened',
@@ -2418,8 +2003,8 @@ window.reportingEnglish = {
   '{0} 的值不被接受：请核对格式与可选范围。':
     'The value of {0} is not accepted: check its form and what may be chosen.',
   一个条件: 'a condition',
-  '你的数据目录里没有这张报表要用的数据集版本。请联系报表的发布者或平台运营方。':
-    'Your data catalogue does not have the dataset version this report needs. Contact whoever published the report, or the platform operator.',
+  '您的数据目录里没有这张报表要用的数据集版本。请联系报表的发布者或平台运营方。':
+    'You do not have the version of the dataset this report needs. Contact whoever published the report, or the platform operator.',
   '这张报表不提供这种文件格式。': 'This report does not offer that file format.',
   '报表与现在的数据集不再相符，需要设计者更新后重新发布。':
     'The report no longer fits the dataset; a designer has to update it and publish it again.',
@@ -2441,7 +2026,7 @@ window.reportingEnglish = {
   '运行时按 {0} 的日历计算': 'Worked out on the calendar of {0} when the report runs',
   '还没有填“{0}”。': '“{0}” has no value yet.',
   '公司 {0}': 'Company {0}',
-  '数据时点 {0}': 'As of {0}',
+  '数据日期 {0}': 'As of {0}',
   运行条件: 'Conditions of the run',
   运行: 'Run',
   '报表已定的条件：{0}': 'Set by the report: {0}',
@@ -2464,10 +2049,8 @@ window.reportingEnglish = {
   '正在读取结果：{0} / {1} 行…': 'Loading the result: {0} of {1} rows…',
   '{0} 行': '{0} rows',
   '下载 {0}': 'Download {0}',
-  没有符合条件的数据: 'No data meets the conditions',
-  '请核对条件；也可能是你的数据范围里没有。': 'Check the conditions; it may also be outside the data you may read.',
-  '结果已冻结：下载的文件与屏幕是同样的行': 'Frozen result: the files have the same rows as the screen',
-  '来源水位 {0}': 'Source watermark {0}',
+  '请核对条件；也可能是您的数据范围里没有。': 'Check the conditions; it may also be outside the data you may read.',
+  '数据版本 {0}': 'Source watermark {0}',
   '任务 {0}': 'Task {0}',
   单据预览: 'Document preview',
   '第几行（分组的单据按这一行所在的组）': 'Which row (a grouped document takes the group of that row)',
@@ -2519,17 +2102,15 @@ window.reportingEnglish = {
   '有单据放不进模板。': 'A document does not fit its template.',
   '已取消。前 {0} 个文件已经下载。': 'Cancelled. {0} files are already downloaded.',
   '已取消，没有生成文件。': 'Cancelled; no file was made.',
-  工作台: 'Workbench',
   'IDP Reporting 报表': 'IDP Reporting reports',
-  // ---- report-editor.js, reports.js and the workbench (S28-D)
+  // ---- report-editor.js, reports.js and Explore data (S28-D)
   '正在调整“{0}”的表格': 'Adjusting the table of “{0}”',
   '表格与这次的数据不相符：{0}': 'The table does not fit this data: {0}',
-  '在下面的布局设计器里改列、名称、格式与小计，改好后按“用到报表”。':
-    'Change the columns, names, formats and subtotals in the layout designer below, then press “Use in the report”.',
-  '选好公司，按“查询预览”：报表的表格会显示在真实数据上。':
-    "Choose a company and press “Preview query”: the report's table is shown on real data.",
+  '在下面的“调整表格”里改列、名称、格式与小计，改好后按“用到报表”。':
+    'Change the columns, names, formats and subtotals under “Adjust the table” below, then press “Use in the report”.',
+  '选好公司，按“快速预览”：报表的表格会显示在真实数据上。':
+    "Choose a company and press “Quick preview”: the report's table is shown on real data.",
   '这张报表的编辑已经结束，表格没有用上。': 'The editing of this report has ended; the table was not used.',
-  公司: 'Company',
   返回: 'Back',
   '已改用数据集版本 {0}。': 'Moved to dataset version {0}.',
   '已改用数据集版本 {0}。新版本没有的已去掉：{1}。':
@@ -2557,8 +2138,8 @@ window.reportingEnglish = {
     'Each condition is either filled in by the reader or fixed by the report.',
   添加条件: 'Add a condition',
   '添加条件：{0}': 'Add a condition: {0}',
-  '固定的条件不是权限：能查询这个数据集的人，可以在工作台看到其余的数据。要限制谁能看什么，由来源产品的授权决定。':
-    "A fixed condition is not a permission: anyone who may query this dataset can see the rest of the data on the workbench. Who may see what is decided by the source product's authorization.",
+  '固定的条件不是权限：能查询这个数据集的人，可以在自助查询里看到其余的数据。要限制谁能看什么，由业务系统的授权决定。':
+    "A fixed condition is not a permission: anyone who may query this dataset can see the rest of the data on Explore data. Who may see what is decided by the business system's authorization.",
   '{0} 的关系': 'Relation of {0}',
   '{0}：由谁决定': '{0}: who decides',
   读者填写: 'The reader fills it in',
@@ -2581,9 +2162,9 @@ window.reportingEnglish = {
   '按 {0} 小计': 'Subtotals by {0}',
   '{0} 条标记规则': '{0} marking rules',
   有脚注: 'Has a footnote',
-  在工作台调整表格: 'Adjust the table on the workbench',
-  '列、次序、名称、数字格式、小计与标记在工作台的布局设计器里改，看着真实数据改。':
-    "Columns, order, names, number formats, subtotals and marks are changed in the workbench's layout designer, over real data.",
+  在自助查询里调整表格: 'Adjust the table on Explore data',
+  '列、次序、名称、数字格式、小计与标记在自助查询的“调整表格”里改，看着真实数据改。':
+    'Columns, order, names, number formats, subtotals and marks are changed under “Adjust the table” in Explore data, over real data.',
   读者可以下载: 'The reader may download',
   '这张报表没有表格，只有单据，所以也没有文件可以下载。':
     'This report has documents and no table, so there is no file to download.',
@@ -2591,8 +2172,8 @@ window.reportingEnglish = {
   '读者可以用这些模板预览某一行的单据，带预览标记。勾选“读者可以打印”后，还可以成批打印，不带编号。模板的版本固定在报表里。':
     'The reader can preview the document of a row with these templates, marked as a preview. With “The reader may print it” ticked, many can also be printed at a time, without a number. The report fixes the version of the template.',
   读者可以打印: 'The reader may print it',
-  '{0} 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。':
-    '{0} cannot be printed by the reader: its template shows an issue number, or is an old one (1.x). Untick “The reader may print it”, or choose another template.',
+  '{0} 不能让读者打印：它的模板显示出具编号，或是旧版模板。请取消“读者可以打印”，或换一个模板。':
+    '{0} cannot be printed by the reader: its template shows an issue number, or is an older one. Untick “The reader may print it”, or choose another template.',
   '单据“{0}”': 'Document “{0}”',
   一张单据: 'A document',
   '改用已发布的版本 {0}': 'Use the published version {0}',
@@ -2616,10 +2197,10 @@ window.reportingEnglish = {
   '固定的条件最多 {0} 个。': 'At most {0} fixed conditions.',
   '报表至少要有一张表格、一份汇总或一张单据。': 'A report needs at least one table, one summary or one document.',
   '请写单据给读者看的名字。': 'Give the document the name the reader sees.',
-  '你的数据目录里没有这张报表要用的数据集。': 'Your data catalogue does not have the dataset this report uses.',
+  '您的数据目录里没有这张报表要用的数据集。': 'You do not have the dataset this report uses.',
   '数据集要求“{0}”必须有值：请加上它，设为必填或由报表固定。':
     'The dataset requires a value for “{0}”: add it, as a required condition or fixed by the report.',
-  '公司与数据时点必须由读者填写或由报表固定。':
+  '公司与数据日期必须由读者填写或由报表固定。':
     'The company and the as-of date must be filled in by the reader or fixed by the report.',
   '{0} 不在数据集公布的范围里。': '{0} is outside what the dataset publishes.',
   一个条件或排序: 'A condition or a sort key',
@@ -2627,7 +2208,7 @@ window.reportingEnglish = {
   '一张单据的模板版本不在了，或不属于这个数据集版本：请重新选择。':
     'The template version of a document is gone or belongs to another dataset version; choose again.',
   '这台服务器不生成其中一种文件。': 'This server does not produce one of the files.',
-  '表格与数据集不相符：请在工作台调整表格。': 'The table does not fit the dataset: adjust it on the workbench.',
+  '表格与数据集不相符：请在自助查询里调整表格。': 'The table does not fit the dataset: adjust it on Explore data.',
   '名称不被接受：只能是一行文字，最多 40 个汉字或 120 个字母。':
     'The name is not accepted: one line of text, at most 40 Chinese characters or 120 letters.',
   '文件夹不被接受：只能是一行文字，最多 40 个汉字或 120 个字母。':
@@ -2638,29 +2219,27 @@ window.reportingEnglish = {
   '报表不被接受：请核对各项。': 'The report is not accepted: check its parts.',
   '没有这张报表，或它已经删除。': 'There is no such report, or it has been deleted.',
   '正在保存…': 'Saving…',
-  '别处已经保存了更新的版本，你的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动；要在别处的版本上改，请放弃修改后重新编辑。':
+  '别处已经保存了更新的版本，您的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动；要在别处的版本上改，请放弃修改后重新编辑。':
     'A newer version was saved elsewhere; your changes are not saved and still on this page. Pressing “Save” again stores them as a newer version without the changes made elsewhere; to build on the other version, discard your changes and edit again.',
   '这张报表已经发布：先撤回发布，才能删除。': 'This report is published: withdraw it before deleting it.',
   '有未发布的版本 {0}': 'Version {0} is not published',
-  '在工作台查询一次，再按“存为报表”，就有了第一张。':
-    'Run a query on the workbench, then press “Save as report”: that is the first one.',
   '数据集已更换版本：编辑这张报表，改用新的版本，再发布。':
     'The dataset has a new version: edit this report, move it to the new version and publish it.',
-  '不在你的公司名单里：{0}。改动选择会去掉它们。':
+  '不在您的公司名单里：{0}。改动选择会去掉它们。':
     'Not in your list of companies: {0}. Changing the choice removes them.',
   '版本 {0} · 已发布': 'Version {0} · published',
   '版本 {0} · 未发布': 'Version {0} · not published',
   '版本 {0} · 草稿': 'Version {0} · draft',
   '看已发布的版本 {0}': 'See the published version {0}',
   '看最新的版本 {0}': 'See the latest version {0}',
-  '这一版由你保存，要另一位发布者来发布。': 'You saved this version; another publisher has to publish it.',
+  '这一版由您保存，要另一位发布者来发布。': 'You saved this version; another publisher has to publish it.',
   读者填写的条件: 'Conditions the reader fills in',
   '报表版本：{0}': 'Report versions: {0}',
   '版本 {0} 已发布：能读这些数据的同事现在看得到它。':
     'Version {0} is published: colleagues who may read this data now see it.',
   '版本 {0} 已发布。': 'Version {0} is published.',
   '已撤回发布：读者不再看到这张报表。': 'Withdrawn: readers no longer see this report.',
-  '这一版所用的一张单据模板由你保存，要另一位发布者来发布这张报表。':
+  '这一版所用的一张单据模板由您保存，要另一位发布者来发布这张报表。':
     'You saved a document template this version uses; another publisher has to publish this report.',
   '已保存为版本 {0}。': 'Saved as version {0}.',
   '报表已删除。': 'The report is deleted.',
@@ -2680,7 +2259,7 @@ window.reportingEnglish = {
   // ---- S28-E: a schedule of a report
   不生成文件: 'No file',
   每次运行当时已发布的版本: 'Each run takes the version published at that time',
-  每次运行你保存的最新版本: 'Each run takes the latest version you saved',
+  每次运行您保存的最新版本: 'Each run takes the latest version you saved',
   '报表已撤回发布或已删除。': 'The report was withdrawn or deleted.',
   '报表的条件变了：请打开报表，按现在的条件重新设一个定时，再删除这一个。':
     "The report's conditions changed: open it, schedule it again with the conditions it has now, then delete this schedule.",
@@ -2690,25 +2269,25 @@ window.reportingEnglish = {
     'The report no longer fits its dataset; it runs again once a designer has updated and published it.',
   '报表“{0}”': 'Report “{0}”',
   '报表版本 {0}': 'Report version {0}',
-  '打开一张报表，填好条件后按“设为定时”；没有合适的报表时，在工作台查询一次，再按结果上方的“设为定时”。':
-    'Open a report, fill in its conditions and choose “Schedule”; without a report that fits, run a query in the workbench and choose “Schedule” above the result.',
-  '按这张报表和现在填的条件定时运行；每次运行以您的身份重新读取来源产品':
-    'Runs this report with the conditions as they are now; each run reads the source product again as you',
+  '打开一张报表，填好条件后按“设为定时”；没有合适的报表时，在自助查询里查询一次，再按结果上方的“设为定时”。':
+    'Open a report, fill in its conditions and choose “Schedule”; without a report that fits, run a query in Explore data and choose “Schedule” above the result.',
+  '按这张报表和现在填的条件定时运行；每次运行以您的身份重新读取业务系统':
+    'Runs this report with the conditions as they are now; each run reads the business system again as you',
   '{0} 填的是固定日期，每次运行都一样。要随运行日变化，请先在报表里改选“今天”“上月”这样的相对日期。':
     '{0} has a fixed date, the same for every run. To follow the day of the run, first choose a relative date such as “Today” or “Last month” in the report.',
-  '打开一张报表，填好条件后按“设为定时”；或在报表工作台查询后，按结果上方的“设为定时”。':
-    'Open a report, fill in its conditions and choose “Schedule”; or run a query in the report workbench and choose “Schedule” above the result.',
+  '打开一张报表，填好条件后按“设为定时”；或在自助查询查询后，按结果上方的“设为定时”。':
+    'Open a report, fill in its conditions and choose “Schedule”; or run a query in the Explore data and choose “Schedule” above the result.',
   // ---- S31-C: the datasets page (datasets.js) and what the console says of the deployment
-  数据目录: 'Data catalog',
+  数据目录: 'Datasets',
   数据建模: 'Data modelling',
   含模拟来源: 'Includes simulated sources',
-  尚未准入生产: 'Not admitted for production',
+  试用环境: 'Not admitted for production',
   人工录入: 'Entered by people',
-  来源产品: 'Source product',
+  业务系统: 'Business system',
   平台直接读取业务系统: 'Read by the platform from a business system',
-  '当前身份没有执行此操作的角色，请联系平台运营方在身份绑定中授予。':
-    'Your identity has no role for this action; ask the platform operator to grant it in the identity bindings.',
-  由来源产品决定: 'Decided by the source product',
+  '您没有执行此操作的角色，请联系平台运营方在账号权限中授予。':
+    'Your account may not do this; ask the platform operator to allow it.',
+  由业务系统决定: 'Decided by the business system',
   '日期时间（不带时区）': 'date and time (no time zone)',
   '日期时间（带时区）': 'date and time (with a time zone)',
   平台不读的类型: 'a type the platform does not read',
@@ -2754,9 +2333,8 @@ window.reportingEnglish = {
   '把业务系统里的一张表、一个视图或一个接口，定义成报表可以使用的数据集。':
     'Define a table, a view or an API request of a business system as a dataset that reports can use.',
   新建数据集: 'New dataset',
-  没有由平台直接读取的产品: 'No product is read by the platform itself',
-  '平台运营方在服务器配置里加入一个只读的业务数据库，或业务系统的一个接口，并把它写进你的身份绑定以后，就能在这里定义数据集。':
-    'Once the platform operator adds a read-only business database, or an API of a business system, to the server configuration and to your identity binding, you can define datasets here.',
+  '平台运营方在服务器配置里加入一个只读的业务数据库，或业务系统的一个接口，并把它写进您的账号权限以后，就能在这里定义数据集。':
+    'Once the platform operator connects a read-only business database, or an API of a business system, and adds it to your account, you can define datasets here.',
   '有未保存的修改：{0}': 'Unsaved changes: {0}',
   新数据集: 'New dataset',
   继续编辑: 'Continue editing',
@@ -2795,16 +2373,16 @@ window.reportingEnglish = {
   '保存以后不能改，删除以后也不能再用。': 'It cannot be changed after saving, nor used again after deletion.',
   '日期按它划分，时间按它显示。': 'Days are divided and times shown by it.',
   谁能看到哪些行: 'Who sees which rows',
-  '平台按这一列和身份绑定里的公司名单，只读出每个人自己的行。':
-    'By this column and the companies in the identity bindings, the platform reads only the rows each person may see.',
+  '平台按这一列和账号权限里的公司名单，只读出每个人自己的行。':
+    'By this column and the companies each account may see, a person gets only their own rows.',
   '没有这样的列（只有能读全部的人可用）': 'No such column (only for people who may read everything)',
   '一行属于谁（公司、仓库、门店或客户的代码）': 'Whose a row is (code of the company, warehouse, shop or customer)',
   '这一列没有值的行，只有能读全部的人看得到。':
     'Rows without a value in this column are seen only by people who may read everything.',
-  '没有：读到的是当时的状态，数据时点只能选今天':
+  '没有：读到的是当时的状态，数据日期只能选今天':
     'None: what is read is the state at that moment, and the as-of date can only be today',
   业务日期: 'Business date',
-  '报表选了数据时点以后，读': 'For the as-of date of a report, read',
+  '报表选了数据日期以后，读': 'For the as-of date of a report, read',
   那一天的行: 'the rows of that day',
   到那一天为止的行: 'the rows up to that day',
   '业务日期的时间没有时区，它是': 'The times of the business date have no time zone; they are',
@@ -2830,13 +2408,12 @@ window.reportingEnglish = {
   '收起设置：': 'Hide settings: ',
   '更多设置：': 'More settings: ',
   '去掉这一列：{0}': 'Remove this column: {0}',
-  '布局、报表和单据按它引用这一列；发布以后请不要改。':
+  '表格样式、报表和单据按它引用这一列；发布以后请不要改。':
     'Layouts, reports and documents name the column by it; do not change it after publishing.',
   小数位: 'Decimal places',
   '来源里小数位更多的值会让读取停下，不会四舍五入。':
     'A value of the source with more decimal places stops the read; nothing is rounded.',
   '可以相加：有合计和小计': 'Can be added up: has totals and subtotals',
-  '不能相加（单价、比率、余额快照）': 'Cannot be added up (a unit price, a ratio, a balance)',
   同一组的多行: 'The rows of one group',
   求和: 'Sum',
   数有值的行: 'Count the rows with a value',
@@ -2848,12 +2425,12 @@ window.reportingEnglish = {
   '可能没有值（不勾选时，没有值的行会让读取停下）': 'May have no value (otherwise a row without one stops the read)',
   每次读取都必须筛选这一列: 'Every read must filter by this column',
   预览与保存: 'Preview and save',
-  '预览按你自己的公司范围读最多 50 行，不留存。':
+  '预览按您自己的公司范围读最多 50 行，不留存。':
     'A preview reads at most 50 rows with your own companies and keeps nothing.',
   检查并预览: 'Check and preview',
   '有 {0} 处要改，已标在对应的位置。': '{0} to correct, each marked where it is.',
   '保存为版本 {0}': 'Save as version {0}',
-  '预览需要一家公司和一个数据时点。': 'A preview needs a company and an as-of date.',
+  '预览需要一家公司和一个数据日期。': 'A preview needs a company and an as-of date.',
   '预览需要一家公司。': 'A preview needs a company.',
   '定义与来源相符。': 'The definition fits the source.',
   '这家公司在这个时点没有数据。定义与来源相符。':
@@ -2861,7 +2438,7 @@ window.reportingEnglish = {
   预览的行: 'Rows of the preview',
   '只显示前 {0} 行，来源里还有。': 'Only the first {0} rows are shown; the source has more.',
   '共 {0} 行。': '{0} rows.',
-  '没有保存：别人已经保存了更新的版本。请记下你的修改，放弃后重新打开。':
+  '没有保存：别人已经保存了更新的版本。请记下您的修改，放弃后重新打开。':
     'Not saved: somebody has saved a newer version. Note your changes, discard them and open the dataset again.',
   '没有保存：这个标识已经用过（删除的数据集也算）。请换一个标识。':
     'Not saved: this ID has been used (by a deleted dataset too). Choose another.',
@@ -2871,7 +2448,7 @@ window.reportingEnglish = {
   '报表写明它用的是哪个版本，所以几个版本可以同时发布：改报表到新版本以后，再撤回旧的。':
     'A report says which version it uses, so several versions can be published at once: move the reports to the new one, then withdraw the old one.',
   '发布版本 {0}': 'Publish version {0}',
-  '这一版由你保存，要另一位建模者来发布。': 'You saved this version; another modeler has to publish it.',
+  '这一版由您保存，要另一位建模者来发布。': 'You saved this version; another modeler has to publish it.',
   '有未保存的修改：先保存或放弃。': 'There are unsaved changes: save or discard them first.',
   撤回: 'Withdraw',
   发布记录: 'Publication log',
@@ -2881,21 +2458,19 @@ window.reportingEnglish = {
   '有未保存的修改：先保存，或回到列表放弃修改，再打开另一个版本。':
     'There are unsaved changes: save them, or discard them from the list, before opening another version.',
   确认: 'Confirm',
-  '发布版本 {0} 以后，有这个产品权限的人都能用它做报表、看报表，各自只看到身份绑定里的公司。请先确认“谁能看到哪些行”没有选错。':
-    'Once version {0} is published, everybody who has this product can make and read reports with it, each seeing only the companies of their identity binding. First make sure that “Who sees which rows” is right.',
+  '发布版本 {0} 以后，有这个产品权限的人都能用它做报表、看报表，各自只看到账号权限里的公司。请先确认“谁能看到哪些行”没有选错。':
+    'Once version {0} is published, everybody who has this product can make and read reports with it, each seeing only the companies their account allows. First make sure that “Who sees which rows” is right.',
   '撤回版本 {0} 以后，用它的报表不能再运行，已经生成的结果和文件也打不开；再次发布同一版本会恢复。':
     'Once version {0} is withdrawn, reports that use it cannot be run, and results and files already made cannot be opened; publishing the same version again brings them back.',
   '删除以后不能恢复，标识也不能再用。': 'A deletion cannot be undone, and the ID cannot be used again.',
   确认撤回: 'Confirm withdrawal',
-  '版本 {0} 已发布：现在就能在工作台选到它。': 'Version {0} published: it can be chosen in the workbench now.',
+  '版本 {0} 已发布：现在就能在自助查询里选到它。': 'Version {0} published: it can be chosen in Explore data now.',
   '版本 {0} 已撤回：下一次请求起不能再读它。': 'Version {0} withdrawn: from the next request on it cannot be read.',
   '没有发布：来源现在与这个定义不相符，已标出不符的地方。':
     'Not published: the source does not match this definition now; the differences are marked.',
   '发布状态刚被别人改过，已重新读取。请核对后再试。':
     'Somebody has just changed the publication; it has been read again. Check it and try again.',
   '已删除数据集“{0}”。': 'Dataset “{0}” deleted.',
-  '每次读取都按你当前的授权。': 'Every read follows your current authorization.',
-  '令牌仅在内存中使用，退出后清除。': 'The token is used only in memory and cleared when you sign out.',
   // ---- S31-F: the tables people keep in the platform (files.js)
   数据表: 'Table',
   '没有数据：第一行是列名，下面至少要有一行':
@@ -2966,7 +2541,7 @@ window.reportingEnglish = {
   '第 {0} 行第 {1} 列': 'Row {0}, column {1}',
   整张表: 'The whole table',
   '只列出前 {0} 处。': 'Only the first {0} are listed.',
-  '读到 {0} 行、{1} 列。请和你的表核对行数与合计。':
+  '读到 {0} 行、{1} 列。请和您的表核对行数与合计。':
     '{0} rows and {1} columns were read. Check the number of rows and the totals against your table.',
   '（第 {0} 行等 {1} 行）': '(rows {0} and others, {1} in all)',
   '（第 {0} 行）': '(row {0})',
@@ -3000,7 +2575,7 @@ window.reportingEnglish = {
   数据表的行: 'Rows of the table',
   '第 {0} 到 {1} 行，共 {2} 行': 'Rows {0} to {1} of {2}',
   确认生效: 'Put in force',
-  '这一版由你保存，要另一位建模者来确认。': 'You saved this version; another modeler has to confirm it.',
+  '这一版由您保存，要另一位建模者来确认。': 'You saved this version; another modeler has to confirm it.',
   '先改好这张表，或改数据集并发布新版本。':
     'First correct the table, or change the dataset and publish a new version of it.',
   '一次只有一个版本生效。报表读的是生效的版本；已经生成的结果保留它读到的那一版。':
@@ -3048,52 +2623,28 @@ window.reportingEnglish = {
   '这份文件已作废，不再提供下载；出具记录里写着作废的时间和理由。':
     'This document has been cancelled and can no longer be downloaded; the issue register says when and why.',
   已作废: 'Cancelled',
-  批量出具: 'Issue many',
-  '每份单据单独出具，各有自己的编号。': 'Each document is issued on its own, with its own number.',
   '哪些行（不填就是全部）': 'Which rows (empty for all)',
   列出单据: 'List documents',
   要出具的单据: 'Documents to issue',
   出具进度: 'Issue progress',
   停止: 'Stop',
-  '出具所选…': 'Issue selected…',
   '行号请写成“1-20, 25”这样，每个在 1 到 1000 之间，小的在前。':
     'Write row numbers like “1-20, 25”, each from 1 to 1000, the smaller one first.',
   '一次最多出具 {0} 份，现在是 {1} 行。': 'At most {0} documents can be issued at a time; this is {1} rows.',
   '正在列出单据…': 'Listing documents…',
-  '这份快照有 {0} 行，一次最多出具 500 份：请填要出具的行号。':
-    'This snapshot has {0} rows and at most 500 documents can be issued at a time: enter the rows to issue.',
-  '这份快照是 {0} 份单据，一次最多出具 500 份：请先用筛选缩小数据范围，分几次出具。':
-    'This snapshot makes {0} documents and at most 500 can be issued at a time: narrow the data with filters and issue in several goes.',
   '很多单据都不能出具，例如：{0}。请先检查模板。':
     'Many of the documents cannot be issued, for example: {0}. Check the template first.',
-  '这份快照已经不能再出具：来源的读取已到期。请重新冻结快照。':
-    'Nothing more can be issued from this snapshot: its read from the source has expired. Freeze a new snapshot.',
-  '不能批量出具：来源产品或服务器不支持用这个模板出具，或模板用到的底稿、图片现在不可用。':
-    'Cannot issue: the source product or the server does not support issuing with this template, or a background or image it uses is not available now.',
+  '不能批量出具：业务系统或服务器不支持用这个模板出具，或模板用到的底稿、图片现在不可用。':
+    'Cannot issue: the business system or the server does not support issuing with this template, or a background or image it uses is not available now.',
   '{0} 份不能出具：': '{0} cannot be issued:',
   '没有可以出具的单据。': 'There is no document that can be issued.',
-  '这份快照没有单据。': 'This snapshot has no documents.',
-  '换了快照，行号的意思变了，所以没有替你勾选：请核对后勾选要出具的行。':
-    'This is another snapshot, where row numbers mean other rows, so nothing is ticked for you: check and tick the rows to issue.',
-  '上一个快照没有出具完的 {0} 份已经勾上，请核对。':
-    'The {0} left over from the last snapshot are ticked; please check them.',
-  '这份快照已经出具了 {0} 份，还有 {1} 份：请勾选要出具的。':
-    '{0} from this snapshot have been issued and {1} are left: tick the ones to issue.',
   都已经出具: 'All are issued',
   'No. {0} 已作废': 'No. {0} cancelled',
   '正在出具…': 'Issuing…',
   '没有出具：{0}': 'Not issued: {0}',
   '没有得到答复，请刷新出具记录核对': 'No answer; refresh the issue register to check',
   '已选 {0} 份': '{0} selected',
-  '这份快照还能出具 {0} 分钟': '{0} min left to issue from this snapshot',
-  '这份快照还能出具不到 1 分钟': 'Less than 1 min left to issue from this snapshot',
-  这份快照已经不能再出具: 'Nothing more can be issued from this snapshot',
-  '每份单据单独出具；编号由来源产品逐份确认':
-    'Each document is issued on its own; the source product confirms each number',
   份数: 'Documents',
-  '{0} 份，每份有自己的编号和文件': '{0}, each with its own number and file',
-  '出具期间请不要关闭这个页面。可以随时停止，已经出具的不受影响。文件不会自动下载，在出具记录里逐份下载。':
-    'Keep this page open while they are issued. You can stop at any time; what has been issued stands. Files are not downloaded by themselves: download each from the issue register.',
   '出具 {0} 份': 'Issue {0}',
   '正在停止：等已经提交的几份有结果…': 'Stopping: waiting for the ones already submitted…',
   '已出具 {0} / {1}': '{0} / {1} issued',
@@ -3101,46 +2652,40 @@ window.reportingEnglish = {
   任务已取消: 'The job was cancelled',
   '正在等待，会自动继续。': 'Waiting; it goes on by itself.',
   '服务器没有答复，正在重试…': 'The server did not answer; trying again…',
-  '这份快照的读取已到期。': 'This snapshot’s read from the source has expired.',
   '已出具 {0} 份，还有 {1} 份没有出具。': '{0} issued, {1} not issued yet.',
   '已出具 {0} 份。': '{0} issued.',
-  '请重新冻结快照再出具其余的；换了快照，行号会变。':
-    'Freeze a new snapshot to issue the rest; row numbers change with the snapshot.',
-  '请重新冻结快照再打开批量出具，没有出具的会替你勾上。':
-    'Freeze a new snapshot and open this again; the ones not issued will be ticked for you.',
   '已停止。已出具 {0} 份，还有 {1} 份没有出具，仍然勾着。': 'Stopped. {0} issued; {1} not issued and still ticked.',
   '已出具 {0} 份，{1} 份没有出具，原因写在名单里。': '{0} issued, {1} not issued; the list says why.',
   '已出具 {0} 份，编号写在名单里，文件在下面的出具记录里下载。':
     '{0} issued. The numbers are in the list; download the files from the issue register below.',
-  '批量出具…': 'Issue many…',
   显示全部记录: 'Show all records',
   '这一批 {0} 条': 'This batch: {0} records',
-  '有的记录没有“作废…”：它们的来源产品不能从这里申请作废，请到来源产品里办理。':
-    'Some records have no “Cancel document…”: their source product cannot be asked from here. Cancel them in the source product.',
+  '有的记录没有“作废…”：它们的业务系统不能从这里申请作废，请到业务系统里办理。':
+    'Some records have no “Cancel document…”: their business system cannot be asked from here. Cancel them in the business system.',
   看这一批: 'Show this batch',
   '作废…': 'Cancel document…',
   '作废 No. {0}': 'Cancel No. {0}',
   '上一份单据的作废申请还没有答复，请稍等。': 'The last cancellation has not been answered yet; please wait.',
-  '没有得到确认，这份单据可能已经在来源产品里作废。请稍后再点一次“申请作废”：会先核对，不会重复作废。':
-    'No confirmation came back; the document may already be cancelled in the source product. Select “Request cancellation” again in a while: it is checked first and never cancelled twice.',
-  '来源产品不同意作废：你在来源产品里可能没有作废的权限，或者它的规则不允许（例如已经结账）。':
-    'The source product does not agree: you may not have the permission to cancel there, or its rules do not allow it (a closed period, for example).',
-  '来源产品里没有这份已确认的单据，不能作废。请联系管理员核对编号。':
-    'The source product has no such confirmed document, so it cannot be cancelled. Ask your administrator to check the number.',
-  '这个来源产品不能从这里申请作废，请到来源产品里办理。':
-    'This source product cannot be asked from here; cancel the document in the source product.',
+  '没有得到确认，这份单据可能已经在业务系统里作废。请稍后再点一次“申请作废”：会先核对，不会重复作废。':
+    'No confirmation came back; the document may already be cancelled in the business system. Select “Request cancellation” again in a while: it is checked first and never cancelled twice.',
+  '业务系统不同意作废：您在业务系统里可能没有作废的权限，或者它的规则不允许（例如已经结账）。':
+    'The business system does not agree: you may not have the permission to cancel there, or its rules do not allow it (a closed period, for example).',
+  '业务系统里没有这份已确认的单据，不能作废。请联系管理员核对编号。':
+    'The business system has no such confirmed document, so it cannot be cancelled. Ask your administrator to check the number.',
+  '这个业务系统不能从这里申请作废，请到业务系统里办理。':
+    'This business system cannot be asked from here; cancel the document in the business system.',
   '作废理由写成一行文字，1 到 200 个字。': 'Write the reason on one line, 1 to 200 characters.',
   '请写明作废理由。': 'Write the reason.',
-  '正在向来源产品申请…': 'Asking the source product…',
+  '正在向业务系统申请…': 'Asking the business system…',
   'No. {0} 已作废，文件不再提供下载。': 'No. {0} is cancelled; its file can no longer be downloaded.',
   'No. {0} 的作废申请：{1}': 'Cancellation of No. {0}: {1}',
   不再提供下载: 'No longer available',
   作废这份单据: 'Cancel this document',
-  '由来源产品决定能不能作废；作废以后不能恢复':
-    'The source product decides whether it can be cancelled; it cannot be undone',
+  '由业务系统决定能不能作废；作废以后不能恢复':
+    'The business system decides whether it can be cancelled; it cannot be undone',
   '作废后，编号不再使用，文件不再提供下载，出具记录保留并写明已作废。已经发出去的文件收不回来。要更正，请重新出具一份。':
     'After that the number is not used again, the file can no longer be downloaded, and the register keeps the record and says it is cancelled. Copies already sent out cannot be called back. To correct a document, issue a new one.',
-  '作废理由（交给来源产品，并记在出具记录里）': 'Reason (given to the source product and kept in the register)',
+  '作废理由（交给业务系统，并记在出具记录里）': 'Reason (given to the business system and kept in the register)',
   申请作废: 'Request cancellation',
   // ---- S30: the summaries of a report (summaries.js, reports.js, report-editor.js) and the groups of a chart (dashboard.js)
   按日: 'By day',
@@ -3150,8 +2695,6 @@ window.reportingEnglish = {
   按年: 'By year',
   '整个结果的分组需要：分类是维度，数值是来源声明可以相加的指标；日期按一个时期分组。':
     'The groups of the whole result need a category that is a dimension and a metric that its source says may be added; a date is grouped by a period.',
-  '这个图画的是整个结果的分组：先冻结快照，再显示。':
-    'This chart draws the groups of the whole result: freeze a snapshot, and it is shown.',
   '正在汇总…': 'Adding up…',
   '汇总没有算出来。{0}': 'The summary was not made. {0}',
   '没有可以画的分组。': 'There are no groups to draw.',
@@ -3235,7 +2778,7 @@ window.reportingEnglish = {
   'PDF 里只有汇总，逐行明细在下载的 Excel 里。': 'The PDF has the summaries only; the rows are in the Excel file.',
   恢复报表的设置: 'Back to the settings of the report',
   换一种看法: 'Look at it another way',
-  '只改变你自己看到和下载的，不改变报表。': 'It changes what you see and download, and not the report.',
+  '只改变您自己看到和下载的，不改变报表。': 'It changes what you see and download, and not the report.',
   // ---- label-editor.js (L3)
   '从版本 {0} 改起。保存以后还要发布，大家才能打印。':
     'Starting from version {0}. It can be printed once it is saved and published.',
@@ -3371,7 +2914,7 @@ window.reportingEnglish = {
   '拖动可以移动，拉边上的小方块可以改大小，会自动对齐；按住 Alt 不对齐。选中以后，方向键每次移动 0.1 毫米，加 Shift 是 1 毫米。':
     'Drag to move, pull the small squares to resize; edges snap to each other unless you hold Alt. The arrow keys move what is selected by 0.1 mm, with Shift by 1 mm.',
   '请先写标签的名称。': 'Give the label a name first.',
-  '别处已经保存了更新的版本，你的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动。':
+  '别处已经保存了更新的版本，您的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动。':
     'Somebody saved a newer version meanwhile. Your changes are not saved and still on this page. Saving again keeps them as a version after that one, without the other changes.',
   '保存标签：{0}': 'Save the label: {0}',
   // ---- label-print.js (L4)
@@ -3535,13 +3078,13 @@ window.reportingEnglish = {
   '所有版本都会删除，不能恢复。': 'Every version is deleted and cannot be brought back.',
   '还没有发布过。': 'Never published.',
   经过: 'History',
-  由你: 'by you',
+  由您: 'by you',
   由同事: 'by a colleague',
   全部标签: 'All labels',
   '版本 {0}，共 {1} 个': 'Version {0} of {1}',
   '还没有保存，会成为版本 {0}': 'Not saved yet; it will be version {0}',
   还没有保存: 'Not saved yet',
-  由你保存: 'saved by you',
+  由您保存: 'saved by you',
   由同事保存: 'saved by a colleague',
   上传新版本: 'Upload a new version',
   没有名称的标签: 'A label without a name',
@@ -3554,4 +3097,378 @@ window.reportingEnglish = {
   发布标签: 'Publish the label',
   撤回标签: 'Withdraw the label',
   '标签已删除。': 'The label is deleted.',
+  // ---- added
+  '出具只用已发布的版本，每份都有业务系统给的编号、出具时间和记录编号。业务系统拒绝或没有确认时，不会产生正式文件。还在排队的可以取消，已经开始的不能。出具记录一直保留；PDF 可以下载到记录上写的时间，单据作废后不再提供。':
+    'Only the published version is issued, and each document has the number that the business system gave, the time and the number of its record. If the business system refuses or does not confirm, there is no official file. One that is waiting can be cancelled, one that has begun cannot. The record is kept for good; the PDF can be downloaded until the time on the record and not after the document is voided.',
+  '{0} 个行字段文本框已改为分组字段文本。新版模板按分组生成单据，字段文本须是分组字段，或在组内各行取值相同，否则不能预览（有问题的元素会被描出）；现在不分组（全部数据一份单据），请在“分组字段”中选择维度字段。':
+    '{0} row-field text boxes became group-field texts. Version 2.0 makes one document per group: a field text must be a group field or have the same value on every row of the group, otherwise there is no preview (the elements at fault are outlined). There is no grouping now (one document of all the data): choose dimension fields under Group fields.',
+  '发布让一个保存过的版本成为当前发布版本；有未保存的修改时，“发布”会先保存再发布；也可以撤回发布。看板只有您自己看得到。':
+    'Publishing makes a saved version the published one; with unsaved changes it saves first. You can withdraw it again. A dashboard is seen by you alone.',
+  '画布上排版；要看实际效果请预览 PDF。模板只保存版式，不存业务数据。每次保存是一个新版本；发布让其中一个可以用来出具。':
+    'Lay the document out on the canvas and preview the PDF to see the real thing. A template stores the layout, never business data. Each save is a new version; publishing makes one of them ready to issue.',
+  '{0} · {1} 个元素 · {2} 个字段。预览用的是示例自带的数据，不会保存任何东西。':
+    "{0} · {1} elements · {2} fields. The preview uses the sample's own data and saves nothing.",
+  '每次保存是一个新版本；在“历史”里可以打开或发布以前的版本，也可以复制成一张新看板。':
+    'Each save is a new version. History lets you open or publish an earlier one, or copy it as a new dashboard.',
+  '看板把常看的数和图放在一起：指标卡和图算的是整个结果，明细表列当前一页。看板只记住放了什么，不存数据，每次打开都重新取。':
+    'A dashboard puts the figures and charts you look at in one place: cards and charts are of the whole result, a table lists the current page. It remembers what is on it, never the data, which is fetched each time it is opened.',
+  '出具失败（AUTH_SCOPE_DENIED）：业务系统拒绝出具——您没有出具权限、单据还没有批准，或数据已经变化。没有生成正式文件。':
+    'Issue failed (AUTH_SCOPE_DENIED): the business system refused — you may not issue it, it is not approved yet, or the data has changed. There is no official file.',
+  '现在有哪些数据来源、谁能用什么、文件推送到哪里。这里只能看；要改请联系平台运营方。':
+    'The data sources, who may use what, and where files are sent. Read only: ask the platform operator to change them.',
+  '这组筛选或排序不能用：请核对筛选的值，或刷新后重试。':
+    'These filters or this sorting cannot be used: check the values, or refresh and try again.',
+  '到了时间自动用最新数据生成报表文件，您可以在这里下载，也可以让系统推送给您的团队。':
+    'At the set time the report is made with the latest data. Download it here, or have it sent to your team.',
+  '每次运行的结果，最新的在前；文件保留到所示时间。':
+    'The result of each run, newest first; files are kept until the time shown.',
+  '每个账号能用哪些业务系统、是什么角色。没有写角色的，默认可以查看、设计、发布和出具。':
+    'Which business systems each account can use, and its roles. Without a role an account may view, design, publish and issue.',
+  '已经接好的业务系统。“检查”会用您的权限试读一次，看它是否正常。':
+    'The business systems connected here. Check reads each one once with your permission to see whether it is well.',
+  '这个表格样式属于另一个数据集，不能用于这次导出；请换一个，或不带表格样式导出。':
+    'This table style belongs to another dataset and cannot be used here: choose another, or export without one.',
+  '一共 {0} 份单据，一次最多出具 500 份：请先用筛选缩小范围，分几次出具。':
+    'There are {0} documents and at most 500 can be issued at once: narrow the data with filters and issue in parts.',
+  '不分组：全部数据一份单据。在“页面 › 区段设置”中选择分组字段后，分组字段列在这里。':
+    'No grouping: one document of all the data. Choose group fields in Page › Sections and they are listed here.',
+  '检查样本：用当前模板试排第一行、最后一行与各字段最长、最短的行，不生成 PDF。':
+    'Check samples: lays out the first and last row and the rows with the longest and shortest values with this template, without making a PDF.',
+  '{0} 个合计文本框已改为分组合计（对分组内各行精确求和；不分组时即全部数据）。':
+    '{0} total text boxes became group sums (the exact sum of the rows of the group, or of all the data without grouping).',
+  '您能用的业务系统，以及它们现在是否有应答。连接和权限由平台运营方配置。':
+    'The business systems you can use and whether they answer now. Connections and permissions are set by the platform operator.',
+  '不分组：全部数据一份单据。字段文本须在全部行取值相同，否则请选择分组字段。':
+    'No grouping: one document of all the data. A field text must have the same value on every row; otherwise choose group fields.',
+  '选数据集、公司和日期': 'Choose a dataset, a company and a date',
+  '用已发布的版本出具这一行（或它所在的分组），编号由业务系统给出':
+    'Issues this row (or its group) with the published version; the business system gives the number',
+  '明细表：{0} 列，列出全部行，超过一页自动续页并承前过次。':
+    'Table: {0} columns, every row, continued over pages with carried totals.',
+  '一共 {0} 行，一次最多出具 500 份：请填要出具的行号。':
+    'There are {0} rows and at most 500 can be issued at once: enter the rows to issue.',
+  '数据重新取过，行号可能变了，所以没有替您勾选：请核对后勾选要出具的行。':
+    'The data was fetched again and rows may have moved, so none is ticked: check, then tick the rows to issue.',
+  '只有“分组合计”：把分组内各行精确相加': 'Group sum only: the exact sum of the rows of the group',
+  '模板只记住用了哪些字段，不存业务数据。': 'A template remembers which fields it uses, never business data.',
+  '数据来自业务系统，不能导入 CSV 或 JSON 样本':
+    'The data comes from the business system; CSV or JSON samples cannot be imported',
+  '已经出具了 {0} 份，还有 {1} 份：请勾选要出具的。': '{0} issued, {1} left: tick the ones to issue.',
+  '版式和最近一次样本检查都没有问题；请再看一眼 PDF 预览。':
+    'The layout and the last sample check found no problems. Have a look at the PDF preview too.',
+  '演示环境可以填 company_demo。': 'In the demonstration you can enter company_demo.',
+  '数据已经取来，这里不会重新查询；要换数据请在“参数与筛选”里查询':
+    'The data is here already and is not fetched again; to change it, run the query under Parameters and filters',
+  '这里没有启用正式出具（需要 PDF 和业务系统的支持）。':
+    "Issuing is not enabled here (it needs PDF and the business system's support).",
+  '最近的查询、导出和出具': 'Your recent queries, exports and issues',
+  '已导出前 {0} 行（JSON，只含您能看的数据）。': 'Exported the first {0} rows (JSON, only the data you may see).',
+  '单页文本模板；填写要预览的行号后生成 PDF。':
+    'A one-page text template: enter the row to preview, then make the PDF.',
+  '模板或数据变了，上一次的检查结果已作废；请重新检查样本。':
+    'The template or the data changed, so the last check no longer counts: check the samples again.',
+  '在“单据模板”里打开一张或新建一张，数据会自动取来。':
+    'Open or create one in Document templates and its data comes with it.',
+  '换数据集、公司或日期，查询后继续设计。':
+    'Change the dataset, the company or the date, run the query and go on designing.',
+  '这批数据已经过期，不能再出具。请重新取数。': 'This data has expired and cannot be issued any more: fetch it again.',
+  '按这些条件重新取数，不会改变模板': 'Fetches the data again with these conditions; the template is not changed',
+  '选中一个组件，就能改它的位置、内容和格式。': 'Select an element to change its place, content and format.',
+  '不分组：全部数据一份单据；字段文本须在全部行取值相同。':
+    'No grouping: one document of all the data; a field text must have the same value on every row.',
+  '正式出具（已发布版本 · 这一行或它所在的分组）': 'Issue (published version · this row or its group)',
+  '小计只算屏幕上的行；导出文件里按全部数据计算。':
+    'Subtotals here are of the rows on the screen; the exported file has them of all the data.',
+  '读取图片列表失败：这里没有启用图片，或您无权使用。':
+    'The images could not be read: images are not enabled here, or you may not use them.',
+  '单页文本模板；这里没有启用 PDF，不能预览。':
+    'A one-page text template; PDF is not enabled here, so there is no preview.',
+  '上次没有出具完的 {0} 份已经勾上，请核对。': 'The {0} left over from last time are ticked: please check them.',
+  '请重新取数，没有出具的会替您勾上。': 'Fetch the data again; the documents not issued yet will be ticked for you.',
+  'JSON 已生成，可以复制保存；不包含数据。': 'The JSON is ready to copy and keep; it holds no data.',
+  '请先查询数据，再填写有效的行号。': 'Run a query first, then enter a valid row number.',
+  '发布的版本只有您自己可用；数据每次重新取。':
+    'A published version is yours alone; its data is fetched anew each time.',
+  '只会取到您有权看的数据。': 'You only get the data you may see.',
+  '筛选与排序：以取数时为准': 'Filters and sorting: as when the data was fetched',
+  '看板文件（JSON，不含数据；粘贴到这里可以重新打开）': 'Dashboard file (JSON, no data; paste one here to open it)',
+  '请重新取数再出具其余的；重新取数后行号可能会变。':
+    'Fetch the data again to issue the rest; the row numbers may change.',
+  '这个图要用全部数据：请按“查询”取数后再看。': 'This chart needs all the data: run the query to see it.',
+  用已发布的模板出具带正式编号的单据: 'Issue officially numbered documents with the published template',
+  '出具记录永久保留。': 'Issue records are kept for good.',
+  '表格样式已应用。': 'The table style is applied.',
+  '模板的内容无效、用的是另一个数据集，或超过 64 KiB。':
+    'The template is not valid, uses another dataset, or is over 64 KiB.',
+  '方便以后找到它，不影响模板内容': 'So it is easy to find; the template itself is not changed',
+  '这里没有启用 PDF，不能预览。': 'PDF is not enabled here, so there is no preview.',
+  '这套系统现在能做什么、各服务是否正常。': 'What this system can do now and whether its services are well.',
+  '登录后可以看报表、查数据、出具单据。': 'Sign in to read reports, query data and issue documents.',
+  '正式出具需要已发布的模板、数据与行号。': 'Issuing needs a published template, data and a row number.',
+  '选数据集、公司和日期，按“查询”。': 'Choose a dataset, a company and a date, then Run query.',
+  '这是前几行的预览。要看全部或导出，请按“查询”。':
+    'This is a preview of the first rows. Choose Run query to see everything or to export.',
+  下载的文件与屏幕上是同一批数据: 'The file has the same data as the screen',
+  '请先查询数据，再检查样本。': 'Run a query first, then check the samples.',
+  '查询、导出和出具的进度会显示在这里。': 'The progress of queries, exports and issues shows here.',
+  '查询完成，可以翻页查看或导出。': 'The query is done: page through it or export it.',
+  '先查询数据，再生成 PDF。': 'Run a query first, then make the PDF.',
+  点一下或拖到画布上: 'Click one or drag it to the canvas',
+  '只含版式，不含业务数据': 'Layout only, no business data',
+  '第几行（从 1 开始）': 'Row number (from 1)',
+  '不能相加（单价、比率、某一时点的余额）': 'Not to be added up (a price, a rate, a balance at a moment)',
+  '当前结果里没有这个指标的合计。': 'The current result has no total of this metric.',
+  '正在查询…': 'Running the query…',
+  '查询失败，请检查查询条件。': 'The query failed: check its conditions.',
+  '还没有数据，请先查询。': 'There is no data yet: run a query first.',
+  '快速预览 · {0}': 'Quick preview · {0}',
+  用的是另一个数据集: 'Uses another dataset',
+  '这批数据还可以出具 {0} 分钟': 'This data can be issued for {0} more minutes',
+  '这批数据还可以出具不到 1 分钟': 'This data can be issued for less than a minute',
+  '先查询，再导出': 'Run the query first, then export',
+  '不分组（全部数据一份单据）': 'No grouping (one document of all the data)',
+  '看板的内容无效，或它用的是另一个数据集。': 'The dashboard is not valid, or it uses another dataset.',
+  '这里没有启用 PDF': 'PDF is not enabled here',
+  '模板的内容无效，或它用的是另一个数据集。': 'The template is not valid, or it uses another dataset.',
+  '当前数据里没有这个字段。': 'The current data has no such field.',
+  '没有检查（您没有权限）': 'Not checked (not yours to use)',
+  '先查询数据。': 'Run a query first.',
+  回自助查询重新取数: 'Fetch the data in Explore data',
+  筛选与排序以取数时为准: 'Filters and sorting as when the data was fetched',
+  '这批数据已经过期，不能再出具': 'This data has expired and cannot be issued',
+  '这批数据已经过期。': 'This data has expired.',
+  '检查通过，没有问题': 'Checked: no problems',
+  '这里没有启用正式出具。': 'Issuing is not enabled here.',
+  '没有可检查的行。': 'There are no rows to check.',
+  还没有数据: 'No data yet',
+  '查询已取消。': 'The query was cancelled.',
+  数据来自当前结果: 'The data is the current result',
+  名称与文件: 'Name and files',
+  当前页: 'Current page',
+  查询: 'Run query',
+  保存的结果: 'Saved result',
+  每页行数: 'Rows per page',
+  正在取数: 'Fetching the data',
+  没有数据集: 'No dataset',
+  数据的时区: 'The timezone of the data',
+  '只取数，不导出': 'Fetch only, no export',
+  权限加载于: 'Permissions loaded',
+  已取数: 'Data loaded',
+  全部数据: 'All the data',
+  行号: 'Row number',
+  检查字段: 'Check fields',
+  权限配置摘要: 'Permissions digest',
+  // ---- the walk of every page (ADR 0037)
+  出具单据: 'Issue documents',
+  '预览已在新标签页打开。': 'The preview is open in a new tab.',
+  重新取数: 'Fetch the data again',
+  快速预览: 'Quick preview',
+  '选好条件后按“查询”': 'Set the conditions, then choose Run query',
+  '结果显示在这里，可以翻页、导出、存为报表。':
+    'The result appears here. You can page through it, export it and save it as a report.',
+  未登录: 'Not signed in',
+  '编号 {0}': 'No. {0}',
+  已登录: 'Signed in',
+  账号: 'Account',
+  可以做: 'Can',
+  登录由谁签发: 'Sign-in issued by',
+  部署配置: 'Deployment profile',
+  查询方式: 'Kinds of query',
+  '模板“{0}”': 'template “{0}”',
+  '看板“{0}”': 'dashboard “{0}”',
+  '{0}有未保存的修改。继续会丢掉这些修改。': 'Unsaved changes in {0}. They will be lost if you go on.',
+  和: 'and',
+  '上一个操作还没有结束，请稍候。': 'The previous action has not finished. Please wait a moment.',
+  准备数据: 'Getting the data ready',
+  '它使用的数据集（{0} v{1}）已停用，或您无权使用。':
+    'The dataset it uses ({0} v{1}) is no longer available, or you may not use it.',
+  '请先选择公司，然后按“查询”。': 'Choose a company first, then choose Run query.',
+  '请先登录。': 'Sign in first.',
+  '数据日期 {0} · {1}': 'Data as of {0} · {1}',
+  只是前几行的预览: 'A preview of the first rows',
+  这就是全部: 'This is all of it',
+  核对信息: 'Details for checking',
+  还没有任务: 'No tasks yet',
+  '已显示 {0} 项；更早的任务请按编号打开。': '{0} shown; open older tasks by their number.',
+  '没有权限，或数据已经变化': 'No permission, or the data has changed',
+  业务系统没有应答: 'The business system did not answer',
+  '结果太大，请缩小范围': 'The result is too large; narrow the conditions',
+  '内容放不下，请调整版式': 'The content does not fit; adjust the layout',
+  模板没有发布: 'The template is not published',
+  '没有完成，请重试': 'It did not finish; try again',
+  '数据核对不一致，请重试': 'The data did not check out; try again',
+  这个数据集不支持这样的查询: 'This dataset does not support such a query',
+  '运行超时，请重试或缩小范围': 'It ran out of time; try again or narrow the conditions',
+  '运行中断，请重试': 'It was interrupted; try again',
+  还是空的: 'Nothing here yet',
+  '在左边选一个指标，按“添加指标卡”；再加上想看的图和明细。':
+    'Pick a figure on the left and choose Add metric card, then add the charts and rows you want to see.',
+  '文件已生成，只含看板的内容，不含业务数据。': 'The file is ready. It holds what is on the dashboard, not the data.',
+  未命名: 'Untitled',
+  '· 快速预览': '· quick preview',
+  生成预览: 'Make the preview',
+  '画布用的数据：{0}': 'Data on the canvas: {0}',
+  '{0} 条示例 · {1} 个字段': '{0} sample rows · {1} fields',
+  '模板已更新。': 'Template updated.',
+  '正在打开模板…': 'Opening the template…',
+  '在模板的“分类”里建集合，按项目或客户归拢。':
+    'Make collections under Classify on a template, to gather them by project or customer.',
+  打开最新版本: 'Open the latest version',
+  '从下面的示例复制一份，或新建一张。': 'Copy one from the samples below, or make a new one.',
+  这张单据用哪个数据集的数据: 'Which dataset is this document of?',
+  没有可用的数据集: 'No dataset available',
+  '{0}（{1} 个字段）': '{0} ({1} fields)',
+  无法读取数据集: 'The datasets could not be read',
+  复制并打开: 'Copy and open',
+  '选好用途、版式和数据，打开后再细改': 'Choose its purpose, layout and data; refine it once it is open',
+  创建并打开: 'Create and open',
+  用哪个数据集的数据: 'Which dataset does it use?',
+  '明细表先放数据集的前几个字段；打开后可以增减。':
+    "The table starts with the dataset's first few fields; you can change them once it is open.",
+  '没有取到数据，请重试。': 'No data came back. Try again.',
+  '用从这里导出的模板文件；打开后还没有保存，确认后再保存':
+    'Use a template file exported from here. It opens unsaved; check it, then save',
+  导入并打开: 'Import and open',
+  '这不是模板文件：里面没有写明用哪个数据集。': 'This is not a template file: it does not say which dataset it uses.',
+  '没有取到它的数据集的数据，不能打开。': 'The data of its dataset did not come back, so it cannot be opened.',
+  '模板已打开，还没有保存。': 'The template is open and not saved yet.',
+  从示例开始: 'Start from a sample',
+  '按业务准备好的版式，只读。复制一份，选好数据集，就成了自己的模板。':
+    'Ready-made layouts by line of business, read-only. Copy one and choose a dataset, and it is your own template.',
+  '单据和标签的版式。打开就能改，发布以后可以用来出具。':
+    'The layouts of documents and labels. Open one to change it; publish it and it can be issued.',
+  '预览 PDF': 'Preview PDF',
+  '正式出具…': 'Issue…',
+  预览勾选的第一份: 'Preview the first one ticked',
+  '编号由业务系统给出，出具以后只能作废，不能撤回':
+    'The business system gives the number. Once issued, a document can be voided but not taken back',
+  '每份单据各有自己的编号；出具以后只能作废，不能撤回':
+    'Each document has its own number. Once issued, a document can be voided but not taken back',
+  '{0} 份': '{0} documents',
+  '出具完成后，文件会自动下载。': 'The file downloads by itself once it is issued.',
+  '出具期间请不要关闭这个页面。可以随时停止，已经出具的不受影响。文件在下面的出具记录里逐份下载。':
+    'Keep this page open while it issues. You can stop at any time; what is issued stays issued. Download the files one by one from the issue records below.',
+  '已出具，编号 No. {0}，文件正在下载。': 'Issued as No. {0}; the file is downloading.',
+  '选好单据，勾上要出具的，生成带正式编号的 PDF。编号由业务系统给出。':
+    'Choose a document, tick what to issue, and get PDFs with official numbers. The business system gives the numbers.',
+  选单据: 'Choose a document',
+  '换公司或日期…': 'Change company or date…',
+  取数: 'Fetch the data',
+  勾选要出具的: 'Tick what to issue',
+  '最近出具的 50 份，最新的在前。文件过了保留期会清除，记录一直在。':
+    'The last 50 issued, newest first. Files are cleared after their retention period; the records stay.',
+  还没有出具过: 'Nothing issued yet',
+  '出具的单据会按编号列在这里，可以再次下载。':
+    'Issued documents are listed here by number and can be downloaded again.',
+  出具时间: 'Issued at',
+  '行/分组': 'Row / group',
+  页数: 'Pages',
+  '还没有可以出具的单据。先在“单据模板”里做好一张并发布。':
+    'There is no document to issue yet. Make one under Document templates and publish it.',
+  团队共用的模板: 'A template the team shares',
+  您自己的模板: 'Your own template',
+  '您还没有出具单据的权限，请联系平台运营方开通；出具记录仍可查看。':
+    'Your account cannot issue documents; ask the platform operator to enable it. You can still see the issue records.',
+  '先在上面选一张单据。': 'Choose a document above first.',
+  '正在取数…': 'Fetching the data…',
+  '没有读到这张单据，请按上面的“刷新”再试。': 'This document could not be read. Press “Refresh” above to try again.',
+  '还没有这张单据的数据。': 'There is no data for this document yet.',
+  '记录 ID': 'Record ID',
+  '模板 ID': 'Template ID',
+  '数据 ID': 'Data ID',
+  'PDF 摘要': 'PDF digest',
+  前几行的预览: 'Preview of the first rows',
+  '· 版本 {0}': '· version {0}',
+  '· 还没有保存': '· not saved yet',
+  '把常看的几个数和图放在一起。打开就是最新的数据，只有您自己看得到。':
+    'Keep the figures and charts you look at often in one place. The data is fresh each time you open it, and only you can see it.',
+  新建看板: 'New dashboard',
+  '例如：每周应收': 'For example: weekly receivables',
+  新建并打开: 'Create and open',
+  '未命名看板 {0}': 'Untitled dashboard {0}',
+  还没有看板: 'No dashboards yet',
+  '新建一张，选一个数据集，再加上想看的数和图。':
+    'Make one, choose a dataset, then add the figures and charts you want.',
+  '您的账号不能新建看板；需要时请联系平台运营方。':
+    'Your account cannot make dashboards; ask the platform operator if you need to.',
+  看板列表: 'Dashboards',
+  '看板列表读取失败。': 'The list of dashboards could not be read.',
+  '正在打开看板…': 'Opening the dashboard…',
+  '请给看板起个名字。': 'Give the dashboard a name.',
+  '没有可用的数据集。': 'There is no dataset you can use.',
+  新建报表: 'New report',
+  这张报表用哪个数据集: 'Which dataset is this report of?',
+  '按“新建报表”选一个数据集，做出第一张。': 'Choose New report and pick a dataset to make the first one.',
+  这张报表的内容: 'What this report holds',
+  '展开全部 {0} 行': 'Show all {0} rows',
+  没有由平台直接读取的数据来源: 'No data source the platform reads directly',
+  'IDP Reporting · 报表': 'IDP Reporting · Reports',
+  使用: 'Use',
+  打开的看板: 'Open dashboard',
+  制作: 'Design',
+  正在编辑的模板: 'Open template',
+  管理与帮助: 'Administration and help',
+  用户手册: 'User manual',
+  退出: 'Sign out',
+  关于这个数据集: 'About this dataset',
+  要同时满足所有条件: 'All conditions must hold',
+  '最多 3 个，先选的先排': 'Up to 3; the first chosen sorts first',
+  '选要哪些列、怎么排、怎么显示，要不要小计。保存以后，导出的文件也是这个样子。':
+    'Choose the columns, their order and how they look, and whether to add subtotals. Once saved, exported files look the same.',
+  '表格样式只属于您自己。': 'Table styles are yours alone.',
+  看结果: 'View',
+  比较大小: 'Compare sizes',
+  添加柱状图: 'Add bar chart',
+  看走势: 'See the trend',
+  看占比: 'See the shares',
+  '指标卡和图算的是整个结果；明细表只列当前一页。图画多少组、按月还是按天，在图的卡片上选。':
+    "Cards and charts cover the whole result; the table lists only the current page. Set how many groups a chart draws, and by month or by day, on the chart's card.",
+  '换公司、日期或筛选条件': 'Change company, date or filters',
+  '看板只记住放了什么，不存数据：每次打开都重新取，只看得到您有权看的。':
+    'A dashboard remembers what is on it, not the data. It is fetched afresh each time, and shows only what you may see.',
+  '看板的数据还没有取来。': "The dashboard's data has not been fetched yet.",
+  打开看板列表: 'Open the list of dashboards',
+  '看板只属于您自己。要给同事看，请做成报表并发布到团队。':
+    'A dashboard is yours alone. To show it to colleagues, make a report and publish it to the team.',
+  下载示例数据: 'Download sample data',
+  '画布上只排版；填上数据是什么样，按“预览与导出”看。':
+    'The canvas is for layout only; choose Preview & export to see it with data.',
+  '精确到 0.1 毫米': 'Accurate to 0.1 mm',
+  '单据分成哪几段，按什么分成一份一份': 'Which sections the document has, and what splits it into separate documents',
+  升级会改什么: 'What the upgrade changes',
+  '表格上方的文字成为单据头，位置不变；表格成为明细；表格下方的文字成为单据尾，跟在最后一行后面；合计按分组重新相加。与表格上下重叠的文字要先移开，升级时会指出是哪一个。套打偏移、变量层和底稿新版没有，升级后会去掉并说明。':
+    'Text above the table becomes the document header and stays where it is; the table becomes the detail; text below the table becomes the document footer and follows the last row; totals are added up again by group. Text that lies beside the table must be moved first, and the upgrade says which. Print offsets, the variable layer and the background do not exist in the current format; they are removed, and you are told so.',
+  看填上数据是什么样: 'See how it looks with data',
+  按已保存的版本预览: 'Preview a saved version',
+  '预览带 PREVIEW 标记，不是正式单据；正式的在“出具单据”里生成。':
+    'A preview carries a PREVIEW mark and is not an official document; make those under Issue documents.',
+  画布正在用的这些行: 'The rows the canvas is using',
+  '查询、导出和出具的进度；完成的文件在这里下载。':
+    'Queries, exports and issues on their way; download finished files here.',
+  '最新的在前，每次 50 项。': 'Newest first, 50 at a time.',
+  提交时间: 'Submitted',
+  按编号打开更早的任务: 'Open an older task by its number',
+  任务编号: 'Task number',
+  '给运营方核对正在运行的是哪一份配置。': 'For the operator, to check which configuration is running.',
+  连接方式: 'Connection',
+  '这里只显示有没有配置、推送给谁；地址和密钥只在服务器上。':
+    'This shows only whether it is set up and where files go; addresses and keys stay on the server.',
+  '谁在什么时候做了什么：保存、发布、出具、导出、下载。记录只增不改。':
+    'Who did what and when: saving, publishing, issuing, exporting, downloading. Records are added, never changed.',
+  我的账号: 'My account',
+  这套系统: 'This system',
+  '最近的 50 项。': 'The latest 50.',
+  放弃修改并继续: 'Discard changes and continue',
+  留在这里: 'Stay here',
+  登录: 'Sign in',
+  '令牌只在本次登录中使用，退出后清除。': 'The token is used for this sign-in only and cleared when you sign out.',
+  打开导航: 'Open navigation',
+  '只取前几行，很快；不能导出': 'Fetches only the first rows, quickly; cannot be exported',
+  返回看板列表: 'Back to dashboards',
+  给看板起个名字: 'Name the dashboard',
+  '模板不能把项目绑成一组；同时选中就可以一起移动':
+    'A template cannot tie items into a group; select them together to move them together',
+  升级说明: 'Notes on the upgrade',
+  粘贴完整的任务编号: 'Paste the full task number',
+  粘贴管理员给您的访问令牌: 'Paste the access token your administrator gave you',
 };

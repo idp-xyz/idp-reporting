@@ -84,7 +84,7 @@ type scanner interface{ Scan(...any) error }
 
 // jobFields are the columns a job is read by. The last is the label of the job's batch (S24-B, migration issue_batches), the empty string
 // for a job without one: the column the batch's count and listing read, which a job's payload must agree with.
-const jobFields = "id,tenant,integration,issuer,subject,kind,idem_key,request_hash,data::text,data_sha256,state,generation,lease_until,snapshot_id,artifact_id,error_code,coalesce(batch,'')"
+const jobFields = "id,tenant,integration,issuer,subject,kind,idem_key,request_hash,data::text,data_sha256,state,generation,lease_until,snapshot_id,artifact_id,error_code,coalesce(batch,''),created_at"
 
 func scanJob(row scanner) (r.Job, error) {
 	var j r.Job
@@ -93,7 +93,8 @@ func scanJob(row scanner) (r.Job, error) {
 	var owner r.Owner
 	var gen int64
 	var lease *time.Time
-	if e := row.Scan(&id, &owner.Tenant, &owner.Integration, &owner.Issuer, &owner.Subject, &kind, &key, &requestHash, &b, &digest, &state, &gen, &lease, &snapshot, &artifact, &code, &batch); e != nil {
+	var submitted time.Time
+	if e := row.Scan(&id, &owner.Tenant, &owner.Integration, &owner.Issuer, &owner.Subject, &kind, &key, &requestHash, &b, &digest, &state, &gen, &lease, &snapshot, &artifact, &code, &batch, &submitted); e != nil {
 		if errors.Is(e, pgx.ErrNoRows) {
 			return j, r.ErrNotFound
 		}
@@ -121,6 +122,7 @@ func scanJob(row scanner) (r.Job, error) {
 	if lease != nil {
 		j.LeaseUntil = *lease
 	}
+	j.SubmittedAt = submitted.UTC()
 	return j, nil
 }
 

@@ -136,7 +136,8 @@ func TestAListingAsksTheSourceAndReadsEachStoreOncePerRequest(t *testing.T) {
 		{"document-templates", 12, map[string]int{"templates": 3, "backgrounds": 1, "images": 1}},
 		{"team/document-templates", 0, map[string]int{"templates": 3}},
 		{"layouts", 6, map[string]int{"layouts": 1}},
-		{"dashboards", 6, map[string]int{"dashboards": 1}},
+		// A dashboard says its name and its published version, which is a read of its own.
+		{"dashboards", 6, map[string]int{"dashboards": 2}},
 		{"document-backgrounds", 2, map[string]int{"backgrounds": 1}},
 		{"document-images", 2, map[string]int{"images": 1}},
 	} {

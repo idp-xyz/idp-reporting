@@ -253,7 +253,7 @@ const selected = () =>
     `[...document.querySelectorAll('#doc-canvas-host [data-key][aria-pressed="true"]')].map(e=>e.getAttribute('data-key'))`
   );
 const undoDisabled = () => evalJs(`document.getElementById('doc-undo').disabled`);
-const READY = '模板已更新；配置不含业务数据。';
+const READY = '模板已更新。';
 async function load(template) {
   await evalJs(
     `(()=>{const j=document.getElementById('doc-json');j.value=${JSON.stringify(JSON.stringify(template))};document.getElementById('doc-json-open').click();})()`
@@ -412,7 +412,7 @@ try {
   );
   await clickSelector('#snapshot');
   await waitFor(
-    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+    `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
     'frozen snapshot',
     30000
   );

@@ -312,6 +312,7 @@ func (m reportRoutes) save(w http.ResponseWriter, req *http.Request, p r.Princip
 	if e != nil {
 		return e
 	}
+	recordObject(w, v.ID)
 	return send(w, 201, v)
 }
 

@@ -363,7 +363,7 @@ async function downloadCheck() {
     );
     await evalJs(`document.getElementById('snapshot').click()`);
     await waitFor(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+      `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
       'snapshot complete',
       20000
     );
@@ -461,6 +461,8 @@ try {
       .digest('hex');
   }
   await send('Page.enable');
+  // A preview opens in a tab of its own (ADR 0037); refused one, the console gives the file, and the file is the evidence here.
+  await send('Page.addScriptToEvaluateOnNewDocument', {source: 'window.open = () => null;'});
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Network.enable');
