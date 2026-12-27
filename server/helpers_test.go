@@ -95,6 +95,7 @@ type claims struct {
 	Lifetime                     time.Duration
 	Expired                      bool
 	KID                          string
+	Hydra                        bool // in the form Ory Hydra signs (ADR 0040): typ JWT, the scope as the list scp
 }
 
 // mint signs an RS256 access token the profile accepts, with the changes the test asks for.
@@ -111,8 +112,13 @@ func mint(t testing.TB, k issuerKey, c claims) string {
 	if c.Expired {
 		exp, iat = now-10, now-300
 	}
-	payload, _ := json.Marshal(map[string]any{"iss": pick(c.Iss, testIssuer), "sub": pick(c.Sub, testSubject), "aud": pick(c.Aud, testAudience), "exp": exp, "iat": iat, "jti": "jti-" + hex.EncodeToString(randBytes(6)), "client_id": pick(c.Client, testClient), "scope": pick(c.Scope, testScope)})
-	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "at+jwt", "kid": pick(c.KID, k.kid)})
+	typ, body := "at+jwt", map[string]any{"iss": pick(c.Iss, testIssuer), "sub": pick(c.Sub, testSubject), "aud": pick(c.Aud, testAudience), "exp": exp, "iat": iat, "jti": "jti-" + hex.EncodeToString(randBytes(6)), "client_id": pick(c.Client, testClient), "scope": pick(c.Scope, testScope)}
+	if c.Hydra {
+		typ, body["scp"], body["aud"], body["ext"] = "JWT", strings.Fields(body["scope"].(string)), []any{body["aud"]}, map[string]any{}
+		delete(body, "scope")
+	}
+	payload, _ := json.Marshal(body)
+	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": typ, "kid": pick(c.KID, k.kid)})
 	signing := b64(header) + "." + b64(payload)
 	sum := sha256.Sum256([]byte(signing))
 	sig, err := rsa.SignPKCS1v15(rand.Reader, k.key, crypto.SHA256, sum[:])

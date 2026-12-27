@@ -119,6 +119,7 @@ the rule and never repeats a value of the file.
 | `issuer.issuer` | required | `https://` URL. |
 | `issuer.audience`, `.required_scope` | required | Exact match. |
 | `issuer.max_token_lifetime` | required | 1..3600 seconds. |
+| `issuer.token_profile` | `rfc9068` | How the issuer writes its access tokens (ADR 0040): `rfc9068` (`typ` `at+jwt`, the scope as the text `scope`) or `hydra` (Ory Hydra: `typ` `JWT`, the scope as the list `scp` or the text). See "Browser sign-in", "Ory Hydra". Changed by a restart, not by a reload. |
 | `issuer.jwks_file`, `.bindings_file` | required | The public keys (at most 64 KiB, 16 RSA keys of 2048..4096 bits, e=65537) and the list of `{subject, client_id, tenant, integrations[, roles][, email][, companies]}` (`roles`, S12-A, ADR 0018: 1..6 of `viewer`, `designer`, `publisher`, `issuer`, `administrator`, `modeler` (S31-B: who makes the datasets of directly read products); absent: `viewer, designer, publisher, issuer`, the rights before roles; `email`, S16-B: one address, an RFC 5322 addr-spec of printable ASCII, at most 254 characters, where the person's scheduled runs' ends are mailed when `schedules.email` is configured; absent: no mail; `companies`, S31-A: which companies the person may read of each product that is read directly, see "Reading a database directly") (strict, at most 4096). Re-read by a reload. |
 | `cursor_key_files` | required | 1..4 files, newest first; each holds one key, hex or base64 (a text valid as both is read as hex), 32..64 bytes; two files may not hold the same key. |
 | `connections` | required | 1..256 entries `{tenant, integration, source_tenant, adapter, options}`; `(tenant, integration)` unique; `adapter` names a registry entry (in the shipped command `http`, "Connecting a source product over HTTP" below, and `direct`, "Reading a database directly" below, each with its `options`). |
@@ -503,6 +504,18 @@ only when its own verifier (`issuer`, docs/ACCESS_JWT.md) accepts it. From then 
 - Access token: a JWT the platform's `issuer` section accepts: `iss`, `aud` (= `issuer.audience`), `scope` with `issuer.required_scope`, a lifetime within `max_token_lifetime`, signed by a key of `jwks_file`,
   and a `sub` and client that a binding lists. A provider that issues opaque access tokens cannot be used as is (`SIGN_IN_TOKEN_REFUSED`).
 - Allowed origins / CORS: none needed: the browser never calls the token endpoint.
+
+**Ory Hydra** (ADR 0040; tried with v26.2.0). Set `issuer.token_profile` to `hydra`. Then:
+
+- Hydra signs JWT access tokens only with `strategies.access_token: jwt`. `strategies.jwt.scope_claim` may stay as it is.
+- The client: `token_endpoint_auth_method` `none`, `grant_types` `authorization_code`, `response_types` `code`, `scope` with `openid` and `issuer.required_scope`, and `audience` with
+  `issuer.audience`. The console asks for that audience by name; the login page has to grant the audience that was asked for. If it grants one of its own instead, the sign-in ends with
+  `SIGN_IN_TOKEN_REFUSED`. The audience is one word without a space and is not the client's id.
+- The lifetime: give this client an hour (`authorization_code_grant_access_token_lifespan: 1h`) and set `issuer.max_token_lifetime` to 3600. With Hydra's usual ten minutes people would sign
+  in again every ten minutes, because the console keeps no refresh token.
+- `issuer.issuer` is, to the letter, the `issuer` of `/.well-known/openid-configuration`, with or without a slash at the end as it stands there.
+- `jwks_file`: of the keys at `/.well-known/jwks.json` only the one that signs access tokens (the `kid` in the header of an access token). The other one signs ID tokens.
+- In the bindings `subject` is the `sub` of the person's access token and `client_id` is this client. Roles, a tenant and permissions in the token are not read.
 
 The exchange is bounded: at most 16 at once in a process (beyond it `503 SIGN_IN_BUSY`), `timeout` seconds each, an answer of at most 64 KiB, no redirect
 followed. A code is redeemed once per process (`409 SIGN_IN_REPLAYED`); behind a balancer, a code replayed to another server is refused by the provider,

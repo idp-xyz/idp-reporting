@@ -505,6 +505,7 @@ func TestConfigurationRules(t *testing.T) {
 		"no scope":                            func(c *signin.Config) { c.Scope = "" },
 		"a scope with two spaces":             func(c *signin.Config) { c.Scope = "openid  " + secret },
 		"a scope with a quote":                func(c *signin.Config) { c.Scope = `openid "` + secret },
+		"an audience with a space":            func(c *signin.Config) { c.Audience = "a " + secret },
 		"a negative timeout":                  func(c *signin.Config) { c.Timeout = -time.Second },
 		"a timeout over a minute":             func(c *signin.Config) { c.Timeout = 61 * time.Second },
 		"a secret with a space":               func(c *signin.Config) { c.ClientSecret = "a " + secret },

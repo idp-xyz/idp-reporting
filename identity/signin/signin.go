@@ -49,6 +49,7 @@ const (
 	maxEndpoint     = 2048
 	maxClientID     = 256
 	maxScope        = 512
+	maxAudience     = 512
 	maxSecret       = 512
 )
 
@@ -95,6 +96,9 @@ type Config struct {
 	RedirectURI string
 	// Scope is what the browser asks for: 1 to 512 characters, scope tokens separated by one space (RFC 6749 §3.3).
 	Scope string
+	// Audience, when set, is asked for by name in the authorization request (ADR 0040: the parameter "audience" of Ory Hydra, which otherwise signs
+	// a token for whatever its login page gives by default): 1 to 512 printable ASCII characters without a space, which would be two audiences.
+	Audience string
 	// PasteFallback keeps the console's paste-a-token form visible under the sign-in button (ADR 0019: off by default).
 	PasteFallback bool
 	// CA is a PEM file; with it the token endpoint is verified against these certificates alone, else against the system's roots.
@@ -136,6 +140,9 @@ func (c Config) Check() error {
 	}
 	if !validScope(c.Scope) {
 		return refuse("scope is 1 to 512 characters: scope tokens separated by one space")
+	}
+	if c.Audience != "" && !printable(c.Audience, maxAudience) {
+		return refuse("the audience asked for is 1 to 512 printable ASCII characters without a space")
 	}
 	if c.Timeout < 0 || c.Timeout > MaxTimeout {
 		return refuse("the timeout is 0 (the default, 10 seconds) up to 60 seconds")
@@ -251,6 +258,7 @@ type Public struct {
 	ClientID              string `json:"client_id"`
 	RedirectURI           string `json:"redirect_uri"`
 	Scope                 string `json:"scope"`
+	Audience              string `json:"audience,omitempty"`
 	CodeChallengeMethod   string `json:"code_challenge_method"`
 	PasteFallback         bool   `json:"paste_fallback"`
 }
@@ -313,7 +321,7 @@ func New(c Config) (*Client, error) {
 
 // Public answers what the console may know.
 func (c *Client) Public() Public {
-	return Public{Enabled: true, AuthorizationEndpoint: c.cfg.AuthorizationEndpoint, ClientID: c.cfg.ClientID, RedirectURI: c.cfg.RedirectURI, Scope: c.cfg.Scope, CodeChallengeMethod: "S256", PasteFallback: c.cfg.PasteFallback}
+	return Public{Enabled: true, AuthorizationEndpoint: c.cfg.AuthorizationEndpoint, ClientID: c.cfg.ClientID, RedirectURI: c.cfg.RedirectURI, Scope: c.cfg.Scope, Audience: c.cfg.Audience, CodeChallengeMethod: "S256", PasteFallback: c.cfg.PasteFallback}
 }
 
 func (c *Client) outcome(word string) {

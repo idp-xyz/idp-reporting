@@ -70,13 +70,23 @@ const (
 	MaxEmails     = 4
 )
 
+// The profiles of an issuer's access tokens (ADR 0040): how a token says that it is one, and where its scope stands. Everything else is held to the
+// same rules. ProfileRFC9068 is the standard's own and the default; ProfileHydra is what Ory Hydra signs, whose tokens cannot be told from an ID
+// token by their type, so that one with the marks of an ID token is refused.
+const (
+	ProfileRFC9068 = "rfc9068"
+	ProfileHydra   = "hydra"
+)
+
 // Config is one issuer's explicit trust and identity map. JWKS contains public
 // keys obtained out of band from that issuer. No URL in a JWT is ever fetched.
 type Config struct {
 	Issuer, Audience, RequiredScope string
-	JWKS                            []byte
-	MaxTokenLifetime                time.Duration
-	Bindings                        []Binding
+	// TokenProfile is ProfileRFC9068 ("" too) or ProfileHydra. It is the operator's; no token chooses it.
+	TokenProfile     string
+	JWKS             []byte
+	MaxTokenLifetime time.Duration
+	Bindings         []Binding
 }
 
 type subjectClient struct{ subject, clientID string }
@@ -90,6 +100,7 @@ type binding struct {
 
 type configuration struct {
 	issuer, audience, requiredScope string
+	hydra                           bool
 	maxLifetime                     int64
 	keys                            map[string]*rsa.PublicKey
 	bindings                        map[subjectClient]binding
@@ -118,14 +129,15 @@ func (v *Verifier) Replace(c Config) error {
 	}
 	u, err := url.Parse(c.Issuer)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(c.Issuer, "#") ||
-		!text(c.Issuer, 512) || !text(c.Audience, 512) || !scopeToken(c.RequiredScope) || c.MaxTokenLifetime < time.Second || c.MaxTokenLifetime > time.Hour || c.MaxTokenLifetime%time.Second != 0 || len(c.Bindings) > 4096 {
+		!text(c.Issuer, 512) || !text(c.Audience, 512) || !scopeToken(c.RequiredScope) || c.MaxTokenLifetime < time.Second || c.MaxTokenLifetime > time.Hour || c.MaxTokenLifetime%time.Second != 0 || len(c.Bindings) > 4096 ||
+		c.TokenProfile != "" && c.TokenProfile != ProfileRFC9068 && c.TokenProfile != ProfileHydra {
 		return ErrInvalidConfig
 	}
 	keys, err := publicKeys(c.JWKS)
 	if err != nil {
 		return ErrInvalidConfig
 	}
-	next := &configuration{issuer: c.Issuer, audience: c.Audience, requiredScope: c.RequiredScope, maxLifetime: int64(c.MaxTokenLifetime / time.Second), keys: keys, bindings: make(map[subjectClient]binding)}
+	next := &configuration{issuer: c.Issuer, audience: c.Audience, requiredScope: c.RequiredScope, hydra: c.TokenProfile == ProfileHydra, maxLifetime: int64(c.MaxTokenLifetime / time.Second), keys: keys, bindings: make(map[subjectClient]binding)}
 	for _, b := range c.Bindings {
 		p := r.Principal{Identity: r.Identity{Tenant: b.Tenant, Issuer: c.Issuer, Subject: b.Subject}, Integrations: slices.Clone(b.Integrations), Roles: slices.Clone(b.Roles)}
 		if b.Roles != nil && !r.ValidRoles(b.Roles) {
@@ -351,8 +363,7 @@ func (c *configuration) authenticate(req *http.Request) (r.Principal, error) {
 	if err != nil || len(h) != 3 || stringValue(h["alg"]) != "RS256" {
 		return denied()
 	}
-	typ := stringValue(h["typ"])
-	if !strings.EqualFold(typ, "at+jwt") && !strings.EqualFold(typ, "application/at+jwt") {
+	if !c.accessType(stringValue(h["typ"])) {
 		return denied()
 	}
 	public := c.keys[stringValue(h["kid"])]
@@ -381,6 +392,9 @@ func (c *configuration) authenticate(req *http.Request) (r.Principal, error) {
 	if _, exists := claims["cnf"]; exists {
 		return denied()
 	}
+	if c.hydra && idToken(claims) {
+		return denied()
+	}
 	if stringValue(claims["iss"]) != c.issuer || !audience(claims["aud"], c.audience) || !text(stringValue(claims["jti"]), 512) {
 		return denied()
 	}
@@ -403,7 +417,7 @@ func (c *configuration) authenticate(req *http.Request) (r.Principal, error) {
 	if !exists {
 		return denied()
 	}
-	valid, allowed := scope(claims["scope"], c.requiredScope)
+	valid, allowed := c.scope(claims)
 	if !valid {
 		return denied()
 	}
@@ -521,6 +535,59 @@ func scopeToken(s string) bool {
 		}
 	}
 	return true
+}
+
+// accessType: the token's type is the one the profile's issuer gives its access tokens, and no other.
+func (c *configuration) accessType(typ string) bool {
+	if c.hydra {
+		return strings.EqualFold(typ, "JWT")
+	}
+	return strings.EqualFold(typ, "at+jwt") || strings.EqualFold(typ, "application/at+jwt")
+}
+
+// idToken: the claims OpenID Connect gives an ID token and nobody gives an access token. A null counts: the name is what tells them apart.
+func idToken(claims map[string]json.RawMessage) bool {
+	for _, name := range []string{"nonce", "at_hash", "c_hash"} {
+		if _, exists := claims[name]; exists {
+			return true
+		}
+	}
+	return false
+}
+
+// scope reads the scope where the profile puts it. Hydra writes a list, scp, or the standard's text, scope, or both, as it is configured: with both,
+// each has to hold what is required.
+func (c *configuration) scope(claims map[string]json.RawMessage) (valid, allowed bool) {
+	text, written := claims["scope"]
+	if !c.hydra {
+		return scope(text, c.requiredScope)
+	}
+	list, listed := claims["scp"]
+	if !listed {
+		return scope(text, c.requiredScope)
+	}
+	valid, allowed = scopeList(list, c.requiredScope)
+	if written && valid {
+		v, a := scope(text, c.requiredScope)
+		valid, allowed = v, a && allowed
+	}
+	return valid, allowed
+}
+
+// scopeList is scope for a list of distinct scope tokens, under the same bounds.
+func scopeList(raw json.RawMessage, want string) (valid, allowed bool) {
+	var values []*string
+	if string(raw) == "null" || json.Unmarshal(raw, &values) != nil || len(values) > 64 {
+		return false, false
+	}
+	seen := make(map[string]bool)
+	for _, v := range values {
+		if v == nil || !scopeToken(*v) || seen[*v] {
+			return false, false
+		}
+		seen[*v] = true
+	}
+	return true, seen[want]
 }
 
 func scope(raw json.RawMessage, want string) (valid, allowed bool) {

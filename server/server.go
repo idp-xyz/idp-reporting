@@ -375,8 +375,7 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 	s.bindingsLoadedAt = s.startedAt
 	// The console's browser sign-in (S15-A): the client's secret, when the client is confidential, is the environment's alone.
 	var signIn *signin.Client
-	if si := cfg.SignIn; si != nil {
-		c := si.Client(getenv(signin.ClientSecretEnv))
+	if c := cfg.SignInClient(getenv(signin.ClientSecretEnv)); c != nil {
 		c.Outcome = func(outcome string) {
 			if outcome == signin.OutcomeOK {
 				s.log.info("sign_in", map[string]any{"outcome": outcome})
@@ -384,7 +383,7 @@ func (s *Server) start(ctx context.Context, reg Registry, getenv func(string) st
 			}
 			s.log.warn("sign_in", map[string]any{"outcome": outcome})
 		}
-		if signIn, err = signin.New(c); err != nil {
+		if signIn, err = signin.New(*c); err != nil {
 			return refuse(StepSignIn, "the sign_in section is refused (the client secret in "+signin.ClientSecretEnv+" or ca_file; the value is not shown)")
 		}
 	}

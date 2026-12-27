@@ -450,6 +450,22 @@ test('S15-A: the sign-in goes to the provider with S256 PKCE, comes back, has th
   }
 });
 
+test('ADR 0040: an audience the deployment names is asked for with the sign-in, and no other parameter changes', async () => {
+  const asked = async changes => {
+    const {target, a} = await leaveForProvider(async path => {
+      if (path === '/api/reporting/v1/sign-in') return json(signInConfig(url, changes));
+    });
+    a.close();
+    return target.searchParams;
+  };
+  const plain = await asked(),
+    named = await asked({audience: 'https://reporting.example.test/api?a=1&b'});
+  assert.equal(plain.has('audience'), false);
+  assert.deepEqual(named.getAll('audience'), ['https://reporting.example.test/api?a=1&b']);
+  assert.deepEqual([...named.keys()].filter(k => k !== 'audience').sort(), [...plain.keys()].sort());
+  assert.equal(named.get('scope'), plain.get('scope'));
+});
+
 test('S15-A: a return that this tab did not start, a replay, a refusal and an outage are refused with fixed messages', async () => {
   const exchanged = [];
   let answer = () => json({access_token: token});
@@ -571,6 +587,9 @@ test('S15-A: the paste form stays only with paste_fallback, and the sign-in refu
     {authorization_endpoint: 'https://idp.example.test/authorize?prompt=none'},
     {code_challenge_method: 'plain'},
     {scope: ''},
+    {audience: ''},
+    {audience: 'reporting-api other-api'},
+    {audience: null},
     {enabled: false},
   ]) {
     const d = app(async path => {

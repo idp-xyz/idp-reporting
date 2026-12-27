@@ -13222,7 +13222,7 @@
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "false when the deployment configures no sign-in (the core API's answer, and then the only member); true with every other member (WithSignIn)."
+            "description": "false when the deployment configures no sign-in (the core API's answer, and then the only member); true with the other members (WithSignIn)."
           },
           "authorization_endpoint": {
             "type": "string",
@@ -13244,6 +13244,12 @@
             "minLength": 1,
             "maxLength": 512
           },
+          "audience": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Asked for in the authorization request when it is there: only a deployment whose issuer is Ory Hydra has it (ADR 0040)."
+          },
           "code_challenge_method": {
             "type": "string",
             "const": "S256"
@@ -13257,7 +13263,7 @@
           "enabled"
         ],
         "additionalProperties": false,
-        "description": "What the console needs to start the authorization request, or {\"enabled\": false}. Nothing secret: no token endpoint, no client secret. With enabled true every member is present."
+        "description": "What the console needs to start the authorization request, or {\"enabled\": false}. Nothing secret: no token endpoint, no client secret. With enabled true every member but audience is present."
       },
       "SignInRequest": {
         "type": "object",
