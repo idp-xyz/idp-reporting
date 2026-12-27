@@ -646,7 +646,7 @@ window.createReportingLabels = function (ports) {
       button(
         v.asking === 'publish' ? '确认发布' : v.asking === 'withdraw' ? '确认撤回' : '确认删除',
         () => (v.asking === 'delete' ? remove(v) : release(v, v.asking)),
-        'btn primary',
+        v.asking === 'delete' ? 'btn danger' : 'btn primary', // what cannot be undone looks it
         undefined,
         'label-confirm'
       ),
@@ -686,7 +686,7 @@ window.createReportingLabels = function (ports) {
               ' · ' +
               (h.action === 'publish' ? '发布版本 ' + h.version : '撤回版本 ' + h.version) +
               ' · ' +
-              (h.by_me ? '由你' : '由同事')
+              (h.by_me ? '由您' : '由同事')
           )
         );
       more.append(lines);
@@ -706,7 +706,7 @@ window.createReportingLabels = function (ports) {
             : '还没有保存',
         size,
         Number.isSafeInteger(t.dpi) ? t.dpi + ' dpi' : '',
-        v.version ? when(v.at) + ' ' + (v.mine ? '由你保存' : '由同事保存') : '',
+        v.version ? when(v.at) + ' ' + (v.mine ? '由您保存' : '由同事保存') : '',
       ];
     const tools = [];
     if (v.version) {

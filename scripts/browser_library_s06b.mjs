@@ -1,5 +1,5 @@
-// Real-browser acceptance for the S06-B template centre (ADR 0008 section 3, docs/STUDIO.md "模板中心"): real mouse and keyboard input over the Chrome DevTools
-// Protocol. The centre is shown at 1440 px beside the prototype's library (IDP_Reporting_Designer_UIUX_V3.0.html, the 模板中心 view), alone at 1280, 768 and 390 px in
+// Real-browser acceptance for the S06-B template centre (ADR 0008 section 3, docs/STUDIO.md "单据模板"): real mouse and keyboard input over the Chrome DevTools
+// Protocol. The centre is shown at 1440 px beside the prototype's library (IDP_Reporting_Designer_UIUX_V3.0.html, the 单据模板 view), alone at 1280, 768 and 390 px in
 // the light and the dark scheme (no horizontal overflow, the contrast of every visible text measured), and a session follows: search, a filter, a favourite, a
 // classification into a collection, a sample's preview, the copy of a sample with a mapping opened in the studio, the archive, and the new-template wizard end to end.
 // Visual sameness is judged by a person from the screenshots (docs/STUDIO.md says so); this script measures what it can and records the rest.
@@ -252,6 +252,8 @@ async function main() {
   page = connect(target.webSocketDebuggerUrl);
   await page.ready;
   await send('Page.enable');
+  // A preview opens in a tab of its own (ADR 0037); refused one, the console gives the file, and the file is the evidence here.
+  await send('Page.addScriptToEvaluateOnNewDocument', {source: 'window.open = () => null;'});
   await send('Runtime.enable');
   await send('Page.bringToFront');
   await send('Emulation.setFocusEmulationEnabled', {enabled: true});
@@ -286,7 +288,7 @@ async function main() {
   );
   await evalJs(`document.getElementById('snapshot').click()`);
   await waitFor(
-    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+    `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
     'snapshot',
     60000
   );
@@ -363,26 +365,25 @@ async function main() {
   await open();
   // S07-A put the rail beside every page and S07-F (ADR 0010) the console header above it: the centre fills what is left, its own header is its toolbar.
   check(
-    'the centre fills the one shell: beside the rail, below the console header, its own wordmark and data chip hidden',
+    'the centre fills the one shell: beside the rail, below the console header, with no header of its own (ADR 0037)',
     await evalJs(
-      `(()=>{const p=document.getElementById('page-library').getBoundingClientRect(),h=document.querySelector('.console-header');return document.body.classList.contains('library-on')&&getComputedStyle(h).display!=='none'&&Math.abs(p.left-document.querySelector('.app-rail').getBoundingClientRect().right)<=1&&Math.abs(p.top-h.getBoundingClientRect().bottom)<=1&&Math.abs(p.right-innerWidth)<=1&&getComputedStyle(document.querySelector('#page-library .library-header>.wordmark')).display==='none'&&getComputedStyle(document.getElementById('lib-data')).display==='none';})()`
+      `(()=>{const p=document.getElementById('page-library').getBoundingClientRect(),h=document.querySelector('.console-header');return document.body.classList.contains('library-on')&&getComputedStyle(h).display!=='none'&&Math.abs(p.left-document.querySelector('.app-rail').getBoundingClientRect().right)<=1&&Math.abs(p.top-h.getBoundingClientRect().bottom)<=1&&Math.abs(p.right-innerWidth)<=1&&!document.querySelector('#page-library .library-header');})()`
     )
   );
   await shot('library-01-1440');
   await pair('pair-library', 'proto-library', 'library-01-1440');
   // The measured geometry the prototype's screenshot gives (docs/STUDIO.md): the sidebar's width, the header's height, the card's left edge.
   const geo = await evalJs(
-    `(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.left,y:b.top,w:b.width,h:b.height};};return {header:r('.library-header'),side:r('.catalog-sidebar'),search:r('.catalog-search'),card:r('ul[aria-label="我的模板"] .catalog-card'),h1:r('h1')};})()`
+    `(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.left,y:b.top,w:b.width,h:b.height};};return {side:r('.catalog-sidebar'),search:r('.catalog-search'),card:r('ul[aria-label="我的模板"] .catalog-card'),h1:r('h1')};})()`
   );
   evidence.geometry = geo;
-  // The prototype's numbers moved by the rail (56 px) and the console header (56 px since S09-B; 68 before); the centre's header became a 56 px toolbar (S07-F).
+  // The prototype's numbers moved by the rail (196 px) and the console header (56 px since S09-B; 68 before); the centre has no header of its own since ADR 0037.
   check(
-    "geometry at 1440: toolbar 56 px below the 56 px console header (S09-B), sidebar 222 px, content from x = 256 + 56 (the prototype's numbers beside the rail)",
-    geo.header.h === 56 &&
-      Math.abs(geo.header.y - 56) <= 1 &&
+    "geometry at 1440: below the 56 px console header (S09-B), sidebar 222 px, content from x = 256 + 196 (the prototype's numbers beside the rail, a list of names since ADR 0037)",
+    Math.abs(geo.side.y - 56) <= 1 &&
       geo.side.w === 222 &&
-      Math.abs(geo.search.x - 312) <= 1 &&
-      Math.abs(geo.card.x - 312) <= 1,
+      Math.abs(geo.search.x - 452) <= 1 &&
+      Math.abs(geo.card.x - 452) <= 1,
     geo
   );
   check('no horizontal overflow at 1440 (light)', !(await overflow()).over, await overflow());
@@ -414,7 +415,7 @@ async function main() {
     check(`no horizontal overflow at ${w} in the card view`, !(await overflow()).over, await overflow());
     await shot(`library-${w}-grid`);
     await click('[aria-label="列表视图"]');
-    await clickBtn('#page-library .library-header', '新建模板');
+    await click('#lib-new');
     await waitFor(`${q(DIALOG)}`, 'the wizard');
     await sleep(250);
     check(
@@ -529,7 +530,7 @@ async function main() {
     `(()=>{const s=document.querySelector('${DIALOG} tbody select');const lit=document.querySelector('${DIALOG} tbody input');})()`
   );
   await typeInto(`${DIALOG} input[type=text]`, '浏览器复制件');
-  await clickBtn(DIALOG, '复制并进入设计器');
+  await clickBtn(DIALOG, '复制并打开');
   await waitFor(
     `!document.getElementById('page-documents').hidden&&document.getElementById('doc-server-status').textContent.includes('正在编辑模板 ')`,
     'opened in the studio',
@@ -560,11 +561,11 @@ async function main() {
   await shot('session-07-archive');
   await clickBtn('#page-library .catalog-sidebar', '全部模板');
   await sleep(200);
-  // 返回设计器 and 数据中心.
-  await clickBtn('#page-library .library-header', '返回设计器');
+  // The template that is open stays in the navigation, and takes the person back to it (ADR 0037).
+  await click('#nav-documents');
   await waitFor(`!document.getElementById('page-documents').hidden`, 'back in the studio');
   check(
-    '返回设计器 returns to the studio with the template',
+    '正在编辑的模板 returns to the studio with the template',
     await evalJs(`document.getElementById('st-name').textContent==='浏览器复制件'`)
   );
   await click('#st-crumb');
@@ -572,19 +573,17 @@ async function main() {
     `!document.getElementById('page-library').hidden`,
     'the crumb opens the centre (the studio wordmark is hidden in the one shell, S07-F)'
   );
-  await clickBtn('#page-library .library-header', '数据中心');
-  await waitFor(`!document.getElementById('sh-d-data').hidden`, 'the data drawer');
-  check(
-    "数据中心 opens the data drawer over the centre (S07-H): the dataset's fields, the centre still behind it",
-    await evalJs(`!document.getElementById('sh-fields-list').hidden&&document.body.classList.contains('library-on')`)
-  );
-  await key('Escape');
-  await sleep(200);
   await open();
   // The wizard end to end, by keyboard where it matters.
-  await clickBtn('#page-library .library-header', '新建模板');
+  await click('#lib-new');
   await waitFor(q(DIALOG), 'wizard');
   await sleep(250);
+  check(
+    'the message of what was done before is a line, not a sheet over the wizard',
+    await evalJs(
+      `(()=>{const n=document.getElementById('notice');return n.hidden||n.getBoundingClientRect().height<80;})()`
+    )
+  );
   await shot('session-08-wizard-1');
   await click(`${DIALOG} input[type=radio][value="仓储 WMS|出库"]`);
   await clickBtn(DIALOG, '下一步');
@@ -604,7 +603,7 @@ async function main() {
     'the focus stays inside the wizard while Tab is pressed',
     await evalJs(`!!document.activeElement.closest('${DIALOG} [role=dialog]')`)
   );
-  await clickBtn(DIALOG, '创建并进入设计器');
+  await clickBtn(DIALOG, '创建并打开');
   await waitFor(
     `document.getElementById('st-name').textContent==='向导新建件'&&!document.getElementById('page-documents').hidden`,
     "the wizard's template opens",
@@ -619,7 +618,7 @@ async function main() {
   // The blank path on a label preset.
   await click('#st-crumb');
   await open();
-  await clickBtn('#page-library .library-header', '新建模板');
+  await click('#lib-new');
   await waitFor(q(DIALOG), 'wizard 2');
   await click(`${DIALOG} input[type=radio][value="blank"]`);
   await clickBtn(DIALOG, '下一步');
@@ -627,7 +626,7 @@ async function main() {
   await clickBtn(DIALOG, '下一步');
   await clickBtn(DIALOG, '下一步');
   await typeInto(`${DIALOG} #lib-wizard-name`, '空白标签件');
-  await clickBtn(DIALOG, '创建并进入设计器');
+  await clickBtn(DIALOG, '创建并打开');
   await waitFor(
     `document.getElementById('st-name').textContent==='空白标签件'&&!document.getElementById('page-documents').hidden`,
     'blank label opens',

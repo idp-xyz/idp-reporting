@@ -1,10 +1,12 @@
 'use strict';
-// The template centre (S06-B part 3, ADR 0008 section 3, docs/STUDIO.md "模板中心"): the console page that lists the identity's server templates
+// The template centre (S06-B part 3, ADR 0008 section 3, docs/STUDIO.md "单据模板"): the console page that lists the identity's server templates
 // with their catalogue metadata, the read-only sample pack, the new-template wizard and the field-mapping dialog. It is built once, with the DOM
 // API only (text goes in as text), into <section id="page-library">; it keeps nothing in the browser's storage: favourites, recent, archive and
 // collections are the server's catalogue (GET and PUT /document-templates/{id}/catalog, with expected_revision).
 // ports (app.js): call(path, options, label, messages) -> Promise (a refusal is told to the user and rethrown; a superseded call throws {stale}),
-// pdf(path, label, name) -> Promise, notify(text, type), open(page), previews(), studio() -> documents.js's bridge.
+// pdf(path, label, name) -> Promise, notify(text, type), open(page), previews(), studio() -> documents.js's bridge, prepare(binding, opening) ->
+// Promise<boolean>, the data of a template's dataset on the canvas (ADR 0037: nobody is sent to choose it first), datasets() -> Promise of the
+// datasets one may use, current() -> the binding of the data on show or null.
 window.createReportingLibrary = function (ports) {
   const root = document.getElementById('page-library');
   const NS = 'http://www.w3.org/2000/svg';
@@ -316,20 +318,19 @@ window.createReportingLibrary = function (ports) {
     );
   }
   const filtered = () => !!(state.search || state.domain || state.flow || state.collection || state.status !== 'all');
-  function reason(t) {
-    const s = studio();
-    if (!s || !s.ready()) return '先选择数据集并预览或冻结快照：设计器需要当前授权的数据集。';
-    const b = s.binding();
-    if (
-      t &&
-      (!t.binding ||
-        !t.binding.dataset ||
-        t.binding.integration_id !== b.integration_id ||
-        t.binding.dataset.id !== b.dataset.id ||
-        t.binding.dataset.version !== b.dataset.version)
-    )
-      return '这个模板绑定的数据集与当前快照的数据集不同；请先查询它绑定的数据集。';
-    return '';
+  // Opening a template is one step: the data its dataset needs is fetched on the way (app.js withData). One at a time.
+  let opening = false;
+  async function openInStudio(id, version, binding) {
+    if (opening) return;
+    opening = true;
+    root.setAttribute('aria-busy', 'true');
+    say('正在打开模板…');
+    try {
+      if (await ports.prepare(binding, 'template')) studio().openServer(id, version, () => ports.open('documents'));
+    } finally {
+      opening = false;
+      root.removeAttribute('aria-busy');
+    }
   }
 
   // ---- render ----
@@ -440,25 +441,14 @@ window.createReportingLibrary = function (ports) {
               )
             )
           )
-        : h('p', {class: 'catalog-hint', text: '在模板的「分类」中创建集合；模板不需要复制。'}),
-      h(
-        'div',
-        {class: 'catalog-footnote'},
-        '业务域 → 流程用于稳定分类。',
-        h('br'),
-        '集合用于项目、客户或用途。',
-        h('br'),
-        '分类、收藏与最近使用保存在服务器上，只属于当前身份。'
-      )
+        : h('p', {class: 'catalog-hint', text: '在模板的“分类”里建集合，按项目或客户归拢。'})
     );
   }
   function renderTop() {
     const titles = {favourites: '我的收藏', recent: '最近使用', archived: '归档模板'};
     // S12-C: the centre's name says which space it shows, unless a quick view or a domain narrows it.
-    const space = window.reportingTemplateSpace.get() === 'team' ? '团队模板' : '模板中心';
+    const space = window.reportingTemplateSpace.get() === 'team' ? '团队模板' : '单据模板';
     ui.title.textContent = titles[state.quick] || state.domain || space;
-    ui.stats.available.textContent = String(active().length);
-    ui.stats.domains.textContent = String(DOMAINS.length);
     // The flow filter: the flows of the chosen domain, else every flow of the four domains.
     const flows = state.domain
       ? DOMAINS.find(d => d.id === state.domain).flows
@@ -480,7 +470,6 @@ window.createReportingLibrary = function (ports) {
   function ownCard(t) {
     const c = t.catalog,
       name = fallbackName(t),
-      why = reason(t),
       flow = [c.domain || '未分类', c.flow].filter(Boolean);
     const sub = h('div', {class: 'catalog-subtitle'});
     flow.forEach((x, i) => {
@@ -550,8 +539,7 @@ window.createReportingLibrary = function (ports) {
             ),
             btn('编辑', edit, 'small primary', null, {
               'aria-label': '编辑 ' + name,
-              'aria-disabled': why ? 'true' : null,
-              title: why || '在设计器中打开最新版本',
+              title: '打开最新版本',
               'data-focus': 'edit' + t.id,
             }),
           ])
@@ -561,8 +549,7 @@ window.createReportingLibrary = function (ports) {
       : h('button', {
           type: 'button',
           class: 'catalog-name',
-          title: why || '在设计器中打开最新版本',
-          'aria-disabled': why ? 'true' : null,
+          title: '打开最新版本',
           onclick: edit,
           text: name,
         });
@@ -677,7 +664,7 @@ window.createReportingLibrary = function (ports) {
           : filtered()
             ? '清空筛选或调整关键字。'
             : state.quick === 'all'
-              ? '从下方的示例模板复制一份，或新建模板。'
+              ? '从下面的示例复制一份，或新建一张。'
               : '收藏、使用或归档模板后会出现在这里。',
       }),
       filtered() ? btn('清空筛选', clearFilters, 'primary') : null
@@ -716,18 +703,6 @@ window.createReportingLibrary = function (ports) {
           )
         : [h('p', {class: 'catalog-hint', text: state.samplesLoaded ? '没有匹配的示例。' : '正在读取示例模板…'})])
     );
-    const why = state.loaded ? reason(null) : '';
-    ui.notice.replaceChildren(
-      ...(why
-        ? [
-            document.createTextNode(why + ' '),
-            ...(ports.data
-              ? [btn('选择数据…', () => ports.data(ui.notice.querySelector('button')), 'small', 'database')]
-              : []),
-          ]
-        : [])
-    );
-    ui.notice.hidden = !why;
   }
   function clearFilters() {
     state.search = '';
@@ -842,7 +817,7 @@ window.createReportingLibrary = function (ports) {
 
   // The classification: domain, flow and collections of one template (the catalogue's metadata; it changes neither the layout nor the versions).
   function classifyDialog(t) {
-    const d = dialog('classify', '分类 · ' + fallbackName(t), '修改检索信息，不改变模板版式、数据绑定或版本', 'small');
+    const d = dialog('classify', '分类 · ' + fallbackName(t), '方便以后找到它，不影响模板内容', 'small');
     const domain = h(
       'select',
       {'aria-label': '业务域'},
@@ -993,7 +968,7 @@ window.createReportingLibrary = function (ports) {
       const sel = h(
         'select',
         {'aria-label': '「' + slot.label + '」对应的字段'},
-        h('option', {value: '', text: '字面文字'}),
+        h('option', {value: '', text: '固定文字'}),
         columns.filter(c => fits(slot, c)).map(c => h('option', {value: c.id, text: c.label + '（' + c.id + '）'}))
       );
       sel.value = ch.column;
@@ -1047,27 +1022,50 @@ window.createReportingLibrary = function (ports) {
     Object.fromEntries(
       slots.map(s => [s.id, choices[s.id].column ? {column: choices[s.id].column} : {literal: choices[s.id].literal}])
     );
-  function datasetLine() {
-    const s = studio(),
-      b = s && s.ready() ? s.binding() : null;
-    return b
-      ? h(
-          'p',
-          {class: 'dataset-line'},
-          h('b', {text: '数据集'}),
-          ' ' + b.dataset.id + '@' + b.dataset.version + ' · ' + s.columns().length + ' 个字段'
-        )
-      : h('div', {class: 'callout warn', text: reason(null)});
+  // The choice of a dataset, by name; `then` is told the chosen one, and at once the one that is on show elsewhere in the console, or the first.
+  function datasetField(then, chosen) {
+    const select = h('select', {'aria-label': '数据集', disabled: true}, h('option', {value: '', text: '正在读取…'}));
+    const holder = field('这张单据用哪个数据集的数据', select);
+    ports
+      .datasets()
+      .then(list => {
+        if (!list.length) {
+          select.replaceChildren(h('option', {value: '', text: '没有可用的数据集'}));
+          return;
+        }
+        const same = (a, b) =>
+          !!b &&
+          a.integration_id === b.integration_id &&
+          a.dataset.id === b.dataset.id &&
+          a.dataset.version === b.dataset.version;
+        select.replaceChildren(
+          ...list.map((d, i) => h('option', {value: String(i), text: d.title + '（' + d.columns.length + ' 个字段）'}))
+        );
+        const now = chosen || ports.current();
+        select.value = String(
+          Math.max(
+            0,
+            list.findIndex(d => same(d, now))
+          )
+        );
+        select.disabled = false;
+        select.addEventListener('change', () => then(list[Number(select.value)]));
+        then(list[Number(select.value)]);
+      })
+      .catch(() => {
+        if (select.isConnected) select.replaceChildren(h('option', {value: '', text: '无法读取数据集'}));
+      });
+    return holder;
   }
   const COPY_MESSAGES = {
     400: '名称或映射不被接受：名称 1–80 个字符、单行、前后无空白；文字要能放进文本框；表格至少要有一列对应到字段。',
-    403: '当前身份无权使用所选的某个字段。',
+    403: '您无权使用所选的某个字段。',
     404: '没有找到这个示例。',
-    413: '已达到每个身份 64 个模板的上限。',
+    413: '已达到每人 64 个模板的上限。',
     409: '请求冲突，请重试。',
   };
-  async function copySample(sample, name, mapping) {
-    const b = studio().binding();
+  const bindingOf = d => ({integration_id: d.integration_id, dataset: {id: d.dataset.id, version: d.dataset.version}});
+  async function copySample(sample, name, mapping, b) {
     const v = await ports.call(
       '/document-templates/samples/' + encodeURIComponent(sample.kind) + '/copy',
       {
@@ -1084,17 +1082,12 @@ window.createReportingLibrary = function (ports) {
     if (!v || !validID(v.id)) throw Error('无法验证保存结果。');
     return v;
   }
-  function openCreated(v, text) {
-    say(text, 'success');
+  async function openCreated(v, text, binding) {
     refresh();
-    studio().openServer(v.id, v.version || 1, () => ports.open('documents'));
+    await openInStudio(v.id, v.version || 1, binding);
+    say(text, 'success');
   }
   async function startCopy(sample) {
-    const why = reason(null);
-    if (why) {
-      say(why, 'error');
-      return;
-    }
     let detail;
     try {
       detail = await sampleDetail(sample.kind);
@@ -1102,8 +1095,8 @@ window.createReportingLibrary = function (ports) {
       if (!(e && e.stale)) say('无法读取示例。', 'error');
       return;
     }
-    const columns = studio().columns(),
-      choices = suggest(detail.slots, columns);
+    let dataset = null,
+      choices = null;
     const d = dialog(
       'copy',
       '复制到我的模板 · ' + sample.name,
@@ -1118,20 +1111,9 @@ window.createReportingLibrary = function (ports) {
       'aria-describedby': 'lib-copy-name-help',
     });
     const err = errorLine();
-    d.body.append(
-      field('模板名称 *', name),
-      h('p', {id: 'lib-copy-name-help', class: 'help', text: '1–80 个字符，单行，前后不留空白。'}),
-      datasetLine(),
-      h('h3', {class: 'section-title', text: '字段对应'}),
-      h('p', {
-        class: 'help',
-        text: '已按名称与类型预先对应；选“字面文字”则在模板里写入该文字。表格里没有对应字段的列会被去掉。',
-      }),
-      mappingTable(detail.slots, columns, choices),
-      err
-    );
+    const mapping = h('div');
     const go = btn(
-      '复制并进入设计器',
+      '复制并打开',
       async () => {
         const v = name.value;
         if (!studio().nameOk(v)) {
@@ -1141,10 +1123,11 @@ window.createReportingLibrary = function (ports) {
         }
         go.disabled = true;
         showError(err, '');
+        const binding = bindingOf(dataset);
         try {
-          const made = await copySample(sample, v, payload(detail.slots, choices));
+          const made = await copySample(sample, v, payload(detail.slots, choices), binding);
           d.close();
-          openCreated(made, '已复制示例「' + sample.name + '」为「' + v + '」。');
+          openCreated(made, '已复制示例「' + sample.name + '」为「' + v + '」。', binding);
         } catch (e) {
           go.disabled = false;
           if (e && e.stale) d.close();
@@ -1154,8 +1137,25 @@ window.createReportingLibrary = function (ports) {
       'primary',
       'check'
     );
+    go.disabled = true;
+    d.body.append(
+      field('模板名称 *', name),
+      h('p', {id: 'lib-copy-name-help', class: 'help', text: '1–80 个字符，单行，前后不留空白。'}),
+      datasetField(chosen => {
+        dataset = chosen;
+        choices = suggest(detail.slots, chosen.columns);
+        mapping.replaceChildren(mappingTable(detail.slots, chosen.columns, choices));
+        go.disabled = false;
+      }),
+      h('h3', {class: 'section-title', text: '字段对应'}),
+      h('p', {
+        class: 'help',
+        text: '已按名称与类型预先对应；选“固定文字”则在模板里写入该文字。表格里没有对应字段的列会被去掉。',
+      }),
+      mapping,
+      err
+    );
     d.foot.append(
-      h('span', {class: 'footer-note', text: '复制路由在服务端校验并保存为新模板的版本 1'}),
       btn('取消', () => d.close()),
       go
     );
@@ -1178,7 +1178,7 @@ window.createReportingLibrary = function (ports) {
           sample.elements +
           ' 个元素 · ' +
           sample.fields +
-          ' 个字段。预览用示例自带的数据由服务端生成 PDF（带 PREVIEW 标记），不需要数据集，也不会保存任何东西。',
+          ' 个字段。预览用的是示例自带的数据，不会保存任何东西。',
       })
     );
     const list = h('div', {class: 'table-wrap'});
@@ -1238,14 +1238,14 @@ window.createReportingLibrary = function (ports) {
       },
       'primary',
       'eye',
-      can ? {} : {'aria-disabled': 'true', title: '服务端未启用 PDF 渲染，不提供预览。'}
+      can ? {} : {'aria-disabled': 'true', title: '这里没有启用 PDF，不能预览。'}
     );
     if (!can)
       go.addEventListener(
         'click',
         e => {
           e.stopImmediatePropagation();
-          say('服务端未启用 PDF 渲染，不提供预览。', 'error');
+          say('这里没有启用 PDF，不能预览。', 'error');
         },
         true
       );
@@ -1267,19 +1267,10 @@ window.createReportingLibrary = function (ports) {
 
   // ---- own templates: open, duplicate ----
   function openTemplate(t) {
-    const why = reason(t);
-    if (why) {
-      say(why, 'error');
-      return;
-    }
-    studio().openServer(t.id, t.versions, () => ports.open('documents'));
+    if (t.binding && t.binding.dataset) openInStudio(t.id, t.versions, t.binding);
+    else say('无法验证模板。', 'error');
   }
   async function duplicate(t) {
-    const why = reason(null);
-    if (why) {
-      say(why, 'error');
-      return;
-    }
     try {
       const v = await ports.call(
         window.reportingTemplateSpace.path('/document-templates/') + t.id + '?version=' + t.versions,
@@ -1300,9 +1291,9 @@ window.createReportingLibrary = function (ports) {
         {method: 'POST', body: {id: '', expected_version: 0, config}},
         '复制模板',
         {
-          413: '已达到每个身份 64 个模板的上限。',
+          413: '已达到每人 64 个模板的上限。',
           400: '复制的模板无法保存。',
-          403: '当前身份无权使用这个模板的数据集。',
+          403: '您无权使用这个模板的数据集。',
         }
       );
       if (!saved || !validID(saved.id)) throw Error('无法验证保存结果。');
@@ -1346,14 +1337,14 @@ window.createReportingLibrary = function (ports) {
       name: '',
       named: false,
     };
-    const d = dialog('wizard', '创建一份新的业务模板', '先确定业务流程、版式和数据，再进入精细设计', 'wide');
+    const d = dialog('wizard', '新建模板', '选好用途、版式和数据，打开后再细改', 'wide');
     const strip = h('ol', {class: 'steps', 'aria-label': '步骤'});
     const err = errorLine();
     const back = btn('上一步', () => go(w.step - 1)),
       next = btn('下一步', () => advance(), 'primary'),
       cancel = btn('取消', () => d.close());
     const note = h('span', {class: 'footer-note'});
-    d.foot.append(note, cancel, back, next);
+    d.foot.append(note, err, cancel, back, next);
     const samplesOf = () => state.samples.filter(s => s.domain === w.domain && s.flow === w.flow);
     function go(n) {
       showError(err, '');
@@ -1384,10 +1375,10 @@ window.createReportingLibrary = function (ports) {
           ),
         ])
       );
-      note.textContent = w.step + 1 + ' / 4 · 创建后在设计器中打开';
+      note.textContent = w.step + 1 + ' / 4';
       back.hidden = w.step === 0;
       cancel.hidden = w.step !== 0;
-      next.textContent = w.step === 3 ? '创建并进入设计器' : '下一步';
+      next.textContent = w.step === 3 ? '创建并打开' : '下一步';
       next.disabled = false;
       const body = h('div', {class: 'wizard-body'});
       if (w.step === 0) {
@@ -1480,40 +1471,44 @@ window.createReportingLibrary = function (ports) {
           body.append(h('div', {class: 'callout', text: '这个流程还没有示例版式，可以从空白模板开始。'}));
       }
       if (w.step === 2) {
-        body.append(h('h3', {class: 'section-title', text: '绑定当前数据集'}), datasetLine());
-        const s = studio();
-        if (!s || !s.ready()) {
-          next.disabled = true;
-        } else if (w.layout === 'blank')
-          body.append(
-            h('div', {
-              class: 'callout',
-              text: '空白模板绑定当前数据集，初始明细表用结果的前几个字段；之后在设计器里选择字段。',
-            })
-          );
-        else {
-          const holder = h('div', null, h('p', {class: 'help', text: '正在读取示例字段…'}));
-          body.append(holder);
-          next.disabled = true;
-          sampleDetail(w.layout)
-            .then(detail => {
-              if (!holder.isConnected) return;
-              if (w.choicesFor !== detail.kind) {
-                w.choices = suggest(detail.slots, s.columns());
-                w.choicesFor = detail.kind;
-              }
+        const holder = h('div');
+        next.disabled = true;
+        body.append(
+          h('h3', {class: 'section-title', text: '用哪个数据集的数据'}),
+          datasetField(chosen => {
+            // The list is read anew each time the step is shown: the same dataset is one of the same name and version, not the same object.
+            const again = !w.dataset || JSON.stringify(bindingOf(w.dataset)) !== JSON.stringify(bindingOf(chosen));
+            w.dataset = chosen;
+            if (w.layout === 'blank') {
               holder.replaceChildren(
-                h('p', {class: 'help', text: '已按名称与类型预先对应；选“字面文字”则在模板里写入该文字。'}),
-                mappingTable(detail.slots, s.columns(), w.choices)
+                h('div', {class: 'callout', text: '明细表先放数据集的前几个字段；打开后可以增减。'})
               );
               next.disabled = false;
-              w.detail = detail;
-            })
-            .catch(() => {
-              if (holder.isConnected)
-                holder.replaceChildren(h('div', {class: 'callout warn', text: '无法读取示例字段。'}));
-            });
-        }
+              return;
+            }
+            next.disabled = true;
+            holder.replaceChildren(h('p', {class: 'help', text: '正在读取示例字段…'}));
+            sampleDetail(w.layout)
+              .then(detail => {
+                if (!holder.isConnected || w.dataset !== chosen) return;
+                if (again || w.choicesFor !== detail.kind) {
+                  w.choices = suggest(detail.slots, chosen.columns);
+                  w.choicesFor = detail.kind;
+                }
+                holder.replaceChildren(
+                  h('p', {class: 'help', text: '已按名称与类型预先对应；选“固定文字”则在模板里写入该文字。'}),
+                  mappingTable(detail.slots, chosen.columns, w.choices)
+                );
+                next.disabled = false;
+                w.detail = detail;
+              })
+              .catch(() => {
+                if (holder.isConnected)
+                  holder.replaceChildren(h('div', {class: 'callout warn', text: '无法读取示例字段。'}));
+              });
+          }, w.dataset),
+          holder
+        );
       }
       if (w.step === 3) {
         const sample = state.samples.find(x => x.kind === w.layout);
@@ -1532,13 +1527,7 @@ window.createReportingLibrary = function (ports) {
         const rows = [
           ['业务流程', w.blank ? '空白（不属于任何流程）' : w.domain + ' / ' + w.flow],
           ['版式', sample ? sample.name + ' · ' + presetText(sample.preset) : '空白模板 · ' + presetText(w.preset)],
-          [
-            '数据集',
-            (() => {
-              const b = studio() && studio().binding();
-              return b ? b.dataset.id + '@' + b.dataset.version : '—';
-            })(),
-          ],
+          ['数据集', w.dataset.title],
         ];
         body.append(
           field('模板名称 *', name),
@@ -1556,7 +1545,7 @@ window.createReportingLibrary = function (ports) {
           })
         );
       }
-      d.body.replaceChildren(strip, body, err);
+      d.body.replaceChildren(strip, body);
       const first = body.querySelector('input:checked,input,select');
       if (first) first.focus();
     }
@@ -1578,12 +1567,14 @@ window.createReportingLibrary = function (ports) {
       try {
         let made;
         if (w.layout === 'blank') {
+          // The blank template takes its first columns from the data, so the data comes first.
+          if (!(await ports.prepare(bindingOf(w.dataset), 'template'))) throw Error('没有取到数据，请重试。');
           const config = studio().blank(w.name, w.preset);
           made = await ports.call(
             window.reportingTemplateSpace.path('/document-templates'),
             {method: 'POST', body: {id: '', expected_version: 0, config}},
             '新建模板',
-            {413: '已达到每个身份 64 个模板的上限。', 400: '模板不被接受。', 403: '当前身份无权使用所选的数据集。'}
+            {413: '已达到每人 64 个模板的上限。', 400: '模板不被接受。', 403: '您无权使用所选的数据集。'}
           );
           if (!made || !validID(made.id)) throw Error('无法验证保存结果。');
           if (w.domain)
@@ -1605,10 +1596,10 @@ window.createReportingLibrary = function (ports) {
               );
             } catch (e) {}
         } else {
-          made = await copySample({kind: w.layout}, w.name, payload(w.detail.slots, w.choices));
+          made = await copySample({kind: w.layout}, w.name, payload(w.detail.slots, w.choices), bindingOf(w.dataset));
         }
         d.close();
-        openCreated(made, '已创建「' + w.name + '」。');
+        openCreated(made, '已创建「' + w.name + '」。', bindingOf(w.dataset));
       } catch (e) {
         next.disabled = false;
         if (e && e.stale) d.close();
@@ -1624,7 +1615,7 @@ window.createReportingLibrary = function (ports) {
 
   // ---- import ----
   function importDialog() {
-    const d = dialog('import', '导入模板', '读入模板 JSON 到设计器（未保存的修改），之后在设计器里保存', 'medium');
+    const d = dialog('import', '导入模板', '用从这里导出的模板文件；打开后还没有保存，确认后再保存', 'medium');
     const text = h('textarea', {
       'aria-label': '模板 JSON',
       rows: '10',
@@ -1648,26 +1639,34 @@ window.createReportingLibrary = function (ports) {
       }
     });
     d.body.append(
-      datasetLine(),
       h('div', {class: 'field-full'}, h('span', {class: 'field-label', text: '文件'}), file),
       field('JSON', text),
       err
     );
     const go = btn(
-      '导入到设计器',
-      () => {
-        const s = studio();
-        if (!s || !s.ready()) {
-          showError(err, reason(null));
+      '导入并打开',
+      async () => {
+        let binding = null;
+        try {
+          binding = JSON.parse(text.value).binding;
+        } catch (e) {}
+        if (!binding || !binding.dataset || typeof binding.integration_id !== 'string') {
+          showError(err, '这不是模板文件：里面没有写明用哪个数据集。');
           return;
         }
-        const r = s.importJSON(text.value);
+        go.disabled = true;
+        const ready = await ports.prepare(binding, 'template');
+        go.disabled = false;
+        if (!d.overlay.isConnected) return;
+        const r = ready
+          ? studio().importJSON(text.value)
+          : {ok: false, message: '没有取到它的数据集的数据，不能打开。'};
         if (!r.ok) {
           showError(err, r.message);
           return;
         }
         d.close();
-        say('模板 JSON 已读入设计器，尚未保存。', 'success');
+        say('模板已打开，还没有保存。', 'success');
         ports.open('documents');
       },
       'primary',
@@ -1741,11 +1740,8 @@ window.createReportingLibrary = function (ports) {
       {'aria-label': '每页模板数'},
       [12, 24, 48, 96].map(n => h('option', {value: String(n), text: String(n)}))
     );
-    const available = h('strong', {text: '0'}),
-      domains = h('strong', {text: '4'});
-    ui.title = h('h1', {tabindex: '-1', text: '模板中心'});
+    ui.title = h('h1', {tabindex: '-1', text: '单据模板'});
     ui.side = h('aside', {class: 'catalog-sidebar', 'aria-label': '模板分类'});
-    ui.stats = {available, domains};
     ui.flow = flow;
     ui.status = status;
     ui.search = search;
@@ -1786,51 +1782,12 @@ window.createReportingLibrary = function (ports) {
     ui.samples = h(
       'section',
       {class: 'sample-section', 'aria-labelledby': 'lib-samples-title'},
-      h('div', {class: 'sample-head'}, h('h2', {id: 'lib-samples-title', text: '示例模板'}), ui.samplesCount),
+      h('div', {class: 'sample-head'}, h('h2', {id: 'lib-samples-title', text: '从示例开始'}), ui.samplesCount),
       h('p', {
         class: 'help',
-        text: '原型的 37 个模板，按四个业务域分组，只读；“复制到我的模板”按您当前数据集的字段对应后保存为自己的模板。示例不会出现在收藏与归档里。',
+        text: '按业务准备好的版式，只读。复制一份，选好数据集，就成了自己的模板。',
       }),
       ui.sampleBody
-    );
-    ui.notice = h('p', {class: 'catalog-notice-line', role: 'status', hidden: true});
-    const header = h(
-      'header',
-      {class: 'library-header'},
-      h(
-        'div',
-        {class: 'wordmark'},
-        h('span', {class: 'brand-icon', 'aria-hidden': 'true'}, icon('layers')),
-        h('span', null, 'IDP ', h('b', {text: 'REPORTING'}), h('small', {text: '模板中心'}))
-      ),
-      h('span', {class: 'flex'}),
-      ...(ports.data
-        ? [
-            (ui.dataChip = btn('未选择数据', () => ports.data(ui.dataChip), 'data-chip is-empty', 'database', {
-              id: 'lib-data',
-              title: '当前数据：选择产品连接、数据集、公司范围与时点',
-            })),
-          ]
-        : []),
-      // S12-C: 我的模板 / 团队模板. The team's templates are the tenant's shared space; publishing one there is another publisher's approval.
-      h(
-        'div',
-        {class: 'space-switch', role: 'group', 'aria-label': '模板空间'},
-        (ui.spaceOwn = btn('我的模板', () => setSpace(''), 'small', null, {
-          id: 'lib-space-own',
-          'aria-pressed': 'true',
-        })),
-        (ui.spaceTeam = btn('团队模板', () => setSpace('team'), 'small', null, {
-          id: 'lib-space-team',
-          'aria-pressed': 'false',
-        }))
-      ),
-      btn('返回设计器', () => ports.open('documents'), null, 'left'),
-      btn('数据中心', e => (ports.data ? ports.data(e.currentTarget) : ports.open('workspace')), null, 'database', {
-        id: 'lib-datacenter',
-        title: '打开数据面板：数据集、字段与币种，以及查询',
-      }),
-      btn('新建模板', newTemplate, 'primary needs-designer', 'plus', {id: 'lib-new'})
     );
     const main = h(
       'main',
@@ -1838,23 +1795,28 @@ window.createReportingLibrary = function (ports) {
       h(
         'div',
         {class: 'catalog-top'},
-        // S09-C (ADR 0014 decision 7): the title block is the title and its lead; the prototype's English eyebrow is gone.
-        h('div', null, ui.title, h('p', {text: '从业务流程找到模板，再选择版式、数据和版本。'})),
+        h('div', null, ui.title, h('p', {text: '单据和标签的版式。打开就能改，发布以后可以用来出具。'})),
+        // S12-C: 我的模板 / 团队模板. The team's templates are the tenant's shared space; publishing one there is another publisher's approval.
         h(
           'div',
-          {class: 'catalog-stats'},
-          available,
-          h('span', {text: '可用模板'}),
-          domains,
-          h('span', {text: '业务域'})
+          {class: 'catalog-actions'},
+          h(
+            'div',
+            {class: 'space-switch', role: 'group', 'aria-label': '模板空间'},
+            (ui.spaceOwn = btn('我的模板', () => setSpace(''), 'small', null, {
+              id: 'lib-space-own',
+              'aria-pressed': 'true',
+            })),
+            (ui.spaceTeam = btn('团队模板', () => setSpace('team'), 'small', null, {
+              id: 'lib-space-team',
+              'aria-pressed': 'false',
+            }))
+          ),
+          btn('导入模板', importDialog, 'needs-designer', 'upload', {id: 'lib-import'}),
+          btn('新建模板', newTemplate, 'primary needs-designer', 'plus', {id: 'lib-new'})
         )
       ),
-      h(
-        'div',
-        {class: 'catalog-search'},
-        h('label', null, icon('search'), search),
-        btn('导入模板', importDialog, 'needs-designer', 'upload', {id: 'lib-import'})
-      ),
+      h('div', {class: 'catalog-search'}, h('label', null, icon('search'), search)),
       h(
         'div',
         {class: 'catalog-filters'},
@@ -1864,15 +1826,13 @@ window.createReportingLibrary = function (ports) {
         h('span', {class: 'flex'}),
         h('div', {class: 'catalog-view', role: 'group', 'aria-label': '视图'}, viewList, viewGrid)
       ),
-      ui.notice,
       h('div', {class: 'catalog-results'}, ui.count, ui.chips, ui.reset),
       ui.items,
       ui.pagination,
-      ui.samples,
-      h('div', {class: 'catalog-notice', text: '分类不改变模板内容或版本；示例模板只读，复制后才是您的模板。'})
+      ui.samples
     );
     ui.title.id = 'lib-title';
-    ui.shell = h('div', {class: 'library-shell'}, header, h('div', {class: 'catalog-layout'}, ui.side, main));
+    ui.shell = h('div', {class: 'library-shell'}, h('div', {class: 'catalog-layout'}, ui.side, main));
     root.replaceChildren(sprite(), ui.shell);
     search.addEventListener('input', () => {
       state.search = search.value;
@@ -1913,25 +1873,9 @@ window.createReportingLibrary = function (ports) {
     // The page is shown: (re)read the identity's templates (their last-opened times and revisions move) and, once, the sample pack.
     show() {
       alive = 1;
-      api.data();
       refresh();
       if (!state.samplesLoaded) loadSamples();
       ui.title.focus();
-    },
-    // The data chip in the header (S07-A): the console's current data context, refreshed whenever it changes.
-    data() {
-      const d = ports.dataSummary ? ports.dataSummary() : null;
-      if (ui.dataChip) {
-        ui.dataChip.replaceChildren(
-          icon('database'),
-          document.createTextNode(d ? d.text + ' · ' + d.kind : '未选择数据')
-        );
-        ui.dataChip.classList.toggle('is-empty', !d);
-        ui.dataChip.title = d
-          ? '当前数据：' + d.text + ' · ' + d.kind + '（点击修改）'
-          : '当前数据：选择产品连接、数据集、公司范围与时点';
-      }
-      if (alive) render();
     },
     clear() {
       // S12-C: a new session starts in its own space.
@@ -1939,7 +1883,7 @@ window.createReportingLibrary = function (ports) {
       if (ui.spaceOwn) {
         ui.spaceOwn.setAttribute('aria-pressed', 'true');
         ui.spaceTeam.setAttribute('aria-pressed', 'false');
-        ui.title.textContent = '模板中心';
+        ui.title.textContent = '单据模板';
       }
       alive = 0;
       for (const d of dialogs.slice()) d.close();

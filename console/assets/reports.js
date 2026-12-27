@@ -10,7 +10,7 @@
 // longer the one that asked; message(error) → its words; notify(text, type); catalog(integration) → the product's verified datasets;
 // directory(integration) → its verified company directory or null; field(…), check(…), sentence(…) → filters.js; remember(job) → checks a
 // job's view and keeps it in the task list; jobs() → what the list holds; rows(page) → checks a page of rows; table(element, built) and
-// totals(element, result, timezone, narrowed) → app.js's rendering; download(id, format, name) → a file, its digest checked;
+// totals(element, result, timezone, narrowed, formatOf) → app.js's rendering; download(id, format, name) → a file, its digest checked;
 // preview(body, template, space) → the PDF preview of a document template; formats → the export formats by name; makes() → the ones this
 // deployment makes; can(role) → the session holds the role; embedded → null, or in the embed page the integration the frame is of;
 // refused(error) tells the product page of a failure; schedules() → the deployment runs schedules; schedule(report, from) → the dialog for one; operators() → the operators in words; design(request) → the workbench with a
@@ -109,7 +109,65 @@ window.createReportingReports = function (ports) {
     headingText = node('div');
   headingText.append(node('h1', '报表'), node('p', '打开一张报表，填好条件，运行后查看或下载结果。'));
   const refresh = button('刷新', () => load(), 'btn ghost', 'refresh', 'reports-refresh');
-  heading.append(headingText, refresh);
+  // A new report begins with the data it is of; the editor does the rest.
+  const fresh = button('新建报表', () => begin(true), 'btn primary needs-designer', 'plus', 'reports-new'),
+    headingTools = node('div', undefined, 'page-actions');
+  headingTools.append(refresh, fresh);
+  heading.append(headingText, headingTools);
+  const starting = node('form', undefined, 'panel boards-form');
+  starting.id = 'reports-new-form';
+  starting.hidden = true;
+  starting.noValidate = true;
+  starting.setAttribute('aria-label', '新建报表');
+  const startSet = node('select'),
+    startLabel = node('label', '这张报表用哪个数据集'),
+    startField = node('div', undefined, 'field'),
+    startFoot = node('div', undefined, 'boards-foot'),
+    startGo = button('下一步', () => {}, 'btn primary', undefined, 'reports-new-go');
+  startSet.id = startLabel.htmlFor = 'reports-new-dataset';
+  startGo.type = 'submit';
+  startField.append(startLabel, startSet);
+  startFoot.append(
+    node('span', undefined, 'flex'),
+    button('取消', () => begin(false)),
+    startGo
+  );
+  starting.append(startField, startFoot);
+  let sets = [];
+  async function begin(on) {
+    starting.hidden = !on;
+    if (!on) return fresh.focus();
+    startGo.disabled = true;
+    startSet.replaceChildren(node('option', '正在读取…'));
+    try {
+      sets = await ports.datasets();
+    } catch (error) {
+      if (ports.stale(error)) return;
+      sets = [];
+    }
+    startSet.replaceChildren(
+      ...(sets.length
+        ? sets.map((d, i) => {
+            const o = node('option', d.title);
+            o.value = String(i);
+            return o;
+          })
+        : [node('option', '没有可用的数据集')])
+    );
+    startGo.disabled = !sets.length;
+    startSet.focus();
+  }
+  starting.addEventListener('submit', async event => {
+    event.preventDefault();
+    const d = sets[Number(startSet.value)];
+    if (!d || startGo.disabled) return;
+    startGo.disabled = true;
+    try {
+      if (await ports.begin({integration_id: d.integration_id, dataset: d.dataset})) starting.hidden = true;
+    } finally {
+      startGo.disabled = false;
+    }
+  });
   const search = node('input');
   search.id = 'reports-search';
   search.type = 'search';
@@ -129,7 +187,7 @@ window.createReportingReports = function (ports) {
   const unsaved = node('div', undefined, 'report-silent report-line');
   unsaved.id = 'reports-unsaved';
   unsaved.hidden = true;
-  listing.append(heading, searchLine, silent, unsaved, shelves);
+  listing.append(heading, starting, searchLine, silent, unsaved, shelves);
 
   // ---- the page of one report -------------------------------------------------------------------------------------------------------
   const single = node('div');
@@ -274,14 +332,14 @@ window.createReportingReports = function (ports) {
     if (total) empty.append(node('b', '没有符合的报表'), node('p', '换一个词，或清空查找框。'));
     else
       empty.append(
-        node('b', '还没有你能运行的报表'),
+        node('b', '还没有您能运行的报表'),
         node(
           'p',
           ports.can('designer')
-            ? '在工作台查询一次，再按“存为报表”，就有了第一张。'
-            : '同事发布到团队的报表会出现在这里。现在可以在工作台直接查询已发布的数据集。'
+            ? '按“新建报表”选一个数据集，做出第一张。'
+            : '同事发布到团队的报表会出现在这里。现在可以在自助查询里直接查询已发布的数据集。'
         ),
-        button('打开工作台', () => ports.open('workspace'), 'btn', 'table', 'reports-to-workspace')
+        button('打开自助查询', () => ports.open('workspace'), 'btn', 'table', 'reports-to-workspace')
       );
     shelves.append(empty);
   }
@@ -419,7 +477,7 @@ window.createReportingReports = function (ports) {
         case 'VALUE':
           return (name || '一个条件') + ' 的值不被接受：请核对格式与可选范围。';
         case 'DATASET_ABSENT':
-          return '你的数据目录里没有这张报表要用的数据集版本。请联系报表的发布者或平台运营方。';
+          return '您的数据目录里没有这张报表要用的数据集版本。请联系报表的发布者或平台运营方。';
         case 'FORMAT':
           return '这张报表不提供这种文件格式。';
         case 'NOT_PRINTED':
@@ -498,7 +556,7 @@ window.createReportingReports = function (ports) {
         unknown = kept ? kept.filter(id => !listed.includes(id)) : [];
       if (unknown.length)
         el.append(
-          node('p', '不在你的公司名单里：' + unknown.join('、') + '。改动选择会去掉它们。', 'help report-unlisted')
+          node('p', '不在您的公司名单里：' + unknown.join('、') + '。改动选择会去掉它们。', 'help report-unlisted')
         );
       const ids = () => kept || picker.ids();
       el.addEventListener('change', () => (kept = null), true);
@@ -590,7 +648,13 @@ window.createReportingReports = function (ports) {
     el.dataset.parameter = p.id;
     const label = node('label', p.label);
     head.append(label);
-    if (wanted) head.append(node('span', '必填', 'pill neutral'));
+    if (wanted) {
+      const star = node('span', '*', 'required');
+      star.setAttribute('role', 'img');
+      star.setAttribute('aria-label', '必填');
+      star.title = '必填';
+      head.append(star);
+    }
     el.append(head);
     const entry =
       p.target.kind === 'filter' && report.spec ? report.spec.filters.find(f => f.field === p.target.field) : null;
@@ -654,7 +718,7 @@ window.createReportingReports = function (ports) {
       const named = report.directory && report.directory.supported ? report.directory.companies : [];
       out.push('公司 ' + fixed.company_ids.map(id => (named.find(c => c.id === id) || {name: id}).name).join('、'));
     }
-    if (fixed.as_of) out.push('数据时点 ' + valueWords(fixed.as_of, null));
+    if (fixed.as_of) out.push('数据日期 ' + valueWords(fixed.as_of, null));
     for (const f of fixed.filters || []) {
       const column = report.dataset.columns.find(c => c.id === f.field),
         name = column ? column.label : f.field;
@@ -809,7 +873,7 @@ window.createReportingReports = function (ports) {
       box.append(go);
       if (report.space === 'team' && view.saved_by_me === true) {
         go.disabled = true;
-        const why = node('p', '这一版由你保存，要另一位发布者来发布。', 'help report-approval');
+        const why = node('p', '这一版由您保存，要另一位发布者来发布。', 'help report-approval');
         why.id = 'report-approval';
         box.append(why);
       }
@@ -831,7 +895,7 @@ window.createReportingReports = function (ports) {
         dirty: false,
         release: shown && shown.release,
         name: shown ? shown.view.config.name : '',
-        dataset: shown ? shown.dataset.dataset.id + '@' + shown.dataset.dataset.version : '—',
+        dataset: shown ? ports.titled(shown.dataset) : '—',
         count: shown ? (shown.view.config.parameters || []).length : 0,
       }),
       readVersions: then => reread(then),
@@ -886,8 +950,8 @@ window.createReportingReports = function (ports) {
       ports.notify(
         error.code === 'APPROVAL_REQUIRED'
           ? error.detail && error.detail.reason === 'TEMPLATE'
-            ? '这一版所用的一张单据模板由你保存，要另一位发布者来发布这张报表。'
-            : '这一版由你保存，要另一位发布者来发布。'
+            ? '这一版所用的一张单据模板由您保存，要另一位发布者来发布这张报表。'
+            : '这一版由您保存，要另一位发布者来发布。'
           : refusal(error, report),
         'error'
       );
@@ -1298,12 +1362,18 @@ window.createReportingReports = function (ports) {
         const known = (c.parameters || []).find(k => k.id === p.id);
         return known && known.target.kind === 'filter';
       }) || (c.fixed.filters || []).length > 0;
-    ports.totals(totals, result, dataset.timezone, narrowed);
+    // A total has the digits of its column in the table and in the files (present.effectiveFormat).
+    ports.totals(totals, result, dataset.timezone, narrowed, column =>
+      present.effectiveFormat(column, table && table.table.columns.find(e => e.id === column.id), dataset)
+    );
     totals.hidden = !totals.children.length;
     box.append(totals);
+    const contents = node('nav', undefined, 'report-contents');
+    contents.setAttribute('aria-label', '这张报表的内容');
+    box.append(contents);
     if (!result.rows.length) {
       const empty = node('div', undefined, 'empty');
-      empty.append(node('b', '没有符合条件的数据'), node('p', '请核对条件；也可能是你的数据范围里没有。'));
+      empty.append(node('b', '没有符合条件的数据'), node('p', '请核对条件；也可能是您的数据范围里没有。'));
       box.append(empty);
     } else {
       if (summaries.length) box.append(summaryBox(report));
@@ -1335,12 +1405,32 @@ window.createReportingReports = function (ports) {
       .filter(p => p.print);
     if (prints && printed.length && result.rows.length && ports.printing()) box.append(printBox(printed));
     if (documents.length && result.rows.length && !result.number) box.append(documentBox(documents));
+    // A report of several parts says what they are, and goes there.
+    for (const part of box.querySelectorAll(
+      '.report-summary-head h3, .report-rows-title, .report-print h3, .report-documents h3'
+    ))
+      contents.append(
+        verbatim(
+          button(
+            part.textContent,
+            () => {
+              part.tabIndex = -1;
+              part.scrollIntoView({block: 'start'});
+              part.focus({preventScroll: true});
+            },
+            'btn small'
+          )
+        )
+      );
+    // Under a table that is longer than the window, what is there to print would not be seen: then two parts are enough.
+    const below = !!box.querySelector('.report-documents') && !!table && result.rows.length > 10;
+    contents.hidden = contents.children.length < (below ? 1 : 3);
     const until = window.reportingServedUntil.note(job, false);
     const evidence = node('div', undefined, 'evidence');
-    evidence.append(node('span', '结果已冻结：下载的文件与屏幕是同样的行'));
+    evidence.append(node('span', '下载的文件与屏幕上是同一批数据'));
     if (until) evidence.append(until);
     if (result.evidence && typeof result.evidence.source_watermark === 'string')
-      evidence.append(node('span', '来源水位 ' + result.evidence.source_watermark));
+      evidence.append(node('span', '数据版本 ' + result.evidence.source_watermark));
     evidence.title = '任务 ' + job.job_id;
     box.append(evidence);
     outcome.append(box);
@@ -1443,7 +1533,7 @@ window.createReportingReports = function (ports) {
             turnSummary(report, v);
           },
         }),
-        node('p', '只改变你自己看到和下载的，不改变报表。', 'help')
+        node('p', '只改变您自己看到和下载的，不改变报表。', 'help')
       );
     }
     tools.append(v.back, turn);
@@ -1502,12 +1592,39 @@ window.createReportingReports = function (ports) {
     view.setAttribute('aria-labelledby', v.at + '-title');
     summing.table(view, m);
     wrap.append(view);
+    const more = shorten(view, v);
     wrap.tabIndex = 0;
     wrap.setAttribute('role', 'region');
     wrap.setAttribute('aria-labelledby', v.at + '-title');
     const picture = summing.chart(asked.chart, m);
-    v.body.replaceChildren(summing.facts(asked, m), ...(picture ? [picture] : []), wrap);
+    v.body.replaceChildren(summing.facts(asked, m), ...(picture ? [picture] : []), wrap, ...(more ? [more] : []));
     if (asked.footnote) v.body.append(verbatim(node('p', asked.footnote, 'layout-footnote')));
+  }
+  // A long summary shows its first rows and its total: what stands under it is not to be a long way down.
+  const SHORT = 10;
+  function shorten(view, v) {
+    const rows = [...view.tBodies[0].rows],
+      rest = rows.slice(SHORT, -1);
+    if (rest.length < 4) return null;
+    const line = node('div', undefined, 'summary-more');
+    const more = button(
+      '',
+      () => {
+        v.whole = !v.whole;
+        draw();
+      },
+      'btn ghost small',
+      undefined,
+      v.at + '-more'
+    );
+    function draw() {
+      for (const r of rest) r.hidden = !v.whole;
+      more.lastChild.textContent = v.whole ? '收起' : '展开全部 ' + (rows.length - 1) + ' 行';
+      more.setAttribute('aria-expanded', String(!!v.whole));
+    }
+    draw();
+    line.append(more);
+    return line;
   }
   // The documents of the report: a preview of the pinned template version over one row of the run (a banded template takes the row's group).
   function documentBox(documents) {
@@ -1715,6 +1832,7 @@ window.createReportingReports = function (ports) {
         makes: ports.makes,
         folders: () => [...new Set((all ? [...all.team, ...all.my] : []).map(v => v.folder).filter(Boolean))],
         design: ports.design,
+        titled: ports.titled,
         saved: (space, id, version) => {
           ports.notify('已保存为版本 ' + version + '。', 'success');
           shown = null;
@@ -1798,6 +1916,11 @@ window.createReportingReports = function (ports) {
   }
   const title = () => (shown && !single.hidden ? shown.view.config.name : '');
   // One condition of a schedule as it was given, by the label the report had then (S28-E).
-  const given = p => (p.label || p.id) + ' ' + (p.relative || (p.values || []).length ? valueWords(p) : '不限');
+  const given = p =>
+    (p.label || p.id) +
+    ' ' +
+    (p.relative || (p.values || []).length
+      ? valueWords(p.values ? {...p, values: p.values.map(v => ports.company(v))} : p)
+      : '不限');
   return {show, clear, title, editor, dialogs, given, address: a => addresses.test(a)};
 };

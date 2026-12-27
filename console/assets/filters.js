@@ -233,11 +233,19 @@ window.createReportingFilters = function (ports) {
     b.addEventListener('click', act);
     return b;
   }
+  // What must be filled in has a star, as forms have; its word is for whoever does not see it.
+  function requiredMark() {
+    const star = node('span', '*', 'required');
+    star.setAttribute('role', 'img');
+    star.setAttribute('aria-label', '必填');
+    star.title = '必填';
+    return star;
+  }
   // The field of a row: its label, the id as secondary text.
   function fieldOf(entry, required) {
     const head = node('div', undefined, 'narrow-field');
     head.append(node('span', entry.shown || entry.label, 'narrow-name'));
-    if (required) head.append(node('span', '必填', 'pill neutral'));
+    if (required) head.append(requiredMark());
     head.append(node('small', entry.field, 'narrow-id'));
     return head;
   }

@@ -225,7 +225,7 @@ const selected = () =>
   evalJs(
     `[...document.querySelectorAll('#doc-canvas-host [data-key][aria-pressed="true"]')].map(e=>e.getAttribute('data-key'))`
   );
-const READY = '模板已更新；配置不含业务数据。';
+const READY = '模板已更新。';
 async function load(template) {
   await evalJs(
     `(()=>{const j=document.getElementById('doc-json');j.value=${JSON.stringify(JSON.stringify(template))};document.getElementById('doc-json-open').click();})()`
@@ -496,6 +496,8 @@ try {
     };
   }
   await send('Page.enable');
+  // A preview opens in a tab of its own (ADR 0037); refused one, the console gives the file, and the file is the evidence here.
+  await send('Page.addScriptToEvaluateOnNewDocument', {source: 'window.open = () => null;'});
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Network.enable');
@@ -521,7 +523,7 @@ try {
   );
   await clickSelector('#snapshot');
   await waitFor(
-    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+    `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
     'frozen snapshot',
     30000
   );

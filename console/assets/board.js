@@ -1,5 +1,5 @@
 'use strict';
-// The dashboard studio (S06-C, ADR 0008 §4; docs/STUDIO.md "看板工作室"): the document studio's regions (topbar, tool rail, side panel, work area,
+// The dashboard studio (S06-C, ADR 0008 §4; docs/STUDIO.md "看板"): the document studio's regions (topbar, tool rail, side panel, work area,
 // inspector, status bar, dialogs) laid around the dashboard's existing controls. dashboard.js keeps every function and every id; this layer only
 // switches panels and tabs, derives the state badge from the dashboard's own state, mirrors its texts into the regions, proxies the cards' buttons
 // in the structure panel, runs the publish confirmation and the help dialog, and opens the drawers at narrow widths. It writes no markup and no
@@ -186,8 +186,8 @@ window.createReportingBoardStudio = function (ports) {
     $('board-status').textContent = text;
   };
   function badge(s) {
-    if (!s.result) return ['未查询', 'neutral'];
-    if (!s.saved) return ['草稿', 'neutral'];
+    if (!s.result) return ['还没有数据', 'neutral'];
+    if (!s.saved) return ['还没有保存', 'neutral'];
     const published = s.release && s.release.published_version === s.saved.version;
     const base = published ? '已发布 v' + s.saved.version : '已保存 v' + s.saved.version;
     return [
@@ -201,25 +201,27 @@ window.createReportingBoardStudio = function (ports) {
     const el = $('bd-state');
     el.textContent = text;
     el.className = 'state-badge' + (tone ? ' ' + tone : '');
+    $('bd-title').textContent = s.name || '看板';
+    if (document.activeElement !== $('board-name')) $('board-name').value = s.name;
+    $('board-name').disabled = !s.result;
     const st = $('bd-status-state');
     st.replaceChildren(h('span', {class: 'status-dot', 'aria-hidden': 'true'}), document.createTextNode(text));
     $('bd-start').hidden = !!s.result;
     $('bd-desk').hidden = !s.result;
     const source = $('board-source').textContent;
     for (const id of ['bd-ctx-source', 'bd-status-source']) $(id).textContent = source;
-    const name = s.binding ? s.binding.dataset.id + '@' + s.binding.dataset.version : '尚无当前授权结果';
+    const name = s.binding ? ports.named(s.binding.dataset) : '还没有数据';
     $('bd-side-dataset').textContent = name;
     $('bd-data-name').textContent = name;
-    $('bd-insp-dataset').textContent = s.binding
-      ? s.binding.dataset.id + '@' + s.binding.dataset.version
-      : '数据集待绑定';
+    $('bd-insp-dataset').textContent = s.binding ? name : '还没有数据集';
+    // The id and the version of the dataset stay in the title: they are for whoever looks for them.
+    $('bd-insp-dataset').title = s.binding ? s.binding.dataset.id + '@' + s.binding.dataset.version : '';
     $('bd-side-rows').textContent = s.result
-      ? (s.snapshot ? '冻结快照当前页' : '当前查询预览') + ' · ' + s.rows + ' 行 · ' + s.columns + ' 个字段'
+      ? (s.snapshot ? '当前页' : '前几行的预览') + ' · ' + s.rows + ' 行 · ' + s.columns + ' 个字段'
       : '选择数据后在此组合组件。';
     const count = $('board-count').textContent;
     $('bd-status-count').textContent = count;
-    $('bd-insp-meta').textContent =
-      count + (s.saved ? ' · 看板 ' + s.saved.id.slice(0, 8) + ' · 版本 ' + s.saved.version : ' · 尚未保存到服务器');
+    $('bd-insp-meta').textContent = count + (s.saved ? ' · 版本 ' + s.saved.version : ' · 还没有保存');
     structure();
     versions.sync();
   }
@@ -298,7 +300,7 @@ window.createReportingBoardStudio = function (ports) {
     },
     run(fn) {
       if (!ports.dashboard.state().result) {
-        say('请先选择数据：预览或冻结快照。');
+        say('还没有数据，请先查询。');
         return;
       }
       fn();
@@ -310,7 +312,8 @@ window.createReportingBoardStudio = function (ports) {
         latest: s.latest,
         dirty: s.dirty,
         release: s.release,
-        dataset: s.binding ? s.binding.dataset.id + '@' + s.binding.dataset.version : '—',
+        name: s.name,
+        dataset: s.binding ? ports.named(s.binding.dataset) : '—',
         count: s.widgets,
       };
     },
@@ -361,14 +364,36 @@ window.createReportingBoardStudio = function (ports) {
     });
   for (const b of qa('[data-act=toggle-sidebar]')) b.addEventListener('click', () => toggleSidebar());
   for (const b of qa('[data-act=toggle-inspector]')) b.addEventListener('click', () => toggleInspector());
+  // Looking and changing (ADR 0037): a dashboard is opened to be read, so its tools stay away until 编辑. The embed page, which has no list to
+  // come from, shows them as it always did.
+  function editing(on) {
+    studio.classList.toggle('is-viewing', !on);
+    $('bd-edit').hidden = on;
+    $('bd-done').hidden = !on || !ports.data;
+    if (!on) {
+      toggleSidebar(false);
+      toggleInspector(false);
+    }
+  }
+  $('bd-edit').addEventListener('click', () => {
+    editing(true);
+    rail[0].focus();
+  });
+  $('bd-done').addEventListener('click', () => {
+    editing(false);
+    $('bd-edit').focus();
+  });
+  editing(true);
   sync();
   return {
+    editing,
     sync,
     show() {
       sync();
     },
     clear() {
       close();
+      editing(true);
       versions.clear();
       toggleSidebar(false);
       toggleInspector(false);

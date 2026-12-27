@@ -198,7 +198,7 @@ test('L2: a label from its file to PHI and back: looked at, saved, published, a 
     assert.equal(a.$('label-publish').disabled, true, 'published only after PHI has drawn it');
     await a.drawn();
     phi.look = 0;
-    assert.match(a.text(), /版本 1，共 1 个.*由你保存.*还没有发布过/);
+    assert.match(a.text(), /版本 1，共 1 个.*由您保存.*还没有发布过/);
 
     // PHI takes a while: until it has the version the page does not say that it can be printed.
     phi.slow = 700;
@@ -236,7 +236,7 @@ test('L2: a label from its file to PHI and back: looked at, saved, published, a 
     assert.equal(a.$('label-publish'), null);
     assert.deepEqual(
       [...a.page.querySelectorAll('.dataset-history li')].map(li => li.textContent.replace(/^.*?· /, '')),
-      ['撤回版本 1 · 由你', '发布版本 1 · 由你']
+      ['撤回版本 1 · 由您', '发布版本 1 · 由您']
     );
 
     // The file that comes back is the one that was given.

@@ -229,6 +229,7 @@ func mountSpacedDocuments[T any](mux *http.ServeMux, base string, space docSpace
 		if e != nil {
 			return e
 		}
+		recordObject(w, entry.ID)
 		return send(w, 201, map[string]any{"id": entry.ID, "version": entry.Version, "config": entry.Layout})
 	}))
 

@@ -6,7 +6,8 @@
 //
 // Ports: node, button; call(path, options) → the server's answer or a thrown error, whatever the workbench does meanwhile; stale(error);
 // message(error); path(path, space); check(records), job(view) → throw for an answer that cannot be verified; reason(record) → why it failed;
-// issues() → whether this session may issue; ask(opener, words, then) → the confirmation; after(label) → the batch came to rest.
+// issues() → whether this session may issue; previews(), preview(template, snapshot, row) → one of them as a PDF without a number;
+// download(record) → the file of one; ask(opener, words, then) → the confirmation; after(label) → the batch came to rest.
 window.createReportingIssueBatch = function (ports) {
   const {node, button} = ports;
   const AT_ONCE = 4,
@@ -23,13 +24,7 @@ window.createReportingIssueBatch = function (ports) {
   const root = node('section', undefined, 'issue-batch');
   root.id = 'issue-batch';
   root.hidden = true;
-  root.setAttribute('aria-labelledby', 'issue-batch-title');
-  const head = node('div', undefined, 'issue-batch-head'),
-    title = node('h3', '批量出具');
-  title.id = 'issue-batch-title';
-  title.tabIndex = -1;
-  const close = button('收起', () => hide(), 'btn ghost small', '', 'issue-batch-close');
-  head.append(title, node('span', '每份单据单独出具，各有自己的编号。', 'help'), close);
+  root.setAttribute('aria-label', '要出具的单据');
   const rowsField = node('div', undefined, 'issue-row'),
     rowsLabel = node('label', '哪些行（不填就是全部）'),
     rowsInput = node('input'),
@@ -53,15 +48,18 @@ window.createReportingIssueBatch = function (ports) {
   const foot = node('div', undefined, 'print-actions'),
     said = node('p', '', 'print-chosen'),
     ends = node('span', '', 'help'),
+    look = button('预览 PDF', () => preview(), 'btn', 'eye', 'issue-preview'),
+    again = button('重试', () => list(), 'btn small', '', 'issue-batch-again'),
     stop = button('停止', () => halt(), 'btn', '', 'issue-batch-stop'),
-    go = button('出具所选…', () => confirm(), 'btn primary needs-issuer', 'stamp', 'issue-batch-go');
+    go = button('正式出具…', () => confirm(), 'btn primary needs-issuer', 'stamp', 'issue-batch-go');
   said.id = 'issue-batch-chosen';
   said.setAttribute('role', 'status');
   ends.id = 'issue-batch-ends';
-  foot.append(said, ends, stop, go);
+  foot.append(said, ends, look, stop, go);
+  again.hidden = true;
   const plan = node('div', undefined, 'print-plan');
   plan.append(refused, picks.tools, picks.list, bar, foot);
-  root.append(head, rowsField, note, plan);
+  root.append(rowsField, note, again, plan);
   plan.hidden = true;
 
   // ---- state ---------------------------------------------------------------------------------------------------------------------------------
@@ -250,6 +248,7 @@ window.createReportingIssueBatch = function (ports) {
       return says(e.message, true);
     }
     says('正在列出单据…');
+    again.hidden = true;
     rowsButton.disabled = true;
     try {
       const {answer, out} = await planned(batch, rows),
@@ -261,6 +260,8 @@ window.createReportingIssueBatch = function (ports) {
     } catch (error) {
       if (mine !== asked || b !== batch || ports.stale(error)) return;
       says(refusal(batch, error), true);
+      if (batch.byRow && error.status === 413) rowsField.hidden = false;
+      again.hidden = !rowsField.hidden;
     } finally {
       if (mine === asked) rowsButton.disabled = false;
     }
@@ -268,12 +269,12 @@ window.createReportingIssueBatch = function (ports) {
   function refusal(batch, error) {
     if (error.status === 413 && error.count)
       return batch.byRow
-        ? '这份快照有 ' + error.count + ' 行，一次最多出具 500 份：请填要出具的行号。'
-        : '这份快照是 ' + error.count + ' 份单据，一次最多出具 500 份：请先用筛选缩小数据范围，分几次出具。';
+        ? '一共 ' + error.count + ' 行，一次最多出具 500 份：请填要出具的行号。'
+        : '一共 ' + error.count + ' 份单据，一次最多出具 500 份：请先用筛选缩小范围，分几次出具。';
     if (error.item !== undefined) return '很多单据都不能出具，例如：' + plainWhy(batch, error) + '。请先检查模板。';
-    if (over(error)) return '这份快照已经不能再出具：来源的读取已到期。请重新冻结快照。';
+    if (over(error)) return '这批数据已经过期，不能再出具。请重新取数。';
     if (error.status === 422)
-      return '不能批量出具：来源产品或服务器不支持用这个模板出具，或模板用到的底稿、图片现在不可用。';
+      return '不能批量出具：业务系统或服务器不支持用这个模板出具，或模板用到的底稿、图片现在不可用。';
     return ports.message(error);
   }
   // The read of a snapshot lasts minutes. A refusal of the snapshot after its time is about the time.
@@ -300,6 +301,8 @@ window.createReportingIssueBatch = function (ports) {
         });
       return item;
     });
+    // A few are ticked in the list; rows are written only where there are many.
+    rowsField.hidden = !batch.byRow || (!rowsInput.value && batch.items.length <= 20);
     batch.place = new Map(answer.items.map((v, n) => [keyOf(v), n]));
     // The same batch goes on under its label, so that the register shows it as one.
     const known = [...before.values()].find(v => v.batch);
@@ -315,14 +318,14 @@ window.createReportingIssueBatch = function (ports) {
       }
       refused.append(node('p', out.length + ' 份不能出具：'), names);
     }
-    // All of them, unless some were issued before: then only the person knows which of the others they had left out.
+    // An official number cannot be taken back, so nothing is ticked for a person but the only one there is, and what a stopped batch left.
     const left = batch.items.filter(i => i.state === 'left').length,
       had = batch.items.length - left,
       carry = carried && carried.template === templateKey(batch.template) ? carried : null,
       ticked = item => {
         if (item.state !== 'left') return false;
         if (carry && !batch.byRow) return carry.keys.has(JSON.stringify(item.document));
-        return !had && !carry;
+        return !had && !carry && batch.items.length === 1;
       };
     picks.fill(
       batch.items.map((item, n) => ({
@@ -341,20 +344,19 @@ window.createReportingIssueBatch = function (ports) {
       !batch.items.length
         ? out.length
           ? '没有可以出具的单据。'
-          : '这份快照没有单据。'
+          : '没有可以出具的单据。'
         : carry && batch.byRow
-          ? '换了快照，行号的意思变了，所以没有替你勾选：请核对后勾选要出具的行。'
+          ? '数据重新取过，行号可能变了，所以没有替您勾选：请核对后勾选要出具的行。'
           : carry
-            ? '上一个快照没有出具完的 ' + picks.chosen().length + ' 份已经勾上，请核对。'
+            ? '上次没有出具完的 ' + picks.chosen().length + ' 份已经勾上，请核对。'
             : had
-              ? '这份快照已经出具了 ' + had + ' 份，还有 ' + left + ' 份：请勾选要出具的。'
+              ? '已经出具了 ' + had + ' 份，还有 ' + left + ' 份：请勾选要出具的。'
               : '',
       false
     );
     if (!batch.items.length && out.length) plan.hidden = false;
     foot.hidden = picks.list.hidden = !batch.items.length;
     count();
-    if (!root.hidden && !plan.hidden && document.activeElement !== rowsInput) go.focus();
   }
   // What stands beside a document: what became of it, or how many rows it has.
   const wordOf = item =>
@@ -393,6 +395,9 @@ window.createReportingIssueBatch = function (ports) {
     stop.hidden = true;
     go.hidden = false;
     go.disabled = !n || !ports.issues();
+    look.hidden = !ports.previews();
+    look.disabled = !n;
+    look.title = n > 1 ? '预览勾选的第一份' : '';
     clock();
   }
   function clock() {
@@ -400,15 +405,38 @@ window.createReportingIssueBatch = function (ports) {
     const minutes = Math.floor((Date.parse(b.until) - Date.now()) / 60000);
     ends.textContent =
       minutes >= 1
-        ? '这份快照还能出具 ' + minutes + ' 分钟'
+        ? '这批数据还可以出具 ' + minutes + ' 分钟'
         : Date.parse(b.until) > Date.now()
-          ? '这份快照还能出具不到 1 分钟'
-          : '这份快照已经不能再出具';
+          ? '这批数据还可以出具不到 1 分钟'
+          : '这批数据已经过期，不能再出具';
     ends.classList.toggle('issue-bad', minutes < 2);
   }
   setInterval(() => {
     if (!root.hidden && !plan.hidden) clock();
   }, 5000);
+
+  // The first of those ticked, as it will be, without a number. The server finds a group by a row of it.
+  async function preview() {
+    const batch = b,
+      n = picks.chosen()[0];
+    if (!batch || running || n === undefined) return;
+    const {document: which} = batch.items[n];
+    look.disabled = true;
+    try {
+      let row = which;
+      if (!batch.byRow) {
+        const rows = await rowsOf(batch, 1000),
+          at = batch.fields.map(f => batch.columns.findIndex(c => c.id === f));
+        row = rows.findIndex(r => at.every((i, k) => r[i] === which[k]));
+        if (row < 0) throw unverified();
+      }
+      if (b === batch) await ports.preview(batch.template, batch.snapshot, row);
+    } catch (error) {
+      if (b === batch && !ports.stale(error)) says(ports.message(error), true);
+    } finally {
+      count();
+    }
+  }
 
   // ---- the issuing -----------------------------------------------------------------------------------------------------------------------------
   function confirm() {
@@ -418,16 +446,22 @@ window.createReportingIssueBatch = function (ports) {
     ports.ask(
       go,
       {
-        lead: '每份单据单独出具；编号由来源产品逐份确认',
+        lead:
+          chosen.length === 1
+            ? '编号由业务系统给出，出具以后只能作废，不能撤回'
+            : '每份单据各有自己的编号；出具以后只能作废，不能撤回',
         rows: [
-          ['模板', (batch.template.name || '未命名模板') + ' · 已发布 v' + batch.template.version],
-          ['空间', batch.template.space === 'team' ? '团队模板（租户共享空间）' : '我的模板'],
+          ['单据', batch.template.name || '未命名模板'],
           ['数据', batch.words || '—'],
-          ['快照', batch.snapshot],
-          ['份数', chosen.length + ' 份，每份有自己的编号和文件'],
+          chosen.length === 1
+            ? ['出具', nameOf(batch, batch.items[chosen[0]].document).textContent]
+            : ['份数', chosen.length + ' 份'],
         ],
-        note: '出具期间请不要关闭这个页面。可以随时停止，已经出具的不受影响。文件不会自动下载，在出具记录里逐份下载。',
-        action: '出具 ' + chosen.length + ' 份',
+        note:
+          chosen.length === 1
+            ? '出具完成后，文件会自动下载。'
+            : '出具期间请不要关闭这个页面。可以随时停止，已经出具的不受影响。文件在下面的出具记录里逐份下载。',
+        action: chosen.length === 1 ? '确认出具' : '出具 ' + chosen.length + ' 份',
       },
       () => {
         if (b === batch && !running) run(chosen);
@@ -472,7 +506,9 @@ window.createReportingIssueBatch = function (ports) {
       Object.assign(item, {state: 'left', id: '', number: '', why: ''});
     }
     picks.lock(true);
-    close.disabled = rowsInput.disabled = rowsButton.disabled = true;
+    rowsInput.disabled = rowsButton.disabled = true;
+    ports.turned();
+    look.hidden = true;
     go.hidden = true;
     stop.hidden = stop.disabled = false;
     stop.focus();
@@ -524,6 +560,7 @@ window.createReportingIssueBatch = function (ports) {
         if (!v || ['queued', 'running'].includes(v.state)) continue;
         item.state = v.state === 'succeeded' ? 'issued' : 'failed';
         item.number = v.number || '';
+        item.record = v;
         item.why = v.state === 'succeeded' ? '' : v.state === 'cancelled' ? '任务已取消' : ports.reason(v);
         out.delete(n);
         mark(n, false);
@@ -571,7 +608,7 @@ window.createReportingIssueBatch = function (ports) {
               left.shift();
               mark(n, false);
             }
-            trouble = over(error) ? '这份快照的读取已到期。' : ports.message(error);
+            trouble = over(error) ? '这批数据已经过期。' : ports.message(error);
             stopping = true;
           }
         }
@@ -599,10 +636,12 @@ window.createReportingIssueBatch = function (ports) {
       if (gone()) return;
     }
     running = 0;
+    ports.turned();
     picks.lock(false);
     for (const n of chosen) mark(n, batch.items[n].state === 'left');
-    close.disabled = rowsInput.disabled = rowsButton.disabled = false;
+    rowsInput.disabled = rowsButton.disabled = false;
     const end = progress(chosen);
+    bar.hidden = true;
     // What is left keeps its tick, and is known again by its key in the next snapshot.
     carried = left.length
       ? {template: templateKey(batch.template), keys: new Set(left.map(n => JSON.stringify(batch.items[n].document)))}
@@ -617,19 +656,26 @@ window.createReportingIssueBatch = function (ports) {
             !left.length || Date.now() <= Date.parse(batch.until) - 5000
               ? ''
               : batch.byRow
-                ? '请重新冻结快照再出具其余的；换了快照，行号会变。'
-                : '请重新冻结快照再打开批量出具，没有出具的会替你勾上。',
+                ? '请重新取数再出具其余的；重新取数后行号可能会变。'
+                : '请重新取数，没有出具的会替您勾上。',
           ]
         : left.length
           ? '已停止。已出具 ' + end.issued + ' 份，还有 ' + left.length + ' 份没有出具，仍然勾着。'
-          : end.failed
-            ? '已出具 ' + end.issued + ' 份，' + end.failed + ' 份没有出具，原因写在名单里。'
-            : '已出具 ' + end.issued + ' 份，编号写在名单里，文件在下面的出具记录里下载。',
+          : end.failed && chosen.length === 1
+            ? '没有出具：' + batch.items[chosen[0]].why
+            : chosen.length === 1
+              ? '已出具，编号 No. ' + batch.items[chosen[0]].number + '，文件正在下载。'
+              : end.failed
+                ? '已出具 ' + end.issued + ' 份，' + end.failed + ' 份没有出具，原因写在名单里。'
+                : '已出具 ' + end.issued + ' 份，编号写在名单里，文件在下面的出具记录里下载。',
       !!trouble || end.failed > 0
     );
     count();
-    if (document.activeElement === document.body && !root.hidden) (go.disabled ? title : go).focus();
-    ports.after(batch.label);
+    if (document.activeElement === document.body && !root.hidden) (go.disabled ? picks.list : go).focus();
+    // One is wanted at once; many are fetched one by one from the register.
+    const one = chosen.length === 1 && batch.items[chosen[0]];
+    if (one && one.state === 'issued' && one.record) ports.download(one.record);
+    ports.after(chosen.length === 1 ? '' : batch.label);
   }
   // A closed page issues nothing more: the browser asks before it closes one that is at it.
   window.addEventListener('beforeunload', e => {
@@ -641,6 +687,7 @@ window.createReportingIssueBatch = function (ports) {
     root.hidden = true;
     asked++;
     b = null;
+    again.hidden = true;
   }
   return {
     root,
@@ -649,9 +696,13 @@ window.createReportingIssueBatch = function (ports) {
     // the columns, the timezone and the words of its data.
     open(template, byRow, snapshot, data) {
       if (running) return;
-      const same = b && b.items && b.snapshot === snapshot && templateKey(b.template) === templateKey(template);
+      const same =
+        b &&
+        b.snapshot === snapshot &&
+        templateKey(b.template) === templateKey(template) &&
+        b.template.version === template.version;
+      if (same) return;
       root.hidden = false;
-      if (same && b.template.version === template.version) return void title.focus();
       const group = template.config.group;
       b = {
         template,
@@ -667,7 +718,7 @@ window.createReportingIssueBatch = function (ports) {
         items: null,
       };
       rowsInput.value = '';
-      rowsField.hidden = !byRow;
+      rowsField.hidden = true;
       list();
     },
     // The page's template or snapshot is another one now: what is listed here is not of it.
@@ -687,7 +738,7 @@ window.createReportingIssueBatch = function (ports) {
       stopping = false;
       carried = null;
       picks.lock(false);
-      close.disabled = rowsInput.disabled = rowsButton.disabled = false;
+      rowsInput.disabled = rowsButton.disabled = false;
       picks.fill([]);
       refused.replaceChildren();
       plan.hidden = true;

@@ -211,6 +211,7 @@ func Handler(service *r.Service, authenticate Authenticate, layoutStores ...*lay
 			if e != nil {
 				return e
 			}
+			recordObject(w, v.ID)
 			return send(w, 201, v)
 		})
 	}

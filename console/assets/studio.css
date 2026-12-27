@@ -2933,7 +2933,6 @@
   margin: 0 auto;
 }
 /* The studio fills the viewport below the console header (S07-F, ADR 0010); the console's footer gives way to it. */
-body.studio-on .console-footer,
 body.studio-on .skip {
   display: none;
 }
@@ -3237,6 +3236,12 @@ body.studio-on .console-main {
   justify-content: center;
   padding: 0;
 }
+/* The rail stands over the overlay: what lies along the left edge begins beside it. */
+@media (min-width: 761px) {
+  body:not(.embed) #page-documents .overlay.drawer-bottom {
+    padding-left: var(--app-rail);
+  }
+}
 #page-documents .drawer-bottom .dialog.drawer {
   width: 100%;
   max-width: none;
@@ -3259,7 +3264,7 @@ body.studio-on .console-main {
 #page-documents .toast-stack {
   position: absolute;
   bottom: 56px;
-  z-index: 30;
+  z-index: 125; /* over a dialog or a panel: what it says is of what was just done there */
 }
 #page-documents .toast {
   margin: 0;
@@ -3693,4 +3698,9 @@ body.studio-on .console-main {
 }
 #page-documents .toast.show {
   box-shadow: 0 8px 30px #23396040;
+}
+#page-documents .cv2-more > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
 }

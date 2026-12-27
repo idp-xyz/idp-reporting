@@ -260,7 +260,7 @@ async function task(name, fn) {
 }
 async function signIn(with_ = token) {
   await typeInto('#access-token', with_);
-  await clickBtn('.connection-card', '连接工作区');
+  await clickBtn('.connection-card', '登录');
   await waitFor(
     `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
     'signed in'
@@ -352,39 +352,25 @@ async function finishedRun(id, as = token) {
 }
 
 async function coreTasks() {
-  // T1 · 登录到第一份导出：sign in, reach the workbench, scope the query, freeze a snapshot, export Excel.
-  await task('T1 登录 → 冻结快照 → 导出 Excel', async () => {
+  // T1 · 登录到第一眼数据：sign in, reach the workbench, scope the query, preview it (the export is T9's; it was in T1 until S12-D).
+  await task('T1 登录 → 自助查询 → 快速预览', async () => {
     await signIn();
     await previewData();
   });
 
   // T2 · 发布一个看板, starting from a signed-in console with no query made yet (a fresh session): the dashboard first, as a person would.
   await task('T2 从空会话发布一个带指标卡的看板', async () => {
-    await clickBtn('.console-header', '退出工作区');
+    await clickBtn('.console-header', '退出');
     await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out');
     await signIn();
-    await openPage('dashboard');
-    // The start card: before S07-A it sends the person to the workbench (a dead end); after, it opens the data drawer in place.
-    const sendsAway = await evalJs(`!!${btnIn('#bd-start', '回工作台查询')}`);
-    if (sendsAway) {
-      await evalJs(`window.__ux.deadEnd()`);
-      await clickBtn('#bd-start', '回工作台查询');
-      await waitFor(`!document.getElementById('page-workspace').hidden`, 'workbench');
-    } else {
-      await clickBtn('#bd-start', '选择数据…');
-      await waitFor(
-        `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
-        'the data drawer'
-      );
-    }
-    await chooseCompany();
-    await clickBtn('.query-panel', '查询预览');
-    await waitFor(
-      `!document.getElementById('result-table-wrap').hidden&&!document.getElementById('preview').disabled`,
-      'preview',
-      60000
-    );
-    await openPage('dashboard');
+    // ADR 0037: the boards have a list; a new one is named, given its data and opened with it.
+    await openPage('boards');
+    await clickBtn('#page-boards', '新建看板');
+    await waitFor(`!!document.querySelector('#boards-dataset option[value]')`, 'the datasets', 30000);
+    await typeInto('#boards-name', '基线看板');
+    await click('#boards-create');
+    await waitFor(`!document.getElementById('page-dashboard').hidden`, 'the board', 60000);
+    await idle();
     await clickBtn('#bd-sidebar', '添加指标卡');
     // Publishing: a person presses 发布. Before S07-B the studio refused unsaved work (a dead end: save first, then 发布 again); after, the confirmation offers 保存并发布.
     await clickBtn('#bd-studio .topbar', '发布');
@@ -403,27 +389,10 @@ async function coreTasks() {
   });
 
   // T3 · 把一个样例变成自己的模板并发布, from the template centre, with the session's data already queried (a preview, not a snapshot).
-  await task('T3 从模板中心复制样例 → 设计器 → 保存 → 发布', async () => {
+  await task('T3 从单据模板复制样例 → 设计器 → 保存 → 发布', async () => {
     await openPage('library');
     await waitFor(`document.querySelectorAll('#page-library .sample-card').length>=37`, 'centre', 30000);
     await sleep(300);
-    const disabled = await evalJs(
-      `(()=>{const b=[...document.querySelectorAll('#page-library .sample-card button')].find(b=>(b.getAttribute('aria-label')||'').startsWith('复制示例'));return !b||b.getAttribute('aria-disabled')==='true';})()`
-    );
-    if (disabled) {
-      // The centre needs a frozen snapshot: back to the workbench for one, then back here.
-      await evalJs(`window.__ux.deadEnd()`);
-      await openPage('workspace');
-      await clickBtn('#page-workspace', '创建快照');
-      await waitFor(
-        `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
-        'snapshot',
-        60000
-      );
-      await click('[data-page="library"]');
-      await waitFor(`document.querySelectorAll('#page-library .sample-card').length>=37`, 'centre again', 30000);
-      await sleep(300);
-    }
     await clickExpr(
       `[...document.querySelectorAll('#page-library .sample-card button')].find(b=>(b.getAttribute('aria-label')||'').startsWith('复制示例')&&b.getAttribute('aria-disabled')!=='true')`,
       '复制示例'
@@ -431,7 +400,7 @@ async function coreTasks() {
     await waitFor(`${q('#page-library .overlay.open tbody tr')}`, 'mapping');
     await sleep(250);
     await typeInto('#page-library .overlay.open input[type=text]', '基线复制件');
-    await clickBtn('#page-library .overlay.open', '复制并进入设计器');
+    await clickBtn('#page-library .overlay.open', '复制并打开');
     await waitFor(
       `!document.getElementById('page-documents').hidden&&document.getElementById('doc-server-status').textContent.includes('正在编辑模板 ')`,
       'studio',
@@ -447,19 +416,19 @@ async function coreTasks() {
     await idle();
   });
 
-  // T4 · 冻结一个快照，再从任务工作区找到它并查看它的结果.
-  await task('T4 冻结快照 → 任务工作区 → 查看结果', async () => {
+  // T4 · 冻结一个快照，再从任务与下载找到它并查看它的结果.
+  await task('T4 冻结快照 → 任务与下载 → 查看结果', async () => {
     await openPage('workspace');
-    await clickBtn('#page-workspace', '创建快照');
+    await clickBtn('#page-workspace', '查询');
     await waitFor(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+      `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
       'snapshot',
       60000
     );
     await openPage('tasks');
     await clickBtn('#tasks-body', '查看结果');
     await waitFor(
-      `!document.getElementById('page-workspace').hidden&&document.getElementById('result-kind').textContent==='冻结快照'`,
+      `!document.getElementById('page-workspace').hidden&&document.getElementById('result-kind').textContent==='已取数'`,
       'result',
       60000
     );
@@ -469,24 +438,23 @@ async function coreTasks() {
   // Not a task: T12's schedule is made here, after the last task that reads the task list, so that its run is over by the time T12 needs it.
   const schedule = await makeSchedule();
 
-  // T5 · 三个设计面之间来回：文档工作室 → 看板工作室 → 模板中心 → 文档工作室.
-  await task('T5 文档工作室 → 看板工作室 → 模板中心 → 文档工作室', async () => {
+  // T5 · 三个设计面之间来回：模板设计器 → 看板 → 单据模板 → 模板设计器.
+  await task('T5 模板设计器 → 看板 → 单据模板 → 模板设计器', async () => {
     await openPage('documents');
     await sleep(300);
-    await openPage('dashboard');
+    await openPage('boards');
     await sleep(300);
     await openPage('library');
     await waitFor(`document.querySelectorAll('#page-library .sample-card').length>=37`, 'centre', 30000);
     await sleep(300);
-    await clickBtn('#page-library .library-header', '返回设计器');
-    await waitFor(`!document.getElementById('page-documents').hidden`, 'studio');
+    await openPage('documents');
     await sleep(300);
   });
 
-  // T6 · 报表工作台里调整一列、保存并发布布局 (ADR 0011), on the result T4 left on the workbench. Publishing as in T2: a person presses 发布 first.
+  // T6 · 自助查询里调整一列、保存并发布表格样式 (ADR 0011), on the result T4 left on the workbench. Publishing as in T2: a person presses 发布 first.
   // Before S07-G the layout designer refuses twice (nothing saved yet, then the release state not read): each refusal is a dead end, and the person
   // does the step it asks for and presses 发布 again. After S07-G 发布 opens a confirmation offering 保存并发布 (or 确认发布), and the script presses it.
-  await task('T6 报表工作台：调整一列 → 保存 → 发布布局', async () => {
+  await task('T6 自助查询：调整一列 → 保存 → 发布表格样式', async () => {
     await openPage('workspace');
     if (await evalJs(`document.getElementById('result-table-wrap').hidden`))
       throw new Error('no result on the workbench for the layout designer');
@@ -496,7 +464,10 @@ async function coreTasks() {
       `[...document.querySelectorAll('#designer-columns .designer-row')][1]?.querySelector('button')`,
       '上移'
     );
-    await waitFor(`document.getElementById('layout-status').textContent.startsWith('布局已应用')`, 'the column moved');
+    await waitFor(
+      `document.getElementById('layout-status').textContent.startsWith('表格样式已应用')`,
+      'the column moved'
+    );
     const published = `document.getElementById('layout-state').textContent.startsWith('已发布 v')`;
     const confirm = `(${btnIn('[role=dialog]', '保存并发布')}||${btnIn('[role=dialog]', '确认发布')})`;
     for (let refusals = 0; ; refusals++) {
@@ -535,50 +506,26 @@ async function coreTasks() {
     }
   });
 
-  // T7 · 查看一个数据集的字段与币种，再用它查询预览 (ADR 0011 decision 7, before S07-H folds the data centre into the data drawer). The person reads
-  // the columns, their types and currencies where the console shows them, then queries that dataset: before S07-H through the data centre's card and its
-  // 打开工作台; after it, the data drawer shows the chosen dataset's columns beside the query and the preview runs from there.
+  // T7 · 查看一个数据集的字段与币种，再用它查询预览 (ADR 0011 decision 7). The person reads the columns, their types and currencies where the console
+  // shows them, then queries that dataset. Until S07-H that was the data centre and its 打开自助查询; then the data drawer; since ADR 0037 the page
+  // of the query says it itself, under 关于这个数据集.
   await task('T7 查看数据集的字段与币种 → 用它查询预览', async () => {
-    if (!(await evalJs(`!!document.getElementById('page-catalog')`))) {
-      await click('#sh-data-chip');
-      await waitFor(`!document.getElementById('sh-d-data').hidden`, 'the data drawer');
-      if (await evalJs(`document.getElementById('query-dataset').value!=='receivables.aging@1.0.0'`)) {
-        await click('#query-dataset');
-        await evalJs(
-          `(()=>{const s=document.getElementById('query-dataset');s.value='receivables.aging@1.0.0';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
-        );
-      }
-      await waitFor(
-        `[...document.querySelectorAll('#sh-fields .column-line code')].some(c=>c.textContent.includes('CNY'))`,
-        'the columns with their currency in the drawer'
+    await openPage('workspace');
+    if (await evalJs(`document.getElementById('query-dataset').value!=='receivables.aging@1.0.0'`)) {
+      await click('#query-dataset');
+      await evalJs(
+        `(()=>{const s=document.getElementById('query-dataset');s.value='receivables.aging@1.0.0';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
       );
-      await chooseCompany();
-      await clickBtn('#sh-d-data', '查询预览');
-      await waitFor(
-        `document.getElementById('result-kind').textContent==='查询预览'&&!document.getElementById('result-table-wrap').hidden&&!document.getElementById('preview').disabled&&document.getElementById('sh-d-data').hidden`,
-        'preview',
-        60000
-      );
-      await idle();
-      return;
     }
-    await openPage('catalog');
+    await click('#page-workspace .query-facts > summary');
     await waitFor(
-      `[...document.querySelectorAll('#catalog-grid .catalog-card .column-line code')].some(c=>c.textContent.includes('CNY'))`,
+      `[...document.querySelectorAll('#sh-fields .column-line code')].some(c=>c.offsetParent&&c.textContent.includes('CNY'))`,
       'the columns with their currency'
     );
-    await clickExpr(
-      `[...document.querySelectorAll('#catalog-grid .catalog-card')].find(c=>c.querySelector('.description')?.textContent.startsWith('receivables.aging'))?.querySelector('.card-bottom button')`,
-      '打开工作台'
-    );
-    await waitFor(
-      `!document.getElementById('page-workspace').hidden&&document.getElementById('query-dataset').value==='receivables.aging@1.0.0'`,
-      'the workbench with the dataset'
-    );
     await chooseCompany();
-    await clickBtn('#page-workspace', '查询预览');
+    await clickBtn('#page-workspace', '快速预览');
     await waitFor(
-      `document.getElementById('result-kind').textContent==='查询预览'&&!document.getElementById('result-table-wrap').hidden&&!document.getElementById('preview').disabled`,
+      `document.getElementById('result-kind').textContent==='快速预览'&&!document.getElementById('result-table-wrap').hidden&&!document.getElementById('preview').disabled`,
       'preview',
       60000
     );
@@ -630,74 +577,27 @@ async function coreTasks() {
       await api('POST', `/document-templates/${t.id}/release`, {action: 'publish', version: 1, expected_revision: 0}),
       'its publication'
     );
-    await openPage('workspace');
-    await clickBtn('#page-workspace', '创建快照');
-    await waitFor(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
-      'snapshot',
-      60000
+    // ADR 0037: the page of official documents takes the data itself. The person picks the document, ticks the one to issue and confirms.
+    await openPage('issue');
+    await waitFor(`${q('#issue-templates input[type=radio]')}`, 'the published templates', 30000);
+    await clickExpr(
+      `[...document.querySelectorAll('#issue-templates label')].find(l=>l.textContent.includes('基线出具模板'))`,
+      '基线出具模板'
     );
-    const issued = `document.getElementById('notice').textContent.includes('下载已发起')&&document.getElementById('notice').textContent.includes('No. ')`;
-    if (await evalJs(`!!document.querySelector('[data-page="issue"]')`)) {
-      await openPage('issue');
-      await waitFor(`${q('#issue-templates input[type=radio]')}`, 'the published templates', 30000);
-      await clickExpr(
-        `[...document.querySelectorAll('#issue-templates label')].find(l=>l.textContent.includes('基线出具模板'))`,
-        '基线出具模板'
-      );
-      await waitFor(`!document.getElementById('issue-go').disabled`, 'the template is chosen', 30000);
-      await clickBtn('#page-issue', '正式出具');
-      await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
-      await clickBtn('#sh-d-issue', '确认出具');
-      await waitFor(issued, 'issued', 90000);
-      await idle();
-      return;
-    }
-    await openPage('library');
-    await waitFor(
-      `${q('#page-library .catalog-card[aria-label="基线出具模板"]')}`,
-      'the published template in the centre',
-      30000
-    );
-    await sleep(300);
-    await clickBtn('#page-library .catalog-card[aria-label="基线出具模板"]', '编辑');
-    await waitFor(
-      `!document.getElementById('page-documents').hidden&&document.getElementById('doc-server-status').textContent.includes('正在编辑模板')`,
-      'the template in the studio',
-      60000
-    );
+    await waitFor(`!!document.querySelector('#issue-batch-list input[type=checkbox]')`, 'what can be issued', 60000);
     await idle();
-    await click('#st-tab-check');
-    await click('#st-tool-issue');
-    await waitFor(`${q('#st-d-issue.open')}`, 'the issue dialog');
-    await clickBtn('#st-d-issue', '正式出具');
-    await sleep(400);
-    if (!(await evalJs(issued))) {
-      // Refused: the studio wants the published version opened first. The person closes the dialog, does that and presses 正式出具 again.
-      await evalJs(`window.__ux.deadEnd()`);
-      await clickBtn('#st-d-issue', '关闭');
-      await click('#st-versions');
-      await waitFor(`${q('#st-d-versions.open')}`, 'the versions');
-      await clickBtn('#st-d-versions', '打开已发布模板');
-      await waitFor(
-        `document.getElementById('doc-server-status').textContent.includes('已打开发布模板')`,
-        'the published version is open',
-        30000
-      );
-      await idle();
-      await clickBtn('#st-d-versions', '关闭');
-      await click('#st-tool-issue');
-      await waitFor(`${q('#st-d-issue.open')}`, 'the issue dialog again');
-      await clickBtn('#st-d-issue', '正式出具');
-      await waitFor(issued, 'issued', 90000);
-    }
+    await click('#issue-batch-list input[type=checkbox]');
+    await waitFor(`!document.getElementById('issue-batch-go').disabled`, 'one is ticked', 30000);
+    await click('#issue-batch-go');
+    await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
+    await clickBtn('#sh-d-issue', '确认出具');
+    await waitFor(`/已出具.*No\\. /.test(document.getElementById('issue-batch-note').textContent)`, 'issued', 90000);
     await idle();
   });
 
   // T9 · 筛选后冻结并导出 (S20-B, ADR 0023 decision 5): narrow the dataset by a filter it publishes, order it, freeze exactly that and
   // export the workbook — what a person did in Excel, after exporting the whole dataset, before the catalogue could publish filters.
-  // From wherever T8 left the person: the header's data chip opens the data drawer; 添加筛选 账龄区间, 属于, 1_30; 添加排序 应收余额,
-  // 降序; 创建快照; then the workbench's 导出 Excel. A console whose query panel has no filters (before S20-B) cannot do it at all:
+  // From wherever T8 left the person: 自助查询; 添加筛选 账龄区间, 属于, 1_30; 添加排序 应收余额, 降序; 查询; 导出 Excel, all on one page. A console whose query panel has no filters (before S20-B) cannot do it at all:
   // the task says so before it clicks anything, and a task that failed is not in the totals.
   await task('T9 筛选后冻结并导出', async () => {
     if (!(await evalJs(`!!document.getElementById('query-filter-add')`)))
@@ -706,8 +606,7 @@ async function coreTasks() {
       `[...document.querySelectorAll('#${line} button')].find(b=>b.dataset.field===${JSON.stringify(field)}&&!b.disabled)`;
     const choice = (list, field, value) =>
       `[...document.querySelectorAll('#${list} .narrow-row')].find(r=>r.dataset.field===${JSON.stringify(field)})?.querySelector('input[value=${JSON.stringify(value)}]')?.closest('label')`;
-    await click('#sh-data-chip');
-    await waitFor(`!document.getElementById('sh-d-data').hidden`, 'the data drawer');
+    await openPage('workspace');
     await waitFor(`!!${offer('query-filter-add', 'aging.bucket')}`, 'the filters the dataset publishes');
     await clickExpr(offer('query-filter-add', 'aging.bucket'), '添加筛选：账龄区间');
     await clickExpr(choice('query-filter-rows', 'aging.bucket', 'in'), '属于');
@@ -715,9 +614,9 @@ async function coreTasks() {
     await clickExpr(offer('query-sort-add', 'ar.open_balance'), '添加排序：应收余额');
     await clickExpr(choice('query-sort-rows', 'ar.open_balance', 'desc'), '降序');
     await waitFor(`!document.getElementById('snapshot').disabled`, 'the narrowed query can be frozen');
-    await clickBtn('#sh-d-data', '创建快照');
+    await clickBtn('#page-workspace', '查询');
     await waitFor(
-      `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled&&document.getElementById('sh-d-data').hidden`,
+      `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
       'the narrowed snapshot',
       60000
     );
@@ -727,10 +626,9 @@ async function coreTasks() {
     );
     if (frozen.rows !== 1 || !frozen.chip.endsWith(' · 1 个筛选 · 按应收余额降序'))
       throw new Error('the snapshot is not the narrowed one: ' + JSON.stringify(frozen));
-    await openPage('workspace');
     await clickBtn('#page-workspace', '导出 Excel');
     await waitFor(
-      `document.getElementById('notice').textContent.includes('Excel 已通过摘要校验')`,
+      `document.getElementById('notice').textContent.includes('Excel 已开始下载')`,
       'the workbook of the narrowed snapshot',
       90000
     );
@@ -744,10 +642,10 @@ async function coreTasks() {
   // The task cannot run before S23-B: the designer had no format and no subtotal control. T10 is reserved.
   await task('T11 选列、设置格式和小计、保存、导出 Excel', async () => {
     await openPage('workspace');
-    if (await evalJs(`document.getElementById('result-kind').textContent!=='冻结快照'`)) {
-      await clickBtn('#page-workspace', '创建快照');
+    if (await evalJs(`document.getElementById('result-kind').textContent!=='已取数'`)) {
+      await clickBtn('#page-workspace', '查询');
       await waitFor(
-        `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+        `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
         'snapshot',
         60000
       );
@@ -777,7 +675,7 @@ async function coreTasks() {
     await idle();
     // The export's end is the download notice written after this click (T9's notice is the same words, so the text alone cannot tell).
     await evalJs(
-      `(()=>{const n=document.getElementById('notice');window.__t11Downloaded=false;new MutationObserver(()=>{if(n.textContent.includes('下载已发起'))window.__t11Downloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
+      `(()=>{const n=document.getElementById('notice');window.__t11Downloaded=false;new MutationObserver(()=>{if(n.textContent.includes('已开始下载'))window.__t11Downloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
     );
     await clickBtn('#page-workspace .result-actions', '导出 Excel');
     await waitFor(`window.__t11Downloaded`, 'the workbook with the layout', 90000);
@@ -800,7 +698,7 @@ async function coreTasks() {
       30000
     );
     await evalJs(
-      `(()=>{const n=document.getElementById('notice');window.__t12Downloaded=false;new MutationObserver(()=>{if(n.textContent.includes('下载已发起'))window.__t12Downloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
+      `(()=>{const n=document.getElementById('notice');window.__t12Downloaded=false;new MutationObserver(()=>{if(n.textContent.includes('已开始下载'))window.__t12Downloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
     );
     await clickBtn('#schedule-runs-body', '下载');
     await waitFor(`window.__t12Downloaded`, "the run's workbook", 60000);
@@ -815,7 +713,7 @@ async function coreTasks() {
     await openPage('workspace');
     if (!(await evalJs(`!!${q('#query-product option[value="transit-contract-demo"]')}`)))
       throw new Error('not possible: no dataset has an instant (before S26-C)');
-    await choose(q('#query-product'), 'transit-contract-demo', '产品连接');
+    await choose(q('#query-product'), 'transit-contract-demo', '数据来源');
     const add = `[...document.querySelectorAll('#query-filter-add button')].find(b=>b.dataset.field==='shipment.delivered_at'&&!b.disabled)`;
     await waitFor(add, 'the filters of the dataset', 30000);
     await chooseCompany();
@@ -827,9 +725,9 @@ async function coreTasks() {
       `(()=>{const i=document.querySelector('#query-filter-rows input[type="datetime-local"]');i.value='2026-10-26T10:00';i.dispatchEvent(new Event('input',{bubbles:true}));})()`
     );
     await idle();
-    await clickBtn('#page-workspace', '查询预览');
+    await clickBtn('#page-workspace', '快速预览');
     await waitFor(
-      `document.getElementById('result-kind').textContent==='查询预览'&&document.querySelector('#result-table thead')?.textContent.includes('签收时间（Asia/Shanghai）')&&!document.getElementById('preview').disabled`,
+      `document.getElementById('result-kind').textContent==='快速预览'&&document.querySelector('#result-table thead')?.textContent.includes('签收时间（Asia/Shanghai）')&&!document.getElementById('preview').disabled`,
       'the shipments',
       60000
     );
@@ -858,7 +756,7 @@ async function previewData() {
   await chooseCompany();
   await click('#preview');
   await waitFor(
-    `document.getElementById('result-kind').textContent==='查询预览'&&!document.getElementById('result-table-wrap').hidden`,
+    `document.getElementById('result-kind').textContent==='快速预览'&&!document.getElementById('result-table-wrap').hidden`,
     'preview',
     60000
   );
@@ -884,13 +782,13 @@ async function teamTasks() {
     await chooseCompany();
     await click('#preview');
     await waitFor(
-      `document.getElementById('result-kind').textContent==='查询预览'&&!document.getElementById('result-table-wrap').hidden`,
+      `document.getElementById('result-kind').textContent==='快速预览'&&!document.getElementById('result-table-wrap').hidden`,
       'preview',
       60000
     );
     await idle();
     await openTeamSpace();
-    await clickBtn('#page-library .library-header', '新建模板');
+    await click('#lib-new');
     await waitFor(`${q('#page-library .overlay.open input[name=lib-flow][value=blank]')}`, 'wizard', 30000);
     await click('#page-library .overlay.open input[name=lib-flow][value=blank]');
     // The wizard's steps, as many as the blank path has: 下一步 until the last step, which names the template.
@@ -899,7 +797,7 @@ async function teamTasks() {
       await sleep(300);
     }
     await typeInto('#lib-wizard-name', teamTemplate);
-    await clickBtn('#page-library .overlay.open', '创建并进入设计器');
+    await clickBtn('#page-library .overlay.open', '创建并打开');
     await waitFor(
       `!document.getElementById('page-documents').hidden&&document.getElementById('doc-server-status').textContent.includes('正在编辑模板 ')`,
       'studio',
@@ -952,7 +850,7 @@ async function teamTasks() {
 
   // T14 · 把查询存为报表，由同事发布 (S28-D, ADR 0031): the designer's half and the approver's half of what a reader opens in R1.
   const name = '应收一览';
-  await task('T14 工作台：查询 → 存为报表 → 保存；同事：打开 → 发布', async () => {
+  await task('T14 自助查询：查询 → 存为报表 → 保存；同事：打开 → 发布', async () => {
     await openPage('workspace');
     await click('#logout');
     await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out', 30000);
@@ -1009,7 +907,7 @@ async function readerTasks() {
     );
     if (found !== 'current customer_a 100.25, 小计  100.25') throw new Error('the table reads ' + found);
     await evalJs(
-      `(()=>{const n=document.getElementById('notice');window.__reportDownloaded=false;new MutationObserver(()=>{if(n.textContent.includes('下载已发起'))window.__reportDownloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
+      `(()=>{const n=document.getElementById('notice');window.__reportDownloaded=false;new MutationObserver(()=>{if(n.textContent.includes('已开始下载'))window.__reportDownloaded=true;}).observe(n,{childList:true,characterData:true,subtree:true});})()`
     );
     await click('#report-export-xlsx');
     await waitFor(`window.__reportDownloaded`, "the report's workbook", 60000);
@@ -1215,7 +1113,7 @@ async function filesTasks() {
     await click('#dataset-save');
     await waitFor(q('#dataset-publish'), 'the saved dataset', 30000);
   });
-  await task('F3 第一位建模者：登录 → 打开数据集 → 发布 → 在工作台查询', async () => {
+  await task('F3 第一位建模者：登录 → 打开数据集 → 发布 → 在自助查询里查询', async () => {
     await leave();
     await signIn();
     await openPage('datasets');
@@ -1235,7 +1133,7 @@ async function filesTasks() {
     const rows = await evalJs(
       `[...document.querySelectorAll('#result-table-wrap tbody tr')].map(r=>[...r.cells].map(c=>c.textContent).join(' ')).join(' | ')`
     );
-    if (rows !== 'CD01 2026-01-31 80.00 | SH01 2026-01-31 1200.50 | SH01 2026-02-28 90071992547409.93')
+    if (rows !== 'CD01 2026-01-31 80.00 | SH01 2026-01-31 1,200.50 | SH01 2026-02-28 90,071,992,547,409.93')
       throw new Error('the workbench reads ' + rows);
   });
 }
@@ -1572,27 +1470,19 @@ async function issueTasks() {
   await publishStatementTemplate(base, token, colleagueToken);
   const text = id => evalJs(`document.getElementById(${JSON.stringify(id)}).textContent`);
   let numbers;
-  await task('B1 登录 → 出具 → 冻结快照 → 批量出具三份对账单', async () => {
+  await task('B1 登录 → 出具单据 → 选对账单 → 全选 → 出具三份', async () => {
     await signIn();
     await openPage('issue');
-    await click('#issue-data-open');
-    await waitFor(
-      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
-      'the data drawer'
-    );
-    await chooseCompany();
-    await clickBtn('#sh-d-data', '创建快照');
-    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the only template is picked', 60000);
-    await click('#issue-batch-open');
+    await waitFor(`${q('#issue-templates input[type=radio]')}`, 'the published templates', 30000);
+    if (!(await evalJs(`!!document.querySelector('#issue-templates input[type=radio]:checked')`)))
+      await click('#issue-templates input[type=radio]');
     await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    // None is ticked for a person (ADR 0037): the choice of all three is a click.
+    await clickExpr(`[...document.querySelectorAll('#issue-batch button')].find(b=>b.textContent==='全选')`, '全选');
     await click('#issue-batch-go');
     await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
     await click('#issue-confirm');
-    await waitFor(
-      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
-      'issued',
-      90000
-    );
+    await waitFor(`/^已出具 3 份，/.test(document.getElementById('issue-batch-note').textContent)`, 'issued', 90000);
     const records = await api('GET', '/issues?limit=100');
     numbers = records.map(r => r.number);
     if (records.length !== 3 || new Set(numbers).size !== 3 || new Set(records.map(r => r.batch)).size !== 1)
@@ -1628,6 +1518,8 @@ async function main() {
   page = connect(target.webSocketDebuggerUrl);
   await page.ready;
   await send('Page.enable');
+  // A preview opens in a tab of its own (ADR 0037); refused one, the console gives the file, and the file is the evidence here.
+  await send('Page.addScriptToEvaluateOnNewDocument', {source: 'window.open = () => null;'});
   await send('Runtime.enable');
   await send('Emulation.setFocusEmulationEnabled', {enabled: true});
   await send('Browser.setDownloadBehavior', {behavior: 'deny'}).catch(() => {});

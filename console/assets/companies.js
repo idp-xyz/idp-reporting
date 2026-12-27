@@ -1,5 +1,5 @@
 'use strict';
-// The company picker (S09-D, ADR 0015 decision 4): the 公司范围 field of the query panel, in the console and in the embed page alike
+// The company picker (S09-D, ADR 0015 decision 4): the 公司 field of the query panel, in the console and in the embed page alike
 // (both run app.js, which owns the request and hands the answer here). A source product that lists the companies the principal may
 // choose (GET /companies?integration_id=…, ADR 0015 decision 3) turns the text field of ids into a list of the companies by name, the
 // id as secondary text (ADR 0014 decision 7): a filter when there are more than eight, the selection bounded by the query's sixteen
@@ -17,7 +17,7 @@
 // answer that does not verify; show(product, directory) → the field for this product (null: the text field); ids() → the chosen ids,
 // in the list's order, then the typed ones; text(ids, product) → the chip's words for these ids (names where the product's directory
 // has them, ids otherwise; more than two: the first and the count); focus() → the control the data drawer focuses when it opens;
-// disable(flag) → the controls follow the query panel's busy state; clear() → sign-out: the text field, nothing kept.
+// listed() → the ids the product lists; disable(flag) → the controls follow the query panel's busy state; clear() → sign-out: the text field, nothing kept.
 window.createReportingCompanyPicker = function (ports) {
   const $ = id => document.getElementById(id);
   const input = ports.input || $('query-companies');
@@ -112,7 +112,7 @@ window.createReportingCompanyPicker = function (ports) {
     if (!picking()) return;
     const none = directory.companies.length === 0;
     let text = '';
-    if (none) text = directory.partial ? '来源没有列出公司；可在下方输入公司 ID。' : '当前身份没有可选择的公司。';
+    if (none) text = directory.partial ? '来源没有列出公司；可在下方输入公司 ID。' : '您没有可选择的公司。';
     else if (full) text = '已选 ' + limit + ' 家，达到一次查询的上限；取消一家才能再选其他公司。';
     else if (directory.partial) text = '来源的名单不完整：名单之外的公司可在下方输入 ID。';
     note.textContent = text;
@@ -202,7 +202,7 @@ window.createReportingCompanyPicker = function (ports) {
     const count = '共 ' + names.length + ' 家';
     return names[0] + ' · ' + count;
   }
-  // The data drawer's first focus (S07-A): what the person has to do next — the company to choose, or 查询预览 once one is chosen.
+  // The data drawer's first focus (S07-A): what the person has to do next — the company to choose, or 快速预览 once one is chosen.
   function focus() {
     const preview = ports.next || $('preview');
     if (!picking()) return input.value ? preview : input;
@@ -221,5 +221,7 @@ window.createReportingCompanyPicker = function (ports) {
     input.value = '';
     render();
   }
-  return {limit, check, show, choose, ids, name, text, focus, disable, clear, picking};
+  // The ids of the companies the product lists, in its order; none where it lists none.
+  const listed = () => (picking() ? directory.companies.map(c => c.id) : []);
+  return {limit, check, show, choose, listed, ids, name, text, focus, disable, clear, picking};
 };

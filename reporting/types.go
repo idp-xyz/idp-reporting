@@ -473,6 +473,9 @@ type Job struct {
 	// the result of the job may have, when its dataset declares a large read (S29-A, Dataset.MaxRows): frozen at
 	// admission. 0 for every other job. A job that has it may take longer than WorkTimeout (pace), and not every worker takes it (claim).
 	LargeRows int `json:",omitempty"`
+	// SubmittedAt is when the store admitted the job, by the store's own clock. It is read with the row and is never part of the
+	// payload (the job's encoding, digest and request hash are what they were); a job no store has admitted has none.
+	SubmittedAt time.Time `json:"-"`
 }
 
 // Issue is the permanent record of one officially issued document: which template version,
@@ -515,6 +518,12 @@ type JobView struct {
 	ArtifactID string        `json:"artifact_id,omitempty"`
 	ErrorCode  string        `json:"error_code,omitempty"`
 	Issue      *IssueSummary `json:"issue,omitempty"`
+	// SubmittedAt is when the job was admitted: UTC, whole seconds, rounded down. A person tells two runs of one report by it.
+	SubmittedAt string `json:"submitted_at,omitempty"`
+	// Query is what the job reads, or reads the snapshot of: the owner's own query as it was admitted (ADR 0037), so that a list of jobs says
+	// of what each is. Absent for a job of a report's run, which Report names with its parameters (the report's own conditions are not the
+	// runner's), and once retention cleared the job's query.
+	Query *QuerySpec `json:"query,omitempty"`
 	// Expired is true for a job that succeeded and whose results are no longer served: the result's own expiry has passed
 	// (the expiry of the source read it was made from, or the later time the job keeps its result until, ADR 0026), so its
 	// snapshot or artifact is not downloadable and, once the retention grace has passed, is deleted (S04-B). State stays

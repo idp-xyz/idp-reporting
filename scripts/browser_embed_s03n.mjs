@@ -339,7 +339,7 @@ const freezeInStudio = async () => {
   await sleep(300);
   await clickFrame('#snapshot');
   await inFrame(
-    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
+    `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('preview').disabled`,
     'frozen',
     30000
   );
@@ -571,12 +571,12 @@ try {
   check(
     'the real query in the frame shows the exact rows',
     rows >= 3 &&
-      (await evalFrame(`document.getElementById('result-summary').textContent.includes('9007199254740993.01')`)),
+      (await evalFrame(`document.getElementById('result-summary').textContent.includes('9,007,199,254,740,993.01')`)),
     rows
   );
   await clickFrame('#snapshot');
   await inFrame(
-    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('export').disabled`,
+    `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('export').disabled`,
     'frozen snapshot',
     30000
   );
@@ -680,7 +680,7 @@ try {
   );
   check(
     'the saved dashboard opens over the authorized result: exact total and table',
-    await evalFrame(`document.getElementById('board-widgets').textContent.includes('9007199254740993.01')`)
+    await evalFrame(`document.getElementById('board-widgets').textContent.includes('9,007,199,254,740,993.01')`)
   );
   await shot('03-dashboard');
 
