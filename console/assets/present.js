@@ -372,7 +372,7 @@ window.reportingPresent = (function () {
     if (layout.subtotals !== undefined) {
       if (!keysOf(layout.subtotals, ['by']) || typeof layout.subtotals.by !== 'string') throw new Error('subtotals');
       const by = layout.columns.find(c => c.id === layout.subtotals.by);
-      if (!by) refuse('小计列必须是布局里显示的列。');
+      if (!by) refuse('小计列必须是表格样式里显示的列。');
       if (!Array.isArray(query.dimensions) || !query.dimensions.includes(layout.subtotals.by))
         refuse('小计列必须是维度列：' + known(by.id).label + ' 不是维度。');
     }
@@ -387,7 +387,7 @@ window.reportingPresent = (function () {
           typeof m.when !== 'string'
         )
           throw new Error('mark');
-        if (!layout.columns.some(c => c.id === m.column)) refuse(n + '列必须是布局里显示的列。');
+        if (!layout.columns.some(c => c.id === m.column)) refuse(n + '列必须是表格样式里显示的列。');
         if (!MARKS.includes(m.mark)) refuse(n + '标记只有 好、注意、差、备注 四种。');
         if (m.value !== undefined && !literal(m.value, LIMITS.value))
           refuse(n + '值最多 ' + LIMITS.value + ' 个字符。');
@@ -405,7 +405,7 @@ window.reportingPresent = (function () {
         }
       });
     }
-    if (new TextEncoder().encode(JSON.stringify(layout)).length > LIMITS.bytes) refuse('布局超过 64 KiB。');
+    if (new TextEncoder().encode(JSON.stringify(layout)).length > LIMITS.bytes) refuse('表格样式超过 64 KiB。');
   }
   // build presents a result through a layout (export/present.Build): the shown columns in the layout's order with their headers, alignments
   // and formats, the rows in print order (each subtotal group, by the exact strings of the subtotal column in the order of the groups' first

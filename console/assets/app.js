@@ -11,18 +11,19 @@
   const $ = id => document.getElementById(id);
   const pages = {
     reports: '报表',
-    workspace: '报表工作台',
-    dashboard: '看板工作室',
-    library: '模板中心',
-    documents: '文档工作室',
+    workspace: '自助查询',
+    boards: '看板',
+    dashboard: '看板',
+    library: '单据模板',
+    documents: '模板设计器',
     labels: '标签',
-    issue: '正式出具',
-    tasks: '任务工作区',
+    issue: '出具单据',
+    tasks: '任务与下载',
     schedules: '定时报表',
     datasets: '数据集',
     audit: '操作记录',
-    admin: '数据源与绑定',
-    system: '能力与环境',
+    admin: '连接与权限',
+    system: '系统状态',
   };
   let issuePage = null; // the issue page (issue.js, S09-G): the console only
   let reports = null; // the reports (reports.js, S28-C): the console's first page
@@ -45,7 +46,7 @@
     catalogs: new Map(),
     companies: new Map(), // S09-D: each product's verified company directory, asked once per product and session (ADR 0015)
     roles: null,
-    audit: {events: [], more: '', scope: ''},
+    audit: {events: [], more: '', scope: '', names: new Map()},
     schedules: {list: [], loaded: false, off: false, runsOf: '', runs: []},
     admin: null,
     connections: new Map(),
@@ -74,6 +75,7 @@
     changed: () => {
       if (board) board.sync();
     },
+    named: dataset => datasetName(dataset),
     // S30-D: the groups of a chart are asked for beside the page, which goes on.
     call: async (path, options) => {
       const m = always();
@@ -99,12 +101,38 @@
         },
         {
           label: label,
-          uncertain: '操作结果尚未确认，保存操作请刷新服务器看板列表；发布操作请打开“历史”核对当前发布。',
+          uncertain: '操作结果尚未确认，保存操作请刷新看板列表；发布操作请打开“历史”核对当前发布。',
           conflict: conflict ? releaseConflictText : undefined,
         }
       ),
   });
+  // A preview is to be looked at: it opens beside the console, in the browser's own reader. Where the browser does not let a page open one
+  // (or in a product's page, which is not ours to leave), it is a file as before.
+  function showPreview(bytes, name) {
+    const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
+    let beside = null;
+    if (!embedded)
+      try {
+        beside = window.open(url, '_blank');
+      } catch (error) {
+        beside = null;
+      }
+    if (beside) {
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      notify('预览已在新标签页打开。', 'success');
+      return;
+    }
+    const link = node('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify('PDF 预览已开始下载。', 'success');
+  }
   const documentsPorts = {
+    named: dataset => datasetName(dataset),
     // The studio's crumb, wordmark and rail go to the template centre (S06-B part 3); the embed page has no centre and keeps the template chooser.
     ...(embedded ? {} : {library: () => openPage('library')}),
     // S09-G: the ribbon's 正式出具 leads to the issue page with the open template preselected, in its space (the console only; the embed keeps
@@ -213,7 +241,7 @@
         {
           label: '正式出具',
           snapshot: body.snapshot_id,
-          uncertain: '出具任务提交结果未确认；请刷新出具记录核对，勿直接重复提交（同一待确认提交会复用原请求标识）。',
+          uncertain: '没有等到答复，还不知道是否已经出具。请先刷新出具记录核对，不要直接再出具一次。',
         }
       ),
     issued: (id, number, sha256) =>
@@ -274,15 +302,7 @@
           if (!current(m)) throw new Stale();
           if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Failure(409, 'INTEGRITY_FAILURE');
           documents.pdfPages(pdfPageCount(bytes));
-          const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
-          const link = node('a');
-          link.href = url;
-          link.download = 'document-preview.pdf';
-          document.body.append(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          notify('PDF预览已通过摘要校验，下载已发起。', 'success');
+          showPreview(bytes, 'document-preview.pdf');
         },
         {label: 'PDF预览', snapshot: body.snapshot_id, uncertain: '预览生成结果未确认；可重新生成，不会正式出具。'}
       ),
@@ -311,15 +331,7 @@
               const bytes = await request(path, {method: 'POST', binary: 'application/pdf'});
               if (!current(m)) throw new Stale();
               if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Failure(409, 'INTEGRITY_FAILURE');
-              const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
-              const link = node('a');
-              link.href = url;
-              link.download = name || 'sample-preview.pdf';
-              document.body.append(link);
-              link.click();
-              link.remove();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-              notify('PDF预览已通过摘要校验，下载已发起。', 'success');
+              showPreview(bytes, name || 'sample-preview.pdf');
             } catch (error) {
               if (error instanceof Stale || !current(m)) throw Object.assign(Error('stale'), {stale: true});
               notify(label + '：' + errorMessage(error), 'error');
@@ -333,26 +345,57 @@
             Array.isArray(state.capabilities.formats) &&
             state.capabilities.formats.includes('pdf'),
           studio: () => documents.bridge,
-          data: from => drawer.open(from),
-          dataSummary: () => dataSummary(),
+          prepare: (binding, opening) => withData(binding, {opening}),
+          datasets: () => datasetChoices(),
+          current: () => (state.query && state.query.dataset ? layoutBinding() : null),
         })
       : null;
   // The dashboard studio (board.js, S06-C): the studio's regions around the dashboard's controls, in the console and in the embed page alike.
   board = window.createReportingBoardStudio
     ? window.createReportingBoardStudio({
         dashboard,
+        named: dataset => datasetName(dataset),
         open: page => openPage(page),
         ...(embedded ? {} : {data: from => drawer.open(from)}),
       })
     : null;
+  const boardHome =
+    !embedded && window.createReportingBoardHome && $('page-boards')
+      ? window.createReportingBoardHome({
+          call: async (path, options, label) => {
+            const m = always();
+            try {
+              const value = await request(path, options);
+              if (!current(m)) throw new Stale();
+              return value;
+            } catch (error) {
+              if (!(error instanceof Stale)) notify(label + '：' + errorMessage(error), 'error');
+              throw error;
+            }
+          },
+          stale: error => error instanceof Stale,
+          prepare: (binding, opening) => withData(binding, {opening, whole: true}),
+          datasets: () => datasetChoices(),
+          current: () => (state.query && state.query.dataset ? layoutBinding() : null),
+          dashboard,
+          editing: on => board.editing(on),
+          designer: () => !document.body.classList.contains('no-designer'),
+          notify,
+          quiet: () => {
+            $('notice').hidden = true;
+          },
+          open: page => openPage(page),
+        })
+      : null;
   // The issue page (issue.js, S09-G, ADR 0014 decision 12): the console only. Its ports are the request function with the console's
   // notices, the data context, the session's issuer role (S12-A2), the studio's issue and download ports (one request path for issuing,
   // the template's space naming the route, S12-C), documents.js's register rendering, the shell's 出具前确认 drawer and the data drawer.
   issuePage =
     !embedded && window.createReportingIssuePage && $('page-issue')
       ? window.createReportingIssuePage({
+          // The page's own reading goes on while its data is fetched: it is stale only when the session has changed.
           call: async (path, options, label) => {
-            const m = mark(),
+            const m = always(),
               stale = () => Object.assign(Error('stale'), {stale: true});
             try {
               const value = await request(path, options);
@@ -405,6 +448,9 @@
             !!state.capabilities.issue_cancellation &&
             state.capabilities.issue_cancellation[id] === true,
           data: from => drawer.open(from),
+          prepare: binding => withData(binding, {whole: true, certain: true}),
+          again: () => perform(createSnapshot, {label: '重新取数'}),
+          datasets: () => datasetChoices(),
           open: page => openPage(page),
         })
       : null;
@@ -429,6 +475,18 @@
           // S28-E: whether the deployment runs schedules, as far as the console knows, and the dialog for one of the report on show.
           schedules: () => !embedded && !state.schedules.off,
           schedule: (report, from) => openScheduleDialog(from, report),
+          // A new report of a dataset: its data, then the editor with a table of all its columns (ADR 0037).
+          datasets: () => datasetChoices(),
+          titled: d => datasetTitle(d),
+          begin: async binding => {
+            if (!(await withData(binding))) return false;
+            let made = false;
+            await perform(async () => {
+              made = await reports.editor.compose(state.query, matchingLayout() ? state.layout : defaultLayout());
+            });
+            if (made) openPage('reports/new');
+            return made;
+          },
           call: async (path, options) => {
             const m = always();
             const value = await request(path, options);
@@ -438,18 +496,8 @@
           stale: error => error instanceof Stale,
           message: error => errorMessage(error),
           notify,
-          catalog: async id => {
-            const epoch = state.epoch;
-            let datasets = state.catalogs.get(id);
-            if (!datasets) {
-              datasets = await request('/catalog?integration_id=' + encodeURIComponent(id));
-              if (epoch !== state.epoch) throw new Stale();
-              if (!Array.isArray(datasets) || datasets.length > 100 || !datasets.every(validDataset))
-                throw new Failure(0, 'INVALID_RESPONSE');
-              state.catalogs.set(id, datasets);
-            }
-            return datasets;
-          },
+          company: id => companyName(id),
+          catalog: id => catalogOf(id),
           directory: async id => {
             const epoch = state.epoch;
             if (!state.companies.has(id)) {
@@ -466,7 +514,7 @@
           jobs: () => Array.from(state.jobs.values()).reverse(),
           rows: page => checkResult(page),
           table: (element, table) => tableInto(element, table),
-          totals: (element, result, timezone, narrowed) => totalCards(element, result, timezone, narrowed),
+          totals: (...of) => totalCards(...of),
           download: (id, format, name) => download(id, always(), format === 'xlsx' ? undefined : format, name),
           preview: (body, path, space) =>
             documentsPorts.download(body, window.reportingTemplateSpace.path(path, space)),
@@ -547,23 +595,23 @@
       word = !caps
         ? ''
         : simulators
-          ? '合同模拟器'
+          ? '演示数据'
           : /^simulated:/.test(caps.profile)
             ? '含模拟来源'
             : caps.production_approved === true
               ? ''
-              : '尚未准入生产';
+              : '试用环境';
     for (const id of ['environment', 'environment-note'])
       if ($(id)) {
-        $(id).textContent = id === 'environment-note' && simulators ? '合成数据环境' : word;
+        $(id).textContent = id === 'environment-note' && simulators ? '演示数据' : word;
         $(id).hidden = !word;
       }
   }
   // Where the data of a product comes from (reporting.DataClasses), in the user's words.
   const dataClasses = {
-    'contract-simulator': '合同模拟器 / 合成数据',
+    'contract-simulator': '演示数据',
     'manual-entry': '人工录入',
-    'business-data': '来源产品',
+    'business-data': '业务系统',
     'direct-read': '平台直接读取业务系统',
   };
   // S07-E: the most jobs the console keeps (the list, the pages read with 加载更多) and the size of a page of the server's listing.
@@ -715,17 +763,48 @@
     },
   });
   // The data drawer's first focus is what the person has to do next: the company to choose, then a filter the console can see is not
-  // filled (查询预览 is disabled until it is, S20-B), then 查询预览.
-  const drawer = makeDrawer('sh-d-data', [['.query-panel', 'sh-query-slot']], () => {
-    const next = companies.focus();
-    return (next === $('preview') && narrowing.invalid()) || next;
-  });
+  // filled (快速预览 is disabled until it is, S20-B), then 快速预览.
+  const drawer = makeDrawer(
+    'sh-d-data',
+    [['.query-panel', 'sh-query-slot']],
+    () => {
+      const next = companies.focus();
+      return (next === $('preview') && narrowing.invalid()) || next;
+    },
+    on => {
+      if (on || !waiting) return;
+      const done = waiting;
+      waiting = null;
+      done();
+    }
+  );
+  // What would be lost by going on (withData): closing it, in any way but the one button, keeps the edits.
+  const unsavedDialog = $('sh-d-unsaved')
+    ? makeDrawer(
+        'sh-d-unsaved',
+        [],
+        () => $('sh-unsaved-stay'),
+        on => {
+          if (on || !leaving) return;
+          const done = leaving;
+          leaving = null;
+          done(false);
+        }
+      )
+    : null;
+  if (unsavedDialog)
+    $('sh-unsaved-go').addEventListener('click', () => {
+      const done = leaving;
+      leaving = null;
+      unsavedDialog.close();
+      if (done) done(true);
+    });
   // The tasks panel (S07-B): the tasks page's restore row, list and refresh button, reachable from every shell through the rail.
   const tasksPanel = makeDrawer(
     'sh-d-tasks',
     [
-      ['#page-tasks .restore-panel', 'sh-tasks-slot'],
       ['#page-tasks article.panel', 'sh-tasks-slot'],
+      ['#page-tasks .restore-more', 'sh-tasks-slot'],
       ['#refresh-tasks', 'sh-tasks-foot'],
     ],
     () => $('tasks-body').querySelector('button') || $('restore-id'),
@@ -760,8 +839,10 @@
       makeDrawer('sh-d-void', [], () => $('issue-void-reason'))
     );
   // The name of the dataset a query names, in the user's words (S09-C): the catalogue entry's title where the console has it, the id otherwise.
-  function datasetName(dataset) {
-    const known = state.datasets.find(d => d.dataset.id === dataset.id && d.dataset.version === dataset.version);
+  function datasetName(dataset, product) {
+    const known = ((product && state.catalogs.get(product)) || state.datasets).find(
+      d => d.dataset.id === dataset.id && d.dataset.version === dataset.version
+    );
     return known ? datasetTitle(known) : dataset.id;
   }
   // The columns of the dataset a query names, from the catalogue the console read for the query's product (S20-B: the labels of the
@@ -787,7 +868,7 @@
       dataset,
       scope,
       date: q.as_of,
-      kind: state.snapshot ? '冻结快照' : '查询预览',
+      kind: state.snapshot ? '已取数' : '快速预览',
       text,
     };
   }
@@ -797,14 +878,14 @@
     const s = dataSummary();
     chip.classList.toggle('is-empty', !s);
     $('sh-data-text').textContent = s ? s.text : '未选择数据';
-    $('sh-data-kind').hidden = !s;
+    // Data that is all there is the normal case and says nothing; only a preview is worth a word.
+    $('sh-data-kind').hidden = !s || !!state.snapshot;
     $('sh-data-kind').textContent = s ? s.kind : '';
-    $('sh-data-kind').className = 'pill ' + (s && s.kind === '冻结快照' ? 'green' : 'blue');
+    $('sh-data-kind').className = 'pill ' + (s && s.kind === '已取数' ? 'green' : 'blue');
     // The technical id and version stay in the title (decision 7: identifiers are secondary text).
     chip.title = s
       ? '当前数据：' + s.text + ' · ' + s.kind + ' · 数据集 ' + s.dataset + '（点击修改）'
-      : '选择产品连接、数据集、公司范围与时点';
-    if (library && library.data) library.data();
+      : '选择数据来源、数据集、公司与日期';
     if (issuePage) issuePage.sync();
   }
   // The page count of a PDF the server rendered, read from its page tree (/Type /Page objects, or the /Count of /Pages), for the studio's pager; 1 when it cannot be read.
@@ -842,12 +923,21 @@
   }
   function notify(message, type) {
     $('notice').textContent = message;
+    noticed = Date.now();
     $('notice').className = 'notice' + (type ? ' ' + type : '');
     $('notice').hidden = false;
+    // Good news passes by itself; what went wrong stays until it is dealt with.
+    clearTimeout(passing);
+    if (type === 'success')
+      passing = setTimeout(() => {
+        $('notice').hidden = true;
+      }, 6000);
   }
+  let passing = 0;
   // One notification stack (ADR 0014 decision 3): on a studio page the shell's notice joins the studio's own toast stack (the document
   // studio's #st-toasts, the dashboard studio's .toast-stack), where the toasts are laid out in one column and never overlap; on every
   // other page it is the banner at the top of the main column, where it was. The element, its id, its classes and its role do not change.
+  let noticed = 0;
   const noticeHome = {parent: null, next: null};
   function placeNotice(page) {
     const notice = $('notice');
@@ -874,13 +964,12 @@
   // their title and the sentence stands beside them; with a snapshot, or before any result, nothing is said.
   function exportHint() {
     const needsSnapshot = !!state.session && !!state.lastResult && !state.snapshot;
-    for (const id of ['export', 'export-pdf'])
-      $(id).title = needsSnapshot ? '导出需要冻结快照：先创建快照' : exportLayoutTitle();
+    for (const id of ['export', 'export-pdf']) $(id).title = needsSnapshot ? '先查询，再导出' : exportLayoutTitle();
     if (pdfRefused()) $('export-pdf').title = 'PDF 只用于不超过 1000 行的结果，请下载 Excel 或缩小范围';
     if ($('export-hint')) $('export-hint').hidden = !needsSnapshot;
   }
   // S20-B (ADR 0014 decision 6): a query the console can see cannot be sent as it is — a filter without a value, a number not in the
-  // column's form, 介于 out of order, too many values — keeps 查询预览 and 创建快照 disabled, and they say why: in their title and in the
+  // column's form, 介于 out of order, too many values — keeps 快速预览 and 创建快照 disabled, and they say why: in their title and in the
   // line beside them. What the console cannot see is the server's to refuse (422).
   function queryHint() {
     const blocked = !state.session || state.busy > 0 || state.catalogLoading;
@@ -898,8 +987,8 @@
     const saved = state.savedLayout && savedBindingMatches(state.savedLayout) ? state.savedLayout : null;
     if (!saved) return '';
     return layoutDirty()
-      ? '布局有未保存的修改：导出使用已保存的版本 ' + saved.version
-      : '导出使用已保存的布局（版本 ' + saved.version + '）';
+      ? '表格样式有未保存的修改：导出使用已保存的版本 ' + saved.version
+      : '导出使用已保存的表格样式（版本 ' + saved.version + '）';
   }
   function pagerButtons(blocked) {
     $('next-page').disabled = blocked || !state.cursor;
@@ -943,7 +1032,7 @@
       $(id).hidden = true;
     }
     $('result-layout-note').hidden = true;
-    $('layout-status').textContent = '查询数据后可设计布局。';
+    $('layout-status').textContent = '查询数据后可调整表格。';
     state.snapshot = null;
     state.query = null;
     state.page = 0;
@@ -956,20 +1045,20 @@
     $('result-summary').hidden = true;
     $('result-table-wrap').hidden = true;
     $('result-empty').hidden = false;
-    $('start-steps').hidden = false;
     $('result-empty').replaceChildren(
       iconBox('table', 'empty-icon'),
-      node('b', '从一个已发布的数据集开始'),
-      node('p', '金额与大整数按原始精度显示。')
+      node('b', '选好条件后按“查询”'),
+      node('p', '结果显示在这里，可以翻页、导出、存为报表。')
     );
     $('result-pager').hidden = true;
     $('result-evidence').replaceChildren();
     $('result-evidence').hidden = true;
+    $('result-kind').hidden = $('result-tools').hidden = true;
     $('result-kind').textContent = '尚未查询';
     $('result-kind').className = 'badge neutral';
     $('result-title').textContent = '查询结果';
     updateChip();
-    $('result-subtitle').textContent = '选择数据集并填写公司范围后开始查询。';
+    $('result-subtitle').textContent = '';
     if ($('report-from-result')) $('report-from-result').disabled = true;
     $('refresh-result').disabled = true;
     $('export').disabled = true;
@@ -983,6 +1072,8 @@
     if (library) library.clear();
     if (reports) reports.clear();
     if (board) board.clear();
+    if (boardHome) boardHome.clear();
+    if (!embedded) for (const id of ['nav-documents', 'nav-dashboard']) $(id).hidden = true;
     if (issuePage) issuePage.clear();
     state.epoch++;
     state.view++;
@@ -996,13 +1087,13 @@
     state.savedLayout = null;
     state.layoutLatest = 0;
     $('layout-server-listing').replaceChildren();
-    $('layout-server-status').textContent = '尚未关联服务器布局。';
+    $('layout-server-status').textContent = '还没有保存。';
     state.layout = null;
     state.reportTable = null;
     renderReportTable();
     $('layout-json').value = '';
     $('designer-columns').replaceChildren();
-    $('layout-status').textContent = '查询数据后可设计布局。';
+    $('layout-status').textContent = '查询数据后可调整表格。';
     state.token = '';
     state.session = null;
     state.capabilities = null;
@@ -1010,6 +1101,7 @@
     state.datasets = [];
     state.catalogs.clear();
     state.companies.clear();
+    lastScope.clear();
     companies.clear();
     narrowing.clear();
     state.connections.clear();
@@ -1018,7 +1110,7 @@
     showEnvironment(null);
     if (datasets) datasets.clear();
     if (labels) labels.clear();
-    state.audit = {events: [], more: '', scope: ''};
+    state.audit = {events: [], more: '', scope: '', names: new Map()};
     if ($('audit-scope')) $('audit-scope').value = '';
     if ($('audit-body')) renderAudit();
     state.schedules = {list: [], loaded: false, off: false, runsOf: '', runs: []};
@@ -1050,9 +1142,9 @@
     $('query-shape').textContent = '选择数据集后显示批准组合';
     $('restore-id').value = '';
     if (!embedded) $('access-token').value = '';
-    $('actor-label').textContent = '未连接';
-    $('tenant-label').textContent = '访问令牌仅保留在本次会话';
-    $('connection-label').textContent = '尚未连接';
+    $('actor-label').textContent = '未登录';
+    $('tenant-label').textContent = '';
+    $('connection-label').textContent = '未登录';
     $('connection-dot').className = 'status-dot';
     if (!embedded) $('logout').disabled = true;
     $('connection-overlay').hidden = false;
@@ -1097,7 +1189,7 @@
       admissions_per_hour: '已达到每小时提交上限' + at + '，请稍后再试',
       queries_in_flight: '查询进行中过多' + at + '，请稍后再试',
       stored_rows: '已达到超过一千行的结果合计可保留的行数' + at + '，这些结果过期后自动释放',
-      schedules: '已达到每个身份的定时报表上限，请删除不再需要的定时报表后再试',
+      schedules: '已达到每人的定时报表上限，请删除不再需要的定时报表后再试',
     }[name];
   }
   // S09-F (ADR 0014 decision 11): a publish the server refused because the release state had changed since it was read (another publish
@@ -1107,25 +1199,25 @@
   function errorMessage(error) {
     if (error.code === 'QUOTA_EXCEEDED' && error.status === 429 && refusalQuotas.includes(error.quota))
       return quotaMessage(error.quota);
-    if (error.status === 401) return '访问令牌无效或已失效，请重新连接。';
+    if (error.status === 401) return '登录已失效，请重新登录。';
     // S12-A (ADR 0018): the binding's roles do not allow the action; the operator grants roles in the bindings.
     // S12-C: a version of the team's space is published by another publisher than the one who saved it.
     if (error.code === 'APPROVAL_REQUIRED')
       return '团队模板需要另一位发布者审批：保存这一版本的人不能发布它，请同事发布。';
     if (error.status === 403 && error.code === 'AUTH_ROLE_DENIED')
-      return '当前身份没有执行此操作的角色，请联系平台运营方在身份绑定中授予。';
+      return '您没有执行此操作的角色，请联系平台运营方在账号权限中授予。';
     if (error.status === 403)
       return error.code === 'INSUFFICIENT_TOKEN_SCOPE'
-        ? '令牌缺少报表访问范围。'
-        : '当前身份无权访问，或原数据范围已被撤销。';
-    if (error.status === 404) return '未找到当前身份有权访问的资源；它也可能已过期。';
+        ? '您的账号没有开通报表，请联系平台运营方。'
+        : '您无权访问，或原数据范围已被撤销。';
+    if (error.status === 404) return '未找到您有权访问的资源；它也可能已过期。';
     if (error.code === 'OVERLOADED' && error.status === 503) return '服务繁忙，请稍后再试';
-    if (error.status === 503) return '当前授权来源不可用，请稍后重试。';
+    if (error.status === 503) return '业务系统暂时不可用，请稍后重试。';
     if (error.code === 'INTEGRITY_FAILURE') return '资源完整性校验失败，内容已停止显示。';
     if (error.code === 'LAYOUT_EXPORT_UNSUPPORTED')
-      return '这个布局不属于当前快照的数据集，导出文件不能带它；请换一个布局或不带布局导出。';
+      return '这个表格样式属于另一个数据集，不能用于这次导出；请换一个，或不带表格样式导出。';
     if (error.code === 'LAYOUT_EXPORT_INVALID')
-      return '已保存的布局不再符合数据集的规则（列或类型已变）：请在设计器里调整并保存，再导出。';
+      return '已保存的表格样式不再符合数据集的规则（列或类型已变）：请在设计器里调整并保存，再导出。';
     if (error.code === 'ISSUE_CANCELLED') return '这份文件已作废，不再提供下载；出具记录里写着作废的时间和理由。';
     if (error.code === 'TEMPLATE_NOT_PUBLISHED')
       return '只能正式出具当前已发布的模板版本；当前发布可能刚改变，请核对后重试。';
@@ -1139,9 +1231,9 @@
     if (error.code === 'IMAGE_INVALID')
       return '图片无效：只接受 PNG 或 JPEG（不含 CMYK），最多 2000 × 2000 像素，格式以内容为准。';
     if (error.code === 'IMAGE_LIMIT') return '图片超过限额：每张最多 512KiB，每个数据集最多 16 张。';
-    if (error.code === 'IMAGE_REFUSED') return '渲染器无法嵌入这张图片，已拒绝上传。';
-    if (error.code === 'CHECK_UNSUPPORTED') return '样本检查被拒绝：模板用到的底稿在当前服务端不可用。';
-    if (error.code === 'CHECK_UNAVAILABLE') return '服务端未启用样本检查（它随 PDF 渲染器的版面检查提供）。';
+    if (error.code === 'IMAGE_REFUSED') return '这张图片印不进 PDF，没有上传。请另存为普通的 PNG 或 JPEG 再试。';
+    if (error.code === 'CHECK_UNSUPPORTED') return '不能检查：模板用到的底稿现在读不到。';
+    if (error.code === 'CHECK_UNAVAILABLE') return '这个系统没有开启样本检查，请联系平台运营方。';
     if (error.code === 'DOCUMENT_LAYOUT')
       return (
         '模板无法排版：金额、累计金额或承前/过次/合计标签放不下所在列，表头或行高超过表区，条码或二维码需要的模块窄于最小值（条码 0.25 毫米、二维码 0.4 毫米）、条高不足或值无法编码，或超过 100 页；请加宽列或码框、减小字号或改用更短的值。' +
@@ -1155,16 +1247,15 @@
           : '')
       );
     if (error.code === 'ISSUE_UNSUPPORTED')
-      return '该数据集的来源产品不支持正式出具，或服务端未启用出具；2.0 分带模板按分组出具，还要求来源产品声明支持分组出具（合同版本 2）；也可能是所选行或其分组含有文档无法打印的值，或模板用到的底稿在当前服务端不可用。';
+      return '这张单据现在不能正式出具。可能的原因：业务系统没有开放出具（新版模板还要开放按分组出具）；要出具的行里有印不出来的值；模板用到的底稿读不到。请联系平台运营方。';
     // S20-B: a 422 of a query that carried filters or a sort names them; the console's own refusal of a query it can see is not
     // complete says what is missing (the buttons say it too and are disabled, so this is reached only past them).
-    if (error.code === 'NARROWING_UNSUPPORTED')
-      return '服务端不接受这组筛选或排序：字段、运算符、取值或排序方向不在数据集当前发布的范围内。请核对筛选值，或刷新目录后重试。';
+    if (error.code === 'NARROWING_UNSUPPORTED') return '这组筛选或排序不能用：请核对筛选的值，或刷新后重试。';
     if (error.code === 'QUERY_INCOMPLETE' && typeof error.reason === 'string') return error.reason;
     if (error.status === 422) return '当前数据集不支持此查询组合。';
-    if (error.status === 400) return '请检查数据集、公司范围及数据时点。';
+    if (error.status === 400) return '请检查数据集、公司及数据日期。';
     if (error.code === 'INVALID_RESPONSE') return '服务返回了无法验证的响应。';
-    return '请求结果尚未确认，请稍后重试；同一待确认提交会复用原请求标识。';
+    return '没有等到答复，请稍后再试。';
   }
   // The result on show is as good as it was: only what was asked of it is not for a large one.
   const largeRefusals = ['RESULT_TOO_LARGE', 'SUBTOTAL_NEEDS_ORDER'];
@@ -1346,7 +1437,7 @@
         }
       }
       if (epoch !== state.epoch) throw new Stale();
-      disconnect(embedded ? '访问令牌无效或已失效；请重新向产品页面请求令牌。' : '访问令牌无效或已失效，请重新连接。');
+      disconnect(embedded ? '登录已失效，请按“重新登录”。' : '登录已失效，请重新登录。');
       if (embed) embed.error('UNAUTHENTICATED');
       throw new Stale();
     }
@@ -1418,12 +1509,28 @@
     if (release && options.body && options.body.action === 'publish')
       embed.event('published', {template_id: release[1], version: value.published_version});
   }
+  // The navigation of a phone slides over the page and goes with the choice, the scrim or Esc; at the other widths it is always there and
+  // this changes nothing.
+  function navigation(open) {
+    if (embedded || document.body.classList.contains('nav-open') === open) return;
+    document.body.classList.toggle('nav-open', open);
+    $('nav-scrim').hidden = !open;
+    $('nav-toggle').setAttribute('aria-expanded', String(open));
+    document.querySelector('.shell').inert = open;
+    if (open) (document.querySelector('.app-rail .nav-item.active') || $('app-rail')).focus();
+    else $('nav-toggle').focus();
+  }
+  // The pages that work on the chosen data show it in the header; on the others it would say something of no use there.
+  const dataPages = ['dashboard', 'documents']; // 自助查询 has the form itself
   let drawerAsked = false;
   // detail: what the page is opened with (S09-G: the issue page takes the template to preselect, {id, space}; S28-C: a report takes the
   // job of a run to show). The first page is the reports' (S28-C, ADR 0031 decision 6), and each report has its own address under it.
   function openPage(page, detail) {
     if (embedded) return;
+    // What was said of the page one leaves is not of the next, unless it was said on the way there.
+    if (Date.now() - noticed > 1500) $('notice').hidden = true;
     for (const d of drawers) d.close();
+    navigation(false);
     const asked = page,
       address = reports && reports.address(page) ? page : '';
     if (address) page = 'reports';
@@ -1435,21 +1542,26 @@
       if (active) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     });
-    $('shell-label').textContent = pages[page] || '报表工作区';
+    $('shell-label').textContent = pages[page];
     document.title = 'IDP Reporting · ' + pages[page];
     history.replaceState(null, '', '#' + (address || page));
+    $('sh-data-chip').hidden = !dataPages.includes(page);
     document.body.classList.toggle('studio-on', page === 'documents');
     document.body.classList.toggle('library-on', page === 'library');
     document.body.classList.toggle('board-on', page === 'dashboard');
     placeNotice(page);
     if (page === 'reports' && reports && state.session) reports.show(address, detail);
     if (page === 'library' && library && state.session) library.show();
+    if (page === 'boards' && boardHome && state.session) boardHome.show();
     if (page === 'dashboard' && board) board.show();
+    // What is open in a studio is a place of its own in the navigation, from the first time it is there until the sign-out.
+    if (page === 'documents' && state.lastResult) $('nav-documents').hidden = false;
+    if (page === 'dashboard' && state.lastResult) $('nav-dashboard').hidden = false;
     if (page === 'audit' && state.session) loadAudit(false).catch(error => fail(error, mark(), {label: '操作记录'}));
     if (page === 'schedules' && state.session) loadSchedules().catch(error => fail(error, mark(), {label: '定时报表'}));
     if (page === 'datasets' && datasets && state.session) datasets.show();
     if (page === 'labels' && labels && state.session) labels.show();
-    if (page === 'admin' && state.session) loadAdmin().catch(error => fail(error, mark(), {label: '数据源与绑定'}));
+    if (page === 'admin' && state.session) loadAdmin().catch(error => fail(error, mark(), {label: '连接与权限'}));
     if (page === 'issue' && issuePage && state.session)
       issuePage.show(detail && typeof detail === 'object' && typeof detail.id === 'string' ? detail : null);
     if (asked === 'catalog' && !embedded) {
@@ -1524,12 +1636,12 @@
     if (!d) {
       list.hidden = true;
       meta.textContent = state.catalogLoading
-        ? '正在读取当前授权目录…'
+        ? '正在读取可用的数据集…'
         : state.session
           ? state.datasets.length
             ? '选择数据集后显示字段、类型与币种。'
-            : '当前身份尚无可用数据集。'
-          : '连接工作区后加载当前授权目录。';
+            : '您还没有可用数据集。'
+          : '登录后显示可用的数据集。';
       return;
     }
     meta.textContent =
@@ -1574,7 +1686,7 @@
   function typeName(type) {
     return Object.hasOwn(typeNames, type) ? typeNames[type] : type;
   }
-  // ADR 0016 (S10-B): each product of the session and what its catalog answered: the list on 能力与环境 and the marks of the product select.
+  // ADR 0016 (S10-B): each product of the session and what its catalog answered: the list on 系统状态 and the marks of the product select.
   // A catalog read is the source's own answer for this identity (DescribeCatalog), cached as loadProduct caches it.
   function connectionState(error) {
     if (!error) return null;
@@ -1596,7 +1708,7 @@
     list.replaceChildren();
     const products = state.session ? state.session.integrations : [];
     if (!products.length) {
-      list.append(node('li', '当前身份没有可用的产品连接。请联系平台运营方：先为租户配置连接，再把产品加入身份绑定。'));
+      list.append(node('li', '您没有可用的数据来源。请联系平台运营方：先为租户配置连接，再把产品加入账号权限。'));
       return;
     }
     for (const id of products) {
@@ -1656,7 +1768,7 @@
     'schedule.run': '定时运行',
   };
   const auditKinds = {
-    layout: '报表布局',
+    layout: '表格样式',
     dashboard: '看板',
     template: '单据模板',
     background: '页面底图',
@@ -1694,26 +1806,37 @@
     const a = state.audit,
       tenant = a.scope === 'tenant';
     $('audit-title').textContent = tenant ? '全租户操作' : '我的操作';
-    $('audit-lead').textContent = tenant
-      ? '当前租户所有人的操作，最新在前（仅管理员可见）。'
-      : '当前身份的操作，最新在前。';
+    $('audit-lead').textContent = tenant ? '当前租户所有人的操作，最新在前（仅管理员可见）。' : '您的操作，最新在前。';
     $('audit-who-head').hidden = !tenant;
     $('audit-empty').hidden = a.events.length > 0;
     $('audit-table-wrap').hidden = a.events.length === 0;
     $('audit-more').hidden = !a.more;
     const body = $('audit-body');
     body.replaceChildren();
+    // What must not run unrecorded is recorded twice, asked for and then ended. A person reads one line, how it ended.
+    const ended = new Set();
     for (const e of a.events) {
+      const of = [e.subject, e.action, e.object_kind, e.object_id].join(' ');
+      if (e.outcome !== 'requested') ended.add(of);
+      else if (ended.delete(of)) continue;
       const row = node('tr');
       const when = new Date(e.at);
       row.append(node('td', isNaN(when) ? e.at : when.toLocaleString('zh-CN', {hour12: false})));
       if (tenant) row.append(node('td', e.subject || ''));
       row.append(node('td', auditActions[e.action]));
       const what = node('td', auditKinds[e.object_kind]);
-      if (e.object_id)
-        what.append(
-          node('small', ' ' + (namedKinds.includes(e.object_kind) ? e.object_id : e.object_id.slice(0, 8)), 'task-id')
-        );
+      if (e.object_id) {
+        // By its name where the person can read it; the id is in the title, and stands where there is none.
+        const known = a.names.get(e.object_id) || (namedKinds.includes(e.object_kind) ? e.object_id : ''),
+          small = node(
+            'small',
+            known ? ' ' + known : ' 编号 ' + e.object_id.slice(0, 8),
+            known ? 'audit-name' : 'task-id'
+          );
+        if (known) small.setAttribute('translate', 'no');
+        small.title = e.object_id;
+        what.append(small);
+      }
       row.append(what);
       const result = node('td');
       result.append(
@@ -1742,12 +1865,46 @@
     a.events = more ? a.events.concat(list.filter(e => !a.events.some(x => x.id === e.id))) : list;
     a.more = list.length === 50 ? list.at(-1).id : '';
     renderAudit();
+    if (!more) nameAudit(epoch);
+  }
+  // The names of what the records are about, from the lists the person may read; one that does not answer names nothing.
+  async function nameAudit(epoch) {
+    const kinds = new Set(state.audit.events.map(e => e.object_kind)),
+      names = state.audit.names,
+      asked = [
+        ['template', '/document-templates'],
+        ['template', '/team/document-templates'],
+        ['dashboard', '/dashboards'],
+        ['layout', '/layouts'],
+        ['report', '/reports'],
+        ['report', '/team/reports'],
+        ['label', '/labels'],
+        ['schedule', '/schedules'],
+        ['issue', '/issues?limit=100'],
+      ].filter(([kind]) => kinds.has(kind));
+    await Promise.all(
+      asked.map(async ([, path]) => {
+        try {
+          const answer = await request(path),
+            list = answer && !Array.isArray(answer) ? answer[path.split('/').pop()] : answer;
+          if (epoch !== state.epoch || !Array.isArray(list)) return;
+          for (const v of list) {
+            const id = v && (v.id || v.schedule_id || v.issue_id),
+              name = v && (v.number ? 'No. ' + v.number : v.name || v.title);
+            if (isID(id) && typeof name === 'string' && name && [...name].length <= 200) names.set(id, name);
+          }
+        } catch (error) {
+          // Not this person's to read, or not answered: the ids stand.
+        }
+      })
+    );
+    if (epoch === state.epoch && !$('page-audit').hidden) renderAudit();
   }
   // ---- S18-A: the scheduled reports (S16-A's routes): the person's own schedules, their runs, and a new one from the current query ----
   const scheduleStates = {active: '运行中', paused: '已暂停'};
   const runStates = {
     due: '等待运行',
-    snapshot: '正在冻结快照',
+    snapshot: '正在取数',
     export: '正在导出',
     succeeded: '成功',
     failed: '失败',
@@ -1756,10 +1913,16 @@
   };
   const deliveryStates = {none: '未配置推送', pending: '等待推送', delivered: '已推送', failed: '推送失败'};
   const weekdays = ['', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-  const asOfRules = {run_date: '运行当天', previous_day: '运行日的前一天', fixed: '固定数据时点'};
-  function when(text) {
+  const asOfRules = {run_date: '运行当天', previous_day: '运行日的前一天', fixed: '固定数据日期'};
+  // A moment on the person's own clock; what runs by a clock of its own (a schedule) is told on that one.
+  function when(text, zone) {
     const at = new Date(text);
-    return isNaN(at) ? text || '—' : at.toLocaleString('zh-CN', {hour12: false});
+    if (isNaN(at)) return text || '—';
+    try {
+      return at.toLocaleString('zh-CN', {hour12: false, ...(zone ? {timeZone: zone} : {})});
+    } catch (error) {
+      return at.toLocaleString('zh-CN', {hour12: false});
+    }
   }
   function recurrenceText(c) {
     const at = c.at + ' · ' + c.timezone;
@@ -1804,7 +1967,7 @@
     );
   }
   const reportAddress = v => 'reports/' + (v.space === 'team' ? 'team' : 'my') + '/' + v.id;
-  const reportVersionRule = team => (team ? '每次运行当时已发布的版本' : '每次运行你保存的最新版本');
+  const reportVersionRule = team => (team ? '每次运行当时已发布的版本' : '每次运行您保存的最新版本');
   // What stopped a run of a report, in words, where a person can do something about it.
   const reportRunWords = {
     REPORT_WITHDRAWN: '报表已撤回发布或已删除。',
@@ -1838,7 +2001,8 @@
     for (const v of sc.list) {
       const row = node('tr');
       const name = node('td');
-      name.append(node('b', v.name), node('small', ' ' + v.schedule_id.slice(0, 8), 'task-id'));
+      name.append(node('b', v.name));
+      name.title = v.schedule_id;
       // S20-B: a schedule of a narrowed query says so, the fields by the labels of the product's catalogue where the console has it.
       const data = v.report
         ? node('td')
@@ -1846,7 +2010,7 @@
             'td',
             [
               datasetName(v.query.dataset),
-              (v.query.company_ids || []).join('、'),
+              (v.query.company_ids || []).map(companyName).join('、'),
               ...narrowing.words(v.query, knownColumns(v.query)).parts,
             ].join(' · ')
           );
@@ -1888,7 +2052,7 @@
         name,
         data,
         node('td', recurrenceText(v.recurrence)),
-        node('td', v.state === 'active' ? when(v.next_run_at) : '—'),
+        node('td', v.state === 'active' ? when(v.next_run_at, v.recurrence.timezone) : '—'),
         status,
         actions
       );
@@ -1924,8 +2088,12 @@
                   : ' danger')
         )
       );
-      if (run.error_code) result.append(node('small', ' ' + run.error_code, 'task-id'));
-      if (reportRunWords[run.error_code]) result.append(node('small', reportRunWords[run.error_code], 'sc-note'));
+      if (run.error_code) {
+        result.title = run.error_code;
+        result.append(
+          node('small', reportRunWords[run.error_code] || jobFailures[run.error_code] || run.error_code, 'sc-note')
+        );
+      }
       if (run.report) result.append(node('small', '报表版本 ' + run.report.version, 'sc-note'));
       const delivery = node('td');
       delivery.append(
@@ -1997,6 +2165,7 @@
     sc.off = false;
     if (!sc.list.some(v => v.schedule_id === sc.runsOf)) sc.runsOf = '';
     renderSchedules();
+    learnCompanies(sc.list.map(v => v.integration_id)).then(learnt => learnt && renderSchedules());
     if (sc.runsOf) await loadRuns(sc.runsOf);
   }
   async function loadRuns(id) {
@@ -2030,7 +2199,7 @@
       : state.capabilities && Array.isArray(state.capabilities.formats)
         ? state.capabilities.formats
         : ['xlsx'];
-    select.replaceChildren(node('option', scheduledReport ? '不生成文件' : '只冻结快照'));
+    select.replaceChildren(node('option', scheduledReport ? '不生成文件' : '只取数，不导出'));
     select.options[0].value = '';
     for (const f of formats)
       if (exportFormats[f]) {
@@ -2047,7 +2216,7 @@
   function openScheduleDialog(from, report) {
     if (!report && (!state.query || !state.lastResult)) {
       notify(
-        '打开一张报表，填好条件后按“设为定时”；没有合适的报表时，在工作台查询一次，再按结果上方的“设为定时”。',
+        '打开一张报表，填好条件后按“设为定时”；没有合适的报表时，在自助查询里查询一次，再按结果上方的“设为定时”。',
         ''
       );
       openPage('reports');
@@ -2055,8 +2224,8 @@
     }
     scheduledReport = report || null;
     $('sc-lead').textContent = report
-      ? '按这张报表和现在填的条件定时运行；每次运行以您的身份重新读取来源产品'
-      : '使用当前查询的数据集、公司范围与字段；每次运行以您的身份重新读取来源产品';
+      ? '按这张报表和现在填的条件定时运行；每次运行以您的身份重新读取业务系统'
+      : '使用当前查询的数据集、公司与字段；每次运行以您的身份重新读取业务系统';
     // A report's date is one of its conditions; the rule of a query's as-of date is not asked.
     $('sc-asof-field').hidden = !!report;
     $('sc-dates').hidden = !report || !report.dates.length;
@@ -2084,7 +2253,7 @@
       datasetName(q.dataset) +
       ' · ' +
       companies.text(q.company_ids, q.integration_id) +
-      ' · 当前数据时点 ' +
+      ' · 当前数据日期 ' +
       q.as_of;
     // S20-B: the schedule runs this query with its filters and its order; the line names them as the chip does.
     $('sc-query').textContent = [data, ...narrowing.words(q, state.lastResult.columns).parts].join(' · ');
@@ -2154,7 +2323,10 @@
     if (!current(m)) throw new Stale();
     if (!validSchedule(made)) throw new Failure(0, 'INVALID_RESPONSE');
     scheduleDialog.close();
-    notify('已创建定时报表「' + made.name + '」，下次运行：' + when(made.next_run_at) + '。', 'success');
+    notify(
+      '已创建定时报表「' + made.name + '」，下次运行：' + when(made.next_run_at, made.recurrence.timezone) + '。',
+      'success'
+    );
     openPage('schedules');
   }
 
@@ -2172,8 +2344,8 @@
       ['版本', v.version || '—'],
       ['启动时间', when(v.started_at)],
       ['连接摘要', short(v.connections_sha256)],
-      ['绑定摘要', short(v.bindings_sha256)],
-      ['绑定加载于', when(v.bindings_loaded_at)],
+      ['权限配置摘要', short(v.bindings_sha256)],
+      ['权限加载于', when(v.bindings_loaded_at)],
     ]);
     const held = state.session ? state.session.integrations : [];
     for (const c of v.connections) {
@@ -2182,7 +2354,7 @@
       const known = state.connections.get(c.integration_id);
       status.append(
         !held.includes(c.integration_id)
-          ? node('span', '未检查（不在您的绑定中）', 'badge neutral')
+          ? node('span', '没有检查（您没有权限）', 'badge neutral')
           : !known
             ? node('span', '未检查', 'badge neutral')
             : known.ok
@@ -2191,16 +2363,16 @@
       );
       row.append(
         node('td', c.integration_id),
-        node('td', c.source_tenant),
-        node('td', c.adapter),
+        status,
         node('td', c.kept_results === undefined ? '—' : c.kept_results ? '读取过期后仍保留' : '随读取一起过期'),
-        status
+        node('td', c.source_tenant),
+        node('td', c.adapter)
       );
       $('admin-connections').append(row);
     }
     if (!v.connections.length) {
       const row = node('tr');
-      const cell = node('td', '本租户没有产品连接。');
+      const cell = node('td', '本租户没有数据来源。');
       cell.colSpan = 5;
       row.append(cell);
       $('admin-connections').append(row);
@@ -2216,10 +2388,10 @@
         .join('；');
       row.append(
         node('td', b.subject),
-        node('td', b.client_id),
-        node('td', b.integrations.join('、') || '—'),
-        node('td', companies || '由来源产品决定'),
-        node('td', roles)
+        node('td', roles, 'wrapped'),
+        node('td', b.integrations.join('、') || '—', 'wrapped'),
+        node('td', companies || '由业务系统决定', 'wrapped'),
+        node('td', b.client_id)
       );
       $('admin-bindings').append(row);
     }
@@ -2357,11 +2529,11 @@
   const pageAddress = /^(#([a-z-]{0,32}|reports\/(new|(team|my)\/[a-f0-9]{32}(\/edit)?)))?$/;
   const signInMessages = {
     state: '登录结果与本页发起的登录不符或已过期，请重新登录。',
-    provider: '身份提供方未完成登录（已取消或被拒绝），请重新登录。',
-    SIGN_IN_REFUSED: '身份提供方拒绝了此次登录结果，请重新登录。',
+    provider: '企业账号系统未完成登录（已取消或被拒绝），请重新登录。',
+    SIGN_IN_REFUSED: '企业账号系统拒绝了此次登录结果，请重新登录。',
     SIGN_IN_REPLAYED: '此登录结果已使用过，请重新登录。',
-    SIGN_IN_TOKEN_REFUSED: '身份提供方签发的令牌不被本平台接受，请联系平台运营方。',
-    unavailable: '身份提供方暂时不可用，请稍后重试。',
+    SIGN_IN_TOKEN_REFUSED: '企业账号系统签发的令牌不被本平台接受，请联系平台运营方。',
+    unavailable: '企业账号系统暂时不可用，请稍后重试。',
     storage: '浏览器不允许本页暂存登录过程，无法使用企业账号登录。',
   };
   function forgetSignIn() {
@@ -2625,20 +2797,19 @@
       }
       $('actor-label').textContent = session.identity.subject;
       $('tenant-label').textContent = session.identity.tenant;
-      $('connection-label').textContent = 'API 已连接';
+      $('connection-label').textContent = '已登录';
       $('connection-dot').className = 'status-dot connected';
       if (!embedded) $('logout').disabled = false;
       addDetails('identity-details', [
-        ['平台租户', session.identity.tenant],
-        ['当前主体', session.identity.subject],
-        ['发行方', session.identity.issuer],
-        ['角色', roles.map(role => roleNames[role]).join('、')],
-        ['产品连接', session.integrations.length ? session.integrations.length + ' 个（状态见下方）' : '无'],
+        ['账号', session.identity.subject],
+        ['可以做', roles.map(role => roleNames[role]).join('、')],
+        ['数据来源', session.integrations.length ? session.integrations.length + ' 个（状态见下方）' : '无'],
+        ['租户', session.identity.tenant],
+        ['登录由谁签发', session.identity.issuer],
       ]);
       addDetails('capability-details', [
-        ['来源配置', caps.profile],
-        ['查询组合', caps.query_shapes],
-        ['导出格式', caps.formats.join('、')],
+        ['使用环境', caps.production_approved === true ? '正式' : '试用'],
+        ['导出格式', caps.formats.map(f => (exportFormats[f] || {label: f}).label).join('、')],
         [
           '提交限额',
           '进行中任务 ' +
@@ -2650,7 +2821,8 @@
             ' · 大结果的行 ' +
             caps.quotas.stored_rows,
         ],
-        ['生产准入', caps.production_approved === true ? '已准入' : '尚未准入'],
+        ['部署配置', caps.profile],
+        ['查询方式', caps.query_shapes],
       ]);
       $('connection-overlay').hidden = true;
       document.querySelector('.shell').inert = false;
@@ -2675,7 +2847,7 @@
         renderConnections();
       }
       if (!offered.length) {
-        notify('当前身份没有可用的产品连接，暂时不能查询。请联系平台运营方开通。', 'error');
+        notify('您没有可用的数据来源，暂时不能查询。请联系平台运营方开通。', 'error');
         return;
       }
       try {
@@ -2727,6 +2899,139 @@
     narrowing.show(d);
     queryChanged();
     $('query-date').value = dateInZone(d.timezone);
+  }
+  // ---- the data a choice needs (ADR 0037 decision 2) ----
+  // A template, a dashboard and a document to issue each name their dataset. Whoever opens one is not asked to choose it again and to make
+  // a result of it first: the console does that, for the companies last used with the product, else the first one the person has. Only where
+  // the product does not list its companies is the person asked, in the data drawer, and what was begun goes on after it.
+  const sameBinding = (a, b) =>
+    !!a &&
+    !!b &&
+    !!a.dataset &&
+    !!b.dataset &&
+    a.integration_id === b.integration_id &&
+    a.dataset.id === b.dataset.id &&
+    a.dataset.version === b.dataset.version;
+  const lastScope = new Map(); // product → the companies it was last asked for
+  let waiting = null; // told when the data drawer closes: whether the data is there
+  const hasData = (binding, whole) =>
+    !!state.lastResult && sameBinding(state.query, binding) && (!whole || !!state.snapshot);
+  // The edits that opening something else would throw away: the template or the dashboard in its studio, saved or not.
+  async function mayLeave(binding, opening) {
+    const lost = [];
+    const template = documents.bridge.unsaved(),
+      board = dashboard.unsaved();
+    if (template && (opening === 'template' || !sameBinding(template.binding, binding)))
+      lost.push('模板“' + template.name + '”');
+    if (board && (opening === 'dashboard' || !sameBinding(board.binding, binding)))
+      lost.push('看板“' + board.name + '”');
+    if (!lost.length) return true;
+    return askLeave(lost.join('和') + '有未保存的修改。继续会丢掉这些修改。');
+  }
+  let leaving = null;
+  function askLeave(text) {
+    if (!unsavedDialog) return Promise.resolve(true);
+    $('sh-unsaved-text').textContent = text;
+    return new Promise(done => {
+      leaving = done;
+      unsavedDialog.open(document.activeElement);
+    });
+  }
+  // Whether the page has come to rest, waiting ten seconds for it.
+  async function atRest() {
+    for (let i = 0; (state.busy || state.catalogLoading) && i < 200; i++)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    return !state.busy && !state.catalogLoading;
+  }
+  // opening: 'template' or 'dashboard' where the binding is one's that is about to be opened; whole: a result to page, export and issue from.
+  // certain: the companies are a person's choice (an official number is given for them), never the first of several.
+  // Answers whether the data is there.
+  let guessed = null; // the result whose company the console chose, being the first of several
+  async function withData(binding, {opening = '', whole = false, certain = false, from = null} = {}) {
+    if (!state.session) return false;
+    // The page may still be reading the first product, or finishing what it was asked before.
+    if (!(await atRest())) {
+      notify('上一个操作还没有结束，请稍候。');
+      return false;
+    }
+    if (!(await mayLeave(binding, opening))) return false;
+    if (hasData(binding, whole) && !(certain && guessed === state.lastResult)) return true;
+    const epoch = state.epoch;
+    try {
+      if (!state.session.integrations.includes(binding.integration_id)) throw new Failure(403, 'AUTH_SCOPE_DENIED');
+      if (state.product !== binding.integration_id || !state.datasets.length) await loadProduct(binding.integration_id);
+    } catch (error) {
+      fail(error, null, {label: '准备数据'});
+      return false;
+    }
+    if (epoch !== state.epoch) return false;
+    const dataset = state.datasets.find(d => sameBinding({...binding, dataset: d.dataset}, binding));
+    if (!dataset) {
+      notify(
+        '它使用的数据集（' + binding.dataset.id + ' v' + binding.dataset.version + '）已停用，或您无权使用。',
+        'error'
+      );
+      return false;
+    }
+    if (selected() !== dataset) selectDataset(dataset);
+    let guess = false;
+    if (!companies.ids().length) {
+      const listed = companies.listed(),
+        known = lastScope.get(state.product) || (certain && listed.length > 1 ? [] : listed.slice(0, 1));
+      if (known.length) companies.choose(known);
+      guess = !lastScope.has(state.product) && listed.length > 1;
+    }
+    if (!companies.ids().length || narrowing.reason() || (certain && !!guessed && guessed === state.lastResult)) {
+      notify('请先选择公司，然后按“查询”。');
+      return new Promise(done => {
+        // The drawer closes with the result, a moment before the request that brought it is done with; whatever is opened next is a request too.
+        waiting = async () => done(hasData(binding, whole) && (await atRest()) && epoch === state.epoch);
+        drawer.open(from || document.activeElement);
+      });
+    }
+    await perform(createSnapshot, {label: '准备数据'});
+    if (epoch !== state.epoch || !hasData(binding, whole)) return false;
+    if (guess) guessed = state.lastResult;
+    $('notice').hidden = true;
+    return true;
+  }
+  // The datasets of every product the session has, for a choice of one before there is any data: {integration_id, dataset, title, columns}.
+  // A product that does not answer is left out; the page of connections says why.
+  async function datasetChoices() {
+    const epoch = state.epoch,
+      out = [];
+    if (!state.session) return out;
+    const lists = await Promise.all(
+      state.session.integrations.map(async id => {
+        try {
+          return [id, await catalogOf(id)];
+        } catch (error) {
+          return [id, []];
+        }
+      })
+    );
+    if (epoch !== state.epoch) throw new Stale();
+    for (const [id, list] of lists)
+      for (const d of list)
+        out.push({
+          integration_id: id,
+          dataset: copy(d.dataset),
+          title: datasetTitle(d),
+          columns: d.columns.map(c => ({id: c.id, label: c.label, type: c.type})),
+        });
+    return out;
+  }
+  async function catalogOf(id) {
+    const epoch = state.epoch;
+    let datasets = state.catalogs.get(id);
+    if (!datasets) {
+      datasets = await request('/catalog?integration_id=' + encodeURIComponent(id));
+      if (epoch !== state.epoch) throw new Stale();
+      if (!Array.isArray(datasets) || datasets.length > 100 || !datasets.every(validDataset))
+        throw new Failure(0, 'INVALID_RESPONSE');
+      state.catalogs.set(id, datasets);
+    }
+    return datasets;
   }
   // Embed: the resource the product asked for. A dataset is selected. A dashboard or a template is read once to learn which dataset it is bound to
   // (its latest version unless the address names one), and that dataset is selected; the user still gives the company scope and the date, and
@@ -2894,6 +3199,11 @@
   // the title above the table and the footnote under it. A 1.0 layout (columns, order and alignment only) and no layout show the table as
   // they always did: the frozen strings as they are, but for an instant (S26-C), which is shown in the dataset's timezone, named in its header,
   // with the exact text as the cell's title.
+  // A figure in its groups of three, digit for digit as it came (the exact text is the title); anything else as it is said.
+  const figure = (value, column) =>
+    present.numericType(column.type)
+      ? present.format(value, present.effectiveFormat(column, null, state.query))
+      : present.said(value, column, state.query.timezone);
   function renderTable(result) {
     const header = node('tr'),
       body = $('result-table').tBodies[0],
@@ -2905,7 +3215,15 @@
     if (!layout || layout.schema_version !== '1.1') {
       for (const entry of visibleColumns(result)) {
         const c = result.columns.find(c => c.id === entry.id);
-        header.append(verbatim(node('th', present.headerOf(c, state.query.timezone))));
+        header.append(
+          verbatim(
+            node(
+              'th',
+              present.headerOf(c, state.query.timezone),
+              entry.align === 'right' ? 'layout-right' : 'layout-left'
+            )
+          )
+        );
       }
       $('result-table').tHead.replaceChildren(header);
       for (const values of result.rows) {
@@ -2916,7 +3234,7 @@
           const absent = values[i] === null;
           const cell = node(
             'td',
-            absent ? '' : present.said(values[i], result.columns[i], state.query.timezone),
+            absent ? '' : figure(values[i], result.columns[i]),
             entry.align === 'right' ? 'layout-right' : 'layout-left'
           );
           cell.title = absent ? '没有值' : values[i];
@@ -3047,7 +3365,7 @@
     if (keepDesigner) renderLayoutState();
     else {
       renderDesigner();
-      $('layout-status').textContent = '布局已应用；数据和授权范围保持当前查询。';
+      $('layout-status').textContent = '表格样式已应用。';
     }
   }
   // The words of the designer's choices (the server's words are in the document).
@@ -3142,7 +3460,7 @@
     if (state.savedLayout && !savedBindingMatches(state.savedLayout)) {
       state.savedLayout = null;
       state.releaseView = null;
-      $('layout-server-status').textContent = '首次保存会为当前数据集创建新布局。';
+      $('layout-server-status').textContent = '首次保存会为当前数据集创建新表格样式。';
     }
     if (!matchingLayout() || !state.layout.columns.every(c => state.lastResult.columns.some(k => k.id === c.id)))
       state.layout = defaultLayout();
@@ -3354,7 +3672,7 @@
         designed(next => {
           next.marks[i].value = at ? at.value : value.value;
         }, true);
-        $('layout-status').textContent = '布局已应用；数据和授权范围保持当前查询。';
+        $('layout-status').textContent = '表格样式已应用。';
       });
       const mark = choice(n + ' 标记', markWords, rule.mark);
       const swatch = node('span', undefined, 'mark-swatch mark-' + rule.mark);
@@ -3394,9 +3712,8 @@
   };
   function layoutAction(fn) {
     try {
-      if (!state.session || state.catalogLoading) refuse('请先连接工作区。');
-      if (!state.lastResult || typeof state.query?.integration_id !== 'string')
-        refuse('请先查询当前授权数据，再设计布局。');
+      if (!state.session || state.catalogLoading) refuse('请先登录。');
+      if (!state.lastResult || typeof state.query?.integration_id !== 'string') refuse('请先查询数据，再调整表格。');
       if (state.busy) refuse('请等待当前操作结束后再试。');
       fn();
     } catch (error) {
@@ -3426,7 +3743,7 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      $('layout-status').textContent = '布局文件已生成，不含业务行或访问令牌。';
+      $('layout-status').textContent = '表格样式文件已生成，不含业务行或访问令牌。';
     })
   );
   $('layout-open').addEventListener('click', () =>
@@ -3474,8 +3791,8 @@
     layoutAction(() => {
       if (state.layoutInvalid) refuse(state.layoutInvalid);
       perform(m => saveLayout(m, fresh), {
-        label: '布局保存',
-        uncertain: '保存结果尚未确认，请先刷新我的布局核对，再决定是否保存。',
+        label: '表格样式保存',
+        uncertain: '保存结果尚未确认，请先刷新我的表格样式核对，再决定是否保存。',
       });
     });
   }
@@ -3500,9 +3817,9 @@
           $('layout-server-listing').append(option);
         }
         $('layout-server-version').value = String(list[0]?.version || 1);
-        $('layout-server-status').textContent = '当前身份可访问 ' + list.length + ' 个服务器布局。';
+        $('layout-server-status').textContent = '您有 ' + list.length + ' 个表格样式。';
       },
-      {label: '布局目录'}
+      {label: '表格样式目录'}
     )
   );
   $('layout-server-listing').addEventListener('change', () => {
@@ -3524,7 +3841,7 @@
           $('layout-server-status').textContent =
             '正在编辑 ' + id + ' · 版本 ' + version + '；旧版本保存若已过期会返回冲突。';
         },
-        {label: '布局打开'}
+        {label: '表格样式打开'}
       );
     })
   );
@@ -3539,7 +3856,7 @@
   }
   function releaseTarget() {
     const saved = state.savedLayout;
-    if (!saved || !savedBindingMatches(saved)) refuse('请先保存或打开当前数据集的服务器布局。');
+    if (!saved || !savedBindingMatches(saved)) refuse('请先保存或打开当前数据集的表格样式。');
     return saved;
   }
   function layoutDirty() {
@@ -3584,7 +3901,7 @@
         refuse('请选择有效的版本。');
       if (!release || release.id !== saved.id) refuse('尚未读取到发布状态，请重试。');
       if (action === 'publish' && !picked && !sameLayout(state.layout, saved.layout))
-        refuse('布局有未保存的修改：请先保存，或用“发布”的保存并发布。');
+        refuse('表格样式有未保存的修改：请先保存，或用“发布”的保存并发布。');
       if (action === 'withdraw' && !release.published) refuse('当前没有已发布版本。');
       perform(
         async m => {
@@ -3609,7 +3926,7 @@
           showRelease(saved.id, value);
         },
         {
-          label: action === 'publish' ? '布局发布' : '撤回发布',
+          label: action === 'publish' ? '表格样式发布' : '撤回发布',
           uncertain: '操作结果尚未确认，请打开“历史”核对当前发布。',
           conflict: releaseConflictText,
         }
@@ -3646,7 +3963,7 @@
     el.className = 'pill ' + tone;
     // S23-B: a mark's value that is not a number holds 保存 and 发布 until it is one, with the reason; the export buttons name the saved layout.
     for (const [id, title] of [
-      ['layout-server-save', '保存为新的布局版本'],
+      ['layout-server-save', '保存为新的表格样式版本'],
       ['layout-publish', ''],
     ]) {
       $(id).disabled = !!state.layoutInvalid;
@@ -3690,7 +4007,7 @@
             '已打开 v' + version + '，是未保存的修改；保存会成为下一个版本，当前发布不变。';
           renderLayoutState();
         },
-        {label: '布局版本'}
+        {label: '表格样式版本'}
       );
     });
   }
@@ -3739,7 +4056,7 @@
           renderLayoutState();
         },
         {
-          label: '布局保存并发布',
+          label: '表格样式保存并发布',
           uncertain: '保存或发布的结果尚未确认：请打开“历史”核对版本与当前发布，再决定是否重试。',
           conflict: releaseConflictText,
         }
@@ -3753,7 +4070,7 @@
     ids: {withdraw: 'layout-release-withdraw', versionsButton: 'layout-versions', publishButton: 'layout-publish'},
     dialogs: lyDialogs,
     texts: {
-      thing: '布局',
+      thing: '表格样式',
       content: '列',
       dirty: '列或对齐有未保存的修改',
       count: ['列', '列'],
@@ -3768,7 +4085,7 @@
         latest: state.layoutLatest,
         dirty: layoutDirty(),
         release: release ? {revision: release.revision, published_version: release.published} : null,
-        dataset: dataset ? dataset.id + '@' + dataset.version : '—',
+        dataset: dataset ? datasetName(dataset, state.query.integration_id) : '—',
         count: state.layout ? state.layout.columns.length : 0,
       };
     },
@@ -3781,7 +4098,7 @@
           renderLayoutState();
           then();
         },
-        {label: '布局版本'}
+        {label: '表格样式版本'}
       );
     },
     readRelease(then) {
@@ -3797,8 +4114,9 @@
     restore: restoreLayoutVersion,
     publish: publishLayout,
   });
-  // The totals of a result as cards: the workbench's and a report's (S28-C). narrowed: the query had filters.
-  function totalCards(summary, result, timezone, narrowed) {
+  // The totals of a result as cards: the workbench's and a report's (S28-C). narrowed: the query had filters. formatOf(column) is how the
+  // table below the cards shows the column's digits; without it, as in the workbench, they are the source's own.
+  function totalCards(summary, result, timezone, narrowed, formatOf) {
     summary.replaceChildren();
     for (const [id, value] of Object.entries(result.totals).slice(0, 20)) {
       const column = result.columns.find(c => c.id === id);
@@ -3808,18 +4126,19 @@
       // of any other (the overall rate, the longest time) the rows on show do not add up to it, and the card says so.
       const sum = !!column && column.aggregation === 'sum';
       const name = column ? present.titled(column.label, column, timezone) : id;
+      const said = value === null ? '没有值' : present.said(value, column, timezone);
       card.append(
         node(
           'small',
           sum
             ? narrowed
               ? name + ' · 筛选后范围合计' + unit
-              : name + ' · 原范围合计' + unit
+              : name + ' · 合计' + unit
             : narrowed
               ? name + ' · 筛选后范围的整体值' + unit
-              : name + ' · 原范围的整体值' + unit
+              : name + ' · 整体值' + unit
         ),
-        node('strong', value === null ? '没有值' : present.said(value, column, timezone))
+        node('strong', value !== null && column && formatOf ? present.format(said, formatOf(column)) : said)
       );
       if (!sum) card.title = '来源给出的整体值，不是各行之和';
       summary.append(card);
@@ -3848,8 +4167,8 @@
     $('report-table-note').textContent = t.refused
       ? '表格与这次的数据不相符：' + t.refused
       : t.placed
-        ? '在下面的布局设计器里改列、名称、格式与小计，改好后按“用到报表”。'
-        : '选好公司，按“查询预览”：报表的表格会显示在真实数据上。';
+        ? '在下面的“调整表格”里改列、名称、格式与小计，改好后按“用到报表”。'
+        : '选好公司，按“快速预览”：报表的表格会显示在真实数据上。';
     $('report-table-use').disabled = !t.placed;
   }
   // The layout on show is the report's while the result is of its dataset: kept before anything replaces it.
@@ -3927,13 +4246,14 @@
     // later session) says that its filters and sort are the snapshot's own, not known here.
     const narrowed = narrowing.words(query, result.columns);
     const summary = $('result-summary');
-    totalCards(summary, result, query.timezone, narrowed.count > 0);
+    totalCards(summary, result, query.timezone, narrowed.count > 0, column =>
+      present.effectiveFormat(column, null, query)
+    );
     summary.hidden = !summary.children.length;
-    $('start-steps').hidden = true;
     $('result-table-wrap').hidden = !result.rows.length;
     $('result-empty').hidden = !!result.rows.length;
     if (!result.rows.length) {
-      $('result-empty').replaceChildren(node('b', '当前授权范围没有结果'), node('p', '请检查数据时点与公司选择。'));
+      $('result-empty').replaceChildren(node('b', '没有符合条件的数据'), node('p', '请检查数据日期与公司选择。'));
     }
     $('result-title').textContent = datasetTitle(
       state.datasets.find(d => d.dataset.id === query.dataset.id && d.dataset.version === query.dataset.version) || {
@@ -3941,18 +4261,21 @@
         dataset: query.dataset,
       }
     );
-    $('result-kind').textContent = meta ? '冻结快照' : '查询预览';
+    // All of the data is the normal case; only a preview is worth a word.
+    $('result-kind').hidden = !!meta;
+    $('result-tools').hidden = false;
+    $('result-kind').textContent = meta ? '已取数' : '快速预览';
     $('result-kind').className = 'badge' + (meta ? '' : ' neutral');
     const subtitle = meta
-      ? '同一快照分页 · ' + query.as_of + ' · ' + query.timezone
+      ? '数据日期 ' + query.as_of + ' · ' + query.timezone
       : '当前显示 ' +
         result.rows.length +
         ' 行 · ' +
-        (result.completeness === 'preview' ? '有界预览，不能作为完整导出' : '当前批准组合的完整结果');
+        (result.completeness === 'preview' ? '只是前几行的预览' : '这就是全部');
     $('result-subtitle').textContent = [
       subtitle,
       ...(!narrowed.known
-        ? ['筛选与排序以原快照为准']
+        ? ['筛选与排序以取数时为准']
         : narrowed.count
           ? ['已按 ' + narrowed.count + ' 个筛选缩小范围，合计是筛选后的范围']
           : []),
@@ -3960,25 +4283,29 @@
     const evidence = $('result-evidence');
     evidence.replaceChildren();
     // The scope first, then what binds it: the query digest covers the filters and the sort (ADR 0023 decision 3).
-    if (!narrowed.known) evidence.append(node('span', '筛选与排序：本会话没有这个快照的查询，以原快照为准'));
+    if (!narrowed.known) evidence.append(node('span', '筛选与排序：以取数时为准'));
     else {
       if (narrowed.count) evidence.append(node('span', '范围已缩小：行与合计只含符合全部筛选的数据'));
       for (const line of narrowed.filters) evidence.append(node('span', '筛选：' + line));
       if (narrowed.order) evidence.append(node('span', '排序：' + narrowed.order));
     }
+    const facts = node('details'),
+      line = node('div', undefined, 'evidence-facts');
+    facts.append(node('summary', '核对信息'), line);
     if (result.evidence)
       for (const [label, key] of [
-        ['查询摘要', 'query_hash'],
+        ['查询编号', 'query_hash'],
         ['来源引用', 'source_snapshot_ref'],
-        ['来源水位', 'source_watermark'],
+        ['数据版本', 'source_watermark'],
       ]) {
         const value = result.evidence[key];
         if (typeof value === 'string') {
           const span = node('span', label + ' ' + (value.length > 40 ? value.slice(0, 36) + '…' : value));
           span.title = value;
-          evidence.append(span);
+          line.append(span);
         }
       }
+    if (line.children.length) evidence.append(facts);
     evidence.hidden = !evidence.children.length;
     $('refresh-result').disabled = false;
     $('result-pager').hidden = !meta;
@@ -3994,6 +4321,8 @@
     $('export-pdf').disabled = !state.snapshot || state.busy > 0 || pdfRefused();
     exportHint();
     updateChip();
+    if (typeof query.integration_id === 'string' && Array.isArray(query.company_ids))
+      lastScope.set(query.integration_id, query.company_ids.slice());
     if (drawer.isOpen()) drawer.close();
     if (embedded) setTimeout(openResource, 0);
   }
@@ -4003,19 +4332,22 @@
       f = state.jobsFilter,
       filtered = !!(f.kind || f.state);
     const values = all.filter(j => (!f.kind || j.kind === f.kind) && (!f.state || j.state === f.state));
-    $('task-count').textContent = String(all.length);
+    // The navigation counts what is still on its way; what is done is no news.
+    const going = all.filter(j => j.state === 'queued' || j.state === 'running').length;
+    $('task-count').textContent = String(going);
+    $('task-count').hidden = !going;
     $('tasks-note').textContent = values.length + ' 项';
     $('tasks-empty').hidden = !!values.length;
     $('tasks-table-wrap').hidden = !values.length;
     const body = $('tasks-body');
     body.replaceChildren();
     const emptyTitle = $('tasks-empty').querySelector('b');
-    if (emptyTitle) emptyTitle.textContent = filtered ? '没有符合筛选的任务' : '尚无任务';
+    if (emptyTitle) emptyTitle.textContent = filtered ? '没有符合筛选的任务' : '还没有任务';
     if ($('tasks-more')) {
       const full = state.jobs.size >= maxKnownJobs;
       $('tasks-more').hidden = !state.jobsMore && !full;
       $('tasks-more-button').hidden = !state.jobsMore || full;
-      $('tasks-more-note').textContent = full ? '已显示 ' + maxKnownJobs + ' 项；更早的任务请用任务 ID 打开。' : '';
+      $('tasks-more-note').textContent = full ? '已显示 ' + maxKnownJobs + ' 项；更早的任务请按编号打开。' : '';
     }
     for (const j of values) {
       const row = node('tr');
@@ -4028,33 +4360,43 @@
               ? '打印 ' + j.print.documents + ' 份单据 · “' + j.report.name + '”版本 ' + j.report.version
               : exportFormats[j.format || 'xlsx'].label +
                 ' 导出' +
-                (j.layout ? ' · 布局版本 ' + j.layout.version : '') +
+                (j.layout ? ' · 表格样式版本 ' + j.layout.version : '') +
                 (j.report ? ' · “' + j.report.name + '”版本 ' + j.report.version : '')
             : j.kind === 'snapshot'
               ? j.report
                 ? '报表“' + j.report.name + '”版本 ' + j.report.version
-                : '报表快照'
+                : '查询'
               : j.kind === 'issue'
                 ? issueTitle(j)
                 : '私有任务'
         )
       );
       // S23-B: the layout an export printed, by id in the title (the version is in the words).
-      if (j.layout) title.title = '布局 ' + j.layout.id + ' · 版本 ' + j.layout.version;
+      if (j.layout) title.title = '表格样式 ' + j.layout.id + ' · 版本 ' + j.layout.version;
       // S28-C: what a report was run with, under its name.
       if (j.report && j.kind === 'snapshot' && j.report.parameters)
         title.append(
-          node('small', j.report.parameters.map(p => p.label + ' ' + p.values.join('、')).join('；'), 'task-of')
+          node(
+            'small',
+            j.report.parameters.map(p => p.label + ' ' + p.values.map(companyName).join('、')).join('；'),
+            'task-of'
+          )
         );
-      const id = node('td', j.job_id, 'task-id');
+      // Of what data: its dataset, companies and date; an export and an issue are of a result the list may still have the query of.
+      const words = jobData(j);
+      if (words) title.append(node('small', words, 'task-of'));
+      const id = node('small', '编号 ' + j.job_id.slice(0, 8), 'task-id');
       id.title = j.job_id;
+      title.append(id);
+      const at = node('td', j.submitted_at ? when(j.submitted_at) : '—');
       const status = node('td');
       status.append(
         node(
           'span',
           j.kind === 'issue' && j.issue.cancellation
             ? '已作废'
-            : (statuses[j.state] || '待刷新') + (j.state === 'failed' && j.error_code ? ' · ' + j.error_code : ''),
+            : (statuses[j.state] || '待刷新') +
+                (j.state === 'failed' && j.error_code ? ' · ' + (jobFailures[j.error_code] || j.error_code) : ''),
           'badge' +
             (j.kind === 'issue' && j.issue.cancellation
               ? ' danger'
@@ -4066,7 +4408,8 @@
         )
       );
       const actions = node('td');
-      actions.append(button('刷新', () => refreshTask(j.job_id)));
+      if (!['succeeded', 'failed', 'cancelled'].includes(j.state))
+        actions.append(button('刷新', () => refreshTask(j.job_id)));
       // A job whose read has expired no longer has a result to view or a file to download (S04-B): what the server says is kept for good is the job, its ids and, for an issue, its record.
       if (j.expired && j.state === 'succeeded') actions.append(node('span', '已过期并清除', 'badge neutral expired'));
       const served = j.snapshot_id && j.state === 'succeeded' && !j.expired;
@@ -4104,9 +4447,64 @@
       // A running issue job sits between the product's reservation and its confirmation: it finishes, or fails and voids. Only a queued one is cancelled.
       if (j.state === 'queued' || (j.state === 'running' && j.kind !== 'issue'))
         actions.append(button('取消', () => cancelJob(j.job_id), 'danger'));
-      row.append(title, id, status, actions);
+      row.append(title, at, status, actions);
+      if (j.error_code) status.title = j.error_code;
       body.append(row);
     }
+  }
+  // Why a task failed, in a person's words; the code is in the title, and stands where there are none.
+  const jobFailures = {
+    AUTH_SCOPE_DENIED: '没有权限，或数据已经变化',
+    SOURCE_UNAVAILABLE: '业务系统没有应答',
+    AUTHORITY_UNAVAILABLE: '业务系统没有应答',
+    RESULT_TOO_LARGE: '结果太大，请缩小范围',
+    BUDGET_EXCEEDED: '结果太大，请缩小范围',
+    DOCUMENT_LAYOUT: '内容放不下，请调整版式',
+    TEMPLATE_NOT_PUBLISHED: '模板没有发布',
+    EXECUTION_FAILED: '没有完成，请重试',
+    INTEGRITY_FAILURE: '数据核对不一致，请重试',
+    UNSUPPORTED_COMBINATION: '这个数据集不支持这样的查询',
+    RUN_TIMEOUT: '运行超时，请重试或缩小范围',
+    LEASE_LOST: '运行中断，请重试',
+    ISSUE_UNRECONCILED: '未能通知业务系统作废预留，请联系管理员',
+  };
+  // A company by its name wherever a directory of the session has it; any other value stands as it is.
+  function companyName(value) {
+    for (const directory of state.companies.values()) {
+      const known = ((directory && directory.companies) || []).find(c => c.id === value);
+      if (known) return known.name;
+    }
+    return value;
+  }
+  // The directories of the products a list speaks of, asked once; whether there is more to say than before. A directory that does not
+  // answer leaves the ids.
+  async function learnCompanies(products) {
+    const epoch = state.epoch,
+      held = state.session ? state.session.integrations : [],
+      wanted = [...new Set(products)].filter(id => held.includes(id) && !state.companies.has(id));
+    let learnt = false;
+    for (const id of wanted.slice(0, 8)) {
+      try {
+        const directory = await askCompanies(id);
+        if (epoch !== state.epoch) return false;
+        if (!state.companies.has(id)) state.companies.set(id, directory);
+        learnt = true;
+      } catch (error) {
+        if (epoch !== state.epoch) return false;
+      }
+    }
+    return learnt;
+  }
+  function jobData(j) {
+    const of =
+      j.query ||
+      (j.snapshot_id &&
+        Array.from(state.jobs.values()).find(k => k.kind === 'snapshot' && k.snapshot_id === j.snapshot_id && k.query)
+          ?.query);
+    if (!of || !of.dataset || (j.report && j.kind === 'snapshot')) return '';
+    return [datasetName(of.dataset, of.integration_id), companies.text(of.company_ids, of.integration_id), of.as_of]
+      .filter(Boolean)
+      .join(' · ');
   }
   // The number is the source product's: 1..32 of A-Za-z0-9._- starting with a letter or digit. A job view carries it only once the job succeeded.
   const validNumber = n => typeof n === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(n);
@@ -4122,7 +4520,7 @@
       ? '正式出具 No. ' + j.issue.number
       : j.state === 'failed' || j.state === 'cancelled'
         ? '正式出具（未出具）'
-        : '正式出具（编号待来源产品确认）') + issueGroup(j);
+        : '正式出具（编号待业务系统确认）') + issueGroup(j);
   const validCode = c => typeof c === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(c);
   function checkIssue(v, state) {
     return (
@@ -4322,7 +4720,7 @@
           j.state === 'cancelled'
             ? '任务已取消。'
             : j.kind === 'issue' && j.state === 'running'
-              ? '出具任务已开始执行，不能取消；它会完成，或失败并通知来源产品作废预留。'
+              ? '出具任务已开始执行，不能取消；它会完成，或失败并通知业务系统作废预留。'
               : '任务已结束，未更改已发布结果。'
         );
     } catch (error) {
@@ -4367,7 +4765,7 @@
       await new Promise(resolve => setTimeout(resolve, 300));
     }
     if (!current(m)) throw new Stale();
-    notify('任务仍在服务器执行，可在任务工作区继续查看。');
+    notify('任务仍在服务器执行，可在任务与下载继续查看。');
     return null;
   }
   async function perform(fn, context) {
@@ -4403,7 +4801,7 @@
     });
     if (!current(m)) throw new Stale();
     renderResult(result, q, null);
-    notify('预览已更新。完整冻结导出请先创建快照。', 'success');
+    notify('这是前几行的预览。要看全部或导出，请按“查询”。', 'success');
   }
   // first: from the first page; at: that page, by its number (S29-D); neither: the next one.
   async function loadSnapshot(id, query, m, first, at) {
@@ -4438,9 +4836,9 @@
     if (!query) {
       // The query is not known here; its timezone is, and the instants of the page are shown in it (S26-C).
       query = {
-        dataset: {id: '已保存的快照', version: ''},
-        as_of: '原数据时点',
-        timezone: typeof page.timezone === 'string' && page.timezone ? page.timezone : '原快照时区',
+        dataset: {id: '保存的结果', version: ''},
+        as_of: '原数据日期',
+        timezone: typeof page.timezone === 'string' && page.timezone ? page.timezone : '数据的时区',
       };
     }
     state.snapshot = id;
@@ -4461,15 +4859,15 @@
     }
     clearResult();
     if (!current(m)) throw new Stale();
-    notify('快照任务已提交，正在后台执行。');
+    notify('正在查询…');
     const done = await poll(job.job_id, m);
     if (!done) return;
     if (done.state === 'succeeded' && done.snapshot_id) {
       await loadSnapshot(done.snapshot_id, q, m, true);
-      if (current(m)) notify('冻结快照已生成，可分页查看或导出。', 'success');
+      if (current(m)) notify('查询完成，可以翻页查看或导出。', 'success');
     } else
       notify(
-        done.state === 'cancelled' ? '快照任务已取消。' : '快照任务失败，请检查当前授权与查询范围。',
+        done.state === 'cancelled' ? '查询已取消。' : '查询失败，请检查查询条件。',
         done.state === 'cancelled' ? '' : 'error'
       );
   }
@@ -4493,7 +4891,7 @@
     if (!current(m)) throw new Stale();
     if (job.kind !== 'export' || (job.format || 'xlsx') !== format) throw new Failure(0, 'INVALID_RESPONSE');
     if (layoutId && (!job.layout || job.layout.id !== layoutId)) throw new Failure(0, 'INVALID_RESPONSE');
-    notify(kind.label + ' 导出任务已提交' + (job.layout ? '（布局版本 ' + job.layout.version + '）' : '') + '。');
+    notify(kind.label + ' 导出任务已提交' + (job.layout ? '（表格样式版本 ' + job.layout.version + '）' : '') + '。');
     const done = await poll(job.job_id, m);
     if (!done) return;
     if (done.state === 'succeeded' && done.artifact_id) await download(done.artifact_id, m, done.format);
@@ -4534,7 +4932,7 @@
     notify(
       '正式出具任务已提交' +
         (job.issue.group ? '（分组 ' + window.reportingIssueGroup.text(job.issue.group) + '）' : '') +
-        '，正在等待来源产品确认编号；任务成功后才有编号和可下载的正式文件。'
+        '，正在等待业务系统确认编号；任务成功后才有编号和可下载的正式文件。'
     );
     const done = await poll(job.job_id, m);
     if (!done) return;
@@ -4547,7 +4945,7 @@
         'pdf',
         issuedName(done.issue.number),
         undefined,
-        '来源产品已确认编号 No. ' +
+        '业务系统已确认编号 No. ' +
           done.issue.number +
           (done.issue.group ? '（分组 ' + window.reportingIssueGroup.text(done.issue.group) + '）' : '') +
           '；'
@@ -4561,10 +4959,10 @@
   // Why an issue job failed, in the source product's terms.
   function issueFailure(j) {
     if (j.error_code === 'AUTH_SCOPE_DENIED')
-      return '出具失败（AUTH_SCOPE_DENIED）：来源产品拒绝出具——无出具权限、单据未获批准，或来源数据已变化。未生成正式文件。';
+      return '出具失败（AUTH_SCOPE_DENIED）：业务系统拒绝出具——您没有出具权限、单据还没有批准，或数据已经变化。没有生成正式文件。';
     if (j.error_code === 'ISSUE_UNRECONCILED')
       return (
-        '出具失败（ISSUE_UNRECONCILED）：平台未能通知来源产品作废其为本任务预留的编号，来源产品处可能仍保留该预留。请联系管理员，并提供任务 ID ' +
+        '出具失败（ISSUE_UNRECONCILED）：平台未能通知业务系统作废其为本任务预留的编号，业务系统处可能仍保留该预留。请联系管理员，并提供任务 ID ' +
         j.job_id +
         '。'
       );
@@ -4591,7 +4989,7 @@
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify((prefix || '') + kind.label + ' 已通过摘要校验，下载已发起。', 'success');
+    notify((prefix || '') + kind.label + ' 已开始下载。', 'success');
   }
   document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => openPage(b.dataset.page)));
   document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openPage(b.dataset.open)));
@@ -4599,9 +4997,20 @@
     $('connect-form').addEventListener('submit', connect);
     $('logout').addEventListener('click', () => disconnect());
     $('sh-data-chip').addEventListener('click', () => drawer.open($('sh-data-chip')));
-    document
-      .querySelectorAll('[data-panel="tasks"]')
-      .forEach(b => b.addEventListener('click', () => (tasksPanel.isOpen() ? tasksPanel.close() : tasksPanel.open(b))));
+    $('nav-toggle').addEventListener('click', () => navigation(true));
+    $('nav-scrim').addEventListener('click', () => navigation(false));
+    $('app-rail').addEventListener('keydown', e => {
+      if (e.key === 'Escape') navigation(false);
+    });
+    document.querySelectorAll('[data-panel="tasks"]').forEach(b =>
+      b.addEventListener('click', () => {
+        // On a phone the navigation goes as the panel comes, and its button has the focus back when the panel closes.
+        const from = document.body.classList.contains('nav-open') ? $('nav-toggle') : b;
+        navigation(false);
+        if (tasksPanel.isOpen()) tasksPanel.close();
+        else tasksPanel.open(from);
+      })
+    );
   }
   $('query-product').addEventListener('change', () =>
     loadProduct($('query-product').value).catch(error => fail(error))
@@ -4630,14 +5039,14 @@
     $('sc-frequency').addEventListener('change', scheduleFields);
     $('sc-create').addEventListener('click', () => perform(m => createSchedule(m), {label: '新建定时报表'}));
     $('sc-form').addEventListener('submit', e => e.preventDefault());
-    $('admin-refresh').addEventListener('click', () => perform(() => loadAdmin(), {label: '数据源与绑定'}));
+    $('admin-refresh').addEventListener('click', () => perform(() => loadAdmin(), {label: '连接与权限'}));
     $('admin-check').addEventListener('click', () => checkConnections(true));
   }
   if ($('audit-refresh')) {
     $('audit-refresh').addEventListener('click', () => perform(() => loadAudit(false), {label: '操作记录'}));
     $('audit-more-button').addEventListener('click', () => perform(() => loadAudit(true), {label: '操作记录'}));
     $('audit-scope').addEventListener('change', () => {
-      state.audit = {events: [], more: '', scope: $('audit-scope').value};
+      state.audit = {events: [], more: '', scope: $('audit-scope').value, names: state.audit.names};
       renderAudit();
       perform(() => loadAudit(false), {label: '操作记录'});
     });
@@ -4666,7 +5075,7 @@
   $('snapshot').addEventListener('click', () => perform(createSnapshot));
   // S23-B: an export carries the saved layout of the current dataset (its latest saved version). When the designer holds unsaved edits,
   // or a design that was never saved, the page says so first and offers 保存后导出 (the edits become the next version and the file
-  // carries it) or an export as it would be anyway (按已保存的版本导出 / 不带布局导出); 取消 exports nothing.
+  // carries it) or an export as it would be anyway (按已保存的版本导出 / 不带表格样式导出); 取消 exports nothing.
   let pendingExport = null;
   function exportWithLayout(format) {
     if (!state.snapshot || state.busy || !state.lastResult) return;
@@ -4676,9 +5085,9 @@
       return perform(m => createExport(m, format));
     pendingExport = {format, saved};
     $('ly-export-note').textContent = saved
-      ? '布局有未保存的修改。导出文件使用已保存的版本 ' + saved.version + '；要让这次修改进入文件，先保存。'
-      : '布局尚未保存：导出文件不带布局（列、格式与小计都不会打印）。要让它进入文件，先保存。';
-    $('ly-export-saved').textContent = saved ? '按已保存的版本导出' : '不带布局导出';
+      ? '表格样式有未保存的修改。导出文件使用已保存的版本 ' + saved.version + '；要让这次修改进入文件，先保存。'
+      : '表格样式尚未保存：导出文件不带表格样式（列、格式与小计都不会打印）。要让它进入文件，先保存。';
+    $('ly-export-saved').textContent = saved ? '按已保存的版本导出' : '不带表格样式导出';
     lyDialogs.export.open($(format === 'pdf' ? 'export-pdf' : 'export'));
     $('ly-export-save').focus();
   }
@@ -4741,7 +5150,7 @@
       async m => {
         if (!isID(id)) throw new Failure(400, 'INVALID_REQUEST');
         await refreshJob(id);
-        if (current(m)) notify('已恢复当前身份可访问的任务。', 'success');
+        if (current(m)) notify('已打开这次任务。', 'success');
       },
       taskContext(id, '任务恢复')
     );

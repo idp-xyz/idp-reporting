@@ -101,6 +101,12 @@ func WithDashboards(fallback http.Handler, service *r.Service, authenticate Auth
 	mountPrivateDocuments(mux, base, authenticate, store, authorize, accept, func(req *http.Request, p r.Principal, d dashboards.Document) error {
 		_, e := describeBinding(req, p, d.Binding)
 		return e
-	}, func(d dashboards.Document) any { return d.Binding }, nil)
+	}, func(d dashboards.Document) any { return d.Binding }, func(d dashboards.Document) map[string]any {
+		// What the list of one's dashboards shows: the name, when it has one. The published version comes with it.
+		if d.Name == "" {
+			return nil
+		}
+		return map[string]any{"name": d.Name}
+	})
 	return secured(mux), nil
 }

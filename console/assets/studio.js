@@ -561,11 +561,11 @@ window.createReportingStudio = function (api) {
     'export-sample': () => {
       const v = api.sample();
       if (!v) {
-        say('先查询并创建冻结快照。');
+        say('先查询数据。');
         return;
       }
       saveFile('snapshot-sample.json', JSON.stringify(v, null, 2), 'application/json');
-      say('已导出冻结快照的前 ' + v.rows.length + ' 行（JSON，只含当前授权的数据）。');
+      say('已导出前 ' + v.rows.length + ' 行（JSON，只含您能看的数据）。');
     },
     validate: () => {
       api.validateNow();
@@ -607,7 +607,9 @@ window.createReportingStudio = function (api) {
     const card = ev.target.closest && ev.target.closest('[data-insert]');
     if (card && root.contains(card)) {
       if (card.getAttribute('aria-disabled') === 'true') {
-        say(card.getAttribute('data-unsupported') || card.title);
+        // What an older template cannot hold leads to the upgrade, which says what it changes.
+        if (one() && card.getAttribute('data-unsupported') === unsupported1x) open('bands');
+        else say(card.getAttribute('data-unsupported') || card.title);
         return;
       }
       afterInsert(api.insert(card.getAttribute('data-insert')));
@@ -663,7 +665,7 @@ window.createReportingStudio = function (api) {
   // ---- the title: the name, editable in place ----------------------------------------------------------------------------------------------------
   function startRename() {
     if (!S.ready) {
-      say('先查询当前授权数据并打开模板。');
+      say('先查询数据并打开模板。');
       return;
     }
     const input = $('st-name-input');
@@ -732,7 +734,7 @@ window.createReportingStudio = function (api) {
           S.saved.version === v && S.config
             ? {
                 count: S.count,
-                dataset: S.query ? S.query.dataset.id + '@' + S.query.dataset.version : '—',
+                dataset: S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '—',
                 schema: 'schema ' + S.config.schema_version,
               }
             : null,
@@ -741,7 +743,7 @@ window.createReportingStudio = function (api) {
       text('st-vd-dataset', info ? info.dataset : '—');
       text('st-vd-schema', info ? info.schema : '—');
       $('st-ver-preview').disabled = !S.previews;
-      $('st-ver-preview').title = S.previews ? '' : '服务端未启用 PDF 渲染';
+      $('st-ver-preview').title = S.previews ? '' : '这里没有启用 PDF';
     },
     renderPublish(plan) {
       const n = plan.target,
@@ -775,10 +777,10 @@ window.createReportingStudio = function (api) {
       setCheck(
         'st-pub-valid',
         bad > 0,
-        bad ? bad + ' 项检查未通过' : '版式与数据绑定检查通过',
-        bad ? S.issues[0].detail || S.issues[0].title : '设计器的校验与最近一次边界样本检查均无问题；PDF 预览另行确认。'
+        bad ? bad + ' 项检查未通过' : '检查通过，没有问题',
+        bad ? S.issues[0].detail || S.issues[0].title : '版式和最近一次样本检查都没有问题；请再看一眼 PDF 预览。'
       );
-      text('st-pub-dataset', S.query ? S.query.dataset.id + '@' + S.query.dataset.version : '—');
+      text('st-pub-dataset', S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '—');
       text('st-pub-elements', cur ? S.count + ' 个组件' : '该版本的组件数见“历史”');
       text('st-pub-schema', S.config ? 'schema ' + S.config.schema_version : '—');
       text(
@@ -843,7 +845,7 @@ window.createReportingStudio = function (api) {
     }
   };
   const one = () => !!S.schema && S.schema.startsWith('1.');
-  const unsupported1x = '1.x 模板不支持；先转换为 2.0 分带模板（页面 › 区段设置）';
+  const unsupported1x = '旧版模板放不了这个组件；点一下，先升级模板';
   const cardRules = {
     signature: () => (one() ? unsupported1x : ''),
     line: () => (one() ? unsupported1x : ''),
@@ -854,9 +856,9 @@ window.createReportingStudio = function (api) {
     pageNumber: () => (one() ? unsupported1x : ''),
   };
   const cardTitles = {
-    aggregate: '仅支持“分组合计”：服务端对分组内各行精确求和（group_sum）',
-    summary: '仅支持“分组合计”：服务端对分组内各行精确求和（group_sum）',
-    signature: '签章与签名属于后续阶段',
+    aggregate: '只有“分组合计”：把分组内各行精确相加',
+    summary: '只有“分组合计”：把分组内各行精确相加',
+    signature: '一个框和里面的文字，留出签字或盖章的位置',
   };
   function renderControls() {
     const sel = canvas.selection(),
@@ -1012,7 +1014,7 @@ window.createReportingStudio = function (api) {
               'p',
               doc.length
                 ? '没有匹配的字段。'
-                : '未分组：整个快照一份文档。在“页面 › 区段设置”中选择分组字段后，分组字段列在这里。',
+                : '不分组：全部数据一份单据。在“页面 › 区段设置”中选择分组字段后，分组字段列在这里。',
               'resource-status'
             )
           );
@@ -1045,7 +1047,7 @@ window.createReportingStudio = function (api) {
     $('st-insp-icon')
       .querySelector('use')
       .setAttribute('href', '#i-' + (picked.length === 1 ? iconOf(picked[0]) : 'page'));
-    const ds = S.query ? S.query.dataset.id + '@' + S.query.dataset.version : '数据集待绑定';
+    const ds = S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '还没有数据集';
     text('st-page-dataset', ds);
     text('st-page-name', S.name);
     text('st-page-meta', 'A4 · 自动分页 · 重复表头');
@@ -1077,7 +1079,7 @@ window.createReportingStudio = function (api) {
             ? '分组字段：' +
                 S.config.group.fields.join('、') +
                 '（每个不同取值一份文档；字段文本须是分组字段或组内取值一致）。'
-            : '无分组：整个快照一份文档；字段文本须在全部行取值相同。'
+            : '不分组：全部数据一份单据；字段文本须在全部行取值相同。'
         );
         add('分组合计需要当前结果中的指标字段；条码与二维码的值须在其字符集内。');
       } else if (S.schema) {
@@ -1097,7 +1099,7 @@ window.createReportingStudio = function (api) {
           ico.append(icon('check'));
           pass.append(
             ico,
-            node('strong', '当前版式与绑定检查通过'),
+            node('strong', '版式检查通过'),
             node('p', '已检查字段、纸张范围、分带与明细规则。边界样本见下。', 'tiny')
           );
           box.append(pass);
@@ -1129,23 +1131,21 @@ window.createReportingStudio = function (api) {
     text(
       'st-source',
       S.snapshot
-        ? '冻结快照 ' + String(S.snapshot).slice(0, 8) + (S.query ? ' · ' + S.query.dataset.id : '')
+        ? '画布用的数据：' + (S.query ? api.named(S.query.dataset) + ' · ' + S.query.as_of : '')
         : S.query
-          ? '查询预览（未冻结） · ' + S.query.dataset.id
-          : '尚无冻结快照'
+          ? '快速预览 · ' + api.named(S.query.dataset)
+          : '还没有数据'
     );
     $('st-start').hidden = S.ready;
     $('doc-canvas-host').classList.toggle('banded', !!S.schema && S.schema.startsWith('2'));
-    const ds = S.query ? S.query.dataset.id + '@' + S.query.dataset.version : '尚无数据集';
-    text('st-comp-dataset', S.query ? S.query.dataset.id : '尚无数据集');
+    const ds = S.query ? api.named(S.query.dataset) + ' v' + S.query.dataset.version : '尚无数据集';
+    text('st-comp-dataset', S.query ? api.named(S.query.dataset) : '尚无数据集');
     text(
       'st-comp-rows',
-      S.result
-        ? S.result.rows.length + ' 条示例 · ' + S.result.columns.length + ' 个字段 · ' + ds
-        : '先查询并冻结当前授权数据。'
+      S.result ? S.result.rows.length + ' 条示例 · ' + S.result.columns.length + ' 个字段' : '先查询数据。'
     );
-    text('st-data-name', S.query ? S.query.dataset.id : '未绑定数据集');
-    text('st-data-id', ds);
+    text('st-data-name', S.query ? api.named(S.query.dataset) : '没有数据集');
+    text('st-data-id', S.query ? S.query.dataset.id + '@' + S.query.dataset.version : ds);
     text(
       'st-data-count',
       (S.result ? S.result.rows.length : 0) + ' 条 / ' + (S.result ? S.result.columns.length : 0) + ' 字段'
@@ -1183,7 +1183,7 @@ window.createReportingStudio = function (api) {
             a.type = 'button';
             a.setAttribute('data-k', 'open:' + r.id);
             a.setAttribute('aria-label', '打开 ' + label + ' 的最新版本');
-            const reason = !r.known ? '正在读取' : !same ? '绑定的数据集与当前冻结快照不同' : '';
+            const reason = !r.known ? '正在读取' : !same ? '用的是另一个数据集' : '';
             if (reason) {
               a.setAttribute('aria-disabled', 'true');
               a.title = reason;
@@ -1206,7 +1206,7 @@ window.createReportingStudio = function (api) {
               id,
               node('td', String(r.versions)),
               node('td', r.published ? 'v' + r.published : '—'),
-              node('td', r.binding ? r.binding.dataset.id + '@' + r.binding.dataset.version : '…'),
+              node('td', r.binding ? api.named(r.binding.dataset) + ' v' + r.binding.dataset.version : '…'),
               act
             );
             body.append(tr);
@@ -1215,10 +1215,10 @@ window.createReportingStudio = function (api) {
         text(
           'st-chooser-status',
           S.chooser.length
-            ? '当前身份有 ' + S.chooser.length + ' 个服务器模板。'
+            ? '您有 ' + S.chooser.length + ' 个模板。'
             : S.serverList.length
               ? '正在读取模板信息…'
-              : '尚无服务器模板，或尚未读取。'
+              : '还没有模板，或尚未读取。'
         );
       }
     );
@@ -1232,10 +1232,7 @@ window.createReportingStudio = function (api) {
     versions.sync();
     renderChooser();
     text('st-pv-name', S.name);
-    text(
-      'st-pv-source',
-      S.snapshot ? String(S.snapshot).slice(0, 8) + (S.query ? ' · ' + S.query.dataset.id : '') : '尚无冻结快照'
-    );
+    text('st-pv-source', S.snapshot && S.query ? api.named(S.query.dataset) + ' · ' + S.query.as_of : '还没有数据');
     text('st-pv-pages', S.previewed ? S.pages + ' 页' : '尚未预览');
   }
   // The status lines are toasts: shown for a few seconds, and a polite live region all the time.
@@ -1244,6 +1241,13 @@ window.createReportingStudio = function (api) {
     let timer = 0;
     new MutationObserver(() => {
       if (!el.textContent) return;
+      // What the page shows by itself is said to a screen reader and not laid over the page.
+      const said = window.reportingLanguage ? window.reportingLanguage.source(el) : el.textContent;
+      if (['模板已更新。', '画布显示当前模板；点击项目开始编辑，Ctrl/Cmd+K 打开命令面板。'].includes(said)) {
+        clearTimeout(timer);
+        el.classList.remove('show');
+        return;
+      }
       el.classList.add('show');
       clearTimeout(timer);
       timer = setTimeout(() => el.classList.remove('show'), 6500);
@@ -1251,7 +1255,7 @@ window.createReportingStudio = function (api) {
   }
   // S09-G: the ribbon's 正式出具 says where it leads when the console has the issue page.
   if (api.issuePage && $('st-tool-issue'))
-    $('st-tool-issue').title = '在“出具”页用这个模板的已发布版本出具；出具记录也在那里';
+    $('st-tool-issue').title = '在“出具单据”页用这个模板的已发布版本出具；出具记录也在那里';
   if (window.matchMedia) {
     const m = window.matchMedia('(max-width:950px)');
     if (m.addEventListener)

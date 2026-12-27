@@ -669,6 +669,19 @@ func view(j Job) JobView {
 		v.Layout = &LayoutRef{ID: j.Presentation.LayoutID, Version: j.Presentation.LayoutVersion}
 	}
 	v.ResultExpiresAt = servedUntil(j)
+	if !j.SubmittedAt.IsZero() {
+		v.SubmittedAt = stamp(j.SubmittedAt)
+	}
+	if !j.Reduced && j.Report == nil {
+		q := j.Query
+		q.Companies, q.Metrics, q.Dimensions = slices.Clone(q.Companies), slices.Clone(q.Metrics), slices.Clone(q.Dimensions)
+		q.Filters, q.Sort = slices.Clone(q.Filters), slices.Clone(q.Sort)
+		if q.CurrencyPolicy != nil {
+			policy := *q.CurrencyPolicy
+			q.CurrencyPolicy = &policy
+		}
+		v.Query = &q
+	}
 	return v
 }
 

@@ -14,7 +14,7 @@
 //   撤回发布 button (withdraw) and the bar's 历史 and 发布 buttons (versionsButton, publishButton) when the component is to bind them.
 // ports.dialogs: {versions, publish}, each {open(opener), close(), isOpen()} of the host's own dialog mechanism.
 // ports.state(): {saved: {id, version} | null, latest, dirty, release: {revision, published_version} | null, pointer?, name?, dataset, count}.
-// ports.texts: thing (布局 / 看板 / 模板), content (列 / 内容), dirty (what has unsaved changes), count ([label, unit] of the summary's count
+// ports.texts: thing (表格样式 / 看板 / 模板), content (列 / 内容), dirty (what has unsaved changes), count ([label, unit] of the summary's count
 //   row); unread (the footer's text while the release state is being read, '' when the host's pointer is always an answer).
 // ports.run(fn): the host's guard around opening a dialog (a refusal says what is missing). Optional.
 // ports.readVersions(then), ports.readRelease(then): the list and the release state, the release state alone; then() when the host is done.
@@ -115,7 +115,7 @@ window.createReportingVersions = function (ports) {
     $(ids.card).hidden = !has;
     if (has) {
       const own = pick === saved.version;
-      $(ids.title).textContent = (s.name !== undefined ? s.name : texts.thing) + ' · v' + pick;
+      $(ids.title).textContent = (s.name || texts.thing) + ' · v' + pick;
       $(ids.note).textContent = own
         ? s.dirty
           ? '当前打开的版本，有未保存的修改；发布它会先保存为下一个版本。'
@@ -146,7 +146,8 @@ window.createReportingVersions = function (ports) {
     if (summary) {
       summary.replaceChildren();
       const rows = [
-        [texts.thing, saved ? saved.id : '新' + texts.thing],
+        // By its name, as its list shows it; a thing that has none (a table's style) is told by its dataset alone.
+        ...(s.name === undefined ? [] : [[texts.thing, s.name || (saved ? '未命名' : '新' + texts.thing)]]),
         [
           '将发布的版本',
           saveFirst ? '先保存为版本 ' + next + '，再发布它' : '版本 ' + target + (historical ? '（历史版本）' : ''),
@@ -162,6 +163,7 @@ window.createReportingVersions = function (ports) {
       for (const [k, v] of rows) {
         const dd = node('dd', v);
         if (k === '当前发布') dd.title = revision(release);
+        if (k === texts.thing && saved) dd.title = saved.id;
         summary.append(node('dt', k), dd);
       }
       $(ids.publishNote).textContent =

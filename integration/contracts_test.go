@@ -695,6 +695,11 @@ func runContract(t *testing.T, through via, factory func(*testing.T) r.Repositor
 		if jobs, e := v.repo.Jobs(ctx, v.p.Identity, r.JobListing{Integrations: both, Limit: 10}); e != nil || !slices.Equal(ids(jobs), []string{fourth.ID, third.ID, second.ID, first.ID}) {
 			t.Fatal(ids(jobs), e)
 		}
+		// When each was admitted, by the store's clock: the order of the listing.
+		if jobs, e := v.repo.Jobs(ctx, v.p.Identity, r.JobListing{Integrations: both, Limit: 10}); e != nil || slices.ContainsFunc(jobs, func(j r.Job) bool { return j.SubmittedAt.IsZero() }) ||
+			!slices.IsSortedFunc(jobs, func(a, b r.Job) int { return b.SubmittedAt.Compare(a.SubmittedAt) }) {
+			t.Fatal("the times of admission", e)
+		}
 		if jobs, e := v.repo.Jobs(ctx, v.p.Identity, r.JobListing{Integrations: []string{contractsim.FinanceIntegration}, Limit: 10}); e != nil || !slices.Equal(ids(jobs), []string{fourth.ID, third.ID, first.ID}) {
 			t.Fatal(ids(jobs), e)
 		}

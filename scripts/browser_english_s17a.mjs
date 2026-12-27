@@ -1,6 +1,6 @@
 // Real-browser check of the English console (S17-A, docs/S17A_SCOPE.md): the console opened with ?lang=en in a real Chrome over the
-// DevTools Protocol, signed in with real input, and the sign-in card, the workbench (preview and snapshot), the dashboard studio with
-// three components, the document studio, the template centre, the tasks panel, the audit log and the system page shown at 1440 and
+// DevTools Protocol, signed in with real input, and the sign-in card, Explore data (preview and snapshot), the dashboards with
+// three components, the template designer, the document templates, the tasks panel, the audit log and the system page shown at 1440 and
 // 390 px. Each is screenshotted and measured: no horizontal overflow of the page or the console header, no visible button or tab
 // whose English is wider than the control (cut off), and no visible text of the console's own left in Chinese (the server's data,
 // the switch's 中文 and the document on the canvas aside). Last, the 中文 switch brings the Chinese back and removes the stored
@@ -141,6 +141,11 @@ const closeDrawers = () =>
   );
 const nav = async p => {
   await closeDrawers();
+  // On a phone the rail is a drawer behind the menu button (ADR 0037).
+  if (await evalJs(`!!document.getElementById('nav-toggle').offsetParent`)) {
+    await click('#nav-toggle');
+    await sleep(300);
+  }
   await click(`.app-rail [data-page="${p}"]`);
   await waitFor(`!document.getElementById('page-${p}').hidden`, 'page ' + p);
   await sleep(500);
@@ -183,7 +188,7 @@ async function main() {
   await viewport(1440, 900);
   await send('Page.navigate', {url: base + '/console/?lang=en'});
   await waitFor(
-    `document.documentElement.lang==='en'&&document.getElementById('connect-title').textContent==='Enter the reporting workspace'`,
+    `document.documentElement.lang==='en'&&document.getElementById('connect-title').textContent==='Sign in'`,
     'the English sign-in'
   );
   await sleep(400);
@@ -208,7 +213,7 @@ const s=await ask('/session');for(const id of s.integrations){c(await ask('/cata
 const samples=await ask('/document-templates/samples');c(samples);for(const x of samples)c(await ask('/document-templates/samples/'+encodeURIComponent(x.kind)));
 return [...found].sort((a,b)=>b.length-a.length);})()`);
   await nav('workspace');
-  // S09-D: the company scope is the source's directory as a picker (the demo lists 演示公司, chosen already); the text field otherwise.
+  // S09-D: the companies is the source's directory as a picker (the demo lists 演示公司, chosen already); the text field otherwise.
   const company = await evalJs(
     `(()=>{const p=document.getElementById('query-companies-picker');if(!p||p.hidden)return 'text';return [...p.querySelectorAll('input[type=checkbox]')].some(b=>b.checked)?'chosen':'listed';})()`
   );
@@ -242,34 +247,55 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
   await sleep(400);
   await shot('en-workspace-1440');
   await measure('workbench 1440');
+  // ADR 0037: the dashboards are a list, and a new one opens with the data of its dataset.
+  await nav('boards');
+  await shot('en-boards-1440');
+  await measure('dashboards, none yet 1440');
+  await click('#boards-new');
+  await waitFor(`!!document.querySelector('#boards-dataset option[value]')`, 'the datasets', 30000);
+  await typeInto('#boards-name', 'Weekly receivables');
+  await shot('en-board-new-1440');
+  await measure('a new dashboard 1440');
+  await click('#boards-create');
+  await waitFor(
+    `!document.getElementById('page-dashboard').hidden&&!document.getElementById('bd-desk').hidden&&!document.getElementById('preview').disabled`,
+    'the new dashboard with its data',
+    40000
+  );
+  await sleep(300);
   await click('#sh-data-chip');
   await sleep(500);
   await shot('en-data-drawer-1440');
   await measure('data drawer 1440');
   await closeDrawers();
-  await nav('dashboard');
   for (const id of ['board-add-metric', 'board-add-table', 'board-add-bar']) {
     await evalJs(`document.getElementById(${JSON.stringify(id)}).click()`);
     await sleep(150);
   }
   await sleep(400);
   await shot('en-dashboard-1440');
-  await measure('dashboard studio 1440');
+  await measure('dashboards 1440');
   await evalJs(
     `(()=>{const s=document.querySelector('#board-widgets .board-scope');s.value='top.5';s.dispatchEvent(new Event('change',{bubbles:true}));})()`
   );
   await waitFor(`!!document.querySelector('.board-groups figure')`, 'the groups of a chart');
   await shot('en-dashboard-groups-1440');
   await measure('the groups of a chart on a dashboard 1440');
-  await nav('documents');
-  await sleep(800);
-  await shot('en-studio-1440');
-  await measure('document studio 1440');
   await nav('library');
-  await waitFor(`document.querySelectorAll('#page-library .sample-card').length>10`, 'the template centre', 30000);
+  await waitFor(`document.querySelectorAll('#page-library .sample-card').length>10`, 'the document templates', 30000);
   await sleep(400);
   await shot('en-library-1440');
-  await measure('template centre 1440');
+  await measure('document templates 1440');
+  await click('#page-library .sample-card .btn.primary');
+  await waitFor(`!!document.querySelector('#page-library [role=dialog] tbody tr')`, 'the mapping of the copy', 30000);
+  await sleep(300);
+  await shot('en-sample-copy-1440');
+  await measure('the copy of a sample 1440');
+  await evalJs(`[...document.querySelectorAll('#page-library [role=dialog] .btn.primary')].at(-1).click()`);
+  await waitFor(`!document.getElementById('page-documents').hidden`, 'the copy in the designer', 40000);
+  await sleep(800);
+  await shot('en-studio-1440');
+  await measure('template designer 1440');
   await closeDrawers();
   await click('.app-rail [data-panel="tasks"]');
   await waitFor(`!document.getElementById('sh-d-tasks').hidden`, 'the tasks panel');
@@ -342,7 +368,7 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
       `!document.getElementById('page-reports').hidden&&!!document.getElementById('report-versions')`,
       'the report again'
     );
-    // S28-D: the report's page for its designer, its history, the editor, and the workbench with the report's table.
+    // S28-D: the report's page for its designer, its history, the editor, and Explore data with the report's table.
     await click('#report-versions');
     await waitFor(`!document.getElementById('rp-d-versions').hidden`, 'the history');
     await shot('en-report-versions-1440');
@@ -361,10 +387,10 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await measure('the editor of a report 390');
     await viewport(1440, 900);
     await click('#report-design-table');
-    await waitFor(`!document.getElementById('report-table-bar').hidden`, 'the workbench');
+    await waitFor(`!document.getElementById('report-table-bar').hidden`, 'Explore data');
     await sleep(300);
     await shot('en-report-table-1440');
-    await measure("the workbench with a report's table 1440");
+    await measure("Explore data with a report's table 1440");
     await click('#report-table-drop');
     await waitFor(`!document.getElementById('reports-edit-view').hidden`, 'the editor again');
     await click('#report-leave');
@@ -508,32 +534,12 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     data.push(statement.name);
     await evalJs(`location.hash='#issue'`);
     await waitFor(`!document.getElementById('page-issue').hidden`, 'the issue page');
-    await click('#issue-data-open');
-    await waitFor(
-      `document.getElementById('sh-query-slot').contains(document.querySelector('.query-panel'))`,
-      'the data drawer'
-    );
-    await evalJs(
-      `(()=>{const s=document.getElementById('query-product');if(s.value!=='brant-contract-demo'){s.value='brant-contract-demo';s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
-    );
-    await waitFor(
-      `[...document.getElementById('query-dataset').options].some(o=>o.value.startsWith('receivables.aging@'))`,
-      'the receivables',
-      30000
-    );
-    await evalJs(
-      `(()=>{const s=document.getElementById('query-dataset'),v=[...s.options].find(o=>o.value.startsWith('receivables.aging@')).value;if(s.value!==v){s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}));}})()`
-    );
-    await waitFor(`!document.getElementById('snapshot').disabled`, 'a query that can be frozen', 30000);
-    await click('#snapshot');
     await waitFor(
       `!!document.querySelector('#issue-templates input[type=radio][data-space=team]')`,
       'the template',
       60000
     );
     await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
-    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the template is picked', 30000);
-    await click('#issue-batch-open');
     await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
     await evalJs(`document.getElementById('issue-batch').scrollIntoView({block:'center',behavior:'instant'})`);
     await shot('en-issue-batch-1440');
@@ -543,6 +549,9 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await shot('en-issue-batch-390');
     await measure('the documents to issue 390');
     await viewport(1440, 900);
+    await evalJs(
+      `document.querySelectorAll('#issue-batch-list input[type=checkbox]').forEach(i=>{if(!i.checked)i.click();})`
+    );
     await click('#issue-batch-go');
     await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
     await measure('the confirmation of three documents 1440');
@@ -574,7 +583,7 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
     await viewport(1440, 900);
   }
   await viewport(390, 844, true);
-  for (const p of ['reports', 'workspace', 'dashboard', 'documents', 'library', 'system']) {
+  for (const p of ['reports', 'workspace', 'boards', 'dashboard', 'documents', 'library', 'system']) {
     await nav(p);
     await shot('en-' + p + '-390');
     await measure(p + ' 390');
@@ -588,7 +597,7 @@ return [...found].sort((a,b)=>b.length-a.length);})()`);
   );
   check(
     '中文 brings the Chinese back and removes the stored choice',
-    back.lang === 'zh-CN' && back.stored === null && back.label === '报表工作台',
+    back.lang === 'zh-CN' && back.stored === null && back.label === '自助查询',
     back
   );
   await shot('zh-after-switch-1440');

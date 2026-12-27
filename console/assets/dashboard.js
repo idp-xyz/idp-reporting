@@ -28,9 +28,9 @@ window.createReportingDashboard = function (ports) {
     table: ['type', 'columns'],
   };
   const CHART_NEEDS = {
-    bar: '柱状图需要当前授权的分类字段和数值字段。',
-    line: '折线图需要当前授权的分类字段和数值字段。',
-    pie: '饼图需要当前授权的分类字段和一个来源声明可以相加的指标。',
+    bar: '柱状图需要可用的分类字段和数值字段。',
+    line: '折线图需要可用的分类字段和数值字段。',
+    pie: '饼图需要可用的分类字段和一个来源声明可以相加的指标。',
   };
   const shaped = (w, required) =>
     !!w &&
@@ -72,6 +72,18 @@ window.createReportingDashboard = function (ports) {
     typeof value === 'object' &&
     !Array.isArray(value) &&
     Object.keys(value).sort().join(',') === names.slice().sort().join(',');
+  // A dashboard may have a name (ADR 0037), by the rules of a title and without a space at either end.
+  const named = value =>
+    keys(value, ['schema_version', 'kind', 'name', 'binding', 'widgets']) &&
+    titled(value.name) &&
+    value.name.trim() === value.name;
+  const blank = name => ({
+    schema_version: '1.0',
+    kind: 'dashboard',
+    ...(name ? {name} : {}),
+    binding: binding(),
+    widgets: [],
+  });
   const field = id => result.columns.find(c => c.id === id);
   const numeric = id => {
     const c = field(id);
@@ -120,7 +132,7 @@ window.createReportingDashboard = function (ports) {
   };
   function validate(value) {
     if (
-      !keys(value, ['schema_version', 'kind', 'binding', 'widgets']) ||
+      !(keys(value, ['schema_version', 'kind', 'binding', 'widgets']) || named(value)) ||
       value.schema_version !== '1.0' ||
       value.kind !== 'dashboard' ||
       !keys(value.binding, ['integration_id', 'dataset']) ||
@@ -129,11 +141,11 @@ window.createReportingDashboard = function (ports) {
       !Array.isArray(value.widgets) ||
       value.widgets.length > 12
     )
-      throw Error('看板配置或数据集绑定无效。');
+      throw Error('看板的内容无效，或它用的是另一个数据集。');
     for (const w of value.widgets) {
       if (w?.type === 'metric') {
         if (!shaped(w, SHAPES.metric) || typeof w.field !== 'string' || !metric(w.field))
-          throw Error('指标不在当前授权结果的服务端合计中。');
+          throw Error('当前结果里没有这个指标的合计。');
       } else if (w?.type === 'bar' || w?.type === 'line' || w?.type === 'pie') {
         if (
           !shaped(w, SHAPES[w.type]) ||
@@ -164,6 +176,7 @@ window.createReportingDashboard = function (ports) {
     return {
       schema_version: value.schema_version,
       kind: value.kind,
+      ...(Object.hasOwn(value, 'name') ? {name: value.name} : {}),
       binding: {
         integration_id: value.binding.integration_id,
         dataset: {id: value.binding.dataset.id, version: value.binding.dataset.version},
@@ -197,12 +210,13 @@ window.createReportingDashboard = function (ports) {
     validate(value);
     config = canonical(value);
     render();
-    $('board-status').textContent = '看板已更新；数据仍来自当前授权查询。';
+    $('board-status').textContent = '';
   }
   // Business values stay exact strings/BigInts. Only bounded display ratios become numbers.
   // The numeric cells of the rows a chart plots, exact: each cell's literal text and sign, and every magnitude as a BigInt at one
-  // common scale; null when a cell is not a plain decimal of at most 512 characters. A row without a value (null, S26-B) is `absent`: it
+  // common scale; null when a cell is not a plain decimal of at most 512 characters. The text is digit for digit the cell's, in groups of three. A row without a value (null, S26-B) is `absent`: it
   // is listed and not drawn, and is never a zero.
+  const inThrees = text => text.replace(/^-?[0-9]+/, whole => whole.replace(/\B(?=(?:[0-9]{3})+$)/g, ','));
   function exact(rows, valueIndex) {
     const parsed = [];
     for (const row of rows) {
@@ -214,7 +228,12 @@ window.createReportingDashboard = function (ports) {
       if (typeof text !== 'string' || text.length > 512 || !/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(text))
         return null;
       const parts = text.replace(/^-/, '').split('.');
-      parsed.push({text, negative: text.startsWith('-'), digits: BigInt(parts.join('')), scale: parts[1]?.length || 0});
+      parsed.push({
+        text: inThrees(text),
+        negative: text.startsWith('-'),
+        digits: BigInt(parts.join('')),
+        scale: parts[1]?.length || 0,
+      });
     }
     const scale = Math.max(0, ...parsed.map(p => p.scale));
     return {parsed, magnitudes: parsed.map(p => p.digits * 10n ** BigInt(scale - p.scale))};
@@ -530,7 +549,7 @@ window.createReportingDashboard = function (ports) {
     chart.className = 'board-groups';
     chart.append(verbatim(node('h3', heading)));
     if (!frozen) {
-      chart.append(node('p', '这个图画的是整个结果的分组：先冻结快照，再显示。'));
+      chart.append(node('p', '这个图要用全部数据：请按“查询”取数后再看。'));
       return chart;
     }
     const s = summaryOf(widget),
@@ -636,10 +655,23 @@ window.createReportingDashboard = function (ports) {
     draw();
     askGroups();
   }
+  // What the server has of this dashboard. A saved one is named by the bar, with its version: the sentence with its id is for a screen reader and
+  // for support, and takes no room in the panel.
+  function serverSays(text) {
+    const n = $('board-server-status');
+    n.textContent = text;
+    n.classList.toggle('sr-only', !!saved);
+  }
   function draw() {
     const target = $('board-widgets');
     target.replaceChildren();
     if (!result || !config) return;
+    if (!config.widgets.length) {
+      const hint = node('div');
+      hint.className = 'empty board-wide';
+      hint.append(node('b', '还是空的'), node('p', '在左边选一个指标，按“添加指标卡”；再加上想看的图和明细。'));
+      target.append(hint);
+    }
     config.widgets.forEach((widget, index) => {
       const card = node('article');
       card.className = 'panel board-widget' + (widget.width === 'full' ? ' board-wide' : '');
@@ -714,12 +746,18 @@ window.createReportingDashboard = function (ports) {
           node(
             'p',
             summed(widget.field)
-              ? '服务端原范围合计' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : '')
+              ? '整个结果的合计' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : '')
               : '来源给出的整体值，不是各行之和' + (c.currency ? ' · ' + c.currency : c.unit ? ' · ' + c.unit : '')
           )
         );
-        const value = node('strong', said(result.totals[widget.field]));
+        // The figure in its groups of three, as a report shows it; the exact text is its title.
+        const exact = result.totals[widget.field],
+          value = node(
+            'strong',
+            exact === null ? said(exact) : present().format(exact, present().effectiveFormat(c, null, query))
+          );
         value.className = 'board-value';
+        if (exact !== null) value.title = exact;
         card.append(value);
       } else if (widget.groups) {
         card.append(groupChart(widget, heading ?? field(widget.field).label + ' · ' + field(widget.category).label));
@@ -730,7 +768,7 @@ window.createReportingDashboard = function (ports) {
       } else if (widget.type === 'pie') {
         card.append(pieChart(widget, heading ?? field(widget.field).label + ' · 当前页饼图'));
       } else {
-        card.append(node('h3', heading ?? '明细表 · 当前结果页'));
+        card.append(node('h3', heading ?? '明细'));
         const wrap = node('div');
         wrap.className = 'table-wrap';
         const table = node('table'),
@@ -739,18 +777,28 @@ window.createReportingDashboard = function (ports) {
           body = node('tbody');
         for (const id of widget.columns) {
           const c = field(id);
-          tr.append(verbatim(node('th', present().headerOf(c, query.timezone))));
+          const th = verbatim(node('th', present().headerOf(c, query.timezone)));
+          if (present().numericType(c.type)) th.className = 'number';
+          tr.append(th);
         }
         head.append(tr);
         for (const values of result.rows) {
           const row = node('tr');
           for (const id of widget.columns) {
             const value = values[result.columns.findIndex(c => c.id === id)],
-              shown = value === null ? '' : said(value, field(id));
+              c = field(id),
+              number = present().numericType(c.type),
+              // A figure as a report shows it, in its groups of three; the exact text is the title of the cell.
+              shown =
+                value === null
+                  ? ''
+                  : number
+                    ? present().format(value, present().effectiveFormat(c, null, query))
+                    : said(value, c);
             const cell = node('td', shown);
             if (value === null) cell.title = '没有值';
             else if (shown !== value) cell.title = value;
-            cell.className = 'precise';
+            cell.className = number ? 'number' : '';
             row.append(value === null ? cell : verbatim(cell));
           }
           body.append(row);
@@ -764,6 +812,19 @@ window.createReportingDashboard = function (ports) {
     $('board-count').textContent = config.widgets.length + ' / 12 个组件';
     tell();
   }
+  // A chart starts as what a person takes it for: of the whole result, a date by the month, the largest groups of anything else. Of a preview,
+  // or of a column that is no dimension, there are only the rows of the page.
+  function whole(widget) {
+    if (!frozen || !groupable(widget)) return widget;
+    return {
+      ...widget,
+      groups: isDate(widget.category)
+        ? {by: 'month'}
+        : widget.type === 'line'
+          ? {}
+          : {top: widget.type === 'pie' ? 5 : 10},
+    };
+  }
   function add(widget) {
     const next = JSON.parse(JSON.stringify(config));
     next.widgets.push(widget);
@@ -776,15 +837,17 @@ window.createReportingDashboard = function (ports) {
     action(() => add({type: 'table', columns: Array.from($('board-columns').selectedOptions).map(o => o.value)}))
   );
   $('board-add-bar').addEventListener('click', () =>
-    action(() => add({type: 'bar', category: $('board-category').value, field: $('board-value').value}))
+    action(() => add(whole({type: 'bar', category: $('board-category').value, field: $('board-value').value})))
   );
   $('board-add-line').addEventListener('click', () =>
-    action(() => add({type: 'line', category: $('board-line-category').value, field: $('board-line-value').value}))
+    action(() =>
+      add(whole({type: 'line', category: $('board-line-category').value, field: $('board-line-value').value}))
+    )
   );
   $('board-add-pie').addEventListener('click', () =>
     action(() => {
       if ($('board-pie-value').value && !summed($('board-pie-value').value)) throw Error(UNSUMMED);
-      add({type: 'pie', category: $('board-pie-category').value, field: $('board-pie-value').value});
+      add(whole({type: 'pie', category: $('board-pie-category').value, field: $('board-pie-value').value}));
     })
   );
   // What the server refuses when a board is saved or published (transport/httpapi/dashboards.go): said here first, with the reason.
@@ -794,7 +857,15 @@ window.createReportingDashboard = function (ports) {
     });
   }
   $('board-reset').addEventListener('click', () =>
-    action(() => apply({schema_version: '1.0', kind: 'dashboard', binding: binding(), widgets: []}))
+    action(() => apply({...JSON.parse(JSON.stringify(config)), widgets: []}))
+  );
+  $('board-name').addEventListener('change', () =>
+    action(() => {
+      const next = JSON.parse(JSON.stringify(config)),
+        name = $('board-name').value.trim();
+      delete next.name;
+      apply(name ? {...next, name} : next);
+    })
   );
   $('board-open').addEventListener('click', () =>
     action(() => {
@@ -823,7 +894,7 @@ window.createReportingDashboard = function (ports) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      $('board-status').textContent = '已生成元数据配置文件，不含业务数据或访问权限。';
+      $('board-status').textContent = '文件已生成，只含看板的内容，不含业务数据。';
     })
   );
   const validID = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
@@ -837,7 +908,7 @@ window.createReportingDashboard = function (ports) {
       (id && value.id !== id) ||
       (version && value.version !== version)
     )
-      throw Error('无法验证服务器看板版本。');
+      throw Error('无法验证看板版本。');
     validate(value.config);
     return value;
   }
@@ -859,7 +930,7 @@ window.createReportingDashboard = function (ports) {
           saved = value;
           latest = Math.max(latest, value.version);
           resetRelease();
-          $('board-server-status').textContent = '已保存看板 ' + value.id + ' · 版本 ' + value.version;
+          serverSays('已保存看板 ' + value.id + ' · 版本 ' + value.version);
         },
         '看板保存'
       );
@@ -873,10 +944,10 @@ window.createReportingDashboard = function (ports) {
       values.length > 16 ||
       !values.every(v => validID(v.id) && Number.isSafeInteger(v.version) && v.version >= 1 && v.version <= 20)
     )
-      throw Error('无法验证服务器看板列表。');
+      throw Error('无法验证看板列表。');
     $('board-server-listing').replaceChildren();
     for (const value of values) {
-      const option = node('option', value.id + ' · 最新版本 ' + value.version);
+      const option = node('option', (value.name || value.id) + ' · 最新版本 ' + value.version);
       option.value = value.id;
       option.dataset.version = String(value.version);
       $('board-server-listing').append(option);
@@ -893,7 +964,7 @@ window.createReportingDashboard = function (ports) {
         undefined,
         values => {
           showList(values);
-          $('board-server-status').textContent = '当前身份可访问 ' + values.length + ' 个服务器看板。';
+          serverSays('您有 ' + values.length + ' 个看板。');
         },
         '看板目录'
       )
@@ -942,7 +1013,7 @@ window.createReportingDashboard = function (ports) {
           saved = value;
           latest = Math.max(latest, version);
           resetRelease();
-          $('board-server-status').textContent = '正在编辑看板 ' + id + ' · 版本 ' + version + '；旧版本保存可能冲突。';
+          serverSays('正在编辑看板 ' + id + ' · 版本 ' + version + '；旧版本保存可能冲突。');
         },
         '看板打开'
       );
@@ -957,7 +1028,7 @@ window.createReportingDashboard = function (ports) {
   }
   function savedBoard() {
     ready();
-    if (!saved || !matches(saved.config.binding)) throw Error('请先保存或打开当前数据集的服务器看板。');
+    if (!saved || !matches(saved.config.binding)) throw Error('请先保存或打开当前数据集的看板。');
     if (latest < saved.version) latest = saved.version;
     return saved.id;
   }
@@ -1052,6 +1123,7 @@ window.createReportingDashboard = function (ports) {
       rows: bound ? result.rows.length : 0,
       columns: bound ? result.columns.length : 0,
       widgets: config ? config.widgets.length : 0,
+      name: (config && config.name) || '',
       saved: saved ? {id: saved.id, version: saved.version} : null,
       latest: saved ? Math.max(latest, saved.version) : 0,
       dirty: !!(config && saved && JSON.stringify(canonical(config)) !== JSON.stringify(canonical(saved.config))),
@@ -1060,6 +1132,20 @@ window.createReportingDashboard = function (ports) {
   }
   return {
     openServer,
+    // A new one, empty, of the data on show.
+    create: name =>
+      action(() => {
+        resetRelease();
+        saved = null;
+        latest = 0;
+        apply(blank(name));
+        serverSays('还没有保存；首次保存会创建新看板。');
+      }),
+    // The dashboard on the canvas when it holds edits that are nowhere else: {name, binding}, or null.
+    unsaved: () =>
+      config && (state().dirty || (!saved && (config.widgets.length || config.name)))
+        ? {name: config.name || '未命名', binding: config.binding}
+        : null,
     state,
     readRelease,
     publish: (pick, conflict) => changeRelease('publish', pick, conflict),
@@ -1078,15 +1164,15 @@ window.createReportingDashboard = function (ports) {
       }
       $('board-server-listing').replaceChildren();
       $('board-server-version').value = '1';
-      $('board-server-status').textContent = '查询当前授权结果后可使用服务器看板。';
+      serverSays('查询数据后可以打开和保存看板。');
       $('board-widgets').replaceChildren();
       $('board-metric').replaceChildren();
       $('board-columns').replaceChildren();
       for (const id of [...CATEGORY_SELECTS, ...VALUE_SELECTS]) $(id).replaceChildren();
       $('board-json').value = '';
       $('board-count').textContent = '0 / 12 个组件';
-      $('board-source').textContent = '尚无当前授权结果';
-      $('board-status').textContent = '请先选择数据：预览或冻结快照。';
+      $('board-source').textContent = '还没有数据';
+      $('board-status').textContent = '还没有数据，请先查询。';
       frozen = null;
       groups.clear();
       tell();
@@ -1105,7 +1191,7 @@ window.createReportingDashboard = function (ports) {
         if (!config) throw Error();
         validate(config);
       } catch (_) {
-        config = {schema_version: '1.0', kind: 'dashboard', binding: binding(), widgets: []};
+        config = blank();
       }
       $('board-metric').replaceChildren();
       $('board-columns').replaceChildren();
@@ -1134,17 +1220,11 @@ window.createReportingDashboard = function (ports) {
         $('board-columns').append(o);
       }
       $('board-source').textContent =
-        query.dataset.id +
-        ' @ ' +
-        query.dataset.version +
-        ' · ' +
-        query.as_of +
-        ' · ' +
-        (snapshot ? '冻结快照当前页' : '当前查询预览');
-      $('board-status').textContent = '指标使用服务端原范围合计；表格仅显示当前结果页。';
-      $('board-server-status').textContent = saved
-        ? '正在编辑看板 ' + saved.id + ' · 版本 ' + saved.version
-        : '未关联服务器看板；首次保存创建新看板。';
+        ports.named(query.dataset) + ' · ' + query.as_of + (snapshot ? '' : ' · 快速预览');
+      $('board-status').textContent = '';
+      serverSays(
+        saved ? '正在编辑看板 ' + saved.id + ' · 版本 ' + saved.version : '还没有保存；首次保存会创建新看板。'
+      );
       render();
     },
   };

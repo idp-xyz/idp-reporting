@@ -150,6 +150,7 @@ func mountSamples(mux *http.ServeMux, base string, authenticate Authenticate, pa
 		}
 		// The copy starts in its sample's domain and flow in the template centre; the template is saved whether or not this is.
 		_, _ = store.SetCatalog(p.Identity, entry.ID, 0, privatedocs.Catalog{Domain: sample.Domain, Flow: sample.Flow, Collections: []string{}})
+		recordObject(w, entry.ID)
 		return send(w, 201, map[string]any{"id": entry.ID, "version": entry.Version, "config": entry.Layout})
 	}))
 }

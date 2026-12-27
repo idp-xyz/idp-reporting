@@ -448,7 +448,7 @@ window.createReportingFiles = function (kit) {
     if (v.problem_count) box.append(wrongList(v.problems, v.problem_count, v.columns));
     else
       box.append(
-        node('p', '读到 ' + v.look.rows + ' 行、' + v.columns.length + ' 列。请和你的表核对行数与合计。', 'manual-read')
+        node('p', '读到 ' + v.look.rows + ' 行、' + v.columns.length + ' 列。请和您的表核对行数与合计。', 'manual-read')
       );
     if (v.notes.length) {
       const notes = node('ul', undefined, 'manual-notes');
@@ -736,7 +736,7 @@ window.createReportingFiles = function (kit) {
         act = node('div', undefined, 'report-line');
       act.append(go);
       const why = v.file.saved_by_me
-        ? '这一版由你保存，要另一位建模者来确认。'
+        ? '这一版由您保存，要另一位建模者来确认。'
         : v.dataset_problems && v.dataset_problems.length
           ? '先改好这张表，或改数据集并发布新版本。'
           : '';
@@ -830,7 +830,7 @@ window.createReportingFiles = function (kit) {
       button(
         {confirm: '确认生效', suspend: '确认停用', empty: '确认清空', delete: '确认删除'}[action],
         () => act(f, action, version),
-        'btn primary',
+        action === 'empty' || action === 'delete' ? 'btn danger' : 'btn primary', // what cannot be undone looks it
         undefined,
         'manual-sure'
       ),
@@ -873,7 +873,7 @@ window.createReportingFiles = function (kit) {
           );
         }
       } catch (error) {
-        if (error.code === 'APPROVAL_REQUIRED') ports.notify('这一版由你保存，要另一位建模者来确认。', 'error');
+        if (error.code === 'APPROVAL_REQUIRED') ports.notify('这一版由您保存，要另一位建模者来确认。', 'error');
         else if (error.file && error.file.usedBy)
           ports.notify(
             '没有删除：已发布的数据集还在用它（' +

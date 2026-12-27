@@ -131,7 +131,7 @@ func TestAuditRecordsActionsAndListsThem(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Fatalf("%s\nwant %s", strings.Join(got, " "), want)
 	}
-	if events[1].ObjectID != entry.ID || events[3].ObjectID != "" {
+	if events[1].ObjectID != entry.ID || events[3].ObjectID != entry.ID {
 		t.Fatalf("object ids: %+v", events)
 	}
 	// Pages: the second starts after the first's last event.

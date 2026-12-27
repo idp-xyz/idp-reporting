@@ -47,7 +47,7 @@
     });
   }
   patterns.sort((a, b) => b.weight - a.weight);
-  // A piece the console joins after a separator ("· 尚未保存到服务器") is also known without it, for a line split at that separator.
+  // A piece the console joins after a separator ("· 尚未保存") is also known without it, for a line split at that separator.
   for (const [key, english] of [...exact]) {
     const bare = key.replace(/^[·；，、]\s*/, '');
     if (bare !== key && HAN.test(bare) && !exact.has(bare)) exact.set(bare, english.replace(/^\s*[·;,]\s*/, ''));

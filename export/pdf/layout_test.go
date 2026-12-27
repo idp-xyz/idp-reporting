@@ -111,6 +111,31 @@ func TestBuildLaysOutTheSnapshotAsGiven(t *testing.T) {
 	}
 }
 
+// Every company of a source the platform reads itself is 全部 and not the sign the query has; of another source the sign may be an id.
+func TestTheMetaLineSaysEveryCompanyInAWord(t *testing.T) {
+	for _, c := range []struct {
+		class     string
+		companies []string
+		want      string
+	}{
+		{"direct-read", []string{"*"}, "）· 公司 全部 · "},
+		{"manual-entry", []string{"*"}, "）· 公司 全部 · "},
+		{"business-data", []string{"*"}, "）· 公司 * · "},
+		{"contract-simulator", []string{"*"}, "）· 公司 * · "},
+		{"direct-read", []string{"1000", "1100"}, "）· 公司 1000、1100 · "},
+	} {
+		s := table(1, 1, []string{"华东", "1.00"})
+		s.Result.Evidence.DataClass, s.Query.Companies = c.class, c.companies
+		d, err := build(s, fakeMetrics(), created)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if meta := d.Meta.(string); !strings.Contains(meta, c.want) {
+			t.Errorf("%s %v: meta %q lacks %q", c.class, c.companies, meta, c.want)
+		}
+	}
+}
+
 // presentation is a presentation of table(2, 2): the second metric first under its own label, the first dimension centred, the first
 // metric in parentheses with a dash for zero, subtotals by the first dimension, two marks.
 func presentation() r.Presentation {

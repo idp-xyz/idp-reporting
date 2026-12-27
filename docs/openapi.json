@@ -10739,6 +10739,19 @@
               "cancelled"
             ]
           },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the job was admitted: UTC, whole seconds, rounded down."
+          },
+          "query": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuerySpec"
+              }
+            ],
+            "description": "What the job reads, or reads the snapshot of: the caller's own query as it was admitted. Absent for a job of a report's run, which `report` names, and once retention cleared it."
+          },
           "snapshot_id": {
             "$ref": "#/components/schemas/Id"
           },
@@ -11381,6 +11394,12 @@
             "type": "string",
             "const": "dashboard"
           },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "What the owner calls the dashboard: one line, no space at either end. Absent for a dashboard without a name."
+          },
           "binding": {
             "$ref": "#/components/schemas/Binding"
           },
@@ -11410,8 +11429,19 @@
           "version": {
             "type": "integer"
           },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "What the owner calls the dashboard: one line, no space at either end. Absent for a dashboard without a name."
+          },
           "binding": {
             "$ref": "#/components/schemas/Binding"
+          },
+          "published_version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The published version, 0 when none is; absent for a dashboard whose release state was never written."
           }
         },
         "required": [

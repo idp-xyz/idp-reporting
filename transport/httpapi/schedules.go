@@ -35,6 +35,7 @@ func WithSchedules(fallback http.Handler, service *r.Service, authenticate Authe
 		if e != nil {
 			return e
 		}
+		recordObject(w, v.ID)
 		w.Header().Set("Location", base+"/"+v.ID)
 		return send(w, 201, v)
 	})

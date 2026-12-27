@@ -119,6 +119,15 @@ func clone[T any](v T) (T, error) {
 	return out, nil
 }
 
+// job is a copy of a stored job as the store hands it out: with the time it was admitted, which the durable store reads from the row.
+func (s *Store) job(j r.Job) (r.Job, error) {
+	out, e := clone(j)
+	if e == nil {
+		out.SubmittedAt = s.admitted[j.ID]
+	}
+	return out, e
+}
+
 // Admit counts under the store's mutex what PostgreSQL counts under the identity's advisory lock (docs/S04D_SCOPE.md D2), by the same rules:
 // after the replay of the key is settled and before the insert, so that a replay is never refused by a quota and a refusal stores nothing.
 func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, error) {
@@ -143,7 +152,7 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 		if v.RequestHash != j.RequestHash {
 			return r.Job{}, r.ErrConflict
 		}
-		return clone(v)
+		return s.job(v)
 	}
 	if _, ok := s.jobs[j.ID]; ok {
 		return r.Job{}, r.ErrConflict
@@ -170,7 +179,7 @@ func (s *Store) Admit(ctx context.Context, j r.Job, quotas r.Quotas) (r.Job, err
 	s.jobs[j.ID] = stored
 	s.admitted[j.ID] = s.now()
 	s.order = append(s.order, j.ID)
-	return clone(j)
+	return s.job(j)
 }
 
 // labelled counts the jobs the identity has under the label of a batch (S24-B): its own alone, in every state and of every age, under any
@@ -234,7 +243,7 @@ func (s *Store) Job(ctx context.Context, i r.Identity, id string) (r.Job, error)
 	if !ok || v.Owner.Identity != i {
 		return r.Job{}, r.ErrNotFound
 	}
-	return clone(v)
+	return s.job(v)
 }
 
 // JobsByID reads the identity's jobs among the ids (S25-C); see r.Repository.
@@ -254,7 +263,7 @@ func (s *Store) JobsByID(ctx context.Context, i r.Identity, ids []string) ([]r.J
 			continue
 		}
 		seen[id] = true
-		c, e := clone(v)
+		c, e := s.job(v)
 		if e != nil {
 			return nil, e
 		}
@@ -279,7 +288,7 @@ func (s *Store) Cancel(ctx context.Context, i r.Identity, id string) (r.Job, err
 		v.LeaseUntil = time.Time{}
 		s.jobs[id] = v
 	}
-	return clone(v)
+	return s.job(v)
 }
 func (s *Store) Claim(ctx context.Context, lease time.Duration) (*r.Claim, error) {
 	return s.claim(ctx, lease, true)
@@ -319,7 +328,7 @@ func (s *Store) claim(ctx context.Context, lease time.Duration, large bool) (*r.
 			j.State = "running"
 			j.Generation++
 			j.LeaseUntil = s.now().Add(lease)
-			claimed, e := clone(j)
+			claimed, e := s.job(j)
 			if e != nil {
 				return nil, e
 			}
@@ -543,7 +552,7 @@ func (s *Store) listing(ctx context.Context, i r.Identity, integrations []string
 	for n := from; n >= 0 && len(out) < limit; n-- {
 		j := s.jobs[s.order[n]]
 		if (kind == "" || j.Kind == kind) && (state == "" || j.State == state) && (batch == "" || j.Batch == batch) && j.Owner.Identity == i && slices.Contains(integrations, j.Owner.Integration) {
-			c, e := clone(j)
+			c, e := s.job(j)
 			if e != nil {
 				return nil, e
 			}

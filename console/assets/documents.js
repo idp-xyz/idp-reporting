@@ -41,7 +41,7 @@ window.reportingRefusal = (() => {
       reasons[v.reason],
       v.band ? bandLabels[v.band] : '',
       v.element ? '元素 ' + v.element : '',
-      v.row !== undefined ? '快照第 ' + (v.row + 1) + ' 行' : '',
+      v.row !== undefined ? '第 ' + (v.row + 1) + ' 行' : '',
       v.column
         ? '列 ' + (labels && Object.hasOwn(labels, v.column) ? labels[v.column] + '（' + v.column + '）' : v.column)
         : '',
@@ -127,11 +127,9 @@ window.reportingIssueGroup = (() => {
     const c = Array.from(v);
     return c.length > 40 ? c.slice(0, 40).join('') + '…' : v;
   };
-  // Without fields the group is the whole snapshot.
+  // By its values, as the list it was issued from names it: a field's id says nothing to a person. Without fields the group is the whole snapshot.
   const text = g =>
-    (g.fields.length
-      ? g.fields.map((f, i) => (g.key[i] === null ? f + ' 没有值' : f + ' = ' + clip(g.key[i]))).join('、')
-      : '整个快照') +
+    (g.fields.length ? g.key.map(v => (v === null ? '没有值' : v === '' ? '空白' : clip(v))).join(' · ') : '全部数据') +
     '（' +
     g.row_count +
     ' 行）';
@@ -201,7 +199,7 @@ window.createReportingDocuments = function (ports) {
       d.elements.length > 24 ||
       new TextEncoder().encode(JSON.stringify(d)).length > 65536
     )
-      throw Error('模板或当前数据集绑定无效。');
+      throw Error('模板的内容无效，或它用的是另一个数据集。');
     const grid = n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n * 10 - Math.round(n * 10)) < 1e-7,
       units = n => Math.round(n * 10);
     if (
@@ -254,7 +252,7 @@ window.createReportingDocuments = function (ports) {
           !result.columns.some(c => c.id === e.field) ||
           (e.source === 'total' && !Object.hasOwn(result.totals, e.field))
         )
-          throw Error('绑定字段不在当前授权结果中。');
+          throw Error('当前数据里没有这个字段。');
       } else throw Error('不支持的文本来源。');
       if (d.print && (d.print.mode === 'full' || e.source !== 'literal')) {
         const x = units(e.x) + units(d.print.offset_x),
@@ -311,7 +309,7 @@ window.createReportingDocuments = function (ports) {
         !grid(c.width) ||
         c.width < 8
       )
-        throw Error('明细表列必须是当前授权结果的不同字段，每列至少8毫米。');
+        throw Error('明细表列必须是当前结果的不同字段，每列至少8毫米。');
       fields.add(c.field);
       total += units(c.width);
     }
@@ -529,7 +527,7 @@ window.createReportingDocuments = function (ports) {
       d.binding.dataset.version !== query.dataset.version ||
       new TextEncoder().encode(JSON.stringify(d)).length > 65536
     )
-      fail('模板或当前数据集绑定无效，或超过64KiB。');
+      fail('模板的内容无效、用的是另一个数据集，或超过 64 KiB。');
     if (d.page !== undefined && !validPage2(d.page)) fail('页面预设或套印设置无效。');
     const pre = presetById((d.page && d.page.preset) || 'a4');
     if (!pre) fail('页面预设无效。');
@@ -554,7 +552,7 @@ window.createReportingDocuments = function (ports) {
         new Set(f).size !== f.length
       )
         fail('分组字段需为1–3个不同的维度字段。');
-      if (!f.every(v => columns.has(v))) fail('分组字段不在当前授权结果中。');
+      if (!f.every(v => columns.has(v))) fail('分组字段不在当前结果中。');
       if (!f.every(v => dimensions.has(v))) fail('分组字段必须是维度，不能是指标。');
     }
     const b = d.bands;
@@ -614,7 +612,7 @@ window.createReportingDocuments = function (ports) {
           e.source === 'field' &&
           !columns.has(e.field)
         )
-          fail(e.id + '：字段不在当前授权结果中。');
+          fail(e.id + '：字段不在当前结果中。');
         if (e.type === 'text' && e.source === 'group_sum' && (!columns.has(e.field) || !metrics.has(e.field)))
           fail(e.id + '：分组合计需要当前结果中的指标字段。');
         if (e.type === 'text' && e.datetime !== undefined && !instants.has(e.field))
@@ -645,7 +643,7 @@ window.createReportingDocuments = function (ports) {
         !validTable2(t)
       )
         fail('明细表或元素总数无效（至多128个元素；表宽、字号8–12点、1–12个不同的列，各列至少8毫米且之和等于表宽）。');
-      if (!t.columns.every(c => columns.has(c.field))) fail('明细表列必须是当前授权结果的字段。');
+      if (!t.columns.every(c => columns.has(c.field))) fail('明细表列必须是当前结果的字段。');
       if (!t.columns.every(c => c.datetime === undefined || instants.has(c.field)))
         fail('明细表的“时间显示”只能用于日期时间字段。');
       if (stack + minDetail(t.font_size) > geo.safeH) fail('页眉、单据头与页脚的高度加上明细表的最小高度超出安全区。');
@@ -945,12 +943,12 @@ window.createReportingDocuments = function (ports) {
       (id && v.id !== id) ||
       (version && v.version !== version)
     )
-      throw Error('无法验证服务器模板版本。');
+      throw Error('无法验证模板版本。');
     validate(v.config);
     return v;
   }
   function savedID() {
-    if (!saved || !sameBinding(saved.config)) throw Error('请先保存或打开当前数据集的服务器模板。');
+    if (!saved || !sameBinding(saved.config)) throw Error('请先保存或打开当前数据集的模板。');
     return saved.id;
   }
   function cleanSaved() {
@@ -1047,7 +1045,7 @@ window.createReportingDocuments = function (ports) {
             $('doc-server-listing').append(o);
           }
           $('doc-server-version').value = String(values[0]?.version || 1);
-          $('doc-server-status').textContent = '当前身份可访问 ' + values.length + ' 个模板。';
+          $('doc-server-status').textContent = '您有 ' + values.length + ' 个模板。';
           serverList = values;
           if (then) setTimeout(() => then(values), 0);
         },
@@ -1128,7 +1126,7 @@ window.createReportingDocuments = function (ports) {
   const validNumber = n => typeof n === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(n);
   function issuance() {
     previews();
-    if (!ports.issuance()) throw Error('服务端未启用正式出具。');
+    if (!ports.issuance()) throw Error('这里没有启用正式出具。');
   }
   // The dialog's issue (the embed page; the console has the 出具 page, S09-G) takes the published version only: the editor must hold the
   // saved version the release state names, unchanged. The state is read here when this session has not read it yet (S09-F: there is no
@@ -1151,27 +1149,25 @@ window.createReportingDocuments = function (ports) {
         );
       const row = Number($('doc-row').value);
       if (!ports.snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
-        throw Error('请先打开冻结快照并填写有效行号。');
+        throw Error('请先查询数据，再填写有效的行号。');
       // A 2.0 template is issued for the row group that holds the row (S03-K): the server finds the group by the row and freezes it.
       // A form without group fields is issued by row, as a 1.x template is: one document per row.
       const byRow = is2(config) && !config.bands.detail && !config.group,
         banded = is2(config) && !byRow;
-      $('doc-issue-status').textContent =
-        '正在提交正式出具：模板 ' +
-        id +
-        ' · 版本 ' +
-        saved.version +
-        (banded
-          ? ' · 第 ' + row + ' 行所在分组（由服务端按模板的分组字段在冻结快照中确定）。'
-          : ' · 第 ' + row + ' 行。');
-      ports.issue({template_id: id, version: saved.version, snapshot_id: ports.snapshot(), row_index: row - 1}, banded);
+      const said = banded ? '正在出具第 ' + row + ' 行所在的那一组…' : '正在出具第 ' + row + ' 行…',
+        body = {template_id: id, version: saved.version, snapshot_id: ports.snapshot(), row_index: row - 1};
+      $('doc-issue-status').textContent = said;
+      // The register says how it ended, whatever that was: the line above it is not left at what was begun.
+      Promise.resolve(ports.issue(body, banded)).then(() => {
+        if ($('doc-issue-status').textContent === said) $('doc-issues-refresh').click();
+      });
     })
   );
   const issueStates = {queued: '排队中', running: '执行中', succeeded: '已出具', failed: '失败', cancelled: '已取消'};
   // A failed record shows its code, and for these two what it means; other codes stand as they are.
   const issueFailures = {
-    AUTH_SCOPE_DENIED: '来源产品拒绝出具',
-    ISSUE_UNRECONCILED: '未能通知来源产品作废预留，请联系管理员',
+    AUTH_SCOPE_DENIED: '业务系统拒绝出具',
+    ISSUE_UNRECONCILED: '未能通知业务系统作废预留，请联系管理员',
   };
   function showIssues(values) {
     try {
@@ -1185,27 +1181,24 @@ window.createReportingDocuments = function (ports) {
     issueRows($('doc-issues-body'), values, v => action(() => ports.issued(v.artifact_id, v.number, v.sha256)));
     $('doc-issues-wrap').hidden = !values.length;
     $('doc-issue-status').textContent = values.length
-      ? '当前身份共 ' + values.length + ' 条出具记录（最新在前，最多显示 50 条）。'
-      : '当前身份尚无出具记录。';
+      ? '您共有 ' + values.length + ' 条出具记录（最新在前，最多显示 50 条）。'
+      : '您还没有出具记录。';
   }
   // The rows of the register, for the studio's dialog and the issue page alike (S09-G): the values must have passed checkIssues.
   // more(v) → what else may be done with a record: nodes of the page that shows them (S24-C), or nothing.
-  function issueRows(body, values, onDownload, more) {
+  function issueRows(body, values, onDownload, {more, name = () => ''} = {}) {
     body.replaceChildren();
     for (const v of values) {
       const state = v.cancellation ? '已作废' : issueStates[v.state] + (v.error_code ? ' · ' + issueReason(v) : '');
       const row = node('tr');
-      // Number, state, issue time, template, snapshot and row, file digest and pages, the product's confirmation, then the action.
+      // Number, state, issue time, template, row or group, pages, then the action; what an auditor compares is behind 核对信息.
       for (const text of [
         v.state === 'succeeded' ? 'No. ' + v.number : '—',
         state,
-        v.issued_at || '—',
-        v.template_id + ' · 版本 ' + v.template_version,
-        v.snapshot_id +
-          ' · ' +
-          (v.group ? '分组 ' + window.reportingIssueGroup.text(v.group) : '第 ' + (v.row_index + 1) + ' 行'),
-        v.sha256 ? v.sha256 + ' · ' + v.pages + ' 页' : '—',
-        v.confirmation_ref ? v.confirmation_ref + ' · ' + v.confirmed_at : '—',
+        v.issued_at ? new Date(v.issued_at).toLocaleString('zh-CN', {hour12: false}) : '—',
+        (name(v) || '模板 ' + v.template_id.slice(0, 8)) + ' · v' + v.template_version,
+        v.group ? window.reportingIssueGroup.text(v.group) : '第 ' + (v.row_index + 1) + ' 行',
+        v.pages ? v.pages + ' 页' : '—',
       ])
         row.append(node('td', text));
       if (v.cancellation) {
@@ -1233,6 +1226,20 @@ window.createReportingDocuments = function (ports) {
         if (until) actions.append(until);
       }
       if (more) actions.append(...more(v));
+      const facts = node('details'),
+        dl = node('dl');
+      facts.className = 'issue-facts';
+      for (const [k, text] of [
+        ['记录 ID', v.issue_id],
+        ['模板 ID', v.template_id],
+        ['数据 ID', v.snapshot_id],
+        ['PDF 摘要', v.sha256],
+        ['来源确认', v.confirmation_ref ? v.confirmation_ref + ' · ' + v.confirmed_at : ''],
+        ['出具时间（UTC）', v.issued_at],
+      ])
+        if (text) dl.append(node('dt', k), node('dd', text));
+      facts.append(node('summary', '核对信息'), dl);
+      actions.append(facts);
       row.append(actions);
       body.append(row);
     }
@@ -1313,14 +1320,14 @@ window.createReportingDocuments = function (ports) {
     action(() => ports.exchange('/issues?limit=50', undefined, showIssues, '出具记录'))
   );
   function previews() {
-    if (!ports.previews()) throw Error('服务端未启用 PDF 渲染，无法生成预览。');
+    if (!ports.previews()) throw Error('这里没有启用 PDF，不能预览。');
   }
   function previewSaved(version) {
     previews();
     const id = version ? savedID() : cleanSaved(),
       row = Number($('doc-row').value);
     if (!ports.snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
-      throw Error('请先打开冻结快照并填写有效行号。');
+      throw Error('请先查询数据，再填写有效的行号。');
     ports.download(
       {version: version || saved.version, snapshot_id: ports.snapshot(), row_index: row - 1},
       window.reportingTemplateSpace.path('/document-templates/') + id + '/previews',
@@ -1330,7 +1337,7 @@ window.createReportingDocuments = function (ports) {
   $('doc-saved-pdf').addEventListener('click', () => action(() => previewSaved()));
   function action(fn) {
     try {
-      if (!ports.active() || !result) throw Error('请先查询当前授权数据并等待操作结束。');
+      if (!ports.active() || !result) throw Error('请先查询数据并等待操作结束。');
       fn();
     } catch (e) {
       $('doc-status').textContent = e.message;
@@ -1353,7 +1360,7 @@ window.createReportingDocuments = function (ports) {
     config = next;
     showChecks(null);
     render();
-    $('doc-status').textContent = '模板已更新；配置不含业务数据。';
+    $('doc-status').textContent = '模板已更新。';
   }
   const apply = (d, label) => install(d, label || '修改'),
     replaceTemplate = d => install(d);
@@ -1386,7 +1393,7 @@ window.createReportingDocuments = function (ports) {
   // What the canvas calls: the same validation and canonical form as the inputs, answered instead of thrown.
   function edit(d, label) {
     try {
-      if (!ports.active() || !result) throw Error('请先查询当前授权数据并等待操作结束。');
+      if (!ports.active() || !result) throw Error('请先查询数据并等待操作结束。');
       apply(d, label);
       return {ok: true};
     } catch (e) {
@@ -1403,8 +1410,9 @@ window.createReportingDocuments = function (ports) {
   }
   function syncPrint() {
     $('doc-background-status').textContent = config?.background
-      ? '当前底稿 ' + config.background.id + ' · SHA256 ' + config.background.sha256
+      ? '当前底稿 ' + config.background.id
       : '当前模板无底稿。';
+    $('doc-background-status').title = config?.background ? 'SHA256 ' + config.background.sha256 : '';
     const p = config?.print || {mode: 'full', offset_x: 0, offset_y: 0};
     $('doc-print-mode').value = p.mode;
     $('doc-offset-x').value = String(p.offset_x);
@@ -1559,7 +1567,7 @@ window.createReportingDocuments = function (ports) {
       target.append(item);
     }
     $('doc-table-status').textContent = config.table
-      ? '明细表：' + config.table.columns.length + ' 列，列出冻结快照的全部行，超过一页自动续页并承前过次。'
+      ? '明细表：' + config.table.columns.length + ' 列，列出全部行，超过一页自动续页并承前过次。'
       : '无明细表。';
     canvas.show(config);
     renderBanded();
@@ -1569,7 +1577,7 @@ window.createReportingDocuments = function (ports) {
   const only1x = () => {
     if (is2(config))
       throw Error(
-        '2.0 分带模板请在画布与“2.0 分带模板”面板编辑（或用模板元数据JSON）；文本框、明细表、套打与底稿设置只适用于 1.x 模板。'
+        '新版模板请在画布与“新版模板”面板编辑（或用模板元数据JSON）；文本框、明细表、套打与底稿设置只适用于旧版模板。'
       );
   };
   // ---- schema 2.0 panels (S03-L): groups, bands, the element to add, the selected element's properties, the table's columns. Every
@@ -1648,7 +1656,7 @@ window.createReportingDocuments = function (ports) {
       b.addEventListener('click', fn);
     });
   const only2 = () => {
-    if (!is2(config)) throw Error('只有 2.0 / 2.1 分带模板有带与元素面板。');
+    if (!is2(config)) throw Error('只有新版模板有区段与组件面板。');
   };
   const elementOf = (d, id) => {
     for (const n of bandNames) {
@@ -1802,7 +1810,7 @@ window.createReportingDocuments = function (ports) {
     );
     $('doc2-group-status').textContent = fields.length
       ? '分组：' + fields.join('、') + '。每个不同取值一份文档；预览、检查与出具按所给行号所在的分组。'
-      : '无分组：整个快照一份文档。字段文本须在全部行取值相同，否则请选择分组字段。';
+      : '不分组：全部数据一份单据。字段文本须在全部行取值相同，否则请选择分组字段。';
     // Bands: add or remove each optional band, set its height.
     const rows = bandOrder.map(name => {
       const band = config.bands[name],
@@ -2092,7 +2100,7 @@ window.createReportingDocuments = function (ports) {
       images.map(v => [v.id, imageText(v)])
     );
     $('doc-image-status').textContent =
-      '当前数据集可用图片 ' + images.length + ' 张（私有，仅当前身份可见；上传后不可修改）。';
+      '当前数据集可用图片 ' + images.length + ' 张（私有，只有您自己可见；上传后不可修改）。';
     if (config && is2(config)) renderBanded();
   }
   // The listing says which format the bytes of an id are; it is read once the template names an image, or when asked.
@@ -2111,7 +2119,7 @@ window.createReportingDocuments = function (ports) {
           }
         },
         () => {
-          $('doc-image-status').textContent = '读取图片列表失败：服务端未启用图片存储，或当前身份无权访问。';
+          $('doc-image-status').textContent = '读取图片列表失败：这里没有启用图片，或您无权使用。';
         }
       )
     )
@@ -2617,7 +2625,7 @@ window.createReportingDocuments = function (ports) {
     edit2('添加明细表列', d => {
       const t = tableOf2(d),
         field = $('doc2-col-field').value;
-      if (!field) throw Error('当前授权字段都已是明细表的列，没有可添加的字段。');
+      if (!field) throw Error('可用字段都已是明细表的列，没有可添加的字段。');
       if (t.columns.length >= 12) throw Error('明细表最多 12 列。');
       let at = 0;
       t.columns.forEach((c, k) => {
@@ -2644,7 +2652,7 @@ window.createReportingDocuments = function (ports) {
         throw Error(
           '文本框 ' +
             e.id +
-            ' 是来源给出的整体值，来源没有声明这个指标可以相加，2.0 的分组合计不能代替它：请先移除它再转换。'
+            ' 是来源给出的整体值，来源没有声明这个指标可以相加，新版模板的分组合计不能代替它：请先移除它再转换。'
         );
     const u = n => Math.round(n * 10),
       t = d.table,
@@ -2671,7 +2679,7 @@ window.createReportingDocuments = function (ports) {
               t.y +
               '–' +
               (top + u(t.height)) / 10 +
-              ' 毫米），无法转换为 2.0：请先把它移到表的上方或下方。'
+              ' 毫米），无法升级为新版：请先把它移到表的上方或下方。'
           );
       }
     } else above.push(...d.elements);
@@ -2720,14 +2728,14 @@ window.createReportingDocuments = function (ports) {
       const low = Math.max(...above.map(e => u(e.y) + u(e.height)));
       if (low - 250 + minDetail(10) > 2450)
         throw Error(
-          '这个 1.x 模板没有明细表，而 2.0 必须有明细带：文本框最低处（y ' +
+          '这个旧版模板没有明细表，而新版必须有明细带：文本框最低处（y ' +
             low / 10 +
             ' 毫米）没有给默认明细表留下至少 ' +
             minDetail(10) / 10 +
             ' 毫米的空间；请先上移文本框，或先添加明细表。'
         );
       notes.push(
-        '1.x 模板没有明细表，而 2.0 的明细带必须有一个明细表：已加入默认明细表（结果的前 ' +
+        '旧版模板没有明细表，而新版的明细带必须有一个明细表：已加入默认明细表（结果的前 ' +
           n +
           ' 个字段，10 点，全宽），请按需要调整列。'
       );
@@ -2740,7 +2748,7 @@ window.createReportingDocuments = function (ports) {
       notes.push(
         '明细表原在第一页 y ' +
           t.y +
-          ' 毫米；2.0 的明细表紧接在上方各带之后，现在位于安全区顶部（y 25 毫米）。需要留白时请添加单据头带。'
+          ' 毫米；新版模板的明细表紧接在上方各带之后，现在位于安全区顶部（y 25 毫米）。需要留白时请添加单据头带。'
       );
     table.id = id();
     bands.detail = {elements: [table]};
@@ -2751,7 +2759,7 @@ window.createReportingDocuments = function (ports) {
       notes.push(
         '表格下方的 ' +
           below.length +
-          ' 个文本框已移到单据尾带：2.0 把单据尾带放在明细表最后一行（含合计）之后，不再停在原来的页面位置，与 1.x 预览不同；单据头中的文本框位置不变。'
+          ' 个文本框已移到单据尾带：新版把单据尾带放在明细表最后一行（含合计）之后，不再停在原来的页面位置，与 旧版预览不同；单据头中的文本框位置不变。'
       );
     }
     const rows = d.elements.filter(e => e.source === 'row').length,
@@ -2759,17 +2767,22 @@ window.createReportingDocuments = function (ports) {
     if (rows)
       notes.push(
         rows +
-          ' 个行字段文本框已改为分组字段文本。2.0 按分组生成文档，字段文本须是分组字段，或在组内各行取值相同，否则预览被拒绝（单据头带的元素会被描出）；当前无分组（整个快照一份文档），请在“分组字段”中选择维度字段。'
+          ' 个行字段文本框已改为分组字段文本。新版模板按分组生成单据，字段文本须是分组字段，或在组内各行取值相同，否则不能预览（有问题的元素会被描出）；现在不分组（全部数据一份单据），请在“分组字段”中选择维度字段。'
       );
-    if (totals) notes.push(totals + ' 个合计文本框已改为分组合计（对分组内各行精确求和；无分组时即整个快照）。');
+    if (totals) notes.push(totals + ' 个合计文本框已改为分组合计（对分组内各行精确求和；不分组时即全部数据）。');
     const p = d.print;
-    if (p && p.mode === 'variables') notes.push('警告：变量层模式不属于 2.0，已丢弃；2.0 打印全部文本（含固定文字）。');
+    if (p && p.mode === 'variables')
+      notes.push('警告：变量层模式不属于新版模板，已丢弃；新版打印全部文本（含固定文字）。');
     if (p && (p.offset_x !== 0 || p.offset_y !== 0))
       notes.push(
-        '警告：整体偏移 ' + p.offset_x + ' / ' + p.offset_y + ' 毫米不属于 2.0，已丢弃；文本位置按偏移前的位置转换。'
+        '警告：整体偏移 ' +
+          p.offset_x +
+          ' / ' +
+          p.offset_y +
+          ' 毫米不属于新版模板，已丢弃；文本位置按偏移前的位置转换。'
       );
-    if (d.background) notes.push('警告：底稿引用不属于 2.0，已丢弃；2.0 预览不叠加底稿。');
-    if (t) notes.push('明细表的“高”不属于 2.0：明细带占满上下各带留下的页面空间，续页从页眉带下方开始。');
+    if (d.background) notes.push('警告：底稿引用不属于新版模板，已丢弃；新版预览不叠加底稿。');
+    if (t) notes.push('明细表的“高”不属于新版模板：明细带占满上下各带留下的页面空间，续页从页眉带下方开始。');
     return {
       config: {
         schema_version: '2.0',
@@ -2785,24 +2798,25 @@ window.createReportingDocuments = function (ports) {
   function renderConvert() {
     const two = is2(config);
     $('doc-convert').hidden = !config || two;
+    $('doc-convert-panel').hidden = !!two && !conversion.length;
     $('doc-convert-status').textContent = !config
-      ? '尚无当前授权模板。'
+      ? '尚无打开的模板。'
       : two
         ? conversion.length
-          ? '本模板由 1.x 转换而来，尚未保存；转换时的说明如下。'
-          : '当前是 2.0 分带模板。'
-        : '当前是 1.x 模板；“转换为 2.0”生成 2.0 配置并作为未保存的修改打开（可撤销），保存才会成为新版本。';
+          ? '本模板由旧版升级而来，尚未保存；转换时的说明如下。'
+          : '这是新版模板。'
+        : '这是旧版模板，放不了图片、线和条码，也不能按分组出具。升级以后就可以；升级可以撤销，保存以后才生效。';
     $('doc-convert-notes').replaceChildren(...(two ? conversion : []).map(n => node('li', n)));
   }
   $('doc-convert').addEventListener('click', () =>
     action(() => {
-      if (!config || is2(config)) throw Error('只有 1.x 模板可以转换为 2.0。');
+      if (!config || is2(config)) throw Error('只有旧版模板可以升级为新版。');
       const out = convertTo2(config);
-      apply(out.config, '转换为 2.0');
+      apply(out.config, '升级为新版');
       conversion = out.notes;
       renderConvert();
       $('doc-status').textContent =
-        '已转换为 2.0（未保存）：' +
+        '已升级为新版（未保存）：' +
         (out.notes.some(n => n.startsWith('警告')) ? '有被丢弃的设置，见下方说明；' : '') +
         '请先生成预览核对，再保存为新版本。';
     })
@@ -3032,7 +3046,7 @@ window.createReportingDocuments = function (ports) {
   $('doc-json-save').addEventListener('click', () =>
     action(() => {
       $('doc-json').value = JSON.stringify(config, null, 2);
-      $('doc-status').textContent = '元数据JSON已生成，可复制保存；不包含数据或授权。';
+      $('doc-status').textContent = 'JSON 已生成，可以复制保存；不包含数据。';
     })
   );
   $('doc-json-open').addEventListener('click', () =>
@@ -3048,7 +3062,7 @@ window.createReportingDocuments = function (ports) {
       validate(config);
       const row = Number($('doc-row').value);
       if (!ports.snapshot() || !Number.isSafeInteger(row) || row < 1 || row > 1000)
-        throw Error('请先生成/打开冻结快照，并填写有效的快照全局行号。');
+        throw Error('请先查询数据，再填写有效的行号。');
       ports.download(
         {config: JSON.parse(JSON.stringify(config)), snapshot_id: ports.snapshot(), row_index: row - 1},
         undefined,
@@ -3116,7 +3130,7 @@ window.createReportingDocuments = function (ports) {
     body.replaceChildren();
     wrap.hidden = true;
     if (v === null) {
-      if (checks) line.textContent = '模板或快照已变化，上一次的检查结果已作废；请重新检查样本。';
+      if (checks) line.textContent = '模板或数据变了，上一次的检查结果已作废；请重新检查样本。';
       checks = null;
       return;
     }
@@ -3181,15 +3195,15 @@ window.createReportingDocuments = function (ports) {
         (v.rows.length - bad) +
         ' 行，不通过 ' +
         bad +
-        ' 行。只核对版面（字体、字符与尺寸），不渲染 PDF；Typst 渲染才能发现的问题仍以 PDF 预览为准。'
-      : '快照没有可检查的行。';
+        ' 行。这里只核对放不放得下（字体、字符与尺寸），最后的样子以 PDF 预览为准。'
+      : '没有可检查的行。';
     wrap.hidden = !v.rows.length;
   }
   $('doc-check').addEventListener('click', () =>
     action(() => {
       previews();
       validate(config);
-      if (!ports.snapshot()) throw Error('请先生成/打开冻结快照，再检查样本。');
+      if (!ports.snapshot()) throw Error('请先查询数据，再检查样本。');
       const body = {config: JSON.parse(JSON.stringify(config)), snapshot_id: ports.snapshot(), samples: 'boundary'};
       $('doc-check-status').textContent = '正在检查样本…';
       ports.check(body, v => showChecks(v, body));
@@ -3249,7 +3263,7 @@ window.createReportingDocuments = function (ports) {
   }
   // Rename in place: an empty name removes it (the studio then shows the template's number). The result is '' or the refusal.
   function rename(value) {
-    if (!config || !result || !query || !ports.active()) return '请先查询当前授权数据并等待操作结束。';
+    if (!config || !result || !query || !ports.active()) return '请先查询数据并等待操作结束。';
     const v = value.trim(),
       d = clone(config);
     if (v === '') delete d.name;
@@ -3310,7 +3324,7 @@ window.createReportingDocuments = function (ports) {
         else result2 = 'table-options';
         return;
       }
-      if (!map[kind]) throw Error('1.x 模板不支持这个组件：先转换为 2.0 分带模板（页面 › 区段设置）。');
+      if (!map[kind]) throw Error('旧版模板放不了这个组件：请先升级模板（页面 › 区段设置）。');
       add(map[kind], o);
     });
     return result2;
@@ -3406,13 +3420,7 @@ window.createReportingDocuments = function (ports) {
     action(() => {
       if (!clip) throw Error('剪贴板是空的：先复制或剪切项目。');
       if (clip.two !== is2(config))
-        throw Error(
-          '剪贴板里的项目来自 ' +
-            (clip.two ? '2.0' : '1.x') +
-            ' 模板，不能粘贴到' +
-            (is2(config) ? ' 2.0 ' : ' 1.x ') +
-            '模板。'
-        );
+        throw Error(clip.two ? '新版模板里的组件不能粘贴到旧版模板。' : '旧版模板里的组件不能粘贴到新版模板。');
       const made = [];
       if (is2(config)) {
         const d = clone(config),
@@ -3590,7 +3598,7 @@ window.createReportingDocuments = function (ports) {
     previewed = false;
   function loadVersions(then) {
     action(() => {
-      if (!own()) throw Error('请先保存或打开当前数据集的服务器模板。');
+      if (!own()) throw Error('请先保存或打开当前数据集的模板。');
       listServer(values => {
         const mine = values.find(v => v.id === saved.id);
         latest = mine ? mine.version : saved.version;
@@ -3721,7 +3729,7 @@ window.createReportingDocuments = function (ports) {
     binding: () => (query ? binding() : null),
     columns: () => (result ? result.columns.map(c => ({id: c.id, label: c.label, type: c.type})) : []),
     blank(name, preset) {
-      if (!result || !query) throw Error('请先查询当前授权数据。');
+      if (!result || !query) throw Error('请先查询数据。');
       if (name !== undefined && !nameOk(name)) throw Error(NAME_RULE);
       const pre = presetById(preset || 'a4');
       if (!pre) throw Error('页面预设无效。');
@@ -3752,7 +3760,7 @@ window.createReportingDocuments = function (ports) {
     },
     importJSON(text) {
       try {
-        if (!ports.active() || !result) throw Error('请先查询当前授权数据并等待操作结束。');
+        if (!ports.active() || !result) throw Error('请先查询数据并等待操作结束。');
         if (new TextEncoder().encode(text).length > 65536) throw Error('模板超过64KiB。');
         const d = JSON.parse(text);
         validate(d);
@@ -3763,8 +3771,13 @@ window.createReportingDocuments = function (ports) {
       }
     },
     openServer,
+    // The template on the canvas when it holds edits that are nowhere else: {name, binding}, or null. A template that was never saved
+    // counts once somebody has changed it.
+    unsaved: () =>
+      config && (dirty() || (!own() && past.length)) ? {name: titleText() || '未命名', binding: config.binding} : null,
   };
   const api = {
+    named: dataset => (ports.named ? ports.named(dataset) : dataset.id),
     canvas,
     bandLabels,
     nameOk,
@@ -3776,7 +3789,7 @@ window.createReportingDocuments = function (ports) {
       return v
         ? {
             count: countOf(v.config),
-            dataset: v.config.binding.dataset.id + '@' + v.config.binding.dataset.version,
+            dataset: api.named(v.config.binding.dataset) + ' v' + v.config.binding.dataset.version,
             schema: 'schema ' + v.config.schema_version,
           }
         : null;
@@ -3888,7 +3901,7 @@ window.createReportingDocuments = function (ports) {
       for (const id of ['doc-panel-elements', 'doc-panel-table', 'doc-panel-background', 'doc-panel-print'])
         $(id).hidden = false;
       $('doc-convert').hidden = true;
-      $('doc-convert-status').textContent = '尚无当前授权模板。';
+      $('doc-convert-status').textContent = '尚无打开的模板。';
       $('doc-convert-notes').replaceChildren();
       for (const id of [
         'doc2-group',
@@ -3905,7 +3918,7 @@ window.createReportingDocuments = function (ports) {
       $('doc-check-body').replaceChildren();
       $('doc-check-wrap').hidden = true;
       $('doc-check-status').textContent =
-        '检查样本：用当前模板检查冻结快照的首行、末行与各行字段最长/最短的行，不渲染 PDF。';
+        '检查样本：用当前模板试排第一行、最后一行与各字段最长、最短的行，不生成 PDF。';
       $('doc-check').hidden = true;
       canvas.clear();
       backgrounds = [];
@@ -3916,13 +3929,13 @@ window.createReportingDocuments = function (ports) {
       imagesAsked = false;
       $('doc-image-file').value = '';
       $('doc2-image-listing').replaceChildren();
-      $('doc-image-status').textContent = '尚无当前授权模板。';
-      $('doc-background-status').textContent = '尚无当前授权模板。';
+      $('doc-image-status').textContent = '尚无打开的模板。';
+      $('doc-background-status').textContent = '尚无打开的模板。';
       $('doc-pdf').hidden = $('doc-saved-pdf').hidden = true;
       $('doc-issue').hidden = true;
       $('doc-issues-body').replaceChildren();
       $('doc-issues-wrap').hidden = true;
-      $('doc-issue-status').textContent = '正式出具需要已发布模板、冻结快照与行号。';
+      $('doc-issue-status').textContent = '正式出具需要已发布的模板、数据与行号。';
       resetRelease();
       result = null;
       query = null;
@@ -3933,10 +3946,10 @@ window.createReportingDocuments = function (ports) {
       $('doc-print-mode').value = 'full';
       $('doc-offset-x').value = '0';
       $('doc-offset-y').value = '0';
-      $('doc-print-status').textContent = '尚无当前授权模板。';
+      $('doc-print-status').textContent = '尚无打开的模板。';
       $('doc-server-listing').replaceChildren();
       $('doc-server-version').value = '1';
-      $('doc-server-status').textContent = '查询当前授权结果后可使用服务器模板。';
+      $('doc-server-status').textContent = '查询数据后可以打开和保存模板。';
       $('doc-elements').replaceChildren();
       $('doc-field').replaceChildren();
       $('doc-table-columns').replaceChildren();
@@ -3944,7 +3957,7 @@ window.createReportingDocuments = function (ports) {
       $('doc-json').value = '';
       $('doc-text').value = '';
       $('doc-row').value = '1';
-      $('doc-status').textContent = '先查询当前授权数据；生成PDF需冻结快照。';
+      $('doc-status').textContent = '先查询数据，再生成 PDF。';
       clip = null;
       painter = null;
       versionCache = new Map();
@@ -3967,7 +3980,7 @@ window.createReportingDocuments = function (ports) {
       if (saved && !sameBinding(saved.config)) saved = null;
       $('doc-server-status').textContent = saved
         ? '正在编辑模板 ' + saved.id + ' · 版本 ' + saved.version
-        : '未关联服务器模板。';
+        : '还没有保存。';
       const key = JSON.stringify([q, ports.snapshot()]);
       if (key !== scope) {
         past = [];
@@ -4020,8 +4033,8 @@ window.createReportingDocuments = function (ports) {
       $('doc-pdf').hidden = $('doc-saved-pdf').hidden = $('doc-check').hidden = !ports.previews();
       $('doc-issue').hidden = !ports.issuance();
       $('doc-status').textContent = ports.previews()
-        ? '单页文本模板；生成PDF需当前冻结快照，行号为快照全局行号。'
-        : '单页文本模板；服务端未启用 PDF 渲染，不提供预览。';
+        ? '单页文本模板；填写要预览的行号后生成 PDF。'
+        : '单页文本模板；这里没有启用 PDF，不能预览。';
       touch();
     },
   };

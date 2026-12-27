@@ -57,7 +57,7 @@ window.createReportingReportEditor = function (ports) {
   // The name a new condition has for its reader: the field, and the operator where a field alone would say something else.
   function labelOf(c) {
     if (c.kind === 'companies') return '公司';
-    if (c.kind === 'as_of') return '数据时点';
+    if (c.kind === 'as_of') return '数据日期';
     const column = columnOf(c.field),
       name = column ? column.label : c.field;
     return ['eq', 'in', 'between'].includes(c.operator) ? name : name + ports.operators()[c.operator];
@@ -502,7 +502,7 @@ window.createReportingReportEditor = function (ports) {
     if (d.versions.length > 1) {
       const s = select(
         '数据集',
-        d.versions.map(v => [v.dataset.version, v.dataset.id + ' · 版本 ' + v.dataset.version]),
+        d.versions.map(v => [v.dataset.version, ports.titled(v) + ' · 版本 ' + v.dataset.version]),
         d.dataset.dataset.version,
         v => {
           moveTo(d.versions.find(x => x.dataset.version === v));
@@ -511,8 +511,7 @@ window.createReportingReportEditor = function (ports) {
       );
       s.id = dataLabel.htmlFor = 'report-edit-dataset';
       data.append(dataLabel, s);
-    } else
-      data.append(dataLabel, node('p', d.dataset.dataset.id + ' · 版本 ' + d.dataset.dataset.version, 'report-fact'));
+    } else data.append(dataLabel, node('p', ports.titled(d.dataset), 'report-fact'));
     grid.append(place, data);
     p.append(grid);
     return p;
@@ -565,7 +564,7 @@ window.createReportingReportEditor = function (ports) {
     p.append(
       node(
         'p',
-        '固定的条件不是权限：能查询这个数据集的人，可以在工作台看到其余的数据。要限制谁能看什么，由来源产品的授权决定。',
+        '固定的条件不是权限：能查询这个数据集的人，可以在自助查询里看到其余的数据。要限制谁能看什么，由业务系统的授权决定。',
         'help report-part-note'
       )
     );
@@ -578,7 +577,7 @@ window.createReportingReportEditor = function (ports) {
       column = c.kind === 'filter' ? columnOf(c.field) : null,
       entry = c.kind === 'filter' ? filterOf(c.field) : null,
       fits = c.kind !== 'filter' || (!!entry && !!column && entry.operators.includes(c.operator)),
-      what = c.kind === 'companies' ? '公司' : c.kind === 'as_of' ? '数据时点' : column ? column.label : c.field;
+      what = c.kind === 'companies' ? '公司' : c.kind === 'as_of' ? '数据日期' : column ? column.label : c.field;
     el.dataset.condition = keyOf(c);
     const head = node('div', undefined, 'report-condition-head'),
       name = node('b', what);
@@ -872,7 +871,7 @@ window.createReportingReportEditor = function (ports) {
       const line = node('div', undefined, 'report-line');
       line.append(
         button(
-          '在工作台调整表格',
+          '在自助查询里调整表格',
           () => {
             ports.design({
               key: d.key,
@@ -886,7 +885,7 @@ window.createReportingReportEditor = function (ports) {
           'table',
           'report-design-table'
         ),
-        node('span', '列、次序、名称、数字格式、小计与标记在工作台的布局设计器里改，看着真实数据改。', 'help')
+        node('span', '列、次序、名称、数字格式、小计与标记在自助查询的“调整表格”里改，看着真实数据改。', 'help')
       );
       if (d.summaries.length)
         line.append(
@@ -1155,13 +1154,13 @@ window.createReportingReportEditor = function (ports) {
         name = c ? '“' + labelOf(c) + '”' : '';
       switch (detail.reason) {
         case 'DATASET_ABSENT':
-          return '你的数据目录里没有这张报表要用的数据集。';
+          return '您的数据目录里没有这张报表要用的数据集。';
         case 'NOT_COVERED':
           return entry.startsWith('filters.')
             ? '数据集要求“' +
                 ((columnOf(entry.slice(8)) || {}).label || entry.slice(8)) +
                 '”必须有值：请加上它，设为必填或由报表固定。'
-            : '公司与数据时点必须由读者填写或由报表固定。';
+            : '公司与数据日期必须由读者填写或由报表固定。';
         case 'NOT_PUBLISHED':
           return (name || '一个条件或排序') + ' 不在数据集公布的范围里。';
         case 'VALUE':
@@ -1178,11 +1177,11 @@ window.createReportingReportEditor = function (ports) {
             doc = at && draft && draft.documents[Number(at[1]) - draft.summaries.length - (draft.table ? 1 : 0)];
           return (
             (doc && doc.label ? '单据“' + doc.label + '”' : '一张单据') +
-            ' 不能让读者打印：它的模板显示出具编号，或是旧版（1.x）模板。请取消“读者可以打印”，或换一个模板。'
+            ' 不能让读者打印：它的模板显示出具编号，或是旧版模板。请取消“读者可以打印”，或换一个模板。'
           );
         }
         case 'TABLE':
-          return '表格与数据集不相符：请在工作台调整表格。';
+          return '表格与数据集不相符：请在自助查询里调整表格。';
         case 'NOT_A_DIMENSION':
         case 'NOT_A_DATE':
         case 'NOT_SUMMED': {
@@ -1231,7 +1230,7 @@ window.createReportingReportEditor = function (ports) {
         const latest = await ports.call(pathOf(d.space) + '/' + d.id).catch(() => null);
         if (draft !== d) return;
         d.problem =
-          '别处已经保存了更新的版本，你的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动；要在别处的版本上改，请放弃修改后重新编辑。';
+          '别处已经保存了更新的版本，您的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动；要在别处的版本上改，请放弃修改后重新编辑。';
         if (ports.valid(latest, d.id)) d.version = latest.version;
         saving = false;
         render('report-save');

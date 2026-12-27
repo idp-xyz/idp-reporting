@@ -279,6 +279,16 @@ func build(s r.Snapshot, m *measurer, created time.Time) (*document, error) {
 	return buildTable(s, nil, nil, m, created)
 }
 
+// companiesSaid is the companies of the query as the meta line has them: their ids, or 全部 for a source the platform reads itself when every
+// row was asked for (adapters/direct.Everything). Of any other source the same sign is an id like the others.
+func companiesSaid(s r.Snapshot) string {
+	class := s.Result.Evidence.DataClass
+	if (class == r.DataClassDirect || class == r.DataClassManual) && slices.Equal(s.Query.Companies, []string{"*"}) {
+		return "全部"
+	}
+	return strings.Join(s.Query.Companies, "、")
+}
+
 // buildTable is build for the whole snapshot (p nil) or for the presentation p (S23-A): the same measuring, fitting and checking of every
 // printed character, over what plainTable or presentedTable say is printed.
 //
@@ -362,7 +372,7 @@ func buildTable(s r.Snapshot, p *r.Presentation, groupings []present.Grouping, m
 		}
 	}
 	dataset := s.Query.Dataset.ID + "@" + s.Query.Dataset.Version
-	meta := fmt.Sprintf("%s · 截至 %s（%s）· 公司 %s · %d 行 · 生成于 %s UTC", dataset, s.Query.AsOf, s.Query.Timezone, strings.Join(s.Query.Companies, "、"), s.Result.RowCount(), created.UTC().Format("2006-01-02 15:04:05")) + t.meta
+	meta := fmt.Sprintf("%s · 截至 %s（%s）· 公司 %s · %d 行 · 生成于 %s UTC", dataset, s.Query.AsOf, s.Query.Timezone, companiesSaid(s), s.Result.RowCount(), created.UTC().Format("2006-01-02 15:04:05")) + t.meta
 	// The scope lines under the meta line and the mark beside the snapshot's id in the footer of every page; both empty, and the
 	// footer what it always was, for a query without filters and without a sort.
 	var mark string

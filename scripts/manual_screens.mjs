@@ -255,7 +255,7 @@ const setSelect = (sel, value) =>
   evalJs(
     `(()=>{const e=${q(sel)};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));return e.value;})()`
   );
-// 公司范围: one listed company is chosen already; otherwise the demo's is ticked by its name.
+// 公司: one listed company is chosen already; otherwise the demo's is ticked by its name.
 const chooseCompany = async () => {
   await waitFor(`document.querySelectorAll('#query-companies-picker input[type=checkbox]').length>0`, 'the companies');
   if (await evalJs(`!document.querySelector('#query-companies-picker input[type=checkbox]:checked')`))
@@ -278,6 +278,11 @@ const nav = async target => {
     await click('.app-rail [data-panel="tasks"]');
     await waitFor(`!document.getElementById('sh-d-tasks').hidden`, 'the tasks panel');
   } else {
+    // On a phone the rail is a drawer behind the menu button (ADR 0037).
+    if (await evalJs(`!!document.getElementById('nav-toggle').offsetParent`)) {
+      await click('#nav-toggle');
+      await sleep(300);
+    }
     await click(`.app-rail [data-page="${target}"]`);
     await waitFor(`!document.getElementById('page-${target}').hidden`, 'page ' + target);
   }
@@ -419,6 +424,8 @@ async function main() {
   page = connect(target.webSocketDebuggerUrl);
   await page.ready;
   await send('Page.enable');
+  // A preview opens in a tab of its own (ADR 0037); refused one, the console gives the file, and the file is the evidence here.
+  await send('Page.addScriptToEvaluateOnNewDocument', {source: 'window.open = () => null;'});
   await send('Runtime.enable');
   await send('Page.bringToFront');
   await send('Emulation.setFocusEmulationEnabled', {enabled: true});
@@ -437,7 +444,7 @@ async function main() {
 
   // ---- 02 the workbench after the sign-in; 03 the data drawer with the fields; 04/05 the dashboard's start card and its drawer; 06 ------
   await typeInto('#access-token', token);
-  await clickBtn('.connection-card', '连接工作区');
+  await clickBtn('.connection-card', '登录');
   await waitFor(
     `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
     'signed in',
@@ -478,24 +485,15 @@ async function main() {
   await nav('workspace');
   await top();
   await shot('02-home');
-  await click('#sh-data-chip');
-  await waitFor(
-    `!document.getElementById('sh-d-data').hidden&&!document.getElementById('sh-fields-list').hidden`,
-    'the data drawer with the fields'
-  );
+  await click('#page-workspace .query-facts > summary');
+  await waitFor(`!document.getElementById('sh-fields-list').hidden`, 'the fields of the dataset');
   await shot('03-data-fields');
-  await key('Escape');
-  await sleep(250);
-  await nav('dashboard');
-  await waitFor(`!document.getElementById('bd-start').hidden`, 'the start card');
-  await shot('04-dashboard-start');
-  await click('#bd-start-open');
-  await waitFor(`!document.getElementById('sh-d-data').hidden`, 'the data drawer from the start card');
-  await shot('05-data-drawer');
-  await key('Escape');
-  await sleep(250);
-  await nav('workspace');
+  await click('#page-workspace .query-facts > summary');
   await shot('06-workbench-empty');
+  await nav('boards');
+  await waitFor(`/还没有看板/.test(document.getElementById('boards-empty').textContent)`, 'the list of dashboards');
+  await shot('04-dashboard-start');
+  await nav('workspace');
 
   // ---- 11 the second product connection; 07 the preview; 08 the snapshot ----------------------------------------------------------------------
   const finance = await evalJs(`document.getElementById('query-product').value`);
@@ -528,7 +526,7 @@ async function main() {
   await chooseCompany();
   await click('#preview');
   await waitFor(
-    `!document.getElementById('result-table-wrap').hidden&&document.getElementById('result-kind').textContent==='查询预览'`,
+    `!document.getElementById('result-table-wrap').hidden&&document.getElementById('result-kind').textContent==='快速预览'`,
     'the preview',
     30000
   );
@@ -537,7 +535,7 @@ async function main() {
   if (!shipping) await shot('11-shipment-preview');
   await shot('07-workbench-preview');
   await click('#snapshot');
-  await waitFor(`document.getElementById('result-kind').textContent==='冻结快照'`, 'the snapshot', 60000);
+  await waitFor(`document.getElementById('result-kind').textContent==='已取数'`, 'the snapshot', 60000);
   await idle();
   // The caption names the pager (每页 2 / 25 / 50 行), which the larger type of S09-A puts just below the fold at 900 px: the page is shown
   // from the pager up; the title with its 冻结快照 badge and the export buttons stay in view.
@@ -564,11 +562,21 @@ async function main() {
   await top();
 
   // ---- 12–15 the dashboard studio: three widgets, the structure panel, 保存并发布, the versions --------------------------------------------
-  await nav('dashboard');
-  await waitFor(`!document.getElementById('bd-desk').hidden`, 'the desk');
+  await nav('boards');
+  await clickBtn('#page-boards', '新建看板');
+  await waitFor(`!!document.querySelector('#boards-dataset option[value]')`, 'the datasets', 30000);
+  await typeInto('#boards-name', '每周应收');
+  await shot('05-data-drawer');
+  await click('#boards-create');
+  await waitFor(
+    `!document.getElementById('page-dashboard').hidden&&!document.getElementById('bd-desk').hidden`,
+    'the desk',
+    40000
+  );
+  await idle();
   await clickBtn('#bd-sidebar', '添加指标卡');
   await clickBtn('#bd-sidebar', '添加明细表');
-  await clickBtn('#bd-sidebar', '添加当前页柱状图');
+  await clickBtn('#bd-sidebar', '添加柱状图');
   await waitFor(`document.getElementById('board-widgets').children.length===3`, 'three widgets');
   // The clicks scrolled the component panel down to the last button: back to its top, as a person sees it first.
   await evalJs(
@@ -607,11 +615,12 @@ async function main() {
   await idle();
   await shot('16-tasks-panel');
   const jobId = await evalJs(
-    `(()=>{const rows=[...document.querySelectorAll('#tasks-body tr')];const r=rows[rows.length-1]||rows[0];return r?r.cells[1].textContent.trim():'';})()`
+    `(()=>{const rows=[...document.querySelectorAll('#tasks-body tr')];const r=rows[rows.length-1]||rows[0];return r?r.querySelector('.task-id').title:'';})()`
   );
+  await click('#sh-d-tasks .restore-more > summary');
   await typeInto('#restore-id', jobId);
   await clickBtn('#sh-d-tasks', '打开任务');
-  await noticeHas('已恢复');
+  await noticeHas('已打开这次任务');
   await idle();
   await shot('17-tasks-restored');
   await key('Escape');
@@ -630,7 +639,7 @@ async function main() {
   await shot('19-sample-preview');
   await key('Escape');
   await waitFor(`!${q(DIALOG)}`, 'the preview closed');
-  await clickBtn('#page-library .library-header', '新建模板');
+  await click('#lib-new');
   await waitFor(q(DIALOG), 'the wizard');
   await shot('21-wizard');
   await key('Escape');
@@ -657,7 +666,7 @@ async function main() {
   await evalJs(
     `[...document.querySelectorAll(${JSON.stringify(DIALOG + ' tbody tr')})].forEach(tr=>{const s=tr.querySelector('select');if(tr.cells[1].textContent==='单据'&&s&&s.value){s.value='';s.dispatchEvent(new Event('change',{bubbles:true}));}})`
   );
-  await clickBtn(DIALOG, '复制并进入设计器');
+  await clickBtn(DIALOG, '复制并打开');
   await waitFor(
     `!document.getElementById('page-documents').hidden&&document.getElementById('st-name').textContent===${JSON.stringify(COPY)}`,
     'the copy opens in the studio',
@@ -725,7 +734,7 @@ async function main() {
         '30-studio-preview: the PDF preview was refused: ' +
           (await evalJs(`document.getElementById('notice').textContent`))
       );
-  } else note('30-studio-preview: the demo has no PDF renderer, so 生成PDF预览 is not offered');
+  } else note('30-studio-preview: the demo has no PDF renderer, so 生成预览 is not offered');
   await shot('30-studio-preview');
   await key('Escape');
   await sleep(200);
@@ -742,23 +751,24 @@ async function main() {
     `[...document.querySelectorAll('#issue-templates label')].find(l=>l.textContent.includes(${JSON.stringify(ISSUED_TEMPLATE)}))`,
     ISSUED_TEMPLATE
   );
+  await waitFor(`!!document.querySelector('#issue-batch-list input[type=checkbox]')`, 'what can be issued', 60000);
   await idle();
+  await click('#issue-batch-list input[type=checkbox]');
   await top();
   await shot('31-issue-page');
-  const issues = await evalJs(`!document.getElementById('issue-go').disabled`);
+  const issues = await evalJs(`!document.getElementById('issue-batch-go').disabled`);
   if (issues) {
-    await click('#issue-go');
+    await click('#issue-batch-go');
     await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
     await clickBtn('#sh-d-issue', '确认出具');
     await waitFor(
-      `/下载已发起|出具失败|正式出具：/.test(document.getElementById('notice').textContent)`,
+      `/已出具|出具失败|没有出具/.test(document.getElementById('issue-batch-note').textContent)`,
       'the issue finished',
       90000
     );
     await idle();
-    const said = await evalJs(`document.getElementById('notice').textContent`);
-    if (!/No\. [A-Za-z0-9._-]+/.test(said) || !said.includes('下载已发起'))
-      note('32-issued: the issue did not finish with a number: ' + said);
+    const said = await evalJs(`document.getElementById('issue-batch-note').textContent`);
+    if (!/No\. [A-Za-z0-9._-]+/.test(said)) note('32-issued: the issue did not finish with a number: ' + said);
     await top();
   } else note('32-issued: the demo offers no official issue (no PDF renderer or issuance); the figure shows the page');
   await shot('32-issued');
@@ -766,14 +776,19 @@ async function main() {
   // ---- 47/48 a document for every customer at once, and one of them made void (S24-C) ---------------------------------------------------------
   await evalJs(`document.querySelector('#issue-templates input[type=radio][data-space=team]').click()`);
   if (issues) {
-    await waitFor(`!document.getElementById('issue-batch-open').disabled`, 'the statement is picked', 30000);
-    await click('#issue-batch-open');
-    await waitFor(`document.querySelectorAll('#issue-batch-list .print-item').length===3`, 'the documents', 30000);
+    await waitFor(
+      `(l=>l.length===3&&l.every(i=>!/^第/.test(i.querySelector('.print-key').textContent)))([...document.querySelectorAll('#issue-batch-list .print-item')])`,
+      'the documents',
+      30000
+    );
+    await evalJs(
+      `document.querySelectorAll('#issue-batch-list input[type=checkbox]').forEach(i=>{if(!i.checked)i.click();})`
+    );
     await click('#issue-batch-go');
     await waitFor(`!document.getElementById('sh-d-issue').hidden`, 'the confirmation');
     await click('#issue-confirm');
     await waitFor(
-      `/^已出具 3 份，编号/.test(document.getElementById('issue-batch-note').textContent)`,
+      `/^已出具 3 份，/.test(document.getElementById('issue-batch-note').textContent)`,
       'the three documents issued',
       90000
     );
@@ -952,7 +967,7 @@ async function main() {
   );
   await click('#snapshot');
   await waitFor(
-    `document.getElementById('result-kind').textContent==='冻结快照'&&!document.getElementById('preview').disabled`,
+    `document.getElementById('result-kind').textContent==='已取数'&&!document.getElementById('preview').disabled`,
     'the snapshot of many rows',
     60000
   );
@@ -1029,13 +1044,13 @@ async function main() {
   // ---- 10 a company the source refuses, last because it needs a session of its own: the demo lists its one company whole, so nothing else can
   // be typed. The figure is of a product whose list is not whole (the answer of /companies says so here); the refusal is the server's. ---------
   await nav('workspace');
-  await clickBtn('.console-header', '退出工作区');
+  await clickBtn('.console-header', '退出');
   await waitFor(`!document.getElementById('connection-overlay').hidden`, 'signed out');
   await evalJs(
     `(()=>{const real=window.fetch;window.fetch=async(url,o)=>{const r=await real(url,o);if(!String(url).includes('/companies?')||!r.ok)return r;return new Response(JSON.stringify({...(await r.json()),partial:true}),{status:200,headers:{'Content-Type':'application/json'}});};})()`
   );
   await typeInto('#access-token', token);
-  await clickBtn('.connection-card', '连接工作区');
+  await clickBtn('.connection-card', '登录');
   await waitFor(
     `document.getElementById('connection-overlay').hidden&&document.getElementById('query-dataset').options.length>0`,
     'signed in to the list that is not whole',

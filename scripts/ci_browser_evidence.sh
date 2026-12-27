@@ -147,11 +147,13 @@ if(over.length){console.error("== baseline: over the documented numbers: "+over.
 # the same run; docs/UX_BASELINE_S07.md "T13：按时刻筛选").
 # S28-C made the reports the first page (ADR 0031): T1, which starts at the workbench, pays one click and one page switch to get there
 # (T1–T13 measured 56 / 13 before; docs/UX_BASELINE_S07.md "R1：只读者用报表").
-hold "$out/baseline.json" 57 14 0 0 || failed=1
+# ADR 0037 (2026-12-25) walked the console from the person's side: T9 a click less, T2 a page more, the list of dashboards.
+hold "$out/baseline.json" 56 15 0 0 || failed=1
 # S12-D: the team tasks. Their one dead end is the approver's: the studio needs their own authorized data before it opens a template.
 # S28-C: T8 starts at the workbench too and pays the same (25 / 8 before).
 # S28-D added task T14 (存为报表 → 保存; the colleague publishes) after T10: its own 10 clicks and 2 page switches are in these totals.
-hold "$out/baseline-team.json" 36 11 0 1 || failed=1
+# ADR 0037: a template that is opened gets its data by itself, so the approver has no dead end any more (36 / 11 / 0 / 1 before).
+hold "$out/baseline-team.json" 32 9 0 0 || failed=1
 # S28-C: the acceptance task of M1. A person who holds the viewer role alone: sign in, open the report, change a condition, run, download.
 # S28-E added R2 (设为定时 → 运行记录 → 打开那次结果): its own 4 clicks and 2 page switches are in these totals.
 hold "$out/baseline-reader.json" 9 2 0 0 || failed=1
@@ -166,5 +168,6 @@ hold "$out/baseline-summary.json" 8 0 0 0 || failed=1
 # S32-B: printing, the first acceptance task of M4: two conditions, the run, the labels, one of them taken out, the file.
 hold "$out/baseline-print.json" 8 0 0 0 || failed=1
 # S24-C: the official documents, the second acceptance task of M4: three issued at once (7 / 1), one of them cancelled (2 / 0).
-hold "$out/baseline-issue.json" 9 1 0 0 || failed=1
+# ADR 0037: the data comes with the document (two clicks less) and nothing is ticked beforehand (one more).
+hold "$out/baseline-issue.json" 8 1 0 0 || failed=1
 exit $failed

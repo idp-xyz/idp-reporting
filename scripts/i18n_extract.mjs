@@ -22,6 +22,7 @@ export const SCRIPTS = [
   'issue.js',
   'documents.js',
   'board.js',
+  'board-home.js',
   'companies.js',
   'filters.js',
   'report-editor.js',

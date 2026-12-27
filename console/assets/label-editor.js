@@ -1918,7 +1918,7 @@ window.createReportingLabelEditor = function (ports) {
           v.busy = false;
           if (shown) render();
           return ports.notify(
-            '别处已经保存了更新的版本，你的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动。',
+            '别处已经保存了更新的版本，您的修改还没有保存，仍在这一页。再按“保存”会把它存为更新的一版，不带别处的改动。',
             'error'
           );
         }
