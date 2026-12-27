@@ -166,7 +166,7 @@ func Check(cfg Config, reg Registry, getenv func(string) string) (Report, error)
 		}
 		secret := getenv(signin.ClientSecretEnv)
 		rep.SignInSecretSet = secret != ""
-		if _, err := signin.New(si.Client(secret)); err != nil {
+		if _, err := signin.New(*cfg.SignInClient(secret)); err != nil {
 			return rep, fmt.Errorf("sign_in is refused with %s or its ca_file (the value is not shown)", signin.ClientSecretEnv)
 		}
 	}

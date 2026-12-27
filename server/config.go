@@ -24,6 +24,7 @@ import (
 	"idp.local/reporting/delivery/email"
 	"idp.local/reporting/delivery/webhook"
 	"idp.local/reporting/embedding"
+	"idp.local/reporting/identity/accessjwt"
 	"idp.local/reporting/identity/signin"
 	"idp.local/reporting/labels/phi"
 	r "idp.local/reporting/reporting"
@@ -201,6 +202,19 @@ func (s *SignInConfig) Client(secret string) signin.Config {
 	return signin.Config{AuthorizationEndpoint: s.AuthorizationEndpoint, TokenEndpoint: s.TokenEndpoint, ClientID: s.ClientID, RedirectURI: s.RedirectURI, Scope: s.Scope, PasteFallback: s.PasteFallback, CA: s.CAFile, LoopbackHTTP: s.LoopbackHTTP, Timeout: seconds(s.Timeout), ClientSecret: secret}
 }
 
+// SignInClient is the sign-in's client as the whole configuration makes it: with token_profile hydra the browser asks for issuer.audience by name
+// (ADR 0040), because Hydra puts in a token only the audience that was asked for. Nil without the section.
+func (c *Config) SignInClient(secret string) *signin.Config {
+	if c.SignIn == nil {
+		return nil
+	}
+	client := c.SignIn.Client(secret)
+	if c.Issuer.TokenProfile == accessjwt.ProfileHydra {
+		client.Audience = c.Issuer.Audience
+	}
+	return &client
+}
+
 // SchedulesConfig is S16-A's section. The webhook's signing secrets are the environment's (REPORTING_WEBHOOK_SECRET, and for a tenant's own
 // endpoint the variable its entry names, S16-C), never the file's, and so is the SMTP password of the email (REPORTING_SMTP_PASSWORD, S16-B). Either deliverer, both or neither may be configured.
 type SchedulesConfig struct {
@@ -332,9 +346,11 @@ type ObjectStoreConfig struct {
 
 // IssuerConfig is the access-token profile of identity/accessjwt; the keys and the bindings are files.
 type IssuerConfig struct {
-	Issuer           string `json:"issuer"`
-	Audience         string `json:"audience"`
-	RequiredScope    string `json:"required_scope"`
+	Issuer        string `json:"issuer"`
+	Audience      string `json:"audience"`
+	RequiredScope string `json:"required_scope"`
+	// TokenProfile is how the issuer writes its access tokens (ADR 0040): "" and "rfc9068" for the standard's form, "hydra" for Ory Hydra's.
+	TokenProfile     string `json:"token_profile"`
 	MaxTokenLifetime int    `json:"max_token_lifetime"`
 	JWKSFile         string `json:"jwks_file"`
 	BindingsFile     string `json:"bindings_file"`
@@ -724,6 +740,16 @@ func (c *Config) Validate() error {
 	if i.MaxTokenLifetime < 1 || i.MaxTokenLifetime > MaxTokenLifetimeSeconds {
 		return configProblem("issuer.max_token_lifetime is required, in seconds, between 1 and %d", MaxTokenLifetimeSeconds)
 	}
+	switch i.TokenProfile {
+	case "", accessjwt.ProfileRFC9068:
+	case accessjwt.ProfileHydra:
+		// An ID token of the console's own sign-in is addressed to the console's client, and in this profile its type is an access token's.
+		if c.SignIn != nil && c.SignIn.ClientID == i.Audience {
+			return configProblem("issuer.audience must not be sign_in.client_id with token_profile hydra: an ID token is addressed to the client")
+		}
+	default:
+		return configProblem("issuer.token_profile is rfc9068 (the default) or hydra")
+	}
 	if len(c.CursorKeyFiles) < 1 || len(c.CursorKeyFiles) > MaxCursorKeyFiles {
 		return configProblem("cursor_key_files holds between 1 and %d files (newest first), not %d", MaxCursorKeyFiles, len(c.CursorKeyFiles))
 	}
@@ -848,7 +874,7 @@ func (c *Config) Validate() error {
 		if si.Timeout < 0 || si.Timeout > int(signin.MaxTimeout/time.Second) {
 			return configProblem("sign_in.timeout must be 0 (the default, 10 seconds) or between 1 and %d seconds", int(signin.MaxTimeout/time.Second))
 		}
-		if err := si.Client("").Check(); err != nil {
+		if err := c.SignInClient("").Check(); err != nil {
 			return configProblem("sign_in.%s", err.Error())
 		}
 		if si.CAFile != "" && strings.HasPrefix(si.TokenEndpoint, "http://") {

@@ -28,6 +28,11 @@ audience、整数秒日期、有效期及显式最大寿命均检查。零时钟
 寿命为 1–3600 秒，测试使用 900 秒上限。这些是当前支持范围，不代表企业
 生产寿命或时钟同步策略已选定。
 
+**发行方是 Ory Hydra 时**（ADR 0040），配置写 `issuer.token_profile` 为 `hydra`（`Config.TokenProfile`）。只有两条规则
+不同：`typ` 为 `JWT`；scope 取自列表 `scp` 或文本 `scope`，两个都有时每个都要含所需的 scope。Hydra 的 ID 令牌也是 `typ: JWT`，
+所以带 `nonce`、`at_hash` 或 `c_hash` 的一律拒绝，`issuer.audience` 也不许等于 `sign_in.client_id`。其余规则是同一段代码。
+两种形式互不接受；不写时就是上面的 RFC 9068 形式，与以前相同。
+
 需精确包含配置的 OAuth scope；测试采用 reporting.read 示例值，它不是全球
 注册标准。缺少该 scope 的已验签、已映射身份得到 403 insufficient_scope；
 格式、签名或身份无效得到 401 invalid_token。响应包含 Bearer challenge，
@@ -122,7 +127,7 @@ tenant 时拥有相同 owner，当前客户端的产品许可仍限制操作。�
   每个请求照旧验证 `iss`、`aud`、`scope`、寿命、签名密钥与绑定、角色。浏览器登录不新增任何信任：提供方签发的必须是本模块已接受的 JWT。
 - ID 令牌不用于授权。提供方返回时只比较其 `nonce` 与浏览器发来的是否相同（经 TLS 直接取自配置的端点，OIDC Core §3.1.3.7），随即丢弃；
   刷新令牌也丢弃，二者都不交给浏览器。
-- 因此提供方的访问令牌须满足上文“验证规则”：RS256、`typ` 为 `at+jwt`、`aud` 为 `issuer.audience`、`scope` 含 `required_scope`、寿命不超过
-  `max_token_lifetime`，`sub` 与客户端须在绑定表里。签发不透明令牌或其他 `typ` 的提供方需要先改本模块（上线清单第 16 项的待定问题）。
+- 因此提供方的访问令牌须满足上文“验证规则”：RS256、`typ` 为 `at+jwt`（Hydra 见上文）、`aud` 为 `issuer.audience`、`scope` 含 `required_scope`、寿命不超过
+  `max_token_lifetime`，`sub` 与客户端须在绑定表里。签发不透明令牌或再有别的 `typ` 的提供方需要先改本模块（上线清单第 16 项的待定问题）。
 - 绑定表的 `client_id` 是访问令牌里的客户端声明。控制台登录得到的令牌带的通常是控制台客户端（`sign_in.client_id`），所以绑定要按它写。
 

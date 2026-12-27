@@ -351,7 +351,7 @@ func isUTF8(b []byte) bool { return strings.ToValidUTF8(string(b), "\x00") == st
 
 // issuerConfig is the accessjwt configuration for the files read and the issuer section.
 func issuerConfig(c IssuerConfig, f issuerFiles) accessjwt.Config {
-	return accessjwt.Config{Issuer: c.Issuer, Audience: c.Audience, RequiredScope: c.RequiredScope, JWKS: f.jwks, MaxTokenLifetime: seconds(c.MaxTokenLifetime), Bindings: f.bindings}
+	return accessjwt.Config{Issuer: c.Issuer, Audience: c.Audience, RequiredScope: c.RequiredScope, TokenProfile: c.TokenProfile, JWKS: f.jwks, MaxTokenLifetime: seconds(c.MaxTokenLifetime), Bindings: f.bindings}
 }
 
 // newVerifier builds the verifier from the files. The error is fixed text: accessjwt's is already free of key and subject data, and says only

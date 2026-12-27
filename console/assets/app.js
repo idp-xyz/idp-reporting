@@ -2636,6 +2636,7 @@
       typeof c.scope === 'string' &&
       /^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(c.scope) &&
       c.scope.length <= 512 &&
+      (c.audience === undefined || (typeof c.audience === 'string' && /^[\x21-\x7e]{1,512}$/.test(c.audience))) &&
       c.code_challenge_method === 'S256' &&
       typeof c.paste_fallback === 'boolean'
     );
@@ -2716,6 +2717,7 @@
       ['client_id', signIn.client_id],
       ['redirect_uri', signIn.redirect_uri],
       ['scope', signIn.scope],
+      ...(signIn.audience ? [['audience', signIn.audience]] : []),
       ['state', stateValue],
       ['nonce', nonce],
       ['code_challenge', base64url(digest)],
