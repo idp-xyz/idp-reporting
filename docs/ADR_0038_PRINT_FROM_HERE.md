@@ -1,6 +1,6 @@
 # ADR 0038 · A label stays here and goes to PHI with every print
 
-Date: 2026-12-25. Status: **proposed**: the direction is the product owner's, the three questions at the end are open. It changes decisions 1, 2, 6 and 9 of
+Date: 2026-12-25. Status: **accepted** 2026-12-27. The direction is the product owner's, and the three questions at the end stand as recommended. It changes decisions 1, 2, 6 and 9 of
 ADR 0035 and gives up one promise of its decision 2.
 
 ## Context
@@ -60,7 +60,7 @@ Two copies of a label also cost something every day: a list of what PHI was stil
 
 ## Questions to the product owner
 
-The work went by the recommended answers. By CODING_STANDARDS.md this ADR stays proposed until they are answered.
+The work went by the recommended answers. On 2026-12-27 the owner confirmed all three as recommended.
 
 1. **Who may print a published label?** Recommended: everybody of the tenant who may sign in. Whoever stands at the packing table is not a designer, and the label was published to be
    printed. Every print is in the audit with who and when. The other choice is a role of its own, "may print", which the operator would have to give to people one by one.

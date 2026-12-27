@@ -297,7 +297,7 @@
 - **去哪里**（`labels/phi/phi.go`）：地址、密钥的变量名、租户的对应都只在配置里，没有接口能改。必须 https 且校验名字，明文只允许回环 IP；不跟随重定向（密钥在请求头里），不用环境里的代理；每种应答都有字节上限，每次请求有时限。变量名写成本服务器另一个密钥的名字时拒绝启动，免得把它送给 PHI。测试：`TestTheKeyStaysAtTheAddress`、`TestNoProxyOfTheEnvironment`、`TestTheConfiguration`、`TestWhatAnAnswerMeans`。
 - **一个租户到不了另一个**：PHI 的租户和站点由登录者的租户查配置得到，请求里没有它们；别的站点的打印机不列出，写了它的名字也被拒绝；标签在行级安全下只属于自己的租户。测试：`TestPostgresLabelContract`（以应用角色在行级安全下再跑一遍）、`transport/httpapi/labels_test.go`。
 - **一个人可以既保存又发布**（ADR 0035 第 2 问，产品负责人的决定）：标签不受 ADR 0018 第二个人的限制，谁保存、谁发布都进审计。要把两件事分给两个人，只能靠分别给 `designer` 与 `publisher`。
-- **谁能打印**（ADR 0038 第 1 问，等产品负责人回答）：租户里能登录的人都能打印已发布的标签；每次打印先核对值再交出去，记审计 `label.print`，对象是 PHI 的任务编号。一次至多 500 张。测试：`transport/httpapi/label_prints_test.go`、`integration/label_prints_test.go`。
+- **谁能打印**（ADR 0038 第 1 问）：租户里能登录的人都能打印已发布的标签；每次打印先核对值再交出去，记审计 `label.print`，对象是 PHI 的任务编号。一次至多 500 张。测试：`transport/httpapi/label_prints_test.go`、`integration/label_prints_test.go`。
 - **不会多打**：交给 PHI 的键由标签、人和客户端的 `Idempotency-Key` 算出，同一个请求再送一次只打一次，两个人的键不会相同；没有应答时说明不知道，不自己换键重打。平台不排队，不会在人走开以后忽然打出来。
 - **结果是 PHI 说的**：“已送到打印机”不写成“已打印”，PHI 不能确定的写“需要核对”。打印的列表给能看这张标签的人看，没有值，也没有是谁打的。
 - **PHI 的原话**：拒绝的原因要给设计者看，因为它指出是哪个元素。去掉控制字符与看不见的方向字符，至多 500 字，页面只作文字显示；不进日志、不进指标。预览图带自己的 `Content-Security-Policy`，页面以数据地址显示它，没有新的来源。测试：`TestPHIsWordsArePlain`、`console/labels.dom.test.mjs`。
