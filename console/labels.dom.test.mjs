@@ -1,4 +1,4 @@
-// L2, L3 (docs/L2_SCOPE.md, docs/L3_SCOPE.md): the labels page and the label canvas in jsdom against the real Go server, whose demo talks to the stand-in for PHI of
+// L2, L3, L4 (docs/L2_SCOPE.md, docs/L3_SCOPE.md, docs/L4_SCOPE.md): the labels page, the label canvas and the print view in jsdom against the real Go server, whose demo talks to the stand-in for PHI of
 // scripts/phi_stand_in.mjs. Software DOM tests, not browser QA.
 import {test, before, after, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +31,13 @@ async function until(fn, label, limit = 8000) {
 const printer = standIn(KEY),
   phi = printer.state,
   PNG = printer.png;
-beforeEach(() => Object.assign(phi, {away: false, refuse: '', deny: '', slow: 0, look: 0, drawn: []}));
+const PRINTERS = phi.printers;
+beforeEach(() =>
+  Object.assign(phi, {
+    ...{away: false, lost: false, refuse: '', deny: '', stage: 'SENT', hold: '', look: 0},
+    ...{printers: PRINTERS, drawn: [], jobs: []},
+  })
+);
 
 let temporary, child, url;
 before(async () => {
@@ -179,7 +185,7 @@ async function opened(person, intercept, search = '') {
 const answered = (body, status = 200) =>
   new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
 
-test('L2: a label from its file to PHI and back: looked at, saved, published, a second version, withdrawn', async () => {
+test('L2: a label from its file to a published version and back: looked at, saved, published, a second version, withdrawn', async () => {
   const a = await opened('maker');
   try {
     assert.match(a.text(), /还没有标签/);
@@ -200,16 +206,11 @@ test('L2: a label from its file to PHI and back: looked at, saved, published, a 
     phi.look = 0;
     assert.match(a.text(), /版本 1，共 1 个.*由您保存.*还没有发布过/);
 
-    // PHI takes a while: until it has the version the page does not say that it can be printed.
-    phi.slow = 700;
     await a.release('publish', 1);
-    assert.equal(a.state(1), '版本 1 · 等待送到 PHI');
-    assert.match(a.text(), /PHI 还没有这个版本，现在还打印不了/);
-    assert.equal(a.$('label-delete'), null, 'what is on its way to PHI is not deleted');
-    assert.equal(a.notice(), '版本 1 已发布，正在送到 PHI。');
-    await until(() => a.state(1) === '版本 1 · PHI 可以打印', 'PHI has it');
-    assert.equal(a.notice(), '版本 1 已经到 PHI，可以打印了。');
-    phi.slow = 0;
+    await until(() => a.state(1) === '版本 1 · 已发布', 'published');
+    assert.equal(a.notice(), '版本 1 已发布，大家可以打印了。');
+    assert.equal(a.$('label-delete'), null, 'what is printed is not deleted');
+    assert.equal(a.$('label-print').textContent, '打印');
     assert.equal(a.$('label-publish'), null, 'there is nothing left to publish');
 
     // The next version, from a file again. While it is not published the first one is printed.
@@ -222,7 +223,7 @@ test('L2: a label from its file to PHI and back: looked at, saved, published, a 
     assert.equal(a.$('label-version').value, '2');
     a.press('label-back');
     await until(() => a.$('labels-table'), 'the list');
-    assert.deepEqual(a.pills(), ['版本 1 · PHI 可以打印', '版本 2 · 未发布']);
+    assert.deepEqual(a.pills(), ['版本 1 · 已发布', '版本 2 · 未发布']);
 
     // The first one is withdrawn; it cannot be published again.
     a.page.querySelector('[data-label]').click();
@@ -232,7 +233,8 @@ test('L2: a label from its file to PHI and back: looked at, saved, published, a 
     await until(() => a.$('label-withdraw'), 'version 1');
     await a.release('withdraw', 1);
     await until(() => a.state(1) === '版本 1 · 已撤回', 'withdrawn');
-    assert.equal(a.notice(), '版本 1 已撤回，PHI 不再打印它。');
+    assert.equal(a.notice(), '版本 1 已撤回，不再打印。');
+    assert.equal(a.$('label-print'), null, 'what is withdrawn is not printed');
     assert.equal(a.$('label-publish'), null);
     assert.deepEqual(
       [...a.page.querySelectorAll('.dataset-history li')].map(li => li.textContent.replace(/^.*?· /, '')),
@@ -293,19 +295,9 @@ test('L2: while PHI is away there is no picture and nothing is published, and th
     assert.match(a.text(), /还没有发布过/);
     phi.away = false;
 
-    // PHI does not take it: its own words, which the English page leaves alone.
-    phi.refuse = 'nodes[0]: 太宽 <i>';
     await until(() => !a.$('label-publish').disabled, 'ready');
     await a.release('publish', 1);
-    await until(() => a.state(1) === '版本 1 · 被 PHI 拒绝', 'refused');
-    assert.equal(a.notice(), 'PHI 拒绝了版本 1，原因见下面。');
-    const words = a.page.querySelector('li[data-version="1"] code');
-    assert.equal(words.textContent, 'nodes[0]: 太宽 <i>');
-    assert.equal(words.getAttribute('translate'), 'no');
-    assert.equal(a.$('label-publish').textContent, '再次发布版本 1');
-    phi.refuse = '';
-    await a.release('publish', 1);
-    await until(() => a.state(1) === '版本 1 · PHI 可以打印', 'taken at last');
+    await until(() => a.state(1) === '版本 1 · 已发布', 'published at last');
   } finally {
     a.close();
   }
@@ -355,6 +347,8 @@ test('L2: a reader looks at a label and is not offered to change it', async () =
     await a.drawn();
     assert.equal(a.w.document.body.classList.contains('no-designer'), true);
     assert.equal(a.w.document.body.classList.contains('no-publisher'), true);
+    // Printing is everybody's (ADR 0038), so the way to the page does not stand among what only a designer sees.
+    assert.equal(a.w.document.querySelector('[data-page="labels"]').closest('[class*="needs-"]'), null);
     for (const id of ['label-next', 'label-delete']) assert.ok(a.$(id).classList.contains('needs-designer'), id);
     assert.ok(a.$('label-publish').classList.contains('needs-publisher'));
     assert.match(a.text(), /由同事保存/);
@@ -370,7 +364,7 @@ test('L2: a deployment without PHI says so, shows what there is and offers no up
   const a = await opened('maker', path => {
     if (!path.includes('/labels')) return undefined;
     asked.push(path);
-    if (path.endsWith('/labels')) return answered({phi: false, labels: [item]});
+    if (path.endsWith('/labels')) return answered({phi: false, printing: false, labels: [item]});
     return answered(path.endsWith('/release') ? {revision: 0, versions: [], history: []} : entry);
   });
   try {
@@ -404,7 +398,7 @@ function chinese(a) {
   for (let t = walker.nextNode(); t; t = walker.nextNode())
     if (/[㐀-鿿，；：、。]/.test(t.nodeValue) && !t.parentElement.closest('[translate="no"]')) found.push(t.nodeValue);
   for (const el of a.page.querySelectorAll('*'))
-    for (const name of ['aria-label', 'title', 'placeholder', 'alt'])
+    for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'label'])
       if (/[㐀-鿿，；：、。]/.test(el.getAttribute(name) || '')) found.push(name + ' ' + el.getAttribute(name));
   return found;
 }
@@ -421,15 +415,14 @@ test('L2: the page in English has no Chinese left but the data', async () => {
     assert.deepEqual(left(), [], 'a file');
     a.press('label-save');
     await until(() => a.$('label-publish') && a.$('label-image'), 'saved');
-    phi.refuse = '不行';
-    await a.release('publish', 1);
-    await until(() => a.state(1) === 'Version 1 · Refused by PHI', 'refused');
-    await sleep(60);
-    assert.deepEqual(left(), [], 'a refusal');
     a.press('label-publish');
     await sleep(60);
     assert.deepEqual(left(), [], 'the question');
-    assert.match(a.text(), /Once published, version 1 is sent to PHI/);
+    assert.match(a.text(), /Once published, everybody can print version 1/);
+    a.press('label-confirm');
+    await until(() => /^Version 1 · published$/i.test(a.state(1)), 'published');
+    await sleep(60);
+    assert.deepEqual(left(), [], 'published');
   } finally {
     a.close();
   }
@@ -835,7 +828,7 @@ test('L3: what is changed while a version is being saved is not lost', async () 
   }
 });
 
-test('L3: a file can be changed on the canvas; a name that PHI has stays', async () => {
+test('L3: a file can be changed on the canvas, and so can a label that is published, with its name', async () => {
   const a = await opened('maker');
   try {
     a.give('labels-new', label('来自文件'));
@@ -847,11 +840,10 @@ test('L3: a file can be changed on the canvas; a name that PHI has stays', async
     a.press('le-save');
     await until(() => a.$('label-publish') && a.$('label-image'), 'saved');
     await a.release('publish', 1);
-    await until(() => a.state(1) === '版本 1 · PHI 可以打印', 'PHI has it');
+    await until(() => a.state(1) === '版本 1 · 已发布', 'published');
     a.press('label-edit');
     await until(() => a.$('le-canvas'), 'the canvas');
-    assert.equal(a.$('le-name').readOnly, true);
-    assert.match(a.text(), /PHI 已经有这个标签，名称不能再改/);
+    assert.equal(a.$('le-name').readOnly, false);
 
     // A file from elsewhere, whose image is not here: it is put right on the canvas. One that is no sound label is not opened there.
     a.press('label-back');
@@ -925,16 +917,19 @@ test('L3: an image is uploaded, put on the label, and not deleted while a label 
 });
 
 test('L3: who only reads is not offered the canvas, and without PHI there is none', async () => {
-  const reader = await opened('reader');
+  const id = await made('只能看', {}, false),
+    reader = await opened('reader');
   try {
     assert.ok(reader.$('labels-create').classList.contains('needs-designer'));
-    reader.page.querySelector('[data-label]').click();
+    reader.page.querySelector('[data-label="' + id + '"]').click();
     await until(() => reader.$('label-edit'), 'a label');
     assert.ok(reader.$('label-edit').classList.contains('needs-designer'));
   } finally {
     reader.close();
   }
-  const a = await opened('maker', path => (path.endsWith('/labels') ? answered({phi: false, labels: []}) : undefined));
+  const a = await opened('maker', path =>
+    path.endsWith('/labels') ? answered({phi: false, printing: false, labels: []}) : undefined
+  );
   try {
     assert.equal(a.$('labels-create'), null);
     assert.match(a.text(), /这里没有连接打印产品 PHI/);
@@ -980,6 +975,346 @@ test('L3: the canvas in English has no Chinese left but the data', async () => {
     a.press('label-back');
     await until(() => a.$('labels-unsaved'), 'the list');
     await none('unsaved work on the list');
+  } finally {
+    a.close();
+  }
+});
+
+// ---- L4: printing ------------------------------------------------------------------------------------------------------------------------------
+
+// A label of three fields, of which the last can stay empty.
+const fields = [
+  {name: 'sku', label: '物料编号', type: 'text', required: true, max_length: 20, sample: 'A-1'},
+  {name: 'qty', label: '数量', type: 'integer', required: true, max_length: 6, sample: '12'},
+  {name: 'expiry', label: '有效期', type: 'date', required: false, sample: '2027-01-31'},
+];
+// The label as the API keeps it, published or not.
+async function made(name, more = {fields}, publish = true) {
+  const call = async (path, body) => {
+    const answer = await fetch(url + '/api/reporting/v1/labels' + path, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + people.maker, 'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    assert.ok(answer.ok, path + ' ' + answer.status);
+    return answer.json();
+  };
+  const {id} = await call('', {id: '', expected_version: 0, template: label(name, more)});
+  if (publish) await call('/' + id + '/release', {action: 'publish', version: 1, expected_revision: 0});
+  phi.drawn = [];
+  return id;
+}
+async function printing(a, id) {
+  a.page.querySelector('[data-print="' + id + '"]').click();
+  await until(() => a.$('lp-printer') && a.$('lp-prints').textContent !== '正在读取…', 'the print view');
+}
+const wrong = (a, name) => a.$('lp-wrong-' + name).textContent;
+const rested = a => until(() => !a.$('lp-go').disabled, 'ready for the next print');
+
+test('L4: a reader opens a label, fills it in with a scanner, prints it and sees what came of it', async () => {
+  const id = await made('收货 <b>标签</b>');
+  const a = await opened('reader');
+  try {
+    // For somebody who only reads, the name of the label is the way to print it too.
+    a.page.querySelector('[data-label="' + id + '"]').click();
+    await until(() => a.$('lp-printer'), 'the print view');
+    assert.equal(a.page.querySelector('h1').textContent, '收货 <b>标签</b>');
+    assert.match(a.text(), /打印版本 1 · 100 × 50 毫米/);
+    assert.equal(a.w.document.activeElement, a.$('lp-value-sku'), 'the first box has the focus');
+    assert.equal(a.$('lp-value-sku').value, '', 'a sample is not printed by mistake');
+    assert.equal(a.$('lp-value-sku').placeholder, '例：A-1');
+    assert.equal(a.$('lp-value-expiry').type, 'date');
+    await until(() => a.$('lp-image'), 'the picture');
+    assert.match(a.$('lp-state').textContent, /用样例值画的/);
+    assert.match(a.$('lp-prints').textContent, /还没有打印过/);
+
+    // The scanner types and ends with Enter: that goes on, and prints nothing.
+    a.fill('lp-value-sku', '6901234567892');
+    press(a, 'Enter');
+    assert.equal(a.w.document.activeElement, a.$('lp-value-qty'));
+    a.fill('lp-value-qty', '40');
+    press(a, 'Enter');
+    press(a, 'Enter');
+    assert.equal(a.w.document.activeElement, a.$('lp-printer'), 'the printer is still to be chosen');
+    assert.deepEqual(
+      [...a.$('lp-printer').options].map(o => o.textContent),
+      ['选择打印机', '一号门 Zebra', '旧打印机'],
+      'those of the site'
+    );
+    assert.equal(a.page.querySelector('#lp-printer optgroup').label, '不确定是不是标签打印机');
+    choose(a, 'lp-printer', 'pc-1\nZebra');
+    await until(() => /按你填的值画的/.test(a.$('lp-state').textContent), 'the picture of the values');
+    assert.equal(phi.drawn.at(-1), 'zpl {"qty":"40","sku":"6901234567892"}');
+    a.fill('lp-copies', '3');
+    assert.equal(a.$('lp-go').textContent, '打印 3 张');
+    phi.stage = 'WAITING';
+    a.press('lp-go');
+    a.$('lp-go').click();
+    await until(() => a.page.querySelector('[data-print="job-1"]'), 'the print');
+    a.$('lp-go').click();
+    assert.match(a.$('lp-mine').textContent, /^刚才的 3 张等待打印一号门 Zebra$/);
+    assert.equal(a.w.document.activeElement, a.$('lp-value-sku'), 'on to the next label');
+    const line = () => a.page.querySelector('[data-print="job-1"]').textContent;
+    assert.match(line(), /^等待打印.*3 张.*一号门 Zebra.*6901234567892 · 40$/);
+    phi.jobs[0].stage = 'SENT';
+    await until(() => /^已送到打印机/.test(line()), 'the page asks on');
+    assert.match(a.$('lp-mine').textContent, /^刚才的 3 张已送到打印机/);
+    assert.equal(phi.jobs.length, 1, 'three clicks are one print');
+    const {label: design, parameters, copies, target, business_ref} = phi.jobs[0];
+    assert.deepEqual(
+      [parameters, copies, target, business_ref],
+      [
+        {sku: '6901234567892', qty: '40'},
+        3,
+        {site_id: 'default', device_id: 'pc-1', printer_id: 'Zebra'},
+        {type: 'label', id: '收货 <b>标签</b> / 1'},
+      ]
+    );
+    assert.deepEqual(Object.keys(design).sort(), ['compiler_version', 'schema_json', 'source']);
+
+    // The same again is a print of its own, once the first is done with.
+    await rested(a);
+    a.press('lp-go');
+    await until(() => phi.jobs.length === 2, 'the second print');
+
+    // Another label is printed on the same printer unless somebody says otherwise.
+    a.press('label-back');
+    await until(() => a.$('labels-table'), 'the list');
+    await printing(a, id);
+    assert.equal(a.$('lp-printer').value, 'pc-1\nZebra');
+    a.press('lp-look');
+    await a.drawn();
+    assert.equal(a.w.document.body.classList.contains('no-designer'), true);
+  } finally {
+    a.close();
+  }
+});
+
+test('L4: what is wrong is said at its box before anything is sent, and PHI refuses in its own words', async () => {
+  const id = await made('错的');
+  const a = await opened('maker');
+  try {
+    await printing(a, id);
+    a.press('lp-go');
+    assert.deepEqual([wrong(a, 'sku'), wrong(a, 'qty'), wrong(a, 'expiry')], ['请填写', '请填写', '']);
+    assert.equal(a.$('lp-value-sku').getAttribute('aria-invalid'), 'true');
+    assert.equal(a.w.document.activeElement, a.$('lp-value-sku'));
+    // Nothing of a scan is cut off: it is said to be too long.
+    a.fill('lp-value-sku', 'x'.repeat(21));
+    assert.equal(wrong(a, 'sku'), '最多 20 个字，现在是 21 个');
+    a.fill('lp-value-sku', 'A');
+    assert.equal(wrong(a, 'sku'), '');
+    a.fill('lp-value-qty', '1.5');
+    a.press('lp-go');
+    assert.equal(wrong(a, 'qty'), '请填整数，例如 12');
+    a.fill('lp-value-qty', '1');
+    a.press('lp-go');
+    assert.equal(a.$('lp-note').textContent, '请选择打印机。');
+    // A printer that is off and of which nobody knows what it speaks.
+    choose(a, 'lp-printer', 'pc-2\nOld');
+    assert.match(a.$('lp-offline').textContent, /没有联机/);
+    a.press('lp-go');
+    assert.equal(a.$('lp-note').textContent, '请选择打印机语言。');
+    choose(a, 'lp-language', 'tspl');
+    a.fill('lp-copies', '501');
+    a.press('lp-go');
+    assert.equal(a.$('lp-note').textContent, '张数要在 1 到 500 之间。');
+    a.fill('lp-copies', '1');
+    assert.equal(phi.jobs.length, 0);
+    phi.stage = 'WAITING';
+    a.press('lp-go');
+    await until(() => a.page.querySelector('[data-print="job-1"]'), 'the print');
+    assert.deepEqual(phi.jobs[0].options, {output_format: 'tspl'});
+    assert.match(a.page.querySelector('[data-print="job-1"]').textContent, /联机以后会打印/);
+
+    // PHI cannot draw the values: they are not sent either.
+    phi.deny = 'nodes[0]: 太宽 <i>';
+    a.fill('lp-value-sku', 'B');
+    await until(() => /这些值印不出来/.test(a.$('lp-state').textContent), 'the refusal');
+    assert.equal(a.page.querySelector('#lp-picture code').textContent, 'nodes[0]: 太宽 <i>');
+    await sleep(1100);
+    assert.equal(a.$('lp-go').disabled, true);
+    phi.deny = '';
+    a.fill('lp-value-sku', 'C');
+    await rested(a);
+    // It refuses the print itself, and what stopped is said with what to do.
+    phi.refuse = 'nodes[0]: 不行';
+    a.press('lp-go');
+    await until(() => /没有打印：PHI 拒绝了这个标签：nodes\[0\]: 不行/.test(a.$('lp-note').textContent), 'refused');
+    Object.assign(phi, {refuse: '', stage: 'STOPPED', hold: 'RENDER_FAILED'});
+    a.press('lp-go');
+    await until(() => a.page.querySelector('[data-print="job-2"]'), 'the second print');
+    assert.match(a.page.querySelector('[data-print="job-2"]').textContent, /^没有开始.*请检查填的值/);
+  } finally {
+    a.close();
+  }
+});
+
+test('L4: when no answer comes the same print is sent again and printed once; other content is another print', async () => {
+  const id = await made('没有应答');
+  const a = await opened('maker');
+  try {
+    await printing(a, id);
+    a.fill('lp-value-sku', 'A');
+    a.fill('lp-value-qty', '1');
+    choose(a, 'lp-printer', 'pc-1\nZebra');
+    phi.lost = true;
+    a.press('lp-go');
+    await until(() => /没有得到应答.*不会多印/.test(a.$('lp-note').textContent), 'no answer');
+    assert.equal(phi.jobs.length, 1, 'PHI has it');
+    phi.lost = false;
+    await rested(a);
+    a.press('lp-go');
+    await until(() => a.page.querySelector('[data-print="job-1"]'), 'the print');
+    assert.equal(phi.jobs.length, 1, 'once');
+    await rested(a);
+    phi.lost = true;
+    a.press('lp-go');
+    await until(() => phi.jobs.length === 2 && /没有得到应答/.test(a.$('lp-note').textContent), 'no answer again');
+    phi.lost = false;
+    a.fill('lp-value-qty', '2');
+    a.press('lp-go');
+    await until(() => phi.jobs.length === 3, 'another content is another print');
+
+    // Withdrawn meanwhile.
+    await rested(a);
+    await fetch(url + '/api/reporting/v1/labels/' + id + '/release', {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + people.maker, 'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'withdraw', version: 1, expected_revision: 1}),
+    });
+    a.press('lp-go');
+    await until(() => a.$('lp-note').textContent === '这个版本已经撤回，不能再打印。', 'withdrawn');
+    assert.equal(phi.jobs.length, 3);
+  } finally {
+    a.close();
+  }
+});
+
+test('L4: a version that is not published is tried on paper by its designer, one copy with the samples', async () => {
+  const id = await made('试打', {fields}, false);
+  const reader = await opened('reader');
+  try {
+    assert.equal(reader.page.querySelector('[data-print="' + id + '"]'), null, 'nothing to print yet');
+    reader.page.querySelector('[data-label="' + id + '"]').click();
+    await until(() => reader.$('label-print'), 'the label');
+    assert.ok(reader.$('label-print').classList.contains('needs-designer-or-publisher'));
+  } finally {
+    reader.close();
+  }
+  const a = await opened('maker');
+  try {
+    a.page.querySelector('[data-label="' + id + '"]').click();
+    await a.drawn();
+    a.press('label-print');
+    await until(() => a.$('lp-printer'), 'the print view');
+    assert.equal(a.$('lp-value-sku').value, 'A-1');
+    assert.equal(a.$('lp-copies'), null);
+    assert.equal(a.$('lp-go').textContent, '试打一张');
+    choose(a, 'lp-printer', 'pc-1\nZebra');
+    a.press('lp-go');
+    await until(() => phi.jobs.length === 1, 'the print');
+    assert.deepEqual([phi.jobs[0].copies, phi.jobs[0].parameters.expiry], [1, '2027-01-31']);
+  } finally {
+    a.close();
+  }
+});
+
+test('L4: without a site, a printer or an answer the page says what is missing', async () => {
+  const id = await made('没有打印机');
+  const none = await opened('maker', async (path, options) => {
+    if (!path.endsWith('/labels') || options?.method === 'POST') return undefined;
+    const got = await (await fetch(url + path, options)).json();
+    return answered({...got, printing: false});
+  });
+  try {
+    assert.match(none.text(), /还不能从这里打印/);
+    assert.equal(none.page.querySelector('[data-print]'), null);
+  } finally {
+    none.close();
+  }
+  const a = await opened('maker');
+  try {
+    phi.printers = [];
+    a.page.querySelector('[data-print="' + id + '"]').click();
+    await until(() => a.$('lp-printers-again'), 'no printer');
+    assert.match(a.text(), /这里还没有打印机/);
+    assert.equal(a.$('lp-go').disabled, true);
+    phi.away = true;
+    a.press('lp-printers-again');
+    await until(() => /打印机没有读到：PHI 没有应答/.test(a.text()), 'PHI is away');
+    phi.away = false;
+    phi.printers = PRINTERS.slice(0, 1);
+    a.press('lp-printers-again');
+    await until(() => a.$('lp-printer'), 'a printer');
+    assert.equal(a.$('lp-printer').value, 'pc-1\nZebra', 'the only one there is');
+  } finally {
+    a.close();
+  }
+});
+
+test('L4: many labels are found by their name', async () => {
+  const item = n => ({
+    ...{id: String(n).padStart(32, '0'), name: n === 3 ? '出库 Box' : '标签 ' + n, latest_version: 1, revision: 0},
+    ...{saved_at: '2026-12-25T00:00:00Z', versions: []},
+  });
+  const labels = Array.from({length: 9}, (_, n) => item(n));
+  const a = await opened('maker', (path, options) =>
+    path.endsWith('/labels') && options?.method !== 'POST' ? answered({phi: true, printing: true, labels}) : undefined
+  );
+  try {
+    a.fill('labels-search', ' box ');
+    const shown = () => [...a.$('labels-table').tBodies[0].rows].filter(r => !r.hidden).map(r => r.dataset.name);
+    assert.deepEqual(shown(), ['出库 box']);
+    a.fill('labels-search', '没有的');
+    assert.deepEqual(shown(), []);
+    assert.match(a.text(), /没有这个名字的标签/);
+    a.fill('labels-search', '');
+    assert.equal(shown().length, 9);
+  } finally {
+    a.close();
+  }
+});
+
+test('L4: the print view in English has no Chinese left but the data', async () => {
+  const id = await made('英文打印');
+  const a = await opened('maker', undefined, '?lang=en');
+  const none = async what => {
+    await sleep(60);
+    assert.deepEqual(chinese(a), [], what);
+  };
+  try {
+    await printing(a, id);
+    await until(() => a.$('lp-image'), 'the picture');
+    await none('the view');
+    a.press('lp-go');
+    await none('what is missing');
+    a.fill('lp-value-sku', 'A');
+    a.fill('lp-value-qty', '1');
+    choose(a, 'lp-printer', 'pc-2\nOld');
+    await none('a printer that is off');
+    choose(a, 'lp-language', 'tspl');
+    for (const stage of [
+      'WAITING',
+      'PRINTING',
+      'SENT',
+      'PRINTED',
+      'CHECK',
+      'STOPPED',
+      'NOT_PRINTED',
+      'CANCELED',
+      'RESTING',
+    ])
+      phi.jobs.push({
+        ...{id: 'old-' + stage, stage, idempotency_key: 'idp-reporting-label-' + id + '-' + stage, copies: 2},
+        ...{created_at: '2026-12-25T00:00:00Z', target: {site_id: 'default', device_id: 'pc-1', printer_id: 'Zebra'}},
+      });
+    phi.lost = true;
+    a.press('lp-go');
+    await until(() => /No answer came/.test(a.$('lp-note').textContent), 'no answer');
+    a.press('lp-prints-again');
+    await until(() => a.page.querySelector('[data-print="old-RESTING"]'), 'every stage');
+    await none('every stage');
   } finally {
     a.close();
   }

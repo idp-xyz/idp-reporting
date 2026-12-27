@@ -427,7 +427,8 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 			return fmt.Sprintf("%d files that people keep in the platform, with every version of their rows (the datasets made on them can no longer be read), and the audit's events of files", n), nil
 		}
 	case labelsVersion:
-		// The labels are people's work (L2). What PHI has of them it goes on printing, and nothing here could withdraw it any more.
+		// The labels are people's work (L2). A server from before L4 sent PHI what was published; what PHI has it goes on printing, and nothing
+		// here could withdraw it any more.
 		var there int64
 		if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM reporting_s01.labels WHERE state='active'), (SELECT count(*) FROM reporting_s01.label_messages WHERE state='waiting' OR (action='publish' AND state='done'))").Scan(&n, &there); err != nil {
 			return "", err
@@ -478,6 +479,13 @@ func dataLoss(ctx context.Context, tx pgx.Tx, m Migration) (string, error) {
 		if n > 0 || jobs > 0 {
 			return fmt.Sprintf("%d of the audit's events of prints, and the use of %d print jobs (a binary older than this step reads them as corrupt)", n, jobs), nil
 		}
+	case labelPrintsVersion:
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM reporting_s01.audit_events WHERE action = 'label.print'").Scan(&n); err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return fmt.Sprintf("%d of the audit's events of label prints (the only record of who printed a label)", n), nil
+		}
 	case issueBatchesVersion:
 		// The label of a batch (S24-B) is part of the request a labelled issue job's key binds. The step drops the label's column and
 		// leaves the payloads, so no row is lost; what is lost is the jobs' readability for the version the step goes back to: a binary
@@ -503,6 +511,9 @@ const reportPrintsVersion = 23
 // runRetentionVersion is the step that lets the sweep delete the runs of scheduled reports (run_retention, S16-C), held to its name by
 // TestMigrationSetRules.
 const runRetentionVersion = 27
+
+// labelPrintsVersion is the step that lets the audit record the print of a label (label_prints, L4), held to its name by TestMigrationSetRules.
+const labelPrintsVersion = 28
 
 // keptResultsVersion is the step that readies the store for results kept beyond their read (kept_results, S25-B1): the index of the
 // stored-results count without the issued files, and the ledger's record of the reconciliations and of the objects left behind.

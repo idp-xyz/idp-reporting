@@ -21,13 +21,14 @@ type LabelParts struct {
 	Store labels.Store
 	// PHI is nil in a deployment without one. What was saved is still shown there, and a version can still be withdrawn.
 	PHI labels.Gateway
-	// Wake is called after a release, so that a sender does not wait for its next round. It may be nil.
-	Wake func()
 }
 
-// WithLabels mounts the labels (L2, docs/L2_SCOPE.md, ADR 0035) under /api/reporting/v1/labels: saved in versions in the tenant's shared
-// space, drawn by PHI, published to PHI and withdrawn from it. Everybody of the tenant may look at them and have PHI draw one, a designer saves
-// and deletes, a publisher releases (RequiredRole), and one person may be both (ADR 0035 question 2).
+const labelPrintsPath = "/api/reporting/v1/labels/{id}/prints"
+
+// WithLabels mounts the labels (L2, docs/L2_SCOPE.md, ADR 0035; L4, docs/L4_SCOPE.md, ADR 0038) under /api/reporting/v1/labels: saved in
+// versions in the tenant's shared space, published and withdrawn there, drawn and printed by PHI. Everybody of the tenant may look at them,
+// have PHI draw one and print one that is published; a designer saves and deletes, a publisher releases (RequiredRole), and one person may be
+// both (ADR 0035 question 2).
 func WithLabels(fallback http.Handler, authenticate Authenticate, parts LabelParts) (http.Handler, error) {
 	if fallback == nil || authenticate == nil || parts.Store == nil {
 		return nil, r.ErrInvalid
@@ -39,6 +40,9 @@ func WithLabels(fallback http.Handler, authenticate Authenticate, parts LabelPar
 	mux.HandleFunc("POST "+labelsPath, authenticated(authenticate, m.save))
 	mux.HandleFunc("GET "+labelsPath+"/capabilities", authenticated(authenticate, m.capabilities))
 	mux.HandleFunc("POST "+labelsPath+"/previews", authenticated(authenticate, m.preview))
+	mux.HandleFunc("GET "+labelsPath+"/printers", authenticated(authenticate, m.printers))
+	mux.HandleFunc("GET "+labelsPath+"/{id}/prints", authenticated(authenticate, m.prints))
+	mux.HandleFunc("POST "+labelsPath+"/{id}/prints", authenticated(authenticate, m.print))
 	mux.HandleFunc("GET "+labelsPath+"/images", authenticated(authenticate, m.listImages))
 	mux.HandleFunc("POST "+labelsPath+"/images", authenticated(authenticate, m.saveImage))
 	mux.HandleFunc("GET "+labelsPath+"/images/{id}/content", authenticated(authenticate, m.imageContent))
@@ -68,27 +72,18 @@ func (m labelRoutes) images(ctx context.Context, p r.Principal) labels.ImageSour
 	}
 }
 
-// labelVersion is where one version stands. Code and Reason say why it waits or was refused; Reason is PHI's own words.
+// labelVersion is where one version stands, and since when.
 type labelVersion struct {
-	Version   int        `json:"version"`
-	Status    string     `json:"status"`
-	Code      string     `json:"code,omitempty"`
-	Reason    string     `json:"reason,omitempty"`
-	Attempts  int        `json:"attempts"`
-	Checksum  string     `json:"checksum"`
-	AskedAt   time.Time  `json:"asked_at"`
-	SettledAt *time.Time `json:"settled_at,omitempty"`
+	Version  int       `json:"version"`
+	Status   string    `json:"status"`
+	Checksum string    `json:"checksum"`
+	At       time.Time `json:"at"`
 }
 
 func viewStandings(list []labels.Standing) []labelVersion {
 	out := []labelVersion{}
 	for _, s := range list {
-		v := labelVersion{Version: s.Version, Status: s.Status(), Code: s.Code, Reason: s.Reason, Attempts: s.Attempts, Checksum: s.Checksum, AskedAt: s.AskedAt}
-		if !s.SettledAt.IsZero() {
-			at := s.SettledAt
-			v.SettledAt = &at
-		}
-		out = append(out, v)
+		out = append(out, labelVersion{Version: s.Version, Status: s.Status(), Checksum: s.Checksum, At: s.At})
 	}
 	return out
 }
@@ -114,7 +109,7 @@ func (m labelRoutes) list(w http.ResponseWriter, req *http.Request, p r.Principa
 		out = append(out, item{v.ID, v.Name, v.Latest, v.Revision, v.SavedAt, viewStandings(v.Standings)})
 	}
 	_, none := m.phi(p)
-	return send(w, 200, map[string]any{"phi": none == nil, "labels": out})
+	return send(w, 200, map[string]any{"phi": none == nil, "printing": none == nil && m.PHI.Prints(p.Tenant), "labels": out})
 }
 
 // labelView is one version of a label as the routes answer it.
@@ -195,7 +190,8 @@ func (m labelRoutes) capabilities(w http.ResponseWriter, req *http.Request, p r.
 	return send(w, 200, c)
 }
 
-// preview answers PHI's picture of a template that need not be saved: with the values given, or with the samples when none are.
+// preview answers PHI's picture of a template that need not be saved: with the values given, or with the samples when none are. Values are held
+// to the fields here first, as a print's are, so that whoever typed them is told which one is wrong.
 func (m labelRoutes) preview(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 	var input struct {
 		Template labels.Template   `json:"template"`
@@ -222,6 +218,8 @@ func (m labelRoutes) preview(w http.ResponseWriter, req *http.Request, p r.Princ
 	}
 	if input.Values == nil {
 		input.Values = input.Template.SampleParameters()
+	} else if e = input.Template.CheckValues(input.Values); e != nil {
+		return e
 	}
 	picture, e := phi.Preview(req.Context(), p.Tenant, out, input.Values, input.Format)
 	if e != nil {
@@ -268,7 +266,7 @@ func (m labelRoutes) history(w http.ResponseWriter, req *http.Request, p r.Princ
 }
 
 // release publishes a version, which PHI must be able to draw as it is now, or withdraws one, which asks PHI nothing: a label that must not be
-// printed any more is withdrawn here also while PHI is away, and there as soon as it answers.
+// printed any more is withdrawn also while PHI is away.
 func (m labelRoutes) release(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 	var input struct {
 		Action   string `json:"action"`
@@ -306,9 +304,6 @@ func (m labelRoutes) release(w http.ResponseWriter, req *http.Request, p r.Princ
 	}
 	if e != nil {
 		return e
-	}
-	if m.Wake != nil {
-		m.Wake()
 	}
 	return send(w, 200, labelState(p, state))
 }

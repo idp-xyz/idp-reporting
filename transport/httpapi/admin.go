@@ -26,11 +26,12 @@ type AdminConfiguration struct {
 	PHI               AdminPHI          `json:"phi"`
 }
 
-// AdminPHI says whether the tenant's labels are printed by a PHI, at which host, and under which of PHI's tenants (L2).
+// AdminPHI says whether the tenant's labels are printed by a PHI, at which host, under which of PHI's tenants (L2) and at which sites (L4).
 type AdminPHI struct {
-	Enabled bool   `json:"enabled"`
-	Host    string `json:"host,omitempty"`
-	Tenant  string `json:"phi_tenant,omitempty"`
+	Enabled bool     `json:"enabled"`
+	Host    string   `json:"host,omitempty"`
+	Tenant  string   `json:"phi_tenant,omitempty"`
+	Sites   []string `json:"sites,omitempty"`
 }
 
 // AdminConnection is one product connection of the tenant: the product, the source product's tenant, the adapter's name and whether the

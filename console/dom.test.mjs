@@ -32,6 +32,7 @@ const reportsScript = await readFile(join(root, 'console/assets/reports.js'), 'u
 const filesScript = await readFile(join(root, 'console/assets/files.js'), 'utf8');
 const datasetsScript = await readFile(join(root, 'console/assets/datasets.js'), 'utf8');
 const labelEditorScript = await readFile(join(root, 'console/assets/label-editor.js'), 'utf8');
+const labelPrintScript = await readFile(join(root, 'console/assets/label-print.js'), 'utf8');
 const labelsScript = await readFile(join(root, 'console/assets/labels.js'), 'utf8');
 const reportEditorScript = await readFile(join(root, 'console/assets/report-editor.js'), 'utf8');
 const presentScript = await readFile(join(root, 'console/assets/present.js'), 'utf8');
@@ -228,6 +229,7 @@ function app(intercept, options) {
   w.eval(filesScript);
   w.eval(datasetsScript);
   w.eval(labelEditorScript);
+  w.eval(labelPrintScript);
   w.eval(labelsScript);
   w.eval(script);
   const $ = id => w.document.getElementById(id);
@@ -13851,11 +13853,11 @@ test("S06-C C1/C2/C3/C4/C9: the shell is the prototype's header and navigation c
         ['BUTTON', 'boards', '看板'],
         ['BUTTON', 'dashboard', '打开的看板'],
         ['BUTTON', 'issue', '出具单据'],
+        ['BUTTON', 'labels', '标签'],
         ['BUTTON', 'schedules', '定时报表'],
         ['BUTTON', 'panel:tasks', '任务与下载'],
         ['BUTTON', 'library', '单据模板'],
         ['BUTTON', 'documents', '正在编辑的模板'],
-        ['BUTTON', 'labels', '标签'],
         ['BUTTON', 'datasets', '数据集'],
         ['BUTTON', 'audit', '操作记录'],
         ['BUTTON', 'admin', '连接与权限'],
@@ -14270,11 +14272,11 @@ test("S07-A A1–A3: the rail stays on every shell; the chip names the data cont
         ['boards', '看板', '看板'],
         ['dashboard', '打开的看板', '打开的看板'],
         ['issue', '出具单据', '出具单据'],
+        ['labels', '标签', '标签'],
         ['schedules', '定时报表', '定时报表'],
         ['panel:tasks', '任务与下载', '任务与下载'],
         ['library', '单据模板', '单据模板'],
         ['documents', '正在编辑的模板', '正在编辑的模板'],
-        ['labels', '标签', '标签'],
         ['datasets', '数据集', '数据集'],
         ['audit', '操作记录', '操作记录'],
         ['admin', '连接与权限', '连接与权限'],
@@ -14869,11 +14871,11 @@ test(
           'boards',
           'dashboard',
           'issue',
+          'labels',
           'schedules',
           'panel:tasks',
           'library',
           'documents',
-          'labels',
           'datasets',
           'audit',
           'admin',

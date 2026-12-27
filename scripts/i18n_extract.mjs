@@ -1,7 +1,7 @@
 // S17-A: the console's Chinese source text, as the English catalog (console/assets/en.js) must cover it. Every string literal of
 // the console's scripts that contains a Han character is a key; a `+` chain or a template literal that joins such text with values
 // is one key with numbered placeholders ({0}, {1}, ...) where the values go. The static markup of index.html gives its text nodes
-// and its aria-label, title, placeholder and alt attributes. `node scripts/i18n_extract.mjs` lists what the catalog lacks (exit 1
+// and its aria-label, title, placeholder, alt and label attributes. `node scripts/i18n_extract.mjs` lists what the catalog lacks (exit 1
 // when anything does); console/i18n.test.mjs holds the catalog to it.
 import {readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
@@ -32,10 +32,11 @@ export const SCRIPTS = [
   'files.js',
   'datasets.js',
   'label-editor.js',
+  'label-print.js',
   'labels.js',
   'present.js',
 ];
-export const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
+export const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt', 'label'];
 // The normal form of a key: what the translator looks up after trimming a text node.
 export const normal = s => s.replace(/\s+/g, ' ').trim();
 

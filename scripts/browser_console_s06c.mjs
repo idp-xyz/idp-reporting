@@ -435,7 +435,7 @@ async function main() {
   check(
     'the navigation (ADR 0037): what one reads, what one makes, what one manages, each by the name of its page; a studio only while something is open in it; the workbench active',
     await evalJs(
-      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','自助查询','看板','打开的看板','出具单据','定时报表','任务与下载','单据模板','正在编辑的模板','标签','数据集','操作记录','连接与权限','系统状态'])&&document.getElementById('nav-dashboard').hidden&&document.getElementById('nav-documents').hidden&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden;})()`
+      `(()=>{const n=document.querySelector('nav.app-rail[aria-label="主导航"]');const rows=[...n.querySelectorAll('.nav-item')].map(b=>b.getAttribute('aria-label'));return JSON.stringify(rows)===JSON.stringify(['报表','自助查询','看板','打开的看板','出具单据','标签','定时报表','任务与下载','单据模板','正在编辑的模板','数据集','操作记录','连接与权限','系统状态'])&&document.getElementById('nav-dashboard').hidden&&document.getElementById('nav-documents').hidden&&n.querySelector('[aria-current="page"]').dataset.page==='workspace'&&!document.getElementById('page-workspace').hidden;})()`
     ),
     await evalJs(
       `[...document.querySelectorAll('.app-rail .nav-item')].map(b=>[b.getAttribute('aria-label'),b.hidden])`
@@ -1712,11 +1712,36 @@ async function main() {
     await look('a label and the question before it is published', 'labels-publish');
     await click('#label-confirm');
     await waitFor(
-      `/PHI 可以打印/.test(document.getElementById('label-standings')?.textContent||'')`,
-      'PHI has it',
-      20000
+      `/大家可以打印这个版本/.test(document.getElementById('label-standings')?.textContent||'')`,
+      'the published label'
     );
-    await look('a label that PHI has', 'labels-published');
+    await look('a published label', 'labels-published');
+
+    // ---- L4: the label is filled in and printed ----
+    await click('#label-print');
+    await waitFor(q('#lp-printer'), 'the printers');
+    await waitFor(q('#lp-image'), 'the picture of the samples');
+    await look('a label to fill in', 'labels-print');
+    await evalJs(
+      `document.querySelectorAll('[id^="lp-value-"]').forEach(i=>{i.value=i.placeholder.replace(/^(例：|e\\.g\\. )/,'');i.dispatchEvent(new Event('input',{bubbles:true}));})`
+    );
+    await evalJs(
+      `(()=>{const s=document.getElementById('lp-printer');s.value=[...s.options].find(o=>o.textContent==='一号门 Zebra').value;s.dispatchEvent(new Event('change',{bubbles:true}));})()`
+    );
+    await click('#lp-go');
+    await waitFor(
+      `/已送到打印机/.test(document.getElementById('lp-mine')?.textContent||'')`,
+      'what became of the print'
+    );
+    await look('a label that was printed', 'labels-printed');
+    check(
+      'the button and what became of the print are in sight together, without scrolling',
+      await evalJs(
+        `(()=>{document.getElementById('lp-go').scrollIntoView({block:'nearest',behavior:'instant'});return document.getElementById('lp-mine').getBoundingClientRect().bottom<=innerHeight;})()`
+      )
+    );
+    await click('#lp-look');
+    await waitFor(q('#label-edit'), 'the design of the label');
 
     // ---- L3: the canvas: PHI's picture lies exactly on the paper, and an element comes to lie where the mouse lets it go ----
     const drawn = () =>

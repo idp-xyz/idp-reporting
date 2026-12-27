@@ -2,7 +2,7 @@
 // S17-A (docs/S17A_SCOPE.md): the console in English. The console's code and markup stay in Chinese, its source language; en.js is
 // a catalog keyed by that Chinese text, and this script swaps the text for its English as it reaches the page: the static markup
 // when the page loads, and everything the console writes afterwards through a MutationObserver (text nodes and the aria-label,
-// title, placeholder and alt attributes). Chinese is the default and does nothing here at all: no observer, no change to the page.
+// title, placeholder, alt and label attributes). Chinese is the default and does nothing here at all: no observer, no change to the page.
 // The choice is ?lang=en or ?lang=zh in the address (read once, then taken out of it) or the switch in the console's header and
 // sign-in card, kept in the browser's local storage under one key, written only when English is chosen and removed when Chinese
 // is. A subtree marked translate="no" or lang="zh…" (the switch's own 中文, the document on the studio's canvas) stays as it is.
@@ -10,7 +10,8 @@
 (function () {
   const KEY = 'reporting-console-lang',
     HAN = /[\u3400-\u9fff]/,
-    ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'],
+    ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt', 'label'],
+    TRANSLATED = ATTRIBUTES.map(a => '[' + a + ']').join(),
     catalog = window.reportingEnglish || {};
   const exact = new Map(),
     patterns = [];
@@ -175,7 +176,7 @@
     if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let t = walker.nextNode(); t; t = walker.nextNode()) textNode(t);
-    const elements = root.querySelectorAll ? root.querySelectorAll('[aria-label],[title],[placeholder],[alt]') : [];
+    const elements = root.querySelectorAll ? root.querySelectorAll(TRANSLATED) : [];
     for (const el of [root, ...elements]) if (el.getAttribute) for (const a of ATTRIBUTES) attribute(el, a);
   }
   function restore(root) {
@@ -185,7 +186,7 @@
       if (rec && rec.out === t.nodeValue) t.nodeValue = rec.src;
       texts.delete(t);
     }
-    for (const el of root.querySelectorAll('[aria-label],[title],[placeholder],[alt]')) {
+    for (const el of root.querySelectorAll(TRANSLATED)) {
       const recs = attributes.get(el);
       if (!recs) continue;
       for (const a of Object.keys(recs)) if (el.getAttribute(a) === recs[a].out) el.setAttribute(a, recs[a].src);

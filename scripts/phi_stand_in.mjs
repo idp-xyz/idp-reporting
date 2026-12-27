@@ -1,4 +1,4 @@
-// A stand-in for PHI (L2, L3, docs/L2_SCOPE.md) for the console's tests: it answers what the labels page's steps need and is not PHI. Its picture
+// A stand-in for PHI (L2, L3, L4, docs/L4_SCOPE.md) for the console's tests: it answers what the labels page's steps need and is not PHI. Its picture
 // is a frame with some bars whatever the label says. How a label looks and whether PHI takes it, only a real PHI knows
 // (scripts/check_labels_phi.py asks one).
 //
@@ -61,11 +61,32 @@ function picture(width, height) {
   ]);
 }
 
-// state steers it: away (no answer of use), refuse and deny (its words for a publication, and for a picture), slow and look (how long a publication or a withdrawal, and
-// a picture, take). drawn lists the pictures that were asked for.
+// Two printers at the site "default", one of them on a computer that is off, of which it is not known what it speaks; and one at another site.
+const PRINTERS = [
+  ['pc-1', 'Zebra', '一号门 Zebra', 'default', 'online', 'zpl'],
+  ['pc-2', 'Old', '旧打印机', 'default', 'offline', ''],
+  ['pc-9', 'Office', '办公室', 'elsewhere', 'online', 'zpl'],
+].map(([device_id, printer_id, display_name, site_id, device_status, label_language]) => ({
+  ...{device_id, printer_id, display_name, site_id},
+  ...{device_status, label_language},
+}));
+
+// state steers it: away (no answer of use), lost (it takes a print and does not say so), deny (its words for a picture), refuse (its words for
+// a print), stage and hold (what becomes of the next prints), look (how long a picture takes), printers. drawn lists the pictures that were
+// asked for, jobs the prints, each key once, the newest first.
 export function standIn(key) {
-  const state = {away: false, refuse: '', deny: '', slow: 0, look: 0, drawn: []},
-    kept = new Map(),
+  const state = {
+      away: false,
+      lost: false,
+      refuse: '',
+      deny: '',
+      stage: 'SENT',
+      hold: '',
+      look: 0,
+      printers: PRINTERS,
+      drawn: [],
+      jobs: [],
+    },
     png = picture(480, 400),
     sleep = ms => new Promise(done => setTimeout(done, ms));
   const server = createServer(async (req, res) => {
@@ -86,19 +107,26 @@ export function standIn(key) {
       res.writeHead(200, {'Content-Type': 'image/png'});
       return res.end(png);
     }
-    const at = /^\/v1\/templates\/([^/]+)\/versions\/(\d+)(\/withdraw)?$/.exec(req.url);
-    if (!at) return answer(404, {});
-    await sleep(state.slow);
-    const [, id, version, withdraw] = at,
-      place = id + '/' + version;
-    if (!withdraw && state.refuse) return answer(422, {error: {code: 'REFUSED', message: state.refuse}});
-    if (!withdraw) kept.set(place, JSON.parse(body).source_checksum);
-    answer(200, {
-      template_id: id,
-      version: Number(version),
-      status: withdraw ? 'withdrawn' : 'published',
-      source_checksum: kept.get(place),
-    });
+    if (req.url === '/v1/printers') return answer(200, state.printers);
+    if (req.url === '/v1/jobs' && req.method === 'POST') {
+      const asked = JSON.parse(body);
+      if (state.refuse) return answer(422, {error: {code: 'REFUSED', message: state.refuse}});
+      let job = state.jobs.find(j => j.idempotency_key === asked.idempotency_key);
+      if (!job) {
+        const more = {id: 'job-' + (state.jobs.length + 1), created_at: new Date().toISOString()};
+        job = {...asked, ...more, stage: state.stage, execution: {hold_reason: state.hold}};
+        state.jobs.unshift(job);
+      }
+      return state.lost ? answer(504, {}) : answer(202, job);
+    }
+    if (req.url.startsWith('/v1/jobs?')) {
+      const part = new URL(req.url, 'http://phi').searchParams.get('q');
+      return answer(
+        200,
+        state.jobs.filter(j => j.idempotency_key.includes(part))
+      );
+    }
+    answer(404, {});
   });
   return {
     state,

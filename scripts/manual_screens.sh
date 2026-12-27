@@ -10,7 +10,7 @@
 #   and REPORTING_PDF_FONTS (scripts/fetch_pdf_tools.py) give the demo its PDF renderer: the figures of the PDF preview, the
 #   edge-sample check and the official issue need it; without them the demo runs without PDF and those figures show the console
 #   without one. PHI_URL and PHI_API_KEY name a PHI Control on this machine that draws the labels (http:// on a loopback IP;
-#   docs/L3_SCOPE.md): a fresh one, because it keeps the label the run publishes and refuses another of that name. Without them the
+#   docs/L3_SCOPE.md), PHI_TENANT and PHI_SITES (both "default") as whom and where the last of them prints. Without PHI_URL the
 #   figures of the labels are not taken and the old ones stay. With CHROME_RUNNING=1 a Chrome already listening on CDP_PORT is used
 #   and none is started or stopped (start it in the zh-CN locale, as below, or its date fields come out in the browser's own format).
 set -euo pipefail
@@ -41,7 +41,8 @@ fi
 phi=(); shots=()
 if [ -n "${PHI_URL:-}" ]; then
   export REPORTING_DEMO_PHI_KEY="${PHI_API_KEY:?PHI_API_KEY goes with PHI_URL}"
-  phi=(-phi "$PHI_URL"); shots=(--labels)
+  # Figure 56 prints two labels on the first printer at PHI_SITES: a PHI for testing, whose printers are none that anybody works with.
+  phi=(-phi "$PHI_URL" -phi-tenant "${PHI_TENANT:-default}" -phi-sites "${PHI_SITES:-default}"); shots=(--labels)
 else
   echo "== note: PHI_URL is not set; the figures of the labels stay as they are" >&2
 fi

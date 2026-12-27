@@ -31,12 +31,14 @@ const (
 
 // labelPrinter is a labels.Gateway of the demo tenant that says what it is told to say.
 type labelPrinter struct {
-	t      *testing.T
-	tenant string
-	list   labels.Capabilities
-	answer error
-	drawn  []string // format, then the values
-	source string   // what was drawn last
+	t        *testing.T
+	tenant   string
+	list     labels.Capabilities
+	answer   error
+	drawn    []string // format, then the values
+	source   string   // what was drawn last
+	orders   []labels.Order
+	siteless bool
 }
 
 func (p *labelPrinter) Serves(tenant string) bool { return tenant == p.tenant }
@@ -51,19 +53,33 @@ func (p *labelPrinter) Preview(_ context.Context, _ string, out labels.Publicati
 	p.drawn, p.source = append(p.drawn, format+" "+string(b)), out.Source
 	return []byte("\x89PNG " + format), p.answer
 }
-func (p *labelPrinter) Publish(context.Context, string, string, int, string, labels.Publication) error {
-	p.t.Error("a request publishes to PHI itself; that is the sender's")
-	return nil
+func (p *labelPrinter) Prints(tenant string) bool { return tenant == p.tenant && !p.siteless }
+func (p *labelPrinter) Printers(_ context.Context, tenant string) ([]labels.Printer, error) {
+	if tenant != p.tenant {
+		p.t.Errorf("PHI is asked as %q", tenant)
+	}
+	if p.siteless {
+		return nil, labels.NoSites()
+	}
+	return []labels.Printer{{Device: "pc-1", Queue: "Zebra", Name: "Door 2", Site: "a", Online: true, Language: "zpl"}, {Device: "pc-2", Queue: "Old", Name: "Old", Site: "a"}}, p.answer
 }
-func (p *labelPrinter) Withdraw(context.Context, string, string, int) (bool, error) {
-	p.t.Error("a request withdraws from PHI itself; that is the sender's")
-	return false, nil
+func (p *labelPrinter) Print(_ context.Context, tenant string, o labels.Order) (labels.Job, error) {
+	if tenant != p.tenant {
+		p.t.Errorf("PHI prints for %q", tenant)
+	}
+	p.orders = append(p.orders, o)
+	return labels.Job{ID: fmt.Sprintf("job-%d", len(p.orders)), Stage: "WAITING", Copies: o.Copies, Device: o.Printer.Device, Printer: o.Printer.Queue, At: time.Unix(1, 0).UTC()}, p.answer
+}
+func (p *labelPrinter) Jobs(_ context.Context, _, label string) ([]labels.Job, error) {
+	if p.siteless {
+		return nil, labels.NoSites()
+	}
+	return []labels.Job{{ID: "job-of-" + label, Stage: "STOPPED", Hold: "RENDER_FAILED", Copies: 1}}, p.answer
 }
 
 type labelHTTP struct {
 	*datasetHTTP
-	phi   *labelPrinter
-	woken int
+	phi *labelPrinter
 }
 
 // newLabelHTTP is the labels of the demo tenant; with has a PHI. ada is a designer and a publisher.
@@ -82,7 +98,7 @@ func newLabelHTTP(t *testing.T, with bool) *labelHTTP {
 		q.Subject, q.Roles = v.subject, v.roles
 		return q, e
 	}
-	parts := httpapi.LabelParts{Store: v.repo, Wake: func() { v.woken++ }}
+	parts := httpapi.LabelParts{Store: v.repo}
 	if with {
 		parts.PHI = v.phi
 	}
@@ -91,18 +107,6 @@ func newLabelHTTP(t *testing.T, with bool) *labelHTTP {
 	}
 	v.h = httpapi.WithAudit(v.h, v.repo)
 	return v
-}
-
-// send does the sender's work: PHI says answer to the one message that waits.
-func (v *labelHTTP) send(o labels.Outcome) {
-	v.t.Helper()
-	claims, e := v.repo.ClaimLabels(v.t.Context(), time.Minute, 10)
-	if e != nil || len(claims) != 1 {
-		v.t.Fatalf("%d messages wait %v", len(claims), e)
-	}
-	if e = v.repo.SettleLabel(v.t.Context(), claims[0], o); e != nil {
-		v.t.Fatal(e)
-	}
 }
 
 func (v *labelHTTP) into(out any, method, path string, body any, want int) {
@@ -124,11 +128,8 @@ func releaseLabel(action string, version, expected int) string {
 type labelStanding struct {
 	Version  int    `json:"version"`
 	Status   string `json:"status"`
-	Code     string `json:"code"`
-	Reason   string `json:"reason"`
-	Attempts int    `json:"attempts"`
 	Checksum string `json:"checksum"`
-	Settled  string `json:"settled_at"`
+	At       string `json:"at"`
 }
 
 type labelRelease struct {
@@ -142,8 +143,7 @@ type labelRelease struct {
 	} `json:"history"`
 }
 
-// L2 through the API: one person saves and publishes; the version is said to wait until PHI has it, a refusal shows PHI's words, a second
-// version goes beside the first, and a withdrawal is recorded here at once.
+// L2 through the API: one person saves and publishes, a second version goes beside the first, and a withdrawal needs nobody.
 func TestALabelFromTheFirstSaveToItsWithdrawal(t *testing.T) {
 	v := newLabelHTTP(t, true)
 	var saved struct {
@@ -163,16 +163,11 @@ func TestALabelFromTheFirstSaveToItsWithdrawal(t *testing.T) {
 		t.Fatalf("a label that nobody published: %+v", state)
 	}
 	v.into(&state, "POST", one+"/release", releaseLabel("publish", 1, 0), 200)
-	if state.Revision != 1 || len(state.Versions) != 1 || state.Versions[0].Status != "waiting" || state.Versions[0].Settled != "" || !strings.HasPrefix(state.Versions[0].Checksum, "sha256:") || v.woken != 1 {
-		t.Fatalf("published, and PHI does not have it yet: %+v, woken %d", state, v.woken)
+	if state.Revision != 1 || len(state.Versions) != 1 || state.Versions[0].Status != "published" || state.Versions[0].At == "" || !strings.HasPrefix(state.Versions[0].Checksum, "sha256:") {
+		t.Fatalf("published: %+v", state)
 	}
 	if want := []string{`zpl {"sku":"A-1"}`, `tspl {"sku":"A-1"}`}; !slices.Equal(v.phi.drawn, want) {
 		t.Fatalf("PHI drew %q before the publication, want %q", v.phi.drawn, want)
-	}
-	v.send(labels.Outcome{State: labels.StateRefused, Code: labels.CodeRefused, Reason: "nodes[0]: too wide"})
-	v.into(&state, "GET", one+"/release", nil, 200)
-	if s := state.Versions[0]; s.Status != "refused" || s.Code != "PHI_REFUSED" || s.Reason != "nodes[0]: too wide" || s.Attempts != 1 || s.Settled == "" {
-		t.Fatalf("%+v", s)
 	}
 	// The next version, by somebody else: made from the latest or not at all, and shown as not ada's.
 	v.as("bob", r.RoleViewer, r.RoleDesigner, r.RolePublisher)
@@ -184,10 +179,10 @@ func TestALabelFromTheFirstSaveToItsWithdrawal(t *testing.T) {
 		t.Fatalf("a save over a version she did not see: %d %s", code, text)
 	}
 	v.into(&state, "POST", one+"/release", releaseLabel("publish", 2, 1), 200)
-	v.send(labels.Outcome{State: labels.StateDone, Reached: true})
 	v.as("ada", r.RoleViewer)
 	var list struct {
 		PHI    bool `json:"phi"`
+		Prints bool `json:"printing"`
 		Labels []struct {
 			ID       string          `json:"id"`
 			Name     string          `json:"name"`
@@ -197,12 +192,12 @@ func TestALabelFromTheFirstSaveToItsWithdrawal(t *testing.T) {
 		} `json:"labels"`
 	}
 	v.into(&list, "GET", labelRoute, nil, 200)
-	if !list.PHI || len(list.Labels) != 1 || list.Labels[0].ID != saved.ID || list.Labels[0].Name != "箱唛" || list.Labels[0].Latest != 2 || list.Labels[0].Revision != 2 || len(list.Labels[0].Versions) != 2 {
+	if !list.PHI || !list.Prints || len(list.Labels) != 1 || list.Labels[0].ID != saved.ID || list.Labels[0].Name != "箱唛" || list.Labels[0].Latest != 2 || list.Labels[0].Revision != 2 || len(list.Labels[0].Versions) != 2 {
 		t.Fatalf("%+v", list)
 	}
 	for _, s := range list.Labels[0].Versions {
-		if want := map[int]string{1: "refused", 2: "in_phi"}[s.Version]; s.Status != want {
-			t.Errorf("version %d is %s, want %s", s.Version, s.Status, want)
+		if s.Status != "published" {
+			t.Errorf("version %d is %s", s.Version, s.Status)
 		}
 	}
 	v.into(&saved, "GET", one, nil, 200)
@@ -218,8 +213,8 @@ func TestALabelFromTheFirstSaveToItsWithdrawal(t *testing.T) {
 	v.phi.answer = &labels.Outage{Code: labels.CodeUnavailable}
 	v.into(&state, "POST", one+"/release", releaseLabel("withdraw", 2, 2), 200)
 	i := slices.IndexFunc(state.Versions, func(s labelStanding) bool { return s.Version == 2 })
-	if state.Revision != 3 || state.Versions[i].Status != "withdrawing" || v.woken != 3 {
-		t.Fatalf("%+v, woken %d", state, v.woken)
+	if state.Revision != 3 || state.Versions[i].Status != "withdrawn" {
+		t.Fatalf("%+v", state)
 	}
 	if n := len(state.History); n != 3 {
 		t.Fatalf("%+v", state.History)
@@ -231,9 +226,10 @@ func TestALabelFromTheFirstSaveToItsWithdrawal(t *testing.T) {
 	}
 	v.as("ada", r.RoleViewer, r.RoleDesigner)
 	if code, text := v.do("DELETE", one, nil); code != 409 {
-		t.Fatalf("a label that PHI may still print is deleted: %d %s", code, text)
+		t.Fatalf("a label that is still printed is deleted: %d %s", code, text)
 	}
-	v.send(labels.Outcome{State: labels.StateDone, Reached: true})
+	v.as("ada", r.RoleViewer, r.RoleDesigner, r.RolePublisher)
+	v.into(&state, "POST", one+"/release", releaseLabel("withdraw", 1, 3), 200)
 	if code, text := v.do("DELETE", one, nil); code != 200 || text != `{"id":"`+saved.ID+`","state":"deleted"}` {
 		t.Fatalf("%d %s", code, text)
 	}
@@ -310,8 +306,9 @@ func TestWhatIsNotPublished(t *testing.T) {
 			t.Errorf("%s: %d %s", path, code, text)
 		}
 	}
-	if claims, e := v.repo.ClaimLabels(t.Context(), time.Minute, 10); e != nil || len(claims) != 0 || v.woken != 0 {
-		t.Errorf("%d messages to PHI after refusals %v, woken %d", len(claims), e, v.woken)
+	var state labelRelease
+	if v.into(&state, "GET", release, nil, 200); state.Revision != 0 || len(state.Versions) != 0 {
+		t.Errorf("published after refusals: %+v", state)
 	}
 }
 
@@ -358,7 +355,7 @@ func (v *labelHTTP) as(subject string, roles ...string) *labelHTTP {
 func TestADeploymentWithoutPHISaysSo(t *testing.T) {
 	for name, v := range map[string]*labelHTTP{"no PHI at all": newLabelHTTP(t, false), "not of this tenant": newLabelHTTP(t, true)} {
 		v.phi.tenant = "somebody else"
-		if code, text := v.do("GET", labelRoute, nil); code != 200 || text != `{"labels":[],"phi":false}` {
+		if code, text := v.do("GET", labelRoute, nil); code != 200 || text != `{"labels":[],"phi":false,"printing":false}` {
 			t.Errorf("%s: %d %s", name, code, text)
 		}
 		template, e := labels.Decode([]byte(fmt.Sprintf(labelJSON, "n")))
@@ -370,7 +367,7 @@ func TestADeploymentWithoutPHISaysSo(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		for _, c := range [][3]string{{"POST", labelRoute, saveLabel("", 0, "n")}, {"POST", labelRoute + "/" + kept.ID + "/release", releaseLabel("publish", 1, 0)}, {"GET", labelRoute + "/capabilities", ""}, {"POST", labelRoute + "/previews", `{"template":` + fmt.Sprintf(labelJSON, "n") + `,"output_format":"zpl"}`}} {
+		for _, c := range [][3]string{{"POST", labelRoute, saveLabel("", 0, "n")}, {"POST", labelRoute + "/" + kept.ID + "/release", releaseLabel("publish", 1, 0)}, {"GET", labelRoute + "/capabilities", ""}, {"GET", labelRoute + "/printers", ""}, {"GET", labelRoute + "/" + kept.ID + "/prints", ""}, {"POST", labelRoute + "/previews", `{"template":` + fmt.Sprintf(labelJSON, "n") + `,"output_format":"zpl"}`}} {
 			var body any
 			if c[2] != "" {
 				body = c[2]
@@ -398,6 +395,8 @@ func TestTheRolesAndTheAuditOfLabels(t *testing.T) {
 		{"GET " + labelRoute + "/capabilities", r.RoleViewer, "", false}, {"POST " + labelRoute + "/previews", r.RoleViewer, "", false},
 		{"POST " + labelRoute, r.RoleDesigner, "design.change", false}, {"DELETE " + labelRoute + "/{id}", r.RoleDesigner, "design.change", false},
 		{"POST " + labelRoute + "/{id}/release", r.RolePublisher, "design.release", true},
+		{"GET " + labelRoute + "/printers", r.RoleViewer, "", false}, {"GET " + labelRoute + "/{id}/prints", r.RoleViewer, "", false},
+		{"POST " + labelRoute + "/{id}/prints", r.RoleViewer, "label.print", false},
 		{"GET " + labelRoute + "/images", r.RoleViewer, "", false}, {"GET " + labelRoute + "/images/{id}/content", r.RoleViewer, "", false},
 		{"POST " + labelRoute + "/images", r.RoleDesigner, "design.change", false}, {"DELETE " + labelRoute + "/images/{id}", r.RoleDesigner, "design.change", false},
 	} {

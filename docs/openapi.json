@@ -77,7 +77,7 @@
     },
     {
       "name": "labels",
-      "description": "Labels (L2, ADR 0035, WithLabels): designed here, drawn and printed by PHI. They are the tenant's, not one person's. A deployment without PHI answers `\"phi\": false` and refuses to save or publish (422, `detail.reason` NO_PHI)."
+      "description": "Labels (L2, L4, ADR 0035, ADR 0038, WithLabels): designed and kept here, drawn and printed by PHI. They are the tenant's, not one person's. A deployment without PHI answers `\"phi\": false` and refuses to save, publish or print (422, `detail.reason` NO_PHI)."
     }
   ],
   "paths": {
@@ -7723,7 +7723,7 @@
           "labels"
         ],
         "summary": "The tenant's labels and where each version stands",
-        "description": "`phi` says whether this tenant's labels can be printed: without it nothing is saved or published here, and what is there can be read, withdrawn and deleted.",
+        "description": "`phi` says whether this tenant's labels can be drawn and published: without it nothing is saved here, and what is there can be read, withdrawn and deleted. `printing` says whether they can be printed from here.",
         "x-reporting-mount": "labels",
         "responses": {
           "200": {
@@ -7759,7 +7759,7 @@
           "labels"
         ],
         "summary": "Save a version of a label",
-        "description": "A designer's. A new label has an empty `id` and `expected_version` 0; the next version names the latest one it was made from. A version is never changed. It is held to the label's own rules (`detail`) and not to what PHI prints, so that work can be saved while PHI is away. While a version is at PHI or on its way there the name stays as it is (`detail.reason` NAME). At most 50 versions of a label and 500 labels of a tenant.",
+        "description": "A designer's. A new label has an empty `id` and `expected_version` 0; the next version names the latest one it was made from. A version is never changed. It is held to the label's own rules (`detail`) and not to what PHI prints, so that work can be saved while PHI is away. At most 50 versions of a label and 500 labels of a tenant.",
         "x-reporting-mount": "labels",
         "requestBody": {
           "required": true,
@@ -7861,7 +7861,7 @@
           "labels"
         ],
         "summary": "PHI's picture of a label",
-        "description": "The template need not be saved. PHI draws it with `values`, or with the fields' samples when there are none. The picture is what a printer of that language is sent, drawn by PHI; nothing is kept.",
+        "description": "The template need not be saved. PHI draws it with `values`, held to the label's fields first (400, `detail`), or with the fields' samples when there are none. The picture is what a printer of that language is sent, drawn by PHI; nothing is kept.",
         "x-reporting-mount": "labels",
         "requestBody": {
           "required": true,
@@ -7911,6 +7911,47 @@
           },
           "413": {
             "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/printers": {
+      "get": {
+        "operationId": "listLabelPrinters",
+        "tags": [
+          "labels"
+        ],
+        "summary": "The printers a label can be printed on",
+        "description": "Those at the sites the operator named for the tenant, asked of PHI now, by site and name. 422 (`detail.reason` NO_SITES) when there is no site.",
+        "x-reporting-mount": "labels",
+        "responses": {
+          "200": {
+            "description": "The printers a label can be printed on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPrinters"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "422": {
             "$ref": "#/components/responses/Unsupported"
@@ -8220,7 +8261,7 @@
           "labels"
         ],
         "summary": "Delete a label with its versions",
-        "description": "A designer's. 409 while PHI has one of its versions or is to be told of one: withdraw it first.",
+        "description": "A designer's. 409 while one of its versions is published: withdraw it first.",
         "x-reporting-mount": "labels",
         "parameters": [
           {
@@ -8329,8 +8370,8 @@
         "tags": [
           "labels"
         ],
-        "summary": "Publish a version to PHI or withdraw it",
-        "description": "A publisher's, who may be the person who saved it. Before a publication PHI draws the label for every kind of printer; when it refuses (422, `phi`) or does not answer (503, `phi`) nothing is published. The release and the message to PHI are recorded in one step; the message is sent afterwards and again until PHI has answered. Until then the version is `waiting` or `withdrawing`. A withdrawal does not ask PHI. A refused version may be published again, a withdrawn one may not. At most 200 releases of one label.",
+        "summary": "Publish or withdraw a version",
+        "description": "A publisher's, who may be the person who saved it. A published version can be printed by everybody in the tenant. Before a publication PHI draws the label for every kind of printer; when it refuses (422, `phi`) or does not answer (503, `phi`) nothing is published. PHI keeps nothing of a publication: the label goes to it with every print. A withdrawal does not ask PHI. A withdrawn version may not be published again. At most 200 releases of one label.",
         "x-reporting-mount": "labels",
         "parameters": [
           {
@@ -8379,6 +8420,143 @@
           },
           "422": {
             "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/labels/{id}/prints": {
+      "get": {
+        "operationId": "listLabelPrints",
+        "tags": [
+          "labels"
+        ],
+        "summary": "What became of the latest prints of a label",
+        "description": "L4. Asked of PHI now, whoever in the tenant printed; at most 20. Nothing of it is kept here.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What became of the latest prints of a label.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPrints"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "printLabel",
+        "tags": [
+          "labels"
+        ],
+        "summary": "Print a label",
+        "description": "L4 (ADR 0038). PHI is handed the version as it was published, the values and the printer in one request, and keeps no design. Everybody in the tenant may print a published version. A version that was never published can be tried on paper by a designer or a publisher, one copy at a time; a withdrawn one by nobody. The key names this print for the caller: after a 503 nobody knows whether PHI has it, and the same request sent again with the same key is printed once. An answer says that PHI took it, not that paper came out: read the prints for that. Recorded as `label.print` with PHI's job.",
+        "x-reporting-mount": "labels",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 256 KiB; a larger body is 413 REQUEST_TOO_LARGE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelPrintRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "PHI took it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPrint"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST; with `detail` VALUE or UNKNOWN_FIELD and the field when a value is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "TEMPLATE_NOT_PUBLISHED: the version is not published, or was withdrawn. IDEMPOTENCY_CONFLICT with `phi` PHI_CONFLICT: the key was used for another print.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "description": "UNSUPPORTED_COMBINATION with `detail` NO_PHI, NO_SITES, PRINTER or LANGUAGE, or with `phi` PHI_REFUSED and PHI's own words.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/ExecutionFailed"
@@ -8902,57 +9080,28 @@
           "status": {
             "type": "string",
             "enum": [
-              "waiting",
-              "in_phi",
-              "refused",
-              "withdrawing",
-              "withdrawn"
+              "published",
+              "withdrawn",
+              "refused"
             ],
-            "description": "`waiting`: published here, and PHI does not have it yet, so nobody can print it. `in_phi`: it can be printed. `refused`: PHI does not take it. `withdrawing`: withdrawn here, and PHI may still print it. `withdrawn`: PHI does not print it any more."
-          },
-          "code": {
-            "type": "string",
-            "enum": [
-              "PHI_UNAVAILABLE",
-              "PHI_DENIED",
-              "PHI_ANSWER",
-              "PHI_NOT_CONFIGURED",
-              "PHI_REFUSED",
-              "PHI_CONFLICT",
-              "INTEGRITY_FAILURE"
-            ],
-            "description": "Why it waits or was refused. `PHI_CONFLICT`: PHI has this version with another content, or the name belongs to another label there; nothing was overwritten."
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 500,
-            "description": "With a refusal: PHI's own words."
-          },
-          "attempts": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "How often PHI was asked since the action."
+            "description": "`published`: everybody in the tenant may print it. `withdrawn`: nobody may, and it is not published again. `refused`: PHI refused it when publications were still sent there (before L4); it is not published and may be."
           },
           "checksum": {
             "type": "string",
             "pattern": "^sha256:[0-9a-f]{64}$",
-            "description": "Of what PHI is sent."
+            "description": "Of what PHI is handed with every print of it."
           },
-          "asked_at": {
+          "at": {
             "type": "string",
-            "format": "date-time"
-          },
-          "settled_at": {
-            "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When that came about."
           }
         },
         "required": [
           "version",
           "status",
-          "attempts",
           "checksum",
-          "asked_at"
+          "at"
         ],
         "additionalProperties": false
       },
@@ -9003,6 +9152,10 @@
           "phi": {
             "type": "boolean"
           },
+          "printing": {
+            "type": "boolean",
+            "description": "Whether labels are printed from here: the operator named the sites."
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -9013,6 +9166,7 @@
         },
         "required": [
           "phi",
+          "printing",
           "labels"
         ],
         "additionalProperties": false
@@ -9334,9 +9488,13 @@
               "PHI_INCOMPATIBLE",
               "NOT_PRINTED",
               "IMAGE",
-              "NO_PHI"
+              "NO_PHI",
+              "VALUE",
+              "NO_SITES",
+              "PRINTER",
+              "LANGUAGE"
             ],
-            "description": "`NO_PHI`: this tenant has no PHI that prints its labels."
+            "description": "`NO_PHI`: this tenant has no PHI that prints its labels. Of a print: `VALUE`, the field has no value or one it does not take; `UNKNOWN_FIELD`, a value for a field the label does not have; `NO_SITES`, the operator named no site to print at; `PRINTER`, there is no such printer at the tenant's sites; `LANGUAGE`, PHI does not know what the printer speaks and `output_format` does not say it."
           },
           "element": {
             "type": "string"
@@ -9373,6 +9531,167 @@
         },
         "required": [
           "code"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPrinter": {
+        "type": "object",
+        "description": "A print queue on a computer at one of the tenant's sites.",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The computer."
+          },
+          "printer": {
+            "type": "string",
+            "description": "The print queue there."
+          },
+          "name": {
+            "type": "string"
+          },
+          "site": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean",
+            "description": "The computer answers. Whether the printer itself is on is not known. A print for a computer that is off waits for it."
+          },
+          "language": {
+            "type": "string",
+            "description": "What the printer speaks; empty when PHI cannot tell. A print then has to say it."
+          }
+        },
+        "required": [
+          "device",
+          "printer",
+          "name",
+          "site",
+          "online",
+          "language"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPrinters": {
+        "type": "object",
+        "properties": {
+          "printers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelPrinter"
+            }
+          }
+        },
+        "required": [
+          "printers"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPrintRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Texts by field name, held to the fields the label declares."
+          },
+          "copies": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "printer": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "printer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "device",
+              "printer"
+            ],
+            "additionalProperties": false
+          },
+          "output_format": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Only for a printer without a `language`: one of the `output_formats` of the capabilities."
+          }
+        },
+        "required": [
+          "version",
+          "copies",
+          "printer"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPrint": {
+        "type": "object",
+        "description": "What PHI says of a print. Neither who asked for it nor its values are in it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "PHI's job."
+          },
+          "stage": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "PHI's word: `WAITING`, `STOPPED` (nothing was sent to a printer, `hold` says why), `PRINTING`, `SENT` (the printer took it; printers do not say whether paper came out), `PRINTED`, `CHECK` (somebody has to look), `NOT_PRINTED`, `CANCELED`. Expect others."
+          },
+          "hold": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "copies": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "device": {
+            "type": "string"
+          },
+          "printer": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "stage",
+          "copies",
+          "device",
+          "printer",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "LabelPrints": {
+        "type": "object",
+        "properties": {
+          "prints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelPrint"
+            },
+            "maxItems": 20,
+            "description": "The newest first."
+          }
+        },
+        "required": [
+          "prints"
         ],
         "additionalProperties": false
       },
@@ -12432,7 +12751,8 @@
               "artifact.download",
               "role.refused",
               "schedule.change",
-              "schedule.run"
+              "schedule.run",
+              "label.print"
             ]
           },
           "object_kind": {
@@ -12450,7 +12770,8 @@
               "schedule",
               "report",
               "dataset",
-              "file"
+              "file",
+              "label"
             ]
           },
           "object_id": {
@@ -12874,7 +13195,7 @@
           },
           "phi": {
             "type": "object",
-            "description": "The PHI the tenant's labels go to (L2).",
+            "description": "The PHI that prints the tenant's labels (L2, L4).",
             "properties": {
               "enabled": {
                 "type": "boolean"
@@ -12886,6 +13207,13 @@
               "phi_tenant": {
                 "type": "string",
                 "description": "The tenant's name there."
+              },
+              "sites": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The sites of PHI's at which the tenant may print; absent when there is none."
               }
             },
             "required": [

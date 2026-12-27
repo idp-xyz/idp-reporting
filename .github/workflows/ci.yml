@@ -267,6 +267,8 @@ jobs:
           node --check console/assets/reports.js
           node --check console/assets/files.js
           node --check console/assets/datasets.js
+          node --check console/assets/label-editor.js
+          node --check console/assets/label-print.js
           node --check console/assets/labels.js
           node --check console/assets/present.js
           node --check console/assets/embed.js

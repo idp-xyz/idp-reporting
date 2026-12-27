@@ -34,7 +34,7 @@ const (
 	ReasonCondition = "CONDITION"
 	// ReasonDoesNotFit: a text is taller than its box.
 	ReasonDoesNotFit = "DOES_NOT_FIT"
-	// ReasonName: a label that is kept has no name, or another than the one PHI has it under.
+	// ReasonName: a label that is kept has no name.
 	ReasonName = "NAME"
 
 	// ReasonIncompatible: PHI speaks another version of the format than this platform.
@@ -45,6 +45,15 @@ const (
 	ReasonImage = "IMAGE"
 	// ReasonNoPHI: the tenant has no PHI in this deployment, and so nobody to print a label.
 	ReasonNoPHI = "NO_PHI"
+
+	// ReasonValue: a print has no value for a required field, or one the field does not take.
+	ReasonValue = "VALUE"
+	// ReasonNoSites: the operator named no site at which the tenant may print.
+	ReasonNoSites = "NO_SITES"
+	// ReasonPrinter: the printer is not there any more, or not at a site of the tenant's.
+	ReasonPrinter = "PRINTER"
+	// ReasonLanguage: PHI does not know what the printer speaks, and the print does not say it.
+	ReasonLanguage = "LANGUAGE"
 )
 
 // Detail says why and where a template was refused.

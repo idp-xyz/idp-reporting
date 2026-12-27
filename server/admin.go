@@ -52,7 +52,7 @@ func (s *Server) adminView(_ context.Context, tenant string) (httpapi.AdminConfi
 	if p := c.PHI; p != nil {
 		for _, t := range p.Tenants {
 			if t.Tenant == tenant {
-				v.PHI.Enabled, v.PHI.Tenant = true, t.PHITenant
+				v.PHI.Enabled, v.PHI.Tenant, v.PHI.Sites = true, t.PHITenant, t.Sites
 				if u, err := url.Parse(p.URL); err == nil {
 					v.PHI.Host = u.Host
 				}

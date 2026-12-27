@@ -87,6 +87,9 @@ func TestMigrationSetRules(t *testing.T) {
 	if runRetentionVersion < 1 || runRetentionVersion > len(real) || real[runRetentionVersion-1].Name != "run_retention" {
 		t.Errorf("runRetentionVersion is %d, which is not the step run_retention", runRetentionVersion)
 	}
+	if labelPrintsVersion < 1 || labelPrintsVersion > len(real) || real[labelPrintsVersion-1].Name != "label_prints" {
+		t.Errorf("labelPrintsVersion is %d, which is not the step label_prints", labelPrintsVersion)
+	}
 	// The step reads the labels the payloads kept before it adds the column: adding it takes the table's exclusive lock, which must not
 	// be held while every issue job's payload is read.
 	up := real[issueBatchesVersion-1].Up

@@ -1,9 +1,9 @@
 // Package labels is the label template (ADR 0035): what a label looks like and which values it needs, designed here and printed by PHI.
 //
-// It is its own kind of template and not a preset of doctemplates: it has no dataset, no group, no banner and no stamp, because a label is
-// printed by the hundred from the warehouse system's own data while this platform may be down. Validate holds a template to its own shape.
+// It is its own kind of template and not a preset of doctemplates: it has no dataset, no group, no banner and no stamp, because its values
+// come with each print, from a person or from the warehouse system, and not from a report. Validate holds a template to its own shape.
 // Convert (publication.go) turns a valid one into what PHI is sent, held to what PHI says it prints. A Store keeps labels in versions and
-// records with each publication what PHI is to be told; a Sender (phi.go) tells it. The one place that talks to PHI is the package phi.
+// with each publication what it was turned into, which goes to PHI with every print (print.go). The one place that talks to PHI is the package phi.
 package labels
 
 import (
