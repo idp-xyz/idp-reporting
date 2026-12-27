@@ -448,5 +448,5 @@ the counts, which for 12 templates of one integration were, before and after:
 | backgrounds, images (2 each) | 2 → 1 | 1 → 1 | none |
 
 What did not change: a read still decodes and validates the owner's whole document, which the caps bound (8 MiB a document; 64 templates, 16 layouts and
-16 dashboards an identity, 8 backgrounds, 16 images a dataset); the routes of one template (a version, the published version, a preview, an issue) read the
+64 dashboards an identity, 8 backgrounds, 16 images a dataset); the routes of one template (a version, the published version, a preview, an issue) read the
 store once or twice each as before; and nothing is kept between requests: the next listing asks the source again, as every read does.

@@ -7,9 +7,13 @@ import (
 
 	"idp.local/reporting/dashboards"
 	r "idp.local/reporting/reporting"
+	"idp.local/reporting/reports"
 )
 
-// WithDashboards mounts opt-in owner-private dashboard versions, distinct from report layouts.
+// WithDashboards mounts the dashboards, distinct from report layouts: under /api/reporting/v1/dashboards one's own, and under
+// /api/reporting/v1/team/dashboards the tenant's shared ones (ADR 0039). A dashboard is no right to the data: it is shown to whoever may
+// read what it draws, and each reader's figures are the reader's own query. A shared one is published by another person than the one who
+// saved it, and until then it is its designers' and publishers' alone.
 func WithDashboards(fallback http.Handler, service *r.Service, authenticate Authenticate, store *dashboards.Store) (http.Handler, error) {
 	if fallback == nil || service == nil || authenticate == nil || store == nil {
 		return nil, r.ErrInvalid
@@ -19,12 +23,11 @@ func WithDashboards(fallback http.Handler, service *r.Service, authenticate Auth
 		if e != nil {
 			return r.Dataset{}, e
 		}
-		for _, dataset := range catalog {
-			if dataset.Ref == binding.Dataset {
-				return dataset, nil
-			}
+		dataset, exact, known := reports.Held(catalog, binding.Dataset)
+		if !exact {
+			return r.Dataset{}, datasetGone{known: known}
 		}
-		return r.Dataset{}, r.ErrDenied
+		return dataset, nil
 	}
 	authorize := func(req *http.Request, p r.Principal, d dashboards.Document) error {
 		if e := dashboards.Validate(d); e != nil {
@@ -97,16 +100,28 @@ func WithDashboards(fallback http.Handler, service *r.Service, authenticate Auth
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", fallback)
-	const base = "/api/reporting/v1/dashboards"
-	mountPrivateDocuments(mux, base, authenticate, store, authorize, accept, func(req *http.Request, p r.Principal, d dashboards.Document) error {
+	bound := func(req *http.Request, p r.Principal, d dashboards.Document) error {
 		_, e := describeBinding(req, p, d.Binding)
 		return e
-	}, func(d dashboards.Document) any { return d.Binding }, func(d dashboards.Document) map[string]any {
-		// What the list of one's dashboards shows: the name, when it has one. The published version comes with it.
+	}
+	held := func(p r.Principal, d dashboards.Document) error {
+		_, e := service.DataClass(p, d.Binding.Integration)
+		return e
+	}
+	mountDashboards(mux, "/api/reporting/v1/dashboards", ownSpace, authenticate, store, authorize, accept, bound, held)
+	mountDashboards(mux, "/api/reporting/v1/team/dashboards", readTeamSpace, authenticate, store, authorize, accept, bound, held)
+	return secured(mux), nil
+}
+
+// mountDashboards mounts one space's dashboards. bound asks the product whether the caller may read the dataset, held only the platform
+// whether the product is the caller's.
+func mountDashboards(mux *http.ServeMux, base string, space docSpace, authenticate Authenticate, store *dashboards.Store, authorize, accept, bound func(*http.Request, r.Principal, dashboards.Document) error, held func(r.Principal, dashboards.Document) error) {
+	mountSpacedDocuments(mux, base, space, authenticate, store, authorize, accept, bound, func(d dashboards.Document) any { return d.Binding }, func(d dashboards.Document) map[string]any {
+		// What the list of dashboards shows: the name, when it has one. The published version comes with it.
 		if d.Name == "" {
 			return nil
 		}
 		return map[string]any{"name": d.Name}
 	})
-	return secured(mux), nil
+	mountDocumentRemoval(mux, base, space, authenticate, store, held)
 }

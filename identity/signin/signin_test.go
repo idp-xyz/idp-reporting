@@ -318,11 +318,9 @@ func TestTimeoutsAndUnreachableProviders(t *testing.T) {
 	p := newProvider(t)
 	release := make(chan struct{})
 	defer close(release)
-	p.answer = func(w http.ResponseWriter, req *http.Request) bool {
-		select {
-		case <-release:
-		case <-req.Context().Done():
-		}
+	// It never answers while a caller waits. An answer at the caller's leaving could still arrive before the connection is closed, and be read.
+	p.answer = func(http.ResponseWriter, *http.Request) bool {
+		<-release
 		return true
 	}
 	cfg := config(p)

@@ -22610,6 +22610,242 @@ test('ADR 0037: on a phone the navigation is a drawer that goes with every choic
   }
 });
 
+// The cards of the two sections of the list of dashboards, by the name.
+const boardCard = (a, section, name) =>
+  [...a.$(section).children].find(c => c.querySelector('.board-card b').textContent === name);
+const boardPills = item => [...item.querySelectorAll('.board-card .pill')].map(p => p.textContent);
+async function toBoards(a) {
+  a.w.document.querySelector('.app-rail [data-page="boards"]').click();
+  await until(
+    () => !a.$('page-boards').hidden && !a.$('boards-empty').textContent.startsWith('正在') && a.$('notice'),
+    'the list'
+  );
+}
+const boardOf = name => ({
+  schema_version: '1.0',
+  kind: 'dashboard',
+  name,
+  binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+  widgets: [{type: 'metric', field: 'ar.open_balance'}],
+});
+
+test('ADR 0039: a dashboard is shared with the team by its maker, published by a colleague, read by who may only read, changed again, and deleted', async () => {
+  const name = '团队应收 ' + randomBytes(3).toString('hex');
+  const mine = await asPerson(token, 'POST', '/dashboards', {id: '', expected_version: 0, config: boardOf(name)});
+  const open = [];
+  const as = async secret => {
+    const a = app(undefined, {companies: true});
+    open.push(a);
+    await a.login(secret);
+    await toBoards(a);
+    return a;
+  };
+  const atRest = (a, why) => until(() => !a.$('page-dashboard').hidden && !a.$('preview').disabled, why);
+  try {
+    // The maker: the card says what sharing does before it is done; the copy waits for a colleague.
+    const a = await as(token);
+    await until(() => boardCard(a, 'boards-list', name), 'one’s own');
+    assert.equal(boardCard(a, 'boards-team', name), undefined);
+    boardCard(a, 'boards-list', name).querySelector('.board-share').click();
+    const asked = boardCard(a, 'boards-list', name).querySelector('.board-ask');
+    assert.match(asked.textContent, /另一位有发布权限的同事发布以后，能读这些数据的同事都看得到/);
+    assert.ok(asked.contains(a.w.document.activeElement), 'the question has the focus');
+    asked.querySelector('.btn:not(.board-sure)').click();
+    assert.equal(boardCard(a, 'boards-list', name).querySelector('.board-ask'), null, 'and can be left');
+    boardCard(a, 'boards-list', name).querySelector('.board-share').click();
+    a.$('boards-list').querySelector('.board-sure').click();
+    await until(() => boardCard(a, 'boards-team', name), 'the team has it');
+    assert.match(a.$('notice').textContent, /已经放进团队看板，等另一位有发布权限的同事发布/);
+    assert.deepEqual(boardPills(boardCard(a, 'boards-team', name)), ['等同事发布']);
+    assert.ok(boardCard(a, 'boards-list', name), 'one’s own stays');
+    const shared = (await asPerson(token, 'GET', '/team/dashboards')).find(d => d.name === name).id;
+    // A second one of the same name is not made unawares.
+    boardCard(a, 'boards-list', name).querySelector('.board-share').click();
+    assert.match(a.$('boards-list').querySelector('.board-ask').textContent, /团队里已经有一张同名的看板/);
+    a.$('boards-list').querySelector('.board-ask .btn:not(.board-sure)').click();
+    // Opened, it says whose it is to publish, and offers the maker no publishing that would be refused.
+    boardCard(a, 'boards-team', name).querySelector('.board-card').click();
+    await atRest(a, 'the shared one, opened');
+    await until(() => a.$('bd-state').textContent === 'v1 · 等同事发布', 'its state');
+    assert.equal(a.$('bd-publish').disabled, true);
+    assert.match(a.$('bd-publish').title, /要另一位有发布权限的同事来发布/);
+    assert.match(a.$('bd-scope').textContent, /^这是团队的看板/);
+
+    // Who may only read is told of nothing before it is published.
+    const early = await as(readerToken);
+    assert.equal(boardCard(early, 'boards-team', name), undefined);
+
+    // The colleague: sees that it waits, looks at it, and publishes it from there.
+    const b = await as(colleagueToken);
+    await until(() => boardCard(b, 'boards-team', name), 'the colleague sees it');
+    assert.deepEqual(boardPills(boardCard(b, 'boards-team', name)), ['等您发布']);
+    assert.equal(boardCard(b, 'boards-list', name), undefined, 'the maker’s own is not the colleague’s');
+    boardCard(b, 'boards-team', name).querySelector('.board-card').click();
+    await atRest(b, 'the colleague looks at it');
+    await until(() => b.$('bd-state').textContent === 'v1 · 等您发布', 'its state');
+    assert.ok(b.w.document.querySelector('.is-viewing.is-awaited'), '发布 stands where it is looked at');
+    assert.equal(b.$('bd-publish').disabled, false);
+    b.$('bd-publish').click();
+    await until(() => !b.$('bd-d-publish').hidden, 'the question');
+    assert.equal(b.$('bd-publish-scope').textContent, '发布以后，能读这些数据的同事都看得到这一版。');
+    b.$('bd-publish-confirm').click();
+    await until(() => b.$('bd-state').textContent === '已发布 v1' && !b.$('preview').disabled, 'published');
+
+    // The reader has it by its name, with the data, and meets no tool.
+    const c = await as(readerToken);
+    await until(() => boardCard(c, 'boards-team', name), 'the reader sees it');
+    const seen = boardCard(c, 'boards-team', name);
+    assert.deepEqual(boardPills(seen), [], 'what it is published as is not the reader’s to know');
+    assert.equal(seen.querySelector('.board-acts'), null);
+    const before = c.trace.length;
+    seen.querySelector('.board-card').click();
+    await atRest(c, 'the reader opens it');
+    assert.equal(c.$('board-widgets').children.length, 1);
+    assert.match(c.$('board-widgets').textContent, /[0-9]/);
+    const paths = c.trace.slice(before).map(t => t.path);
+    assert.ok(paths.some(p => p.endsWith('/team/dashboards/' + shared + '/published')));
+    assert.equal(paths.filter(p => /\/release$|\?version=/.test(p)).length, 0, 'and asks for nothing that is refused');
+    assert.equal(c.errors.length, 0, c.errors.join('|'));
+
+    // The maker changes it: the readers keep the published one, and the next version waits again.
+    a.click('bd-edit');
+    a.click('board-add-metric');
+    a.click('board-server-save');
+    await until(() => a.$('bd-state').textContent.startsWith('v2') && !a.$('preview').disabled, 'saved');
+    await toBoards(a);
+    await until(() => boardPills(boardCard(a, 'boards-team', name)).length === 2, 'the new version waits');
+    assert.deepEqual(boardPills(boardCard(a, 'boards-team', name)), ['已发布 v1', 'v2 · 等同事发布']);
+    // The card opens what everybody reads; 看新版本 the one that waits; 编辑 goes on from the latest.
+    boardCard(a, 'boards-team', name).querySelector('.board-card').click();
+    await atRest(a, 'the published version');
+    await until(() => a.$('bd-state').textContent === '已发布 v1', 'which is the first');
+    assert.equal(a.$('board-widgets').children.length, 1);
+    a.click('bd-edit');
+    await until(() => a.$('board-widgets').children.length === 2 && !a.$('preview').disabled, 'the latest, to work on');
+    assert.equal(a.w.document.querySelector('.is-viewing'), null);
+    await toBoards(a);
+    boardCard(a, 'boards-team', name).querySelector('.board-draft').click();
+    await atRest(a, 'the new version');
+    assert.equal(a.$('board-widgets').children.length, 2);
+
+    // Deletion says what goes, withdraws what is read, and empties the studio of what is gone; one's own is another thing.
+    await toBoards(a);
+    boardCard(a, 'boards-team', name).querySelector('.board-delete').click();
+    assert.match(
+      boardCard(a, 'boards-team', name).querySelector('.board-ask').textContent,
+      /已经发布，同事正在用；删除会先撤回发布。.*不能恢复/
+    );
+    a.$('boards-team').querySelector('.board-sure').click();
+    await until(() => !boardCard(a, 'boards-team', name), 'deleted');
+    assert.equal(a.$('nav-dashboard').hidden, true, 'nothing is open any more');
+    assert.ok(boardCard(a, 'boards-list', name));
+    boardCard(a, 'boards-list', name).querySelector('.board-delete').click();
+    a.$('boards-list').querySelector('.board-sure').click();
+    await until(() => !boardCard(a, 'boards-list', name), 'one’s own too');
+    assert.equal(
+      (
+        await fetch(url + '/api/reporting/v1/dashboards/' + mine.id + '?version=1', {
+          headers: {Authorization: 'Bearer ' + token},
+        })
+      ).status,
+      404
+    );
+    // The reader's list is read again when it is come back to.
+    await toBoards(c);
+    await until(() => !boardCard(c, 'boards-team', name), 'gone for the reader');
+    for (const p of [a, b]) assert.equal(p.errors.length, 0, p.errors.join('|'));
+  } finally {
+    for (const p of open) p.close();
+  }
+});
+
+test('ADR 0039: a space that is full says so before anything is asked of the server, and how to go on', async () => {
+  const many = name =>
+    Array.from({length: 64}, (_, i) => ({
+      id: i.toString(16).padStart(32, '0'),
+      version: 1,
+      name: name + i,
+      published_version: 0,
+      binding: {integration_id: 'brant-contract-demo', dataset: AGING},
+    }));
+  const a = app(
+    async (path, options) =>
+      /\/dashboards$/.test(path) && (options?.method || 'GET') === 'GET'
+        ? json(many(path.includes('/team/') ? '团队' : '自己'))
+        : null,
+    {companies: true}
+  );
+  try {
+    await a.login();
+    await toBoards(a);
+    await until(() => boardCard(a, 'boards-list', '自己0'), 'the list');
+    assert.equal(a.$('boards-team').children.length, 64);
+    boardCard(a, 'boards-list', '自己0').querySelector('.board-share').click();
+    assert.match(a.$('boards-list').querySelector('.board-ask').textContent, /团队看板已经有 64 张/);
+    assert.equal(a.$('boards-list').querySelector('.board-sure'), null);
+    a.$('boards-new').click();
+    a.$('boards-name').value = '再一张';
+    a.$('boards-form').requestSubmit();
+    assert.match(a.$('boards-form').textContent, /您已经有 64 张看板/);
+    assert.equal(a.$('page-boards').hidden, false);
+    assert.equal(a.trace.filter(t => t.method === 'POST' && t.path.endsWith('/dashboards')).length, 0);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
+test('ADR 0039: a dashboard whose dataset has gone on to another version is on the list, says why it does not open, and can be deleted', async () => {
+  const id = 'ab'.repeat(16);
+  let there = true;
+  const a = app(
+    async (path, options) => {
+      if (path.endsWith('/v1/dashboards') && !options?.method?.startsWith('P'))
+        return new Response(
+          JSON.stringify(
+            there
+              ? [
+                  {
+                    id,
+                    version: 2,
+                    name: '旧的',
+                    available: false,
+                    binding: {integration_id: 'brant-contract-demo', dataset: {id: AGING.id, version: '0.0.9'}},
+                  },
+                ]
+              : []
+          ),
+          {status: 200, headers: {'Content-Type': 'application/json'}}
+        );
+      if (path.endsWith('/dashboards/' + id) && options?.method === 'DELETE') {
+        there = false;
+        return new Response(JSON.stringify({id, state: 'deleted'}), {
+          status: 200,
+          headers: {'Content-Type': 'application/json'},
+        });
+      }
+      return null;
+    },
+    {companies: true}
+  );
+  try {
+    await a.login();
+    await toBoards(a);
+    await until(() => boardCard(a, 'boards-list', '旧的'), 'the card');
+    const card = boardCard(a, 'boards-list', '旧的');
+    assert.equal(card.querySelector('.board-card').disabled, true);
+    assert.match(card.textContent, /数据集已更换版本.*请用新的版本重新做一张/);
+    assert.equal(card.querySelector('.board-share'), null);
+    card.querySelector('.board-delete').click();
+    a.$('boards-list').querySelector('.board-sure').click();
+    await until(() => !boardCard(a, 'boards-list', '旧的'), 'deleted');
+    assert.match(a.$('notice').textContent, /已删除看板“旧的”。/);
+    assert.equal(a.errors.length, 0, a.errors.join('|'));
+  } finally {
+    a.close();
+  }
+});
+
 test('ADR 0037: a dashboard is made by a name and a dataset, without a query first; the list has it by its name, and opens it on what it shows', async () => {
   const name = '每周应收 ' + randomBytes(3).toString('hex');
   const a = app(undefined, {companies: true});

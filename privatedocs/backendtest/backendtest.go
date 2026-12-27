@@ -76,6 +76,16 @@ func Run(t *testing.T, open func(t *testing.T) privatedocs.Backend, o Options) {
 		if data, e := be.Load(b); e != nil || data != nil {
 			t.Fatalf("an empty change left %q %v", data, e)
 		}
+		// Stored with nothing, an owner is without a document again, and may have one again.
+		commit(a, nil)
+		if data, e := be.Load(a); e != nil || data != nil {
+			t.Fatalf("a document that was taken away: %q %v", data, e)
+		}
+		commit(a, nil)
+		commit(a, []byte(`{"x":3}`))
+		if data, e := be.Load(a); e != nil || string(data) != `{"x":3}` {
+			t.Fatalf("a document after none: %q %v", data, e)
+		}
 		// The bound of a document.
 		tx, _ = be.Begin(b)
 		if e := tx.Store(bytes.Repeat([]byte("x"), privatedocs.MaxDocument+1)); !errors.Is(e, r.ErrBudget) {
