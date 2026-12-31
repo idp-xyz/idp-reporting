@@ -405,7 +405,19 @@ func (m fillRoutes) kept(p r.Principal, space, id string, version int, name stri
 	return fills.Fill{Head: fills.Head{Name: strings.TrimSpace(name), Template: fills.Template{Space: space, ID: id, Version: version, Name: v.Layout.Name}}, Content: docs}, nil
 }
 
+// maxFillKey bounds the Idempotency-Key of a new record.
+const maxFillKey = 128
+
+// create keeps a new record. With an Idempotency-Key the same request sent again, because its answer was lost, is answered the record it made the
+// first time, whatever became of the template since; the key of a record that says something else now is a conflict.
 func (m fillRoutes) create(w http.ResponseWriter, req *http.Request, p r.Principal) error {
+	key := ""
+	if len(req.Header.Values("Idempotency-Key")) != 0 {
+		var e error
+		if key, e = idem(req); e != nil || key == "" || len(key) > maxFillKey {
+			return r.ErrInvalid
+		}
+	}
 	var input struct {
 		Space     string                      `json:"space"`
 		Template  string                      `json:"template_id"`
@@ -416,15 +428,33 @@ func (m fillRoutes) create(w http.ResponseWriter, req *http.Request, p r.Princip
 	if e := decode(w, req, &input, bodyDocument); e != nil {
 		return e
 	}
+	made := func(v fills.Fill) error {
+		w.Header().Set("Location", fillsPath+"/"+v.ID)
+		return sendFill(w, 201, v)
+	}
+	id := ""
+	if key != "" {
+		id = fills.RecordID(p.Identity, key)
+		have, e := m.Store.Fill(req.Context(), p.Identity, id)
+		if e == nil {
+			if !fills.Same(have, fills.Fill{Head: fills.Head{Name: strings.TrimSpace(input.Name), Template: fills.Template{Space: input.Space, ID: input.Template, Version: input.Version}}, Content: input.Documents}) {
+				return r.ErrConflict
+			}
+			return made(have)
+		}
+		if !errors.Is(e, r.ErrNotFound) {
+			return e
+		}
+	}
 	v, e := m.kept(p, input.Space, input.Template, input.Version, input.Name, input.Documents)
 	if e != nil {
 		return e
 	}
+	v.ID = id
 	if v, e = m.Store.CreateFill(req.Context(), p.Identity, v); e != nil {
 		return e
 	}
-	w.Header().Set("Location", fillsPath+"/"+v.ID)
-	return sendFill(w, 201, v)
+	return made(v)
 }
 
 func (m fillRoutes) open(w http.ResponseWriter, req *http.Request, p r.Principal) error {

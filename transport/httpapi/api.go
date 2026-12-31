@@ -922,6 +922,8 @@ func AuditAction(method, pattern string) (action, kind string, mandatory bool) {
 		return "", "", false
 	case strings.HasSuffix(path, "/release"):
 		return "design.release", designKind(), true
+	case removesSharedAsset(method, pattern):
+		return "design.change", designKind(), false
 	case strings.HasSuffix(path, "/api/reporting/v1/issues"):
 		return "issue.submit", "issue", true
 	case strings.HasSuffix(path, cancellationPath):
@@ -1016,7 +1018,7 @@ const (
 const cancellationPath = "/api/reporting/v1/issues/{id}/cancellation"
 
 // RequiredRole is the role a route needs (S12-A, ADR 0018), from its method and the pattern the mux matched: a publication or withdrawal
-// (".../release") is a publisher's, an official issue an issuer's and so are its cancellation (S24-A, ADR 0025 decision 2) and the plan
+// (".../release") is a publisher's, and so is the deletion of a picture that the tenant shares (ADR 0041), an official issue an issuer's and so are its cancellation (S24-A, ADR 0025 decision 2) and the plan
 // of a batch of issues (S24-B, ADR 0025 decision 8: it changes nothing, and it is the issuer who is about to issue what it answers), any
 // other change of a design a designer's; reading, querying, freezing, exporting, previewing and checking are a viewer's, and so is a
 // schedule's every route (S16-A): a schedule submits a viewer's jobs, as its owner, at each run. Every /admin/ route is an
@@ -1036,7 +1038,7 @@ func RequiredRole(method, pattern string) string {
 		return r.RoleViewer
 	}
 	switch {
-	case strings.HasSuffix(path, "/release"):
+	case strings.HasSuffix(path, "/release"), removesSharedAsset(method, pattern):
 		return r.RolePublisher
 	case strings.HasSuffix(path, "/api/reporting/v1/issues"), strings.HasSuffix(path, cancellationPath), strings.HasSuffix(path, issuePlansPath):
 		return r.RoleIssuer

@@ -44,6 +44,7 @@ type ImageSummary struct {
 	Format  string  `json:"format"`
 	Width   int     `json:"width"`
 	Height  int     `json:"height"`
+	Bytes   int     `json:"-"` // of the file; a listing's alone
 }
 
 // Ref is the reference a template names the image by.
@@ -305,7 +306,7 @@ func (i *Images) List(owner r.Identity) ([]ImageSummary, error) {
 	out := []ImageSummary{}
 	for _, entry := range all {
 		v := entry.Layout
-		out = append(out, ImageSummary{ID: entry.ID, SHA256: v.SHA256, Binding: v.Binding, Format: v.Format, Width: v.Width, Height: v.Height})
+		out = append(out, ImageSummary{ID: entry.ID, SHA256: v.SHA256, Binding: v.Binding, Format: v.Format, Width: v.Width, Height: v.Height, Bytes: len(v.Data)})
 	}
 	return out, nil
 }

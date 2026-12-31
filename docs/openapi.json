@@ -810,6 +810,189 @@
         }
       }
     },
+    "/api/reporting/v1/document-backgrounds/{id}/content": {
+      "get": {
+        "operationId": "getBackgroundContent",
+        "tags": [
+          "document-assets"
+        ],
+        "summary": "The bytes of one background, to its owner",
+        "description": "Another identity's id is 404; a dataset the caller may no longer read is 403.",
+        "x-reporting-mount": "document-assets",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "description": "`team`: one of the tenant's, of a shared template that people fill in (ADR 0041).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "team"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The background.",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`inline; filename=\"image.png\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "`default-src 'none'; sandbox; frame-ancestors 'none'`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-SHA256": {
+                "$ref": "#/components/headers/XContentSHA256"
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/document-backgrounds": {
+      "get": {
+        "operationId": "listSharedBackgrounds",
+        "tags": [
+          "document-assets"
+        ],
+        "summary": "The backgrounds of the tenant's shared templates that people fill in",
+        "description": "Each with the templates that show it (ADR 0041). `limit` is how many the tenant may keep.",
+        "x-reporting-mount": "document-templates (with a background store)",
+        "responses": {
+          "200": {
+            "description": "The backgrounds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedBackgrounds"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/document-backgrounds/{id}": {
+      "delete": {
+        "operationId": "deleteSharedBackground",
+        "tags": [
+          "document-assets"
+        ],
+        "summary": "Delete a background that no shared template needs",
+        "description": "A publisher's. 409 while the published or the latest version of a template shows it. An older version that did can no longer be opened or published. Nothing brings it back.",
+        "x-reporting-mount": "document-templates (with a background store)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/api/reporting/v1/document-checks": {
       "post": {
         "operationId": "checkDocument",
@@ -1028,6 +1211,107 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/document-images": {
+      "get": {
+        "operationId": "listSharedImages",
+        "tags": [
+          "document-assets"
+        ],
+        "summary": "The images of the tenant's shared templates that people fill in",
+        "description": "Each with the templates that show it (ADR 0041). `limit` is how many the tenant may keep.",
+        "x-reporting-mount": "document-templates (with an image store)",
+        "responses": {
+          "200": {
+            "description": "The images.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedImages"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ExecutionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/reporting/v1/team/document-images/{id}": {
+      "delete": {
+        "operationId": "deleteSharedImage",
+        "tags": [
+          "document-assets"
+        ],
+        "summary": "Delete a picture that no shared template needs",
+        "description": "A publisher's. 409 while the published or the latest version of a template shows it. An older version that did can no longer be opened or published. Nothing brings it back.",
+        "x-reporting-mount": "document-templates (with an image store)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "state": {
+                      "type": "string",
+                      "const": "deleted"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8539,8 +8823,21 @@
           "fills"
         ],
         "summary": "Keep what was filled in",
-        "description": "It may be unfinished. Kept until its owner deletes it.",
+        "description": "It may be unfinished. Kept until its owner deletes it. With an Idempotency-Key the same request sent again is answered the record it made the first time; the key with something else, or of a record that was changed or deleted meanwhile, is 409 IDEMPOTENCY_CONFLICT.",
         "x-reporting-mount": "fills",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "At most one, with no surrounding space."
+          }
+        ],
         "requestBody": {
           "required": true,
           "description": "JSON (`Content-Type: application/json`). Unknown or case-mismatched fields, duplicate keys, `null`, extra roots and excessive nesting are 400. At most 1 MiB; a larger body is 413 REQUEST_TOO_LARGE.",
@@ -13796,6 +14093,128 @@
         "required": [
           "binding",
           "image"
+        ],
+        "additionalProperties": false
+      },
+      "SharedAsset": {
+        "type": "object",
+        "description": "A picture or a background that the tenant's shared templates show.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "jpeg"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Of the template's latest version."
+                },
+                "versions": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "published": {
+                  "type": "boolean",
+                  "description": "Whether the published version shows it."
+                },
+                "latest": {
+                  "type": "boolean",
+                  "description": "Whether the latest version shows it."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "versions",
+                "published",
+                "latest"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "in_use": {
+            "type": "boolean",
+            "description": "Whether it cannot be deleted now."
+          }
+        },
+        "required": [
+          "id",
+          "sha256",
+          "format",
+          "width",
+          "height",
+          "bytes",
+          "used_by",
+          "in_use"
+        ],
+        "additionalProperties": false
+      },
+      "SharedImages": {
+        "type": "object",
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedAsset"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "images",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "SharedBackgrounds": {
+        "type": "object",
+        "properties": {
+          "backgrounds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedAsset"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backgrounds",
+          "limit"
         ],
         "additionalProperties": false
       },

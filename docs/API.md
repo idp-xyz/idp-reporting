@@ -1140,12 +1140,20 @@ from zero to its scale, and nobody types it.
 | GET /fill-templates/{space}/{id} | One of them as it is published: the same with `fields`, `places` (which element of the page shows which field), `max_rows` and `max_documents`. 404 when it is not published |
 | POST /fill-templates/{space}/{id}/previews | `{version, document}` → the PDF of one document as it is now, marked PREVIEW; what is missing or wrong is left empty. With `page` (from 1) it is a PNG picture of that page, with `X-Page` and `X-Pages`. 409 `TEMPLATE_NOT_PUBLISHED` when `version` is not the published one |
 | GET /fills | `{fills: [{id, name, template, document_count, revision, created_at, updated_at}], limit}`: the caller's records, the last changed first |
-| POST /fills | `{space, template_id, version, name, documents}` → 201 the record and `Location`. `documents` is `[{values: {<field>: <text>}, rows: [{<field>: <text>}…]}…]`, 1 to 100 of them. It may be unfinished |
+| POST /fills | `{space, template_id, version, name, documents}`, and at most one `Idempotency-Key` (1 to 128 characters) → 201 the record and `Location`. `documents` is `[{values: {<field>: <text>}, rows: [{<field>: <text>}…]}…]`, 1 to 100 of them. It may be unfinished. The same request with the same key is answered the record it made the first time, whatever became of the template since. 409 `IDEMPOTENCY_CONFLICT` when the key has made a record that says something else by now, or one that was deleted (remembered at least until the person's next new record). Without a key every request makes a record |
 | GET /fills/{id} | The record with its `documents`, the `fields` and `table` of the version it was filled in for, and `published_version`, what can be filled in now (0: nothing) |
 | PUT /fills/{id} | `{expected_revision, version, name, documents}` → the record. 409 when it was changed meanwhile |
 | DELETE /fills/{id} | No body → `{id, state: "deleted"}`. It does not come back |
 | POST /fills/{id}/outputs | `{revision}` → the PDF of the record, every document from a page of its own, and `X-Pages`. Not kept. 409 `TEMPLATE_NOT_PUBLISHED` when the template has another version now, or none |
 | POST /document-templates/{id}/copy, POST /team/document-templates/{id}/copy | `{version, binding, name, mapping}`: a new template of the caller's own with the same layout, whose fields are the columns of a dataset (`mapping` as of a sample's copy). A `designer`'s |
+
+The pictures and backgrounds of the tenant's shared templates of this kind:
+
+| Method and path | Request / response |
+|---|---|
+| GET /team/document-images, GET /team/document-backgrounds | `{images or backgrounds: [{id, sha256, format, width, height, bytes, used_by: [{id, name, versions, published, latest}], in_use}], limit}`: what the tenant's shared store holds, and which templates show it. `in_use` says that the published or the latest version of one does |
+| DELETE /team/document-images/{id}, DELETE /team/document-backgrounds/{id} | No body → `{id, state: "deleted"}`. A `publisher`'s. 409 `IDEMPOTENCY_CONFLICT` while it is `in_use`. An older version that showed it can no longer be opened or published. It does not come back |
+| GET /document-images/{id}/content, GET /document-backgrounds/{id}/content | The bytes, to the owner; with `?space=team` those of the shared store |
 
 A record of another person is 404, for every role. Values are texts in one form: `12`, `3.50`, `2026-12-27`.
 

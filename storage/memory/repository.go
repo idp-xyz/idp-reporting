@@ -39,6 +39,7 @@ type Store struct {
 	labelImages   map[r.Identity][]labelImage   // L3, by the shared space, in the order they were saved
 	fills         map[string]*storedFill        // ADR 0041, by id; made by the first record
 	fillOrder     uint64                        // counts the changes of the records
+	fillsGone     map[string]bool               // the ids of deleted records
 	directOrder   uint64                        // counts the reads kept, which is their order
 	parts         map[partKey]*storedPart       // S29-A; made by the first part
 	auditDown     error

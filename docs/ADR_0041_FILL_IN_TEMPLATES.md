@@ -17,7 +17,7 @@ A document template names a dataset. Without a product to read from, a person co
 7. **The file is not kept.** It is made of the saved record each time, with the version of the template that is published. When the template has another version by then, the console takes what was typed over to it, says which fields are gone, and asks to look at it again. When the template was withdrawn, the record can still be read and deleted.
 8. **The audit says that a document was made** (`fill.output`), of which record and by whom. It does not say what was in it, and neither do the logs nor a refusal: a refusal names the field and the line, never the value.
 9. **An erasure takes the records along** (S33-A): `reporting-migrate erase` of a person or of a tenant deletes them. An erasure of one product does not: no product has a part in them.
-10. **The pictures of such a template belong to the space it is in.** Sharing one with the company copies its pictures and its background into the company's shared store, and everybody who can sign in to the company sees them on the document. A template of a dataset keeps its pictures with its maker, as before.
+10. **The pictures of such a template belong to the space it is in.** Sharing one with the company copies its pictures and its background into the company's shared store, and everybody who can sign in to the company sees them on the document. A template of a dataset keeps its pictures with its maker, as before. A `publisher` deletes a shared picture or background that neither the published nor the latest version of a template shows (amended 2026-12-31).
 11. **Later it can be connected to data.** The fields are mapped to a dataset's columns, and the result is a new template of the person's own, with the same layout. The one that is filled in stays.
 
 ## The questions, answered by the owner on 2026-12-27
@@ -39,5 +39,13 @@ A document template names a dataset. Without a product to read from, a person co
 - A migration (029) adds the table `fills`. After it, run `reporting-migrate roles`, with `--sweep-role` when there is one.
 - A server of the version before cannot read a space that has such a template: after a rollback the templates of that person (or of the team) do not open until the newer binary is back. Nothing of them is lost.
 - The embed page does not show these templates: it has no page to fill them in, and a product that embeds has its data.
-- The company's shared store holds at most 64 pictures and 32 backgrounds for these templates, and there is no page yet to delete one.
-- `POST /fills` is not idempotent. When its answer is lost and the person saves again, there can be two records.
+- The company's shared store holds at most 64 pictures and 32 backgrounds for these templates.
+
+## Amended on 2026-12-31
+
+The first version left two things open: a full shared store could not be emptied, and a save whose answer was lost could be kept twice.
+
+1. **Who deletes a shared picture.** The owner accepted on 2026-12-31 that it is a `publisher`. A `designer` who shares a template adds pictures, and somebody else is asked before one is gone for everybody.
+2. **What may go.** Nothing that is needed: not what the published version of a template shows, because people fill it in, and not what the latest version shows, because its designer goes on with it. An older version does not keep a picture, or the store would stay full for as long as a template lives. Such a version can no longer be opened or published, and the page says so before the deletion. Saving, publishing and deleting wait for one another, so that no template is left with a picture that is gone.
+3. **A new record is made once.** The console names every new form with a random key and sends it with `POST /fills`. The id of the record is made of the person and the key, so a request that is sent again finds the record of the first one. This needs no migration. A change that got no answer is found by its content before the next one is made; a change made in another window is still not written over.
+4. **What is not covered.** A person's own pictures (16, and 8 backgrounds) still have no page to delete one.

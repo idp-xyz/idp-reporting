@@ -4,7 +4,10 @@
 package fills
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -59,7 +62,8 @@ type Fill struct {
 
 // Store keeps the records. Every call is the person's and sees the person's records alone: any other is ErrNotFound.
 //
-// CreateFill keeps a new record (ErrBudget at MaxFills). ReplaceFill replaces the name, the template and the content of the one with the id, when
+// CreateFill keeps a new record (ErrBudget at MaxFills). With an id (RecordID) it is made once: when the person has a record of that id, it is
+// answered as it is if it says the same (Same), and is ErrConflict if it does not, or if the person deleted it. ReplaceFill replaces the name, the template and the content of the one with the id, when
 // expected is its revision (ErrConflict otherwise). Fills answers all of them without their content, the last changed first. DeleteFill removes one
 // with its content; nothing brings it back.
 type Store interface {
@@ -68,6 +72,22 @@ type Store interface {
 	Fill(ctx context.Context, i r.Identity, id string) (Fill, error)
 	Fills(ctx context.Context, i r.Identity) ([]Fill, error)
 	DeleteFill(ctx context.Context, i r.Identity, id string) error
+}
+
+// RecordID is the id of the record that a request with the key makes: the same for the same person and the same key, and nobody else's. So a
+// request whose answer was lost can be sent again and makes no second record.
+func RecordID(i r.Identity, key string) string {
+	raw, _ := json.Marshal([]string{"fill", i.Tenant, i.Issuer, i.Subject, key})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:16])
+}
+
+// Same says whether two records say the same: the name, the version of the template and what was typed.
+func Same(a, b Fill) bool {
+	a.Template.Name, b.Template.Name = "", "" // what the template was called then is not what the person says
+	ah, ac, ae := Encode(a)
+	bh, bc, be := Encode(b)
+	return ae == nil && be == nil && bytes.Equal(ah, bh) && bytes.Equal(ac, bc)
 }
 
 var idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)

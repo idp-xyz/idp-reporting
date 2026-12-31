@@ -155,6 +155,32 @@ func runFillContract(t *testing.T, s fills.Store) {
 	if _, e = s.Fill(ctx, ada, first.ID); !errors.Is(e, r.ErrNotFound) {
 		t.Error("the deleted record is there again:", e)
 	}
+	// A record with an id of its own is made once, and does not come back after its deletion.
+	once := fillOf("丁方", "一次")
+	once.ID = fills.RecordID(ada, "key")
+	if once.ID == fills.RecordID(bob, "key") || once.ID == fills.RecordID(ada, "other") || !fills.ValidID(once.ID) {
+		t.Fatal(once.ID)
+	}
+	made, e := s.CreateFill(ctx, ada, once)
+	if e != nil || made.ID != once.ID || made.Revision != 1 {
+		t.Fatalf("%+v %v", made, e)
+	}
+	if again, e := s.CreateFill(ctx, ada, once); e != nil || !reflect.DeepEqual(again, made) {
+		t.Errorf("%+v %v, want %+v", again, e, made)
+	}
+	other := fillOf("丁方", "两次")
+	other.ID = once.ID
+	if got, e = s.CreateFill(ctx, ada, other); !errors.Is(e, r.ErrConflict) || got.ID != "" {
+		t.Errorf("something else under the id: %+v %v", got, e)
+	}
+	if got := names(ada); !reflect.DeepEqual(got, []string{"丁方 1", "丙方 1", "乙方 1"}) {
+		t.Errorf("%q", got)
+	}
+	if e = s.DeleteFill(ctx, ada, once.ID); e != nil {
+		t.Fatal(e)
+	}
+	_, e = s.CreateFill(ctx, ada, once)
+	fails("a deleted record that is sent again", e, r.ErrConflict)
 	for _, id := range []string{second.ID, third.ID} {
 		if e = s.DeleteFill(ctx, ada, id); e != nil {
 			t.Fatal(e)
@@ -219,8 +245,8 @@ func TestPostgresFillContract(t *testing.T) {
 	t.Cleanup(func() { cleanFills(admin) })
 	t.Run("contract", func(t *testing.T) { runFillContract(t, store) })
 	t.Run("nothing_is_left_of_what_was_deleted", func(t *testing.T) {
-		if n := count(t, admin, "SELECT count(*) FROM reporting_s01.fills"); n != 2 {
-			t.Errorf("%d rows for the two records there were at once", n)
+		if n := count(t, admin, "SELECT count(*) FROM reporting_s01.fills"); n != 3 {
+			t.Errorf("%d rows for the three records there were at once", n)
 		}
 		if n := count(t, admin, "SELECT count(*) FROM reporting_s01.fills WHERE state <> 'deleted' OR head::text <> '{}' OR data::text <> '[]' OR data_sha256 <> encode(sha256('{}[]'),'hex')"); n != 0 {
 			t.Errorf("%d deleted records have something left", n)
@@ -230,6 +256,24 @@ func TestPostgresFillContract(t *testing.T) {
 	t.Run("at_the_same_time", func(t *testing.T) {
 		cleanFills(admin)
 		eve := filler("eve")
+		// The same request many times at a time makes one record.
+		once := fillOf("once", "x")
+		once.ID = fills.RecordID(eve, "key")
+		var same sync.WaitGroup
+		for range 8 {
+			same.Add(1)
+			go func() {
+				defer same.Done()
+				if v, e := store.CreateFill(ctx, eve, once); e != nil || v.ID != once.ID || v.Revision != 1 {
+					t.Errorf("%+v %v", v, e)
+				}
+			}()
+		}
+		same.Wait()
+		if n := count(t, admin, "SELECT count(*) FROM reporting_s01.fills"); n != 1 {
+			t.Errorf("%d records of one request", n)
+		}
+		cleanFills(admin)
 		v, e := store.CreateFill(ctx, eve, fillOf("x", "x"))
 		if e != nil {
 			t.Fatal(e)

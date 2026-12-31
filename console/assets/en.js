@@ -3657,8 +3657,30 @@ window.reportingEnglish = {
     'The document cannot be made like this: a total needs a measure that can be added up.',
   '已另存为「{0}」。': 'Saved as 「{0}」.',
   '没有完成。': 'Not done.',
-  '团队模板已经有 64 个，或公司共享的图片已满。':
-    'There are 64 team templates already, or no room for more shared images.',
+  '团队模板已经有 64 个，或共享的图片已满。图片由有发布权限的同事在“团队模板”的“共享的图片”里删除。':
+    'There are 64 team templates already, or the shared pictures are full. A colleague who may publish deletes pictures under “Team templates”, “Shared pictures”.',
+  共享的图片: 'Shared pictures',
+  '团队的填写式模板用的图片和底稿，公司里的人都看得到':
+    'Pictures and backgrounds of the team’s fill-in templates; everybody in the company sees them',
+  '图片没有读到，请稍后再试。': 'The pictures could not be read. Try again later.',
+  '图片 {0} 张，最多 {1} 张；底稿 {2} 份，最多 {3} 份。没有模板在用的可以删除。':
+    'Pictures: {0} of at most {1}. Backgrounds: {2} of at most {3}. Those that no template needs can be deleted.',
+  '图片 · {0} × {1} 像素 · {2} KB': 'Picture · {0} × {1} pixels · {2} KB',
+  '底稿 · {0} × {1} 像素 · {2} KB': 'Background · {0} × {1} pixels · {2} KB',
+  '删除后不能恢复。用过它的旧版本以后打不开，也不能再发布。':
+    'It cannot be brought back. The older versions that showed it can no longer be opened or published.',
+  '删除后不能恢复。': 'It cannot be brought back.',
+  删除这份底稿: 'Delete this background',
+  '{0}正在用，不能删除。': 'In use by {0}; it cannot be deleted.',
+  '“{0}”的旧版本用过（版本 {1}）。': 'Older versions of “{0}” showed it (version {1}).',
+  没有名称: 'No name',
+  '没有模板用它。': 'No template uses it.',
+  删除图片: 'Delete picture',
+  '它已经不在了。': 'It is no longer there.',
+  '刚刚有模板用上了它，不能删除。': 'A template has just started to use it; it cannot be deleted.',
+  '已删除。': 'Deleted.',
+  '没有等到答复，还不知道有没有保存。再按一次就行，不会存成两份。':
+    'No answer came, so it is not known whether it was saved. Press it again; it will not be saved twice.',
   '您没有设计团队模板的权限。': 'You may not design team templates.',
   '已放到“团队模板”。由另一位有发布权限的同事发布以后，公司里的人都能填。':
     'It is under “Team templates” now. Once another colleague who may publish has published it, everybody in the company can fill it in.',

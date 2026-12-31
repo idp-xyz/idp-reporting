@@ -58,6 +58,21 @@ func (s *Store) CreateFill(ctx context.Context, i r.Identity, v fills.Fill) (fil
 	if e = ctx.Err(); e != nil {
 		return fills.Fill{}, e
 	}
+	if v.ID != "" {
+		if s.fillsGone[v.ID] {
+			return fills.Fill{}, r.ErrConflict
+		}
+		if n, ok := s.fills[v.ID]; ok {
+			have, e := n.read()
+			if e == nil && (n.owner != i || !fills.Same(have, v)) {
+				e = r.ErrConflict
+			}
+			if e != nil {
+				return fills.Fill{}, e
+			}
+			return have, nil
+		}
+	}
 	held := 0
 	for _, o := range s.fills {
 		if o.owner == i {
@@ -72,7 +87,7 @@ func (s *Store) CreateFill(ctx context.Context, i r.Identity, v fills.Fill) (fil
 	}
 	now := s.now().UTC()
 	s.fillOrder++
-	n := &storedFill{owner: i, id: r.NewID(), revision: 1, created: now, updated: now, order: s.fillOrder, head: head, content: content}
+	n := &storedFill{owner: i, id: cmp.Or(v.ID, r.NewID()), revision: 1, created: now, updated: now, order: s.fillOrder, head: head, content: content}
 	s.fills[n.id] = n
 	return n.read()
 }
@@ -141,5 +156,9 @@ func (s *Store) DeleteFill(ctx context.Context, i r.Identity, id string) error {
 		return e
 	}
 	delete(s.fills, id)
+	if s.fillsGone == nil {
+		s.fillsGone = map[string]bool{}
+	}
+	s.fillsGone[id] = true
 	return nil
 }

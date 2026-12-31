@@ -387,9 +387,13 @@ window.createReportingFills = function (ports) {
   const scoped = scope => d.template.fields.filter(f => f.scope === scope);
   const content = v => v.docs.map(o => model.clean(v.template.fields, o, v.template.table));
   const state = v => JSON.stringify([v.name.trim(), content(v)]);
-  const dirty = () => !!d && state(d) !== d.saved;
+  const dirty = () => !!d && (state(d) !== d.saved || d.sent.length > 0);
+  // The name of the record that is made of this form, whatever happens to the request that makes it.
+  const newKey = () =>
+    [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
   function start(t, docs, rec, note) {
     d = {
+      ...{key: newKey(), sent: []},
       ...{template: t, docs, at: 0, record: rec, name: rec ? rec.name : '', note: note || ''},
       ...{busy: '', page: 1, pages: 0, asked: '', picture: null, trouble: null, drawing: false, checked: false},
     };
@@ -1073,16 +1077,72 @@ window.createReportingFills = function (ports) {
       parts = [t.name || '填写的单据', f ? o.values[f.id].replace(/\s+/g, ' ') : ''].filter(Boolean);
     return [...parts.join(' · ')].slice(0, model.LIMITS.name).join('').trim();
   }
-  // What was typed is kept as it is; whether it is complete is asked when the file is made.
+  // An answer that did not come, or was none, leaves open whether what was asked for was done.
+  const unsure = error => !(error.status >= 400 && error.status < 500);
+  // What a record says, however its parts are ordered.
+  function says(o) {
+    const sorted = given => Object.entries(given || {}).sort(([a], [b]) => (a < b ? -1 : 1));
+    return JSON.stringify([o.version, o.name, o.documents.map(x => [sorted(x.values), (x.rows || []).map(sorted)])]);
+  }
+  // One request that keeps something. v.sent has what was sent without an answer, and may be there or not.
+  async function keep(v, body, path, options) {
+    if (!v.sent.includes(body)) v.sent.push(body);
+    try {
+      const got = await call(path, options);
+      if (!validHead(got)) throw refused();
+      v.record = {id: got.id, revision: got.revision, name: got.name};
+      v.sent = [];
+      return got;
+    } catch (error) {
+      if (!unsure(error)) v.sent = v.sent.filter(o => o !== body);
+      throw error;
+    }
+  }
+  const make = (v, body) =>
+    keep(v, body, '/fills', {
+      method: 'POST',
+      key: v.key,
+      body: {space: v.template.space, template_id: v.template.id, ...body},
+    });
+  const change = (v, body) =>
+    keep(v, body, '/fills/' + v.record.id, {
+      method: 'PUT',
+      body: {expected_revision: v.record.revision, ...body},
+    });
+  // What was typed is kept as it is; whether it is complete is asked when the file is made. When an answer was lost, nothing is kept twice: a new
+  // record is asked for again as it was, with the same key, and the server answers the one it made then; and a change that finds the record
+  // changed looks whether it was changed by the one that had no answer.
   async function put() {
     const v = d,
-      body = {version: v.template.version, name: called(), documents: content(v)},
-      t = v.template;
-    const got = v.record
-      ? await call('/fills/' + v.record.id, {method: 'PUT', body: {expected_revision: v.record.revision, ...body}})
-      : await call('/fills', {method: 'POST', body: {space: t.space, template_id: t.id, ...body}});
-    if (!validHead(got)) throw refused();
-    v.record = {id: got.id, revision: got.revision, name: got.name};
+      body = {version: v.template.version, name: called(), documents: content(v)};
+    let got = null;
+    if (!v.record) {
+      let made = v.sent[0] || body;
+      try {
+        got = await make(v, made);
+      } catch (error) {
+        // It is not there, and the server would not have it now: what is typed now goes in its place.
+        if (made === body || unsure(error) || error.code === 'IDEMPOTENCY_CONFLICT') throw error;
+        got = await make(v, (made = body));
+      }
+      if (says(made) !== says(body)) got = null;
+    }
+    if (!got) {
+      const before = v.sent.map(says);
+      try {
+        got = await change(v, body);
+      } catch (error) {
+        if (error.code !== 'IDEMPOTENCY_CONFLICT' || !before.length) throw error;
+        const now = await record(v.record.id),
+          there = says({version: now.template.version, name: now.name, documents: now.documents});
+        if (!before.includes(there)) throw error;
+        v.record.revision = now.revision;
+        if (there === says(body)) {
+          v.sent = [];
+          got = now;
+        } else got = await change(v, body);
+      }
+    }
     const typed = v.name.trim() ? v.name.trim() : got.name;
     v.saved = JSON.stringify([typed, body.documents]);
     if (!v.name.trim()) {
@@ -1124,6 +1184,9 @@ window.createReportingFills = function (ports) {
       return tell('还有没填好的地方。', 'wrong');
     }
     if (whole(error.document, 0) && error.document < d.docs.length && error.document !== d.at) turn(error.document);
+    // Without a status there was no answer, and what was sent may have come through.
+    if (!error.status && d.sent.length)
+      return tell('没有等到答复，还不知道有没有保存。再按一次就行，不会存成两份。', 'wrong');
     tell('没有完成：' + said(error), 'wrong');
     if (error.code === 'TEMPLATE_NOT_PUBLISHED' || error.status === 404) $('fl-note').append(' ', renewal());
     if (error.code === 'IDEMPOTENCY_CONFLICT')
@@ -1132,8 +1195,7 @@ window.createReportingFills = function (ports) {
         button(
           '另存为新的一份',
           () => {
-            d.record = null;
-            d.saved = '';
+            Object.assign(d, {record: null, saved: '', key: newKey(), sent: []});
             save();
           },
           'btn small',
@@ -1161,8 +1223,7 @@ window.createReportingFills = function (ports) {
             '已经换到模板的新版本，请核对一遍。' +
               (lost.length ? '新版本里没有这些内容了：' + lost.join('、') + '。' : '')
           );
-          d.name = name;
-          d.saved = '';
+          Object.assign(d, {name, saved: '', key: v.key, sent: v.sent});
           render();
           root.querySelector('h1').focus({preventScroll: true});
         } catch (error) {

@@ -7,7 +7,7 @@
 // pdf(path, label, name) -> Promise, notify(text, type), open(page), previews(), studio() -> documents.js's bridge, prepare(binding, opening) ->
 // Promise<boolean>, the data of a template's dataset on the canvas (ADR 0037: nobody is sent to choose it first), datasets() -> Promise of the
 // datasets one may use, current() -> the binding of the data on show or null, fill(id, space) -> the page where a published template that people
-// fill in is filled in (ADR 0041).
+// fill in is filled in (ADR 0041), picture(path, media) -> Promise of a data URL.
 window.createReportingLibrary = function (ports) {
   const root = document.getElementById('page-library');
   const NS = 'http://www.w3.org/2000/svg';
@@ -45,6 +45,7 @@ window.createReportingLibrary = function (ports) {
     check: 'm5 12 4 4L19 6',
     close: 'm6 6 12 12M6 18 18 6',
     restore: 'm8 5-5 5 5 5M3 10h10c5 0 7 3 7 8',
+    image: 'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 5M17 9a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0',
   };
   const state = {
     own: [],
@@ -465,6 +466,7 @@ window.createReportingLibrary = function (ports) {
     // S12-C: the centre's name says which space it shows, unless a quick view or a domain narrows it.
     const space = window.reportingTemplateSpace.get() === 'team' ? '团队模板' : '单据模板';
     ui.title.textContent = titles[state.quick] || state.domain || space;
+    ui.pictures.hidden = window.reportingTemplateSpace.get() !== 'team';
     // The flow filter: the flows of the chosen domain, else every flow of the four domains.
     const flows = state.domain
       ? DOMAINS.find(d => d.id === state.domain).flows
@@ -1504,7 +1506,10 @@ window.createReportingLibrary = function (ports) {
         '/team/document-templates',
         {method: 'POST', body: {id: '', expected_version: 0, config: v.config}},
         '共享给公司',
-        {413: '团队模板已经有 64 个，或公司共享的图片已满。', 403: '您没有设计团队模板的权限。'}
+        {
+          413: '团队模板已经有 64 个，或共享的图片已满。图片由有发布权限的同事在“团队模板”的“共享的图片”里删除。',
+          403: '您没有设计团队模板的权限。',
+        }
       );
       if (!made || !validID(made.id)) throw Error('无法验证保存结果。');
       setSpace('team');
@@ -1512,6 +1517,168 @@ window.createReportingLibrary = function (ports) {
     } catch (e) {
       if (e && !e.stale && !e.status) say('没有共享成功。', 'error');
     }
+  }
+
+  // ---- the pictures of the team's templates that people fill in ----
+  // Everybody in the company sees them on the documents. A publisher deletes what no template needs: neither what is published nor the latest
+  // version of any (the server asks again). What only an older version showed is gone from it, which is said before.
+  const SHARED = {
+    images: {path: '/team/document-images', content: '/document-images/'},
+    backgrounds: {path: '/team/document-backgrounds', content: '/document-backgrounds/'},
+  };
+  const validShared = v =>
+    !!v &&
+    validID(v.id) &&
+    ['png', 'jpeg'].includes(v.format) &&
+    [v.width, v.height, v.bytes].every(n => Number.isSafeInteger(n) && n > 0) &&
+    typeof v.in_use === 'boolean' &&
+    Array.isArray(v.used_by) &&
+    v.used_by.every(
+      u =>
+        !!u &&
+        validID(u.id) &&
+        typeof u.name === 'string' &&
+        Array.isArray(u.versions) &&
+        u.versions.length > 0 &&
+        u.versions.every(n => Number.isSafeInteger(n) && n > 0) &&
+        typeof u.published === 'boolean' &&
+        typeof u.latest === 'boolean'
+    );
+  function picturesDialog() {
+    const d = dialog('pictures', '共享的图片', '团队的填写式模板用的图片和底稿，公司里的人都看得到'),
+      count = h('p', {class: 'help', role: 'status', tabindex: '-1', text: '正在读取…'}),
+      list = h('ul', {class: 'shared-pictures', role: 'list'}),
+      seen = new Map(); // id -> data URL, read one after another
+    let reading = 0;
+    d.foot.append(btn('关闭', () => d.close()));
+    d.body.append(count, list);
+    async function load() {
+      const turn = ++reading;
+      let all;
+      try {
+        const got = await Promise.all(
+          Object.entries(SHARED).map(async ([kind, o]) => {
+            const v = await ports.call(o.path, undefined, '共享的图片');
+            if (!v || !Array.isArray(v[kind]) || !v[kind].every(validShared) || !Number.isSafeInteger(v.limit))
+              throw Error('无法验证图片列表。');
+            return {kind, limit: v.limit, items: v[kind]};
+          })
+        );
+        all = got;
+      } catch (e) {
+        if (turn !== reading || (e && e.stale)) return;
+        count.textContent = '图片没有读到，请稍后再试。';
+        return;
+      }
+      if (turn !== reading || !d.overlay.isConnected) return;
+      const [images, backgrounds] = all;
+      count.textContent =
+        '图片 ' +
+        images.items.length +
+        ' 张，最多 ' +
+        images.limit +
+        ' 张；底稿 ' +
+        backgrounds.items.length +
+        ' 份，最多 ' +
+        backgrounds.limit +
+        ' 份。没有模板在用的可以删除。';
+      const rows = all.flatMap(o => o.items.map(v => ({kind: o.kind, v})));
+      // What can go stands first.
+      rows.sort((a, b) => Number(a.v.in_use) - Number(b.v.in_use));
+      list.replaceChildren(...rows.map(o => pictureRow(o.kind, o.v)));
+      for (const {kind, v} of rows) {
+        if (turn !== reading || !d.overlay.isConnected) return;
+        if (!seen.has(v.id)) {
+          const media = v.format === 'jpeg' ? 'image/jpeg' : 'image/png';
+          try {
+            seen.set(v.id, await ports.picture(SHARED[kind].content + v.id + '/content?space=team', media));
+          } catch (e) {
+            continue; // its place stays empty
+          }
+        }
+        const place = list.querySelector('[data-picture="' + v.id + '"] .shared-thumb');
+        if (place) place.replaceChildren(h('img', {alt: '', src: seen.get(v.id)}));
+      }
+    }
+    function pictureRow(kind, v) {
+      const names = v.used_by.filter(u => u.published || u.latest).map(u => '“' + (u.name || '没有名称') + '”'),
+        old = v.used_by.filter(u => !u.published && !u.latest),
+        size = Math.ceil(v.bytes / 1024),
+        facts =
+          kind === 'images'
+            ? '图片 · ' + v.width + ' × ' + v.height + ' 像素 · ' + size + ' KB'
+            : '底稿 · ' + v.width + ' × ' + v.height + ' 像素 · ' + size + ' KB',
+        ask = h('div', {class: 'shared-ask', role: 'group', 'aria-label': '确认', hidden: true});
+      const drop = v.in_use
+        ? null
+        : btn(
+            '删除',
+            () => {
+              ask.replaceChildren(
+                h('p', {
+                  text: old.length ? '删除后不能恢复。用过它的旧版本以后打不开，也不能再发布。' : '删除后不能恢复。',
+                }),
+                btn('确认删除', () => remove(kind, v, ask), 'small danger', null, {'data-sure': v.id}),
+                btn(
+                  '取消',
+                  () => {
+                    ask.hidden = true;
+                    drop.hidden = false;
+                    drop.focus();
+                  },
+                  'small'
+                )
+              );
+              ask.hidden = false;
+              drop.hidden = true;
+              ask.querySelector('button').focus();
+            },
+            'small',
+            null,
+            {'aria-label': kind === 'images' ? '删除这张图片' : '删除这份底稿', 'aria-describedby': 'lib-pic-' + v.id}
+          );
+      return h(
+        'li',
+        {'data-picture': v.id},
+        h('div', {class: 'shared-thumb'}),
+        h(
+          'div',
+          {class: 'shared-main'},
+          h('b', {id: 'lib-pic-' + v.id, text: facts}),
+          names.length ? h('p', {text: names.join('、') + '正在用，不能删除。'}) : null,
+          names.length
+            ? null
+            : old.length
+              ? old.map(u =>
+                  h('p', {
+                    text: '“' + (u.name || '没有名称') + '”的旧版本用过（版本 ' + u.versions.join(', ') + '）。',
+                  })
+                )
+              : h('p', {text: '没有模板用它。'}),
+          ask
+        ),
+        drop
+      );
+    }
+    async function remove(kind, v, ask) {
+      for (const b of ask.querySelectorAll('button')) b.disabled = true;
+      let gone = true;
+      try {
+        await ports.call(SHARED[kind].path + '/' + v.id, {method: 'DELETE'}, '删除图片', {
+          404: '它已经不在了。',
+          409: '刚刚有模板用上了它，不能删除。',
+        });
+      } catch (e) {
+        if (e && e.stale) return;
+        gone = false;
+      }
+      if (gone) say('已删除。', 'success');
+      // The button that was pressed goes with its row.
+      count.focus();
+      await load();
+    }
+    d.focusFirst();
+    load();
   }
 
   // ---- own templates: open, duplicate ----
@@ -2111,6 +2278,10 @@ window.createReportingLibrary = function (ports) {
               'aria-pressed': 'false',
             }))
           ),
+          (ui.pictures = btn('共享的图片', picturesDialog, 'needs-publisher', 'image', {
+            id: 'lib-pictures',
+            hidden: true,
+          })),
           btn('导入模板', importDialog, 'needs-designer', 'upload', {id: 'lib-import'}),
           btn('新建模板', newTemplate, 'primary needs-designer', 'plus', {id: 'lib-new'})
         )
@@ -2185,6 +2356,7 @@ window.createReportingLibrary = function (ports) {
         ui.spaceOwn.setAttribute('aria-pressed', 'true');
         ui.spaceTeam.setAttribute('aria-pressed', 'false');
         ui.title.textContent = '单据模板';
+        ui.pictures.hidden = true;
       }
       alive = 0;
       for (const d of dialogs.slice()) d.close();

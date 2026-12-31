@@ -664,6 +664,159 @@ test('ADR 0041: opening a template that people fill in leaves a dashboard with c
   }
 });
 
+test('ADR 0041: when an answer is lost, saving again keeps one document, with what was typed last', async () => {
+  const id = await published('断网单');
+  const a = await opened('maker');
+  // The next request of this method: it arrives and its answer is lost, or it does not arrive.
+  let lose = null;
+  const sent = [],
+    real = a.w.fetch;
+  a.w.fetch = async (path, options) => {
+    const method = (options && options.method) || 'GET',
+      write = /\/fills(\/[a-f0-9]{32})?$/.test(path) && method !== 'GET';
+    if (write) sent.push(method);
+    if (write && lose && lose.method === method) {
+      const {arrives} = lose;
+      lose = null;
+      if (arrives) await real(path, options);
+      throw new TypeError('network');
+    }
+    return real(path, options);
+  };
+  const mine = async () => (await api('maker', 'GET', '/fills')).fills.filter(f => f.template.id === id);
+  const lost = async (method, arrives) => {
+    lose = {method, arrives};
+    a.press('fl-save');
+    await until(() => /没有等到答复，还不知道有没有保存/.test(a.text(a.$('fl-note'))), 'it says so');
+    assert.notEqual(a.$('fl-saved').textContent, '已保存');
+  };
+  const again = async (customer, revision) => {
+    sent.length = 0;
+    await a.saved();
+    const all = await mine();
+    assert.equal(all.length, 1);
+    const kept = await api('maker', 'GET', '/fills/' + all[0].id);
+    assert.equal(kept.documents[0].values.customer, customer);
+    assert.equal(kept.revision, revision);
+    return [...sent];
+  };
+  try {
+    await a.open('断网单');
+    a.type('fl-v-customer', '一');
+    await lost('POST', true);
+    assert.equal((await mine()).length, 1, 'it was kept');
+    assert.deepEqual(await again('一', 1), ['POST']);
+    // Changed in between: the change goes on the record that is there.
+    a.type('fl-v-customer', '二');
+    await lost('PUT', true);
+    a.type('fl-v-customer', '三');
+    assert.deepEqual(await again('三', 3), ['PUT', 'PUT']);
+    a.type('fl-v-customer', '四');
+    await lost('PUT', true);
+    assert.deepEqual(await again('四', 4), ['PUT']);
+    a.type('fl-v-customer', '五');
+    await lost('PUT', false);
+    assert.deepEqual(await again('五', 5), ['PUT']);
+    // Another window's change is still not written over.
+    a.type('fl-v-customer', '六');
+    await lost('PUT', false);
+    const [{id: record}] = await mine();
+    await api('maker', 'PUT', '/fills/' + record, {
+      ...{expected_revision: 5, version: 1, name: '别处', documents: [{values: {customer: '别处'}}]},
+    });
+    a.press('fl-save');
+    await until(() => a.$('fl-apart'), 'the way out');
+    assert.equal((await api('maker', 'GET', '/fills/' + record)).documents[0].values.customer, '别处');
+    a.press('fl-apart');
+    await until(() => a.$('fl-saved').textContent === '已保存', 'saved apart');
+    assert.equal((await mine()).length, 2);
+  } finally {
+    a.close();
+  }
+  // A new document whose answer was lost, and that was changed before it is sent again.
+  const other = await published('断网单二'),
+    b = await opened('maker');
+  try {
+    await b.open('断网单二');
+    b.type('fl-v-customer', '一');
+    const pass = b.w.fetch;
+    let once = true;
+    b.w.fetch = async (path, options) => {
+      const got = await pass(path, options);
+      if (once && /\/fills$/.test(path) && options.method === 'POST') {
+        once = false;
+        throw new TypeError('network');
+      }
+      return got;
+    };
+    b.press('fl-save');
+    await until(() => /没有等到答复/.test(b.text(b.$('fl-note'))), 'it says so');
+    b.type('fl-v-customer', '二');
+    await b.saved();
+    const all = (await api('maker', 'GET', '/fills')).fills.filter(f => f.template.id === other);
+    assert.equal(all.length, 1);
+    assert.equal((await api('maker', 'GET', '/fills/' + all[0].id)).documents[0].values.customer, '二');
+  } finally {
+    b.close();
+  }
+});
+
+test('ADR 0041: a publisher sees which templates use the shared pictures and deletes what none needs', async () => {
+  const binding = {integration_id: '~fill', dataset: {id: 'fill', version: '1'}};
+  const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const picture = await api('maker', 'POST', '/document-images', {binding, image: PIXEL});
+  const config = layout('带图的单 <b>x</b>');
+  config.schema_version = '2.1';
+  config.bands.document_header.elements.push({
+    ...{id: 'e9', type: 'image', x: 100, y: 0, width: 20, height: 20},
+    image: {id: picture.id, sha256: picture.sha256},
+  });
+  const v = await api('maker', 'POST', '/team/document-templates', {id: '', expected_version: 0, config});
+  await release('/team', v.id, 1, 0);
+  const a = await opened('reader');
+  try {
+    assert.ok(a.w.document.body.classList.contains('no-publisher'));
+    assert.ok(a.$('lib-pictures').classList.contains('needs-publisher'), 'not offered to who may not publish');
+  } finally {
+    a.close();
+  }
+  const b = await opened('colleague', {page: 'library'});
+  try {
+    assert.equal(b.w.document.body.classList.contains('no-publisher'), false);
+    assert.equal(b.$('lib-pictures').hidden, true, 'one’s own templates share nothing');
+    b.press('lib-space-team');
+    await until(() => !b.$('lib-pictures').hidden, 'the button');
+    const box = () => b.q('[data-dialog="pictures"]'),
+      row = () => [...box().querySelectorAll('[data-picture]')].find(x => /带图的单/.test(x.textContent));
+    b.press('lib-pictures');
+    await until(() => box() && row() && row().querySelector('img'), 'the picture');
+    assert.match(b.text(box()), /图片 1 张，最多 64 张；底稿 0 份，最多 32 份/);
+    assert.match(row().querySelector('img').src, /^data:image\/png;base64,/);
+    assert.match(b.text(row()), /图片 · 1 × 1 像素 · 1 KB\s?“带图的单 <b>x<\/b>”正在用，不能删除/);
+    assert.equal(row().querySelector('button'), null);
+    b.press(b.button('[data-dialog="pictures"]', '关闭'));
+    // The published version goes on without it.
+    await api('maker', 'POST', '/team/document-templates', {
+      ...{id: v.id, expected_version: 1, config: layout('带图的单 <b>x</b>')},
+    });
+    await release('/team', v.id, 2, 1);
+    b.press('lib-pictures');
+    await until(() => box() && row(), 'the picture again');
+    assert.match(b.text(row()), /“带图的单 <b>x<\/b>”的旧版本用过（版本 1）/);
+    b.press(b.button('[data-picture]', '删除'));
+    assert.match(b.text(row().querySelector('.shared-ask')), /不能恢复。用过它的旧版本以后打不开，也不能再发布/);
+    b.press(b.button('.shared-ask', '取消'));
+    assert.equal(row().querySelector('.shared-ask').hidden, true);
+    b.press(b.button('[data-picture]', '删除'));
+    b.press(b.button('.shared-ask', '确认删除'));
+    await until(() => !box().querySelector('[data-picture]') && /图片 0 张/.test(b.text(box())), 'it is gone');
+    assert.match(b.notice(), /已删除/);
+    assert.deepEqual((await api('reader', 'GET', '/team/document-images')).images, []);
+  } finally {
+    b.close();
+  }
+});
+
 test('ADR 0041: the page is in English too, and what people wrote stays as they wrote it', async () => {
   await published('英文页');
   const a = await opened('maker', {search: '?lang=en'});

@@ -12738,7 +12738,7 @@ describe('S06-B part 3: the template centre (a server of its own)', () => {
       // ADR 0037: no header of its own; the actions stand beside the title, as on every page.
       assert.equal(libq(a, '.library-header'), null);
       assert.deepEqual(
-        libqa(a, '.catalog-top button').map(b => b.textContent.trim()),
+        libqa(a, '.catalog-top button:not([hidden])').map(b => b.textContent.trim()),
         ['我的模板', '团队模板', '导入模板', '新建模板']
       );
       assert.equal(text('h1'), '单据模板');
