@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -30,6 +31,7 @@ const (
 	fillAgainSQL = `UPDATE reporting_s01.fills SET id=$4,state='active',revision=1,head=$5::jsonb,data=$6::jsonb,data_sha256=` + fillDigest + `,created_at=statement_timestamp(),updated_at=statement_timestamp()
 WHERE id=(SELECT f.id FROM reporting_s01.fills f WHERE f.tenant=$1 AND f.issuer=$2 AND f.subject=$3 AND f.state='deleted' ORDER BY f.id LIMIT 1) AND ` + fillOwner + ` RETURNING ` + fillFields
 	fillInsertSQL  = "INSERT INTO reporting_s01.fills(tenant,issuer,subject,id,head,data,data_sha256,created_at,updated_at) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb," + fillDigest + ",statement_timestamp(),statement_timestamp()) RETURNING " + fillFields
+	fillStateSQL   = "SELECT state FROM reporting_s01.fills WHERE " + fillOwner + " AND id=$4"
 	fillLockSQL    = "SELECT revision FROM reporting_s01.fills WHERE " + fillOwner + " AND id=$4 AND state='active' FOR UPDATE"
 	fillReplaceSQL = "UPDATE reporting_s01.fills SET revision=revision+1,head=$5::jsonb,data=$6::jsonb,data_sha256=" + fillDigest + ",updated_at=clock_timestamp() WHERE " + fillOwner + " AND id=$4 RETURNING " + fillFields
 	fillSQL        = "SELECT " + fillFields + " FROM reporting_s01.fills WHERE " + fillOwner + " AND id=$4 AND state='active'"
@@ -85,6 +87,21 @@ func (s *Store) CreateFill(ctx context.Context, i r.Identity, v fills.Fill) (fil
 		if _, e := tx.Exec(ctx, admitLockSQL, fillLockKey(i)); e != nil {
 			return e
 		}
+		if v.ID != "" {
+			// Made once: under the lock, so that the same request twice at a time is one after the other here.
+			var state string
+			switch e := tx.QueryRow(ctx, fillStateSQL, at(v.ID)...).Scan(&state); {
+			case e == nil && state == "active":
+				if out, e = scanFill(tx.QueryRow(ctx, fillSQL, at(v.ID)...)); e == nil && !fills.Same(out, v) {
+					e = r.ErrConflict
+				}
+				return e
+			case e == nil:
+				return r.ErrConflict
+			case !errors.Is(e, pgx.ErrNoRows):
+				return e
+			}
+		}
 		var held int
 		if e := tx.QueryRow(ctx, fillCountSQL, at()...).Scan(&held); e != nil {
 			return e
@@ -92,7 +109,7 @@ func (s *Store) CreateFill(ctx context.Context, i r.Identity, v fills.Fill) (fil
 		if held >= fills.MaxFills {
 			return r.ErrBudget
 		}
-		args := at(r.NewID(), head, content)
+		args := at(cmp.Or(v.ID, r.NewID()), head, content)
 		var e error
 		if out, e = scanFill(tx.QueryRow(ctx, fillAgainSQL, args...)); errors.Is(e, r.ErrNotFound) {
 			out, e = scanFill(tx.QueryRow(ctx, fillInsertSQL, args...))

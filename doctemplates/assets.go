@@ -31,6 +31,7 @@ type BackgroundSummary struct {
 	Binding Binding `json:"binding"`
 	Width   int     `json:"width"`
 	Height  int     `json:"height"`
+	Bytes   int     `json:"-"` // of the file; a listing's alone
 }
 type backgroundAsset struct {
 	Binding Binding `json:"binding"`
@@ -210,10 +211,24 @@ func (a *Assets) List(owner r.Identity) ([]BackgroundSummary, error) {
 	out := []BackgroundSummary{}
 	for _, entry := range all {
 		v := entry.Layout
-		out = append(out, BackgroundSummary{BackgroundRef: BackgroundRef{ID: entry.ID, SHA256: v.SHA256}, Binding: v.Binding, Width: v.Width, Height: v.Height})
+		out = append(out, BackgroundSummary{BackgroundRef: BackgroundRef{ID: entry.ID, SHA256: v.SHA256}, Binding: v.Binding, Width: v.Width, Height: v.Height, Bytes: len(v.PNG)})
 	}
 	return out, nil
 }
+
+// Content returns a background of the owner by id: its summary and bytes. Another owner's is not found.
+func (a *Assets) Content(owner r.Identity, id string) (BackgroundSummary, []byte, error) {
+	if !privatedocs.ValidID(id) {
+		return BackgroundSummary{}, nil, r.ErrInvalid
+	}
+	entry, e := a.store.Get(owner, id, 1)
+	if e != nil {
+		return BackgroundSummary{}, nil, e
+	}
+	v := entry.Layout
+	return BackgroundSummary{BackgroundRef: BackgroundRef{ID: entry.ID, SHA256: v.SHA256}, Binding: v.Binding, Width: v.Width, Height: v.Height, Bytes: len(v.PNG)}, append([]byte{}, v.PNG...), nil
+}
+
 func (a *Assets) Resolve(owner r.Identity, binding Binding, ref BackgroundRef) ([]byte, error) {
 	if !validBackgroundRef(ref) {
 		return nil, r.ErrInvalid

@@ -315,8 +315,9 @@
 - **做法**：`fills` 表按身份行级安全，与定时报表同一套策略；别人的记录和不存在的一样是 404。保留主体 `~team` 不能有记录。拒绝信息只有第几份、第几行、哪个字段和原因代码。审计 `fill.output` 的对象是记录的编号。
 - **不能冒充数据**：`~fill` 不是任何产品，配置里写这个名字拒绝启动；它没有快照，所以查询、报表、正式出具都拿不到它。页脚的那一行在版面以外，由渲染器自己写（`export/pdf/fill.go`）。
 - **输入当作数据**：值只作为数据交给 Typst，不作为标记；页面只用文字节点显示。从 Excel 粘贴在浏览器里解析，至多 256 KiB 一份记录；复制列名时，会被表格当成公式的内容前面加一个撇号。
-- **图片**：共享到公司的模板，它的图片和底稿复制到公司的共享存储，**租户里能登录的人都看得到**。只能带走本人的和本公司的；取不到的拒绝，不说明在哪里。
-- **代码**：`doctemplates/fill.go`、`doctemplates/carry.go`、`fills/fills.go`、`transport/httpapi/fills.go`、`storage/postgres/fills.go`、迁移 029。测试：`transport/httpapi/fills_test.go`、`integration/fills_test.go`、行级安全测试、`integration/erase_test.go`、`console/fills.dom.test.mjs`。
+- **图片**：共享到公司的模板，它的图片和底稿复制到公司的共享存储，**租户里能登录的人都看得到**。只能带走本人的和本公司的；取不到的拒绝，不说明在哪里。能登录的人都能列出共享的图片和用到它们的团队模板；只有 `publisher` 能删，审计记为 `design.change`。已发布或最新的版本在用时拒绝；删除与保存、发布模板用同一把锁，不会留下指向空处的新版本。
+- **重复的保存**：记录的编号由人和请求带来的钥匙算出，换一个人用同一把钥匙得到的是自己的记录；钥匙对上而内容不同时只答 409，不透露原来的内容。钥匙不进日志。
+- **代码**：`doctemplates/fill.go`、`doctemplates/carry.go`、`doctemplates/shared.go`、`fills/fills.go`、`transport/httpapi/fills.go`、`transport/httpapi/shared_assets.go`、`storage/postgres/fills.go`、迁移 029。测试：`transport/httpapi/fills_test.go`、`integration/fills_test.go`、行级安全测试、`integration/erase_test.go`、`console/fills.dom.test.mjs`。
 - **审查时看**：人可以在这里填任何内容，包括个人信息，平台不知道填的是什么，本人不删就一直在。有人离开公司时，用 `reporting-migrate erase` 清除（docs/OPERATIONS.md）；数据库备份里还有，到备份自己的期限为止。
 - **已知不覆盖**：填的内容是否真实；下载以后的文件；预览会占用渲染器，靠 `max_in_flight` 和渲染的并发上限，没有按人限速。
 

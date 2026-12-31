@@ -44,6 +44,10 @@ func WithDocumentTemplates(fallback http.Handler, service *r.Service, authentica
 	// whose publications are another person's approval; an issue of a shared template reads its publication there.
 	// S24-B (ADR 0025 decision 8): each space's issues have their plan beside them, POST /issue-plans and POST /team/issue-plans.
 	mountTemplateRoutes(mux, base, "/api/reporting/v1/issues", "/api/reporting/v1/issue-plans", ownSpace, service, authenticate, store, renderer, assets, authorizeIn(ownSpace), accept, describeBinding)
+	if assets != nil {
+		assets.Guard(store)
+		mountSharedAssets(mux, authenticate, store, assets)
+	}
 	mountTemplateRoutes(mux, "/api/reporting/v1/team/document-templates", "/api/reporting/v1/team/issues", "/api/reporting/v1/team/issue-plans", teamSpace, service, authenticate, store, renderer, assets, authorizeIn(teamSpace), accept, describeBinding)
 	// The sample pack (S06-B). A template id is 32 hex digits, so "samples" is never one; its routes are in a mux of their own that
 	// the paths under document-templates/samples go to, because the patterns of the templates' own ids ({id}/release...) and

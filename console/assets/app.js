@@ -350,6 +350,15 @@
               throw error;
             }
           },
+          // A picture to be shown, and nothing said when there is none.
+          picture: async (path, media) => {
+            const m = always(),
+              bytes = await request(path, {binary: media});
+            if (!current(m)) throw new Stale();
+            let raw = '';
+            for (const b of bytes) raw += String.fromCharCode(b);
+            return 'data:' + media + ';base64,' + btoa(raw);
+          },
           notify,
           open: page => openPage(page),
           previews: () =>

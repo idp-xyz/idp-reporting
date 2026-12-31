@@ -13,6 +13,8 @@
 7. **模板换了版本**：带着填过的内容换到新版本，说明哪些内容没有了。**模板撤回了**：填过的内容还能看和删除，不能再出单据。
 8. **接数据源**：把字段对应到数据集的列，另存成一张新的模板，版式不变。名称相同的先对应好，其余由人选。
 9. **共享给公司**：另存一份到“团队模板”，由另一位有发布权限的同事发布。模板里的图片和底稿一起复制过去，公司里能登录的人都看得到。
+10. **清理共享的图片**（2026-12-31）：有发布权限的人在“团队模板”里按“共享的图片”，看到每张图片和底稿由谁在用。已发布的版本或最新的版本在用的不能删；只有旧版本用过的可以删，删除前说明那些旧版本以后不能再打开和发布。
+11. **保存时断网**（2026-12-31）：没有等到答复时，页面说还不知道有没有保存上，再按一次就行，不会存成两份；期间改过的内容以后来的为准。别的窗口改过的，仍然不会被覆盖。
 
 ## 不做什么
 
@@ -29,7 +31,7 @@
 | 一份单据的明细 | 500 行 |
 | 一份记录 | 100 份单据，256 KiB |
 | 每人的记录 | 500 份 |
-| 公司共享的图片、底稿 | 64 张、32 张 |
+| 公司共享的图片、底稿 | 64 张、32 份；没有模板在用的可以由有发布权限的人删除 |
 
 ## 验收
 
@@ -37,5 +39,7 @@
 - 只能看的同事填写团队的模板，别人（包括管理员）看不到填的内容。
 - 从 Excel 粘贴三行做成两份单据，合计与 Excel 一致。
 - 模板换版、撤回以后，填过的内容还在。
+- 保存的答复丢了，再按一次保存，只有一份，内容是最后填的。
+- 共享的图片正在用时删不掉；换掉它并发布以后，可以删掉。
 
-代码：`doctemplates/fill.go`、`doctemplates/carry.go`、`fills/`、`storage/*/fills.go`、迁移 029、`transport/httpapi/fills.go`、`export/pdf/fill.go`，控制台 `fill-model.js`、`fill-fields.js`、`fills.js`。测试：`doctemplates/fill_test.go`、`doctemplates/carry_test.go`、`transport/httpapi/fills_test.go`、`integration/fills_test.go`、`export/pdf/typst_fill_test.go`、`console/fill-model.test.mjs`、`console/fills.dom.test.mjs`、`scripts/ux_baseline_s07.mjs --tasks fill`。
+代码：`doctemplates/fill.go`、`doctemplates/carry.go`、`doctemplates/shared.go`、`fills/`、`storage/*/fills.go`、迁移 029、`transport/httpapi/fills.go`、`transport/httpapi/shared_assets.go`、`export/pdf/fill.go`，控制台 `fill-model.js`、`fill-fields.js`、`fills.js`。测试：`doctemplates/fill_test.go`、`doctemplates/carry_test.go`、`doctemplates/shared_test.go`、`transport/httpapi/fills_test.go`、`integration/fills_test.go`、`export/pdf/typst_fill_test.go`、`console/fill-model.test.mjs`、`console/fills.dom.test.mjs`、`scripts/ux_baseline_s07.mjs --tasks fill`。

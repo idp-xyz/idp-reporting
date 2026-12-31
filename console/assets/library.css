@@ -333,6 +333,13 @@ body.library-on #notice {
   font-size: 12px;
   padding: 5px 8px;
 }
+#page-library .btn.danger {
+  border-color: var(--err-line);
+  color: var(--err);
+}
+#page-library .btn.danger:hover {
+  background: var(--err-bg);
+}
 #page-library .btn.ghost {
   background: transparent;
   border-color: transparent;
@@ -578,6 +585,49 @@ body.library-on #notice {
 }
 #page-library .catalog-items > li.span {
   grid-column: 1/-1;
+}
+/* ADR 0041: the pictures that the team's templates share. A picture is shown on white, as on the paper. */
+#page-library .shared-pictures {
+  display: grid;
+  gap: 9px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+#page-library .shared-pictures > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 11px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+}
+#page-library .shared-thumb {
+  flex: none;
+  width: 84px;
+  height: 64px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+#page-library .shared-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#page-library .shared-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#page-library .shared-main p {
+  margin: 3px 0 0;
+  color: var(--muted);
+}
+#page-library .shared-ask .btn {
+  margin: 8px 8px 0 0;
 }
 /* flex-direction:row: the data centre's .catalog-card (styles.css, a column) has the same class name and made these cards columns, which wrapped the actions out of the card. */
 #page-library .catalog-card {

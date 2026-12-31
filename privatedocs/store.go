@@ -52,6 +52,15 @@ type Store[T any] struct {
 	validate func(T) error
 	binding  func(T) string
 	cap      int // records per identity
+	// Holds, when set, is asked of a document that is saved or published, at the last moment and while no While runs: whether what the
+	// document names outside this store is still there. It must not call the store.
+	Holds func(owner r.Identity, d T) error
+}
+
+// Kept is a record with everything it has: its versions, the oldest first, and which of them is published (0: none).
+type Kept[T any] struct {
+	Versions  []Entry[T]
+	Published int
 }
 
 const maxFile = 8 << 20
@@ -330,12 +339,49 @@ func (s *Store[T]) SaveAs(owner r.Identity, saver, id string, expected int, d T)
 			return Entry[T]{}, r.ErrInvalid
 		}
 	}
+	if s.Holds != nil {
+		if e = s.Holds(owner, d); e != nil {
+			return Entry[T]{}, e
+		}
+	}
 	entry := Entry[T]{ID: id, Version: len(all[index].Versions) + 1, Layout: d, SavedBy: saver}
 	all[index].Versions = append(all[index].Versions, entry)
 	if e = s.commit(tx, all); e != nil {
 		return Entry[T]{}, e
 	}
 	return entry, nil
+}
+
+func kept[T any](all []record[T]) []Kept[T] {
+	out := []Kept[T]{}
+	for _, item := range all {
+		out = append(out, Kept[T]{item.Versions, releaseState(item.Releases).PublishedVersion})
+	}
+	return out
+}
+
+// Everything answers the owner's records whole, where List answers the latest version of each.
+func (s *Store[T]) Everything(owner r.Identity) ([]Kept[T], error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, e := s.read(owner)
+	if e != nil {
+		return nil, e
+	}
+	return kept(all), nil
+}
+
+// While runs fn with the owner's records whole while nobody saves, publishes or deletes one of them, on this server or another. It is for what
+// may go only when no record names it. fn must not call the store.
+func (s *Store[T]) While(owner r.Identity, fn func([]Kept[T]) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, all, e := s.begin(owner)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	return fn(kept(all))
 }
 
 // Delete removes a record with every version and release it has. It cannot be undone; its id is never given again. With inUse it refuses
@@ -438,6 +484,11 @@ func (s *Store[T]) PublishAs(owner r.Identity, approver, id, action string, vers
 			}
 			if saver := item.Versions[version-1].SavedBy; approver != "" && (saver == "" || saver == approver) {
 				return ReleaseState{}, ErrApprovalRequired
+			}
+			if s.Holds != nil {
+				if e = s.Holds(owner, item.Versions[version-1].Layout); e != nil {
+					return ReleaseState{}, e
+				}
 			}
 		} else if version != 0 || state.PublishedVersion == 0 {
 			return ReleaseState{}, r.ErrInvalid

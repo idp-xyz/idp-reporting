@@ -54,6 +54,7 @@ type fillWorld struct {
 	source   *contractsim.Simulator
 	who      r.Principal
 	base     r.Principal
+	key      string // the Idempotency-Key of the next requests; "" sends none
 }
 
 func newFillWorld(t *testing.T) *fillWorld {
@@ -125,7 +126,15 @@ func (w *fillWorld) do(method, path string, body any) *httptest.ResponseRecorder
 			w.t.Fatal(e)
 		}
 	}
-	return request(w.h, method, "/api/reporting/v1"+path, raw, true)
+	q := httptest.NewRequest(method, "/api/reporting/v1"+path, bytes.NewReader(raw))
+	q.Header.Set("Content-Type", "application/json")
+	q.Header.Set("Authorization", "Bearer "+secret)
+	if w.key != "" {
+		q.Header.Set("Idempotency-Key", w.key)
+	}
+	got := httptest.NewRecorder()
+	w.h.ServeHTTP(got, q)
+	return got
 }
 
 // must answers the body of a request that has to succeed with the status.
@@ -570,6 +579,7 @@ func TestTheRolesOfTheFills(t *testing.T) {
 	for c, want := range map[string]string{
 		"GET /api/reporting/v1/fill-templates": r.RoleViewer, "POST /api/reporting/v1/fill-templates/{space}/{id}/previews": r.RoleViewer, "POST /api/reporting/v1/fills": r.RoleViewer,
 		"PUT /api/reporting/v1/fills/{id}": r.RoleViewer, "DELETE /api/reporting/v1/fills/{id}": r.RoleViewer, "POST /api/reporting/v1/fills/{id}/outputs": r.RoleViewer,
+		"GET /api/reporting/v1/team/document-images": r.RoleViewer, "DELETE /api/reporting/v1/team/document-images/{id}": r.RolePublisher, "DELETE /api/reporting/v1/team/document-backgrounds/{id}": r.RolePublisher,
 		"POST /api/reporting/v1/team/document-templates/{id}/copy": r.RoleDesigner, "POST /api/reporting/v1/document-templates/{id}/copy": r.RoleDesigner,
 	} {
 		method, _, _ := strings.Cut(c, " ")
@@ -583,5 +593,198 @@ func TestTheRolesOfTheFills(t *testing.T) {
 	}
 	if _, e := httpapi.WithFills(nil, nil, httpapi.FillParts{}); !errors.Is(e, r.ErrInvalid) {
 		t.Error(e)
+	}
+}
+
+// A picture that the company shares goes when no template needs it, by a publisher's hand.
+func TestASharedPictureIsDeletedOnceNoTemplateNeedsIt(t *testing.T) {
+	w := newFillWorld(t)
+	binding := obj{"integration_id": "~fill", "dataset": obj{"id": "fill", "version": "1"}}
+	picture := func(size int) (v struct{ ID, SHA256 string }) {
+		t.Helper()
+		w.must(201, "POST", "/document-images", obj{"binding": binding, "image": base64.StdEncoding.EncodeToString(pngBytes(t, size, size))}, &v)
+		return v
+	}
+	with := func(name string, v struct{ ID, SHA256 string }) obj {
+		config := offer(name, pictureElement(v.ID, v.SHA256))
+		config["schema_version"] = "2.1"
+		return config
+	}
+	type use struct {
+		ID, Name          string
+		Versions          []int
+		Published, Latest bool
+	}
+	type shared struct {
+		ID, SHA256, Format   string
+		Width, Height, Bytes int
+		UsedBy               []use `json:"used_by"`
+		InUse                bool  `json:"in_use"`
+	}
+	list := func() (v struct {
+		Images []shared
+		Limit  int
+	}) {
+		t.Helper()
+		w.must(200, "GET", "/team/document-images", nil, &v)
+		return v
+	}
+	old, now := picture(40), picture(41)
+	if got := list(); len(got.Images) != 0 || got.Limit != doctemplates.MaxTeamImages {
+		t.Fatalf("one's own pictures are listed as the company's: %+v", got)
+	}
+	saved := w.save("/team", with("送货单", old), "", 0)
+	first := imageOf(saved.Config)
+	path := "/team/document-images/" + first.ID
+	w.as("reader", r.RoleViewer)
+	got := list()
+	if len(got.Images) != 1 || got.Images[0].ID != first.ID || got.Images[0].Bytes == 0 || got.Images[0].Width != 40 || got.Images[0].Format != "png" || !got.Images[0].InUse || !slices.EqualFunc(got.Images[0].UsedBy, []use{{saved.ID, "送货单", []int{1}, false, true}}, func(a, b use) bool {
+		return a.ID == b.ID && a.Name == b.Name && slices.Equal(a.Versions, b.Versions) && a.Published == b.Published && a.Latest == b.Latest
+	}) {
+		t.Fatalf("%+v", got)
+	}
+	w.refused("a reader's deletion", 403, "AUTH_ROLE_DENIED", "DELETE", path, nil)
+	w.as("designer", r.RoleViewer, r.RoleDesigner).refused("a designer's deletion", 403, "AUTH_ROLE_DENIED", "DELETE", path, nil)
+	w.as("publisher", r.RoleViewer, r.RolePublisher)
+	w.refused("what the latest version shows", 409, "IDEMPOTENCY_CONFLICT", "DELETE", path, nil)
+	w.as("")
+	w.publish("/team", saved.ID, 1, 0)
+	w.save("/team", with("送货单（新）", now), saved.ID, 1)
+	if got = list(); len(got.Images) != 2 || got.Images[0].UsedBy[0].Name != "送货单（新）" || !got.Images[0].UsedBy[0].Published || got.Images[0].UsedBy[0].Latest || !got.Images[0].InUse {
+		t.Fatalf("%+v", got)
+	}
+	w.as("publisher", r.RoleViewer, r.RolePublisher)
+	w.refused("what the published version shows", 409, "IDEMPOTENCY_CONFLICT", "DELETE", path, nil)
+	w.as("")
+	w.publish("/team", saved.ID, 2, 1)
+	if got = list(); got.Images[0].InUse || got.Images[0].UsedBy[0].Published || !slices.Equal(got.Images[0].UsedBy[0].Versions, []int{1}) {
+		t.Fatalf("an older version alone keeps it: %+v", got)
+	}
+	w.as("publisher", r.RoleViewer, r.RolePublisher)
+	w.refused("a deletion with a body", 400, "INVALID_REQUEST", "DELETE", path, obj{})
+	w.refused("one's own picture as the company's", 404, "NOT_FOUND", "DELETE", "/team/document-images/"+old.ID, nil)
+	w.refused("an id of another form", 400, "INVALID_REQUEST", "DELETE", "/team/document-images/x", nil)
+	var gone struct{ ID, State string }
+	w.must(200, "DELETE", path, nil, &gone)
+	if gone.ID != first.ID || gone.State != "deleted" {
+		t.Errorf("%+v", gone)
+	}
+	w.refused("a second deletion", 404, "NOT_FOUND", "DELETE", path, nil)
+	if got = list(); len(got.Images) != 1 || got.Images[0].SHA256 != now.SHA256 {
+		t.Fatalf("%+v", got)
+	}
+	// What is published goes on; the older version is not opened or published any more; the designer has the picture still, and shares it again.
+	w.must(200, "POST", "/fill-templates/team/"+saved.ID+"/previews", obj{"version": 2, "document": filledOffer("x")}, nil)
+	w.refused("the older version", 404, "NOT_FOUND", "GET", "/team/document-templates/"+saved.ID+"?version=1", nil)
+	w.refused("its publication", 404, "NOT_FOUND", "POST", "/team/document-templates/"+saved.ID+"/release", obj{"action": "publish", "version": 1, "expected_revision": 2})
+	w.as("")
+	if again := imageOf(w.save("/team", with("另一张", old), "", 0).Config); again.ID == first.ID || again.SHA256 != first.SHA256 {
+		t.Errorf("%+v", again)
+	}
+
+	// The audit has who deleted what.
+	events, e := w.repo.Events(t.Context(), r.Identity{Tenant: w.base.Tenant, Issuer: w.base.Issuer, Subject: "publisher"}, false, 50, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	deleted := 0
+	for _, v := range events {
+		if v.Action == "design.change" && v.ObjectKind == "image" && v.ObjectID == first.ID && v.Outcome == "succeeded" {
+			deleted++
+		}
+	}
+	if deleted != 1 {
+		t.Errorf("the deletion is recorded %d times: %+v", deleted, events)
+	}
+}
+
+func TestASharedBackgroundIsShownAndDeleted(t *testing.T) {
+	w := newFillWorld(t)
+	binding := obj{"integration_id": "~fill", "dataset": obj{"id": "fill", "version": "1"}}
+	var ref struct{ ID, SHA256 string }
+	w.must(201, "POST", "/document-backgrounds", obj{"binding": binding, "png": base64.StdEncoding.EncodeToString(pngBytes(t, 420, 594))}, &ref)
+	config := offer("套打")
+	config["schema_version"] = "2.1"
+	config["page"] = obj{"print": obj{"offset_x": 0, "offset_y": 0, "variables_only": false, "background": obj{"id": ref.ID, "sha256": ref.SHA256}}}
+	saved := w.save("/team", config, "", 0)
+	at := saved.Config.BackgroundRefOf()
+	if at == nil || at.ID == ref.ID {
+		t.Fatalf("%+v", at)
+	}
+	var list struct {
+		Backgrounds []struct {
+			ID, Format string
+			InUse      bool `json:"in_use"`
+		}
+		Limit int
+	}
+	w.must(200, "GET", "/team/document-backgrounds", nil, &list)
+	if len(list.Backgrounds) != 1 || list.Backgrounds[0].ID != at.ID || list.Backgrounds[0].Format != "png" || !list.Backgrounds[0].InUse || list.Limit != doctemplates.MaxTeamBackgrounds {
+		t.Fatalf("%+v", list)
+	}
+	content := "/document-backgrounds/" + at.ID + "/content"
+	if got := w.do("GET", content+"?space=team", nil); got.Code != 200 || got.Header().Get("X-Content-SHA256") != at.SHA256 || got.Header().Get("Content-Type") != "image/png" {
+		t.Error(got.Code, got.Body)
+	}
+	w.refused("the shared background as one's own", 404, "NOT_FOUND", "GET", content, nil)
+	w.refused("one that is needed", 409, "IDEMPOTENCY_CONFLICT", "DELETE", "/team/document-backgrounds/"+at.ID, nil)
+	w.save("/team", offer("不再套打"), saved.ID, 1)
+	w.must(200, "DELETE", "/team/document-backgrounds/"+at.ID, nil, nil)
+	w.must(200, "GET", "/team/document-backgrounds", nil, &list)
+	if len(list.Backgrounds) != 0 {
+		t.Errorf("%+v", list)
+	}
+}
+
+// A record whose answer was lost is sent again with its key and is there once.
+func TestARecordIsSavedOnce(t *testing.T) {
+	w := newFillWorld(t)
+	saved := w.save("", offer("报价单"), "", 0)
+	w.publish("", saved.ID, 1, 0)
+	body := func(name, customer string) obj {
+		return obj{"space": "own", "template_id": saved.ID, "version": 1, "name": name, "documents": []any{filledOffer(customer)}}
+	}
+	type record struct {
+		ID       string
+		Revision int
+	}
+	var one, again record
+	w.key = "0123456789abcdef"
+	w.must(201, "POST", "/fills", body(" 甲方 ", "甲方"), &one)
+	got := w.do("POST", "/fills", body("甲方", "甲方"))
+	if got.Code != 201 || json.Unmarshal(got.Body.Bytes(), &again) != nil || again != one || got.Header().Get("Location") != "/api/reporting/v1/fills/"+one.ID {
+		t.Fatalf("%d %s, want %+v", got.Code, got.Body, one)
+	}
+	out := w.refused("the key with something else", 409, "IDEMPOTENCY_CONFLICT", "POST", "/fills", body("甲方", "乙方"))
+	if b, _ := json.Marshal(out); bytes.Contains(b, []byte("甲方")) || bytes.Contains(b, []byte(one.ID)) {
+		t.Errorf("the refusal tells %s", b)
+	}
+	// The template goes on or away: what was kept is answered all the same.
+	w.save("", offer("报价单（新）"), saved.ID, 1)
+	w.publish("", saved.ID, 2, 1)
+	if w.must(201, "POST", "/fills", body("甲方", "甲方"), &again); again != one {
+		t.Errorf("%+v, want %+v", again, one)
+	}
+	w.refused("another record of the old version", 409, "IDEMPOTENCY_CONFLICT", "POST", "/fills", body("乙方", "乙方"))
+	w.key = "another"
+	w.refused("a new record of the old version", 409, "TEMPLATE_NOT_PUBLISHED", "POST", "/fills", body("乙方", "乙方"))
+	// The same key of another person names another record, and without one every request makes its own.
+	next := body("甲方", "甲方")
+	next["version"] = 2
+	w.key = ""
+	ids := map[string]bool{one.ID: true}
+	for range 2 {
+		w.must(201, "POST", "/fills", next, &again)
+		ids[again.ID] = true
+	}
+	if len(ids) != 3 {
+		t.Errorf("%v", ids)
+	}
+	w.key = "0123456789abcdef"
+	w.must(200, "DELETE", "/fills/"+one.ID, nil, nil)
+	w.refused("a record that was deleted meanwhile", 409, "IDEMPOTENCY_CONFLICT", "POST", "/fills", next)
+	for _, key := range []string{" x", strings.Repeat("k", 129)} {
+		w.key = key
+		w.refused("the key "+key[:2], 400, "INVALID_REQUEST", "POST", "/fills", next)
 	}
 }

@@ -65,6 +65,10 @@ func WithDocumentAssets(fallback http.Handler, s *r.Service, auth Authenticate, 
 		}
 		return send(w, 200, out)
 	}))
+	mux.HandleFunc("GET "+base+"/{id}/content", authenticated(auth, assetContent(s, func(owner r.Identity, id string) (doctemplates.Binding, string, []byte, error) {
+		v, data, e := assets.Content(owner, id)
+		return v.Binding, doctemplates.FormatPNG, data, e
+	})))
 	return secured(mux), nil
 }
 
@@ -159,30 +163,37 @@ func mountDocumentImages(mux *http.ServeMux, s *r.Service, auth Authenticate, im
 		}
 		return send(w, 200, out)
 	}))
-	// The bytes of one image, for the console's canvas: the caller's own image only (another caller's is not found), and only while
-	// the caller may still read its dataset. It is served as the image it is, with its digest (never cached or sniffed: the wrapper's).
-	// space=team asks for one of the tenant's: those of the shared templates that people fill in (ADR 0041), which everybody there sees.
-	mux.HandleFunc("GET "+base+"/{id}/content", authenticated(auth, func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
+	mux.HandleFunc("GET "+base+"/{id}/content", authenticated(auth, assetContent(s, func(owner r.Identity, id string) (doctemplates.Binding, string, []byte, error) {
+		v, data, e := images.Content(owner, id)
+		return v.Binding, v.Format, data, e
+	})))
+}
+
+// assetContent answers the bytes of one picture or background, for the console: the caller's own only (another caller's is not found), and only
+// while the caller may still read its dataset. It is served as the image it is, with its digest (never cached or sniffed: the wrapper's).
+// space=team asks for one of the tenant's: those of the shared templates that people fill in (ADR 0041), which everybody there sees.
+func assetContent(s *r.Service, read func(r.Identity, string) (doctemplates.Binding, string, []byte, error)) func(http.ResponseWriter, *http.Request, r.Principal) error {
+	return func(w http.ResponseWriter, req *http.Request, p r.Principal) error {
 		q := req.URL.Query()
 		space, e := fillSpace(q.Get("space"))
 		if e != nil || len(q) > 1 || len(q) == 1 && len(q["space"]) != 1 {
 			return r.ErrInvalid
 		}
-		summary, data, e := images.Content(space.owner(p.Identity), req.PathValue("id"))
+		binding, format, data, e := read(space.owner(p.Identity), req.PathValue("id"))
 		if e != nil {
 			return e
 		}
-		if _, e = describeDocumentBinding(req, s, p, summary.Binding); e != nil {
+		if _, e = describeDocumentBinding(req, s, p, binding); e != nil {
 			return e
 		}
-		media := "image/png"
-		if summary.Format == doctemplates.FormatJPEG {
-			media = "image/jpeg"
+		media, name := "image/png", "image.png"
+		if format == doctemplates.FormatJPEG {
+			media, name = "image/jpeg", "image.jpg"
 		}
 		digest := sha256.Sum256(data)
 		w.Header().Set("Content-Type", media)
 		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-		w.Header().Set("Content-Disposition", `inline; filename="image.`+map[string]string{"image/png": "png", "image/jpeg": "jpg"}[media]+`"`)
+		w.Header().Set("Content-Disposition", `inline; filename="`+name+`"`)
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none'")
 		w.Header().Set("X-Content-SHA256", hex.EncodeToString(digest[:]))
 		w.WriteHeader(200)
@@ -190,5 +201,5 @@ func mountDocumentImages(mux *http.ServeMux, s *r.Service, auth Authenticate, im
 			panic(http.ErrAbortHandler)
 		}
 		return nil
-	}))
+	}
 }
